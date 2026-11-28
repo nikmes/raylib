@@ -5,9 +5,9 @@
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S30 |
 | Branch / base commit | `master` @ `af9b76b3`; evidence: [099 §2 and §7](099-phase10-third-benchmark.md) |
-| Started / closed | 2026-11-28 (written) |
+| Started / closed | 2026-11-28 (written) / 2026-11-28 (closed) |
 | Build number(s) | driver unchanged (`b38`); the arm is `PSP_BATCH_FAST_QUAD=1` in `libraylib.a` |
-| Tasks | 5/5 — adopted, default on (`RLPSP_FAST_QUAD=1`); T1 done: the 3.5 µs splits **1.4 raylib body / 2.2 seam staging**, and the instrument defect that hid it is fixed |
+| Tasks | 5/5 — **closed 2026-11-28**, adopted (`RLPSP_FAST_QUAD=1`): 3.5 µs/sprite → 1.8; app-batch arm parked with a standing repro (§8.3) |
 
 ## 0. Handover
 
@@ -103,6 +103,15 @@ says where the cycles went.
 - [ ] the core diff is zero, or exactly one guarded call site with its line count stated
 - [ ] the 2D demo is unchanged, and that is recorded rather than hidden
 - [ ] lane unlocked; docs strict
+
+## 7b. Exit criteria, as signed off
+
+- [x] per-sprite cost stated before and after, two runs each — 5.8 → 4.1 µs at 7,000 sprites; demo 25.16 → 15.09 ms
+- [x] 0 pixel difference on every gate — 613 / 284 / `86b1e3c2` `c4b13eb4` `670d502c`, re-run on the exact shipped library
+      (`8abb8ba3…`, includes the linked-but-unused batch entry)
+- [x] the core diff is exactly one guarded call site: **12 lines**, one `#if defined(PLATFORM_PSP) && defined(RLPSP_BATCH_ENABLED) && (RLPSP_FAST_QUAD == 1)` block in `DrawTexturePro`
+- [x] the 2D demo is **not** unchanged — it improved, and that is recorded (§8), measured against a control
+- [x] lane unlocked; docs strict
 
 ## 8. Follow-ups
 
@@ -205,6 +214,14 @@ The next look needs a debugger or a bisect of the *benchmark's* frame (what else
 ## 9. References
 
 - [099 — the third benchmark](099-phase10-third-benchmark.md) §2 (45.4 vs 23.4 ms), §7.1 (list-local bought nothing)
+- **The parked app-batch entry needs a debugger, not a measurement** (§8.3): flip `QB_ARM` on in the benchmark, run
+  `psp-tests/qb_probe` as the control (it passes at every count), and bisect the benchmark's own frame. Until then the
+  entry stays linked, uncalled and documented; deleting it would throw away a working function over an unexplained
+  caller difference.
+- **Re-take the pair at `-O2`**: `psp_showcase` and `psp_2d_showcase` numbers before today include `-O0` app code
+  (`Makefile.inc` had no `-O` flag), so the pair as recorded in 096 is not comparable with anything measured now.
+- The remaining 1.8 µs/sprite is the call itself; the only way past it is fewer calls per sprite, which is exactly the
+  parked entry's shape.
 - `/home/psp/ref/PSPRuntime/optimal-rendering-path.md` — the reference path (2 vertices, 1,024 per flush,
   `sceGuGetMemory`); a local checkout, not a doc link
 - `src/platforms/rlpsp_batch.h` — the seam; `src/rlgl.h:636` — where it is included
