@@ -147,6 +147,10 @@ make MODE=scene PROBE=0 COUNT=250 FRAMES=200    # PROBE=0 keeps the instrument o
 median is at the period *and* p95 shows no drops; the ceiling is the last passing count with the next integer failing,
 both stable across two runs. Current shipped baseline (2026-11-28, after 098): **290 at 60 fps, 700 at 30 fps** — the copying build before it read 270 / 610.
 
+The **pair** was re-taken the same day on samples built at `-O2`: **33.44 ms (3D, 29.9 fps)** and **29.41 ms (2D,
+34.0 fps)**. Numbers recorded before that change (50.08 / 33.58) came from app code compiled at `-O0` and are not
+comparable.
+
 - One cube at 30 fps is ~57 µs of work, so a change worth less than that cannot be seen here — measure the pair or
   free-running time instead.
 - `PROBE=1` (the default) links the matrix probes and shifts the ceiling; it is for attribution, never for a ceiling.

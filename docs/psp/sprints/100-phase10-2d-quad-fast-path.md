@@ -253,6 +253,20 @@ built, so removing three milliseconds of build cost changes nothing on screen. R
 between "we made it faster" and "we made the CPU faster at something that was not the wall" — the 7,000-sprite
 benchmark is where the same change moves a vblank.
 
+### 8.6 The pair, re-taken at `-O2` (2026-11-28)
+
+| sample | before today (‑O0 app code) | now (‑O2, all of today's changes) |
+|---|---|---|
+| `psp_showcase` (3D, 400 cubes) | 50.08 ms / 20 fps | **33.44 ms / 29.9 fps** |
+| `psp_2d_showcase` | 33.58 ms / 29.8 fps | **29.41 ms / 34.0 fps** |
+| `psp_2d_bunnymark` at 6,000 | 24.94 ms / 30 fps (per-call) | **16.25 ms / 60 fps (batch)** |
+
+The 3D number needs its attribution stated: most of 20 → 30 fps is the `-O2` fix (the demo's per-cube matrix maths was
+unoptimised), and it lands back on the 33.44 ms the phase measured at its best. The 2D demo and the sprite count carry
+the batcher work.
+
+`p10s30-o2.json` in `psp-tests/bench/results/` holds the run.
+
 ## 9. References
 
 - [099 — the third benchmark](099-phase10-third-benchmark.md) §2 (45.4 vs 23.4 ms), §7.1 (list-local bought nothing)
