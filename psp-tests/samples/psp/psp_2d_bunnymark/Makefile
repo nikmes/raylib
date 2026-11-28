@@ -12,6 +12,9 @@ include ../../Makefile.inc
 CFLAGS += -DSHOWCASE_FRAMES=$(FRAMES) -DVSYNC=$(VSYNC) -DCOUNT=$(COUNT) -DMODE=$(MODE) \
           -DSCALE=$(SCALE).0f -I../../../bunnymark -I$(CURDIR)/../../../../src -I$(CURDIR)/../../../../src/platforms
 CFLAGS += -DWRAP_COUNTERS
+ifdef QB_ARM
+    CFLAGS += -DQB_ARM=$(QB_ARM)
+endif
 LDFLAGS += -Wl,--wrap=glBegin -Wl,--wrap=glEnd \
            -Wl,--wrap=glVertex2f -Wl,--wrap=glVertex2i \
            -Wl,--wrap=glBindTexture \

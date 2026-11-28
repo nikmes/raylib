@@ -23,10 +23,13 @@
 // coprocessor-unusable trap; that discrepancy is unresolved, so nothing in the shipped
 // samples calls it yet. DrawTexturePro's single-quad fast path is what ships.
 //
-// One GE sprite per entry: `src` is a pixel rectangle in `tex`, `dst` the screen rectangle.
-// Both arrays are read in order; `count` may exceed the batch capacity (it is chunked).
-void rlpspDrawTextureQuads(Texture2D tex, const Rectangle *src, const Rectangle *dst,
-                           int count, Color tint);
+// One GE sprite per entry: `dst` is an array of `count` screen rectangles. `src` is either an
+// array of `count` pixel rectangles in `tex`, or NULL meaning "the whole texture" - the common
+// case of one sprite repeated N times. `count` may exceed the batch capacity (it is chunked).
+// `tints` may be NULL (every sprite uses `tint`), or an array of `count` colours - the case a
+// particle system needs, where one texture is drawn with per-sprite tint.
+void rlpspDrawTextureQuadsEx(Texture2D tex, const Rectangle *src, const Rectangle *dst,
+                             const Color *tints, int count, Color tint);
 #endif
 
 #endif // RLPSP_2D_H

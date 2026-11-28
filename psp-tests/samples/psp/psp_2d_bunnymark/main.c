@@ -63,6 +63,9 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 #ifndef TEXSIZE
     #define TEXSIZE 32.0f       // the bunny asset is 32x32
 #endif
+#ifndef QB_ARM
+    #define QB_ARM 0          // park switch for the app-level batch arm (§8.3)
+#endif
 #ifndef ALIGN
     #define ALIGN 64            // MODE 2 only: alignment of the vertex array
 #endif
@@ -214,9 +217,9 @@ int main(void)
                 // One call for all of them - the app-level answer to the per-call floor.
                 // PARKED: this call traps on device at any COUNT (sprint 100 §8.2) while the
                 // standalone probe psp-tests/qb_probe calls the same function at 7,000 fine.
-                Rectangle qsrc = { 0, 0, TEXSIZE, TEXSIZE };
-
-                rlpspDrawTextureQuads(tex, &qsrc, qdst, COUNT, (Color){ 200, 200, 200, 255 });
+                // NULL src: the whole texture for every sprite (the first version passed one
+                // rect and the entry read past it - sprint 100 §8.4).
+                rlpspDrawTextureQuads(tex, NULL, qdst, COUNT, (Color){ 200, 200, 200, 255 });
             }
 #endif
 

@@ -13,13 +13,18 @@
 #include <string.h>
 #include "../rlgl.h"
 
-void rlpspDrawTextureQuads(Texture2D tex, const Rectangle *src, const Rectangle *dst,
-                           int count, Color tint)
+void rlpspDrawTextureQuadsEx(Texture2D tex, const Rectangle *src, const Rectangle *dst,
+                             const Color *tints, int count, Color tint)
 {
     float invW, invH;
     int done = 0;
 
-    if ((tex.id == 0) || (src == NULL) || (dst == NULL) || (count <= 0)) return;
+    if ((tex.id == 0) || (dst == NULL) || (count <= 0)) return;
+
+    // src == NULL means "the whole texture": the common case of one sprite repeated N times.
+    // The first version made src an array only, and a caller passing a single rect read past it
+    // (s[i] for i > 0) until a NaN landed in an operand and the FP unit took an invalid-operation
+    // trap - found with gdb at line 57, a0 = src + 7*16.
 
     invW = 1.0f/(float)tex.width;
     invH = 1.0f/(float)tex.height;
@@ -29,10 +34,16 @@ void rlpspDrawTextureQuads(Texture2D tex, const Rectangle *src, const Rectangle 
     if (rlpsp.alternations >= RLPSP_ALTERNATION_BUDGET)
     {
         for (int i = 0; i < count; i++)
-            rlpspDrawQuad(tex.id, src[i].x, src[i].y, src[i].width, src[i].height,
+            rlpspDrawQuad(tex.id, (src != NULL)? src[i].x : 0.0f,
+                          (src != NULL)? src[i].y : 0.0f,
+                          (src != NULL)? src[i].width : (float)tex.width,
+                          (src != NULL)? src[i].height : (float)tex.height,
                           (float)tex.width, (float)tex.height,
                           dst[i].x, dst[i].y, dst[i].x + dst[i].width, dst[i].y + dst[i].height,
-                          tint.r, tint.g, tint.b, tint.a);
+                          (tints != NULL)? tints[i].r : tint.r,
+                          (tints != NULL)? tints[i].g : tint.g,
+                          (tints != NULL)? tints[i].b : tint.b,
+                          (tints != NULL)? tints[i].a : tint.a);
         return;
     }
 
@@ -48,15 +59,22 @@ void rlpspDrawTextureQuads(Texture2D tex, const Rectangle *src, const Rectangle 
 
         rlPspSetMode(RLPSP_GL_SPRITES);
         v = rlPspReserve(2*n);
-        s = src + done;
+        s = (src != NULL)? (src + done) : NULL;
         d = dst + done;
 
         for (int i = 0; i < n; i++)
         {
-            v[0].u = s[i].x*invW;                 v[0].v = s[i].y*invH;
-            v[1].u = (s[i].x + s[i].width)*invW;  v[1].v = (s[i].y + s[i].height)*invH;
-            v[0].r = tint.r; v[0].g = tint.g; v[0].b = tint.b; v[0].a = tint.a;
-            v[1].r = tint.r; v[1].g = tint.g; v[1].b = tint.b; v[1].a = tint.a;
+            float sx = (s != NULL)? s[i].x : 0.0f;
+            float sy = (s != NULL)? s[i].y : 0.0f;
+            float sw = (s != NULL)? s[i].width  : (float)tex.width;
+            float sh = (s != NULL)? s[i].height : (float)tex.height;
+
+            v[0].u = sx*invW;              v[0].v = sy*invH;
+            v[1].u = (sx + sw)*invW;       v[1].v = (sy + sh)*invH;
+            v[0].r = v[1].r = (tints != NULL)? tints[done + i].r : tint.r;
+            v[0].g = v[1].g = (tints != NULL)? tints[done + i].g : tint.g;
+            v[0].b = v[1].b = (tints != NULL)? tints[done + i].b : tint.b;
+            v[0].a = v[1].a = (tints != NULL)? tints[done + i].a : tint.a;
             v[0].x = d[i].x;                v[0].y = d[i].y;                v[0].z = 0.0f;
             v[1].x = d[i].x + d[i].width;   v[1].y = d[i].y + d[i].height; v[1].z = 0.0f;
             v += 2;

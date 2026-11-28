@@ -8,7 +8,8 @@ OBJS = main.o psp_counters.o
 include ../../Makefile.inc
 
 # The shared file assigns CFLAGS and LDFLAGS, so the demo's own switches come after it.
-CFLAGS += -DSHOWCASE_FRAMES=$(FRAMES) -DSHOWCASE_VSYNC=$(VSYNC) -DSPRITES=$(SPRITES) -DSTARS=$(STARS) -I../../../bunnymark
+PSP_2D_BATCH ?= 1
+CFLAGS += -DPSP_2D_BATCH=$(PSP_2D_BATCH) -I$(CURDIR)/../../../../src/platforms -DSHOWCASE_FRAMES=$(FRAMES) -DSHOWCASE_VSYNC=$(VSYNC) -DSPRITES=$(SPRITES) -DSTARS=$(STARS) -I../../../bunnymark
 CFLAGS += -DWRAP_COUNTERS
 LDFLAGS += -Wl,--wrap=glBegin -Wl,--wrap=glEnd \
            -Wl,--wrap=glVertex2f -Wl,--wrap=glVertex2i \

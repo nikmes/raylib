@@ -211,6 +211,36 @@ State: the function is **linked**, the probe is kept as the standing repro, the 
 same device, and the discrepancy between the probe and the benchmark is recorded as unresolved rather than guessed at.
 The next look needs a debugger or a bisect of the *benchmark's* frame (what else it draws), not more black-box runs.
 
+### 8.4 The crash was the caller, and gdb said so in one session
+
+PSPLink's gdb server (`pspsh -e "debug prx"`, `psp-gdb`, `target remote :11001`) stopped the benchmark at the trap:
+`SIGFPE`, `platforms/rlpsp_2d.c:57`, `a0 = src + 7*16`, `$f1 = nan(0x1)`. The function was reading `s[7]` from a
+**single** `Rectangle`: the API took `src` as an array of `count` rects, and the demo passed one source rect for all
+7,000 sprites. The standalone probe "passed" only because the stack garbage beyond its one rect happened to be finite.
+
+Fixed properly rather than at the call site: `src == NULL` now means "the whole texture", which is the common case of
+one sprite repeated N times, and `rlpspDrawTextureQuadsEx` takes an optional per-sprite tint array. With that:
+
+| arm, 7,000 sprites | work | 60 fps? |
+|---|---|---|
+| per-sprite API (shipped) | 28.71 ms | no — 30 fps |
+| app-level batch | **18.50 ms** | no, but the ceiling moved: **6,000 sprites hold 60 fps** (16.25 ms) where 6,500 does not |
+
+### 8.5 The demo batches, its work falls a quarter, its fps does not
+
+The shipped 2D demo now submits its whole additive particle field — stars, nebula and core, one texture, one blend
+mode — with one call (`PSP_2D_BATCH=1`; `=0` is the control):
+
+| arm | work | presented | fps |
+|---|---|---|---|
+| control (`PSP_2D_BATCH=0`) | 15.03 ms | 29.46 | 33.9 |
+| batched | **11.61 ms** | 29.41 | **34.0** |
+
+Work falls **23 %** and the frame rate does not move: that scene is bound by what happens after the vertices are
+built, so removing three milliseconds of build cost changes nothing on screen. Recorded because it is the difference
+between "we made it faster" and "we made the CPU faster at something that was not the wall" — the 7,000-sprite
+benchmark is where the same change moves a vblank.
+
 ## 9. References
 
 - [099 — the third benchmark](099-phase10-third-benchmark.md) §2 (45.4 vs 23.4 ms), §7.1 (list-local bought nothing)

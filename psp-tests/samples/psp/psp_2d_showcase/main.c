@@ -24,6 +24,15 @@
 #include <math.h>
 
 #include "raylib.h"
+
+#ifndef PSP_2D_BATCH
+    #define PSP_2D_BATCH 1
+#endif
+#if (PSP_2D_BATCH == 1)
+#include "rlpsp_2d.h"     // one call for the whole additive particle field (sprint 100)
+static Rectangle bdst[SPRITES + STARS + 160];
+static Color btint[SPRITES + STARS + 160];
+#endif
 #include "rlgl.h"
 #include "psp_counters.h"
 
@@ -161,6 +170,46 @@ int main(void)
                                        (unsigned char)(16 + 34*k), 255 });
             }
 
+#if (PSP_2D_BATCH == 1)
+{
+    // Stars, nebula and core: one texture, one blend mode, one call.
+    int n = 0;
+
+    for (int i = 0; i < STARS; i++)
+    {
+        float x = sx[i] + sinf(t*0.12f + i*0.7f)*6.0f;
+        float y = sy[i] + cosf(t*0.09f + i*0.3f)*4.0f;
+        float s = ss[i];
+        bdst[n] = (Rectangle){ x - s*0.5f, y - s*0.5f, s, s };
+        btint[n] = (Color){ 170, 195, 255, 150 };
+        n++;
+    }
+    for (int i = 0; i < SPRITES; i++)
+    {
+        float wobble = sinf(t*0.9f + i*0.13f);
+        float a = pa[i] + t*0.55f*(1.0f + 12.0f/pr[i]);
+        float r = pr[i] + 10.0f*wobble;
+        float s = ps[i]*(0.85f + 0.15f*wobble);
+        px[i] = 240.0f + cosf(a)*r;
+        py[i] = 136.0f + sinf(a)*r*0.62f;
+        bdst[n] = (Rectangle){ px[i] - s*0.5f, py[i] - s*0.5f, s, s };
+        btint[n] = (Color){ pc[i][0], pc[i][1], pc[i][2], 255 };
+        n++;
+    }
+    for (int i = 0; i < 160; i++)
+    {
+        float a = t*1.7f + (float)i*0.3927f + sinf((float)i)*0.5f;
+        float r = 6.0f + 26.0f*fabsf(sinf((float)i*0.37f));
+        float s = 3.0f + 5.0f*fabsf(cosf((float)i*0.21f));
+        bdst[n] = (Rectangle){ 240.0f + cosf(a)*r - s*0.5f,
+                               136.0f + sinf(a)*r*0.8f - s*0.5f, s, s };
+        btint[n] = (Color){ 210, 240, 255, 255 };
+        n++;
+    }
+
+    rlpspDrawTextureQuadsEx(glow, NULL, bdst, btint, n, WHITE);
+}
+#else
             // Stars: dim additive dots, slow drift.
             BeginBlendMode(BLEND_ADDITIVE);
                 for (int i = 0; i < STARS; i++)
@@ -197,6 +246,8 @@ int main(void)
                                                    136.0f + sinf(a)*r*0.8f - s*0.5f }, 0.0f, s/GLOW_SIZE,
                                   (Color){ 210, 240, 255, 255 });
                 }
+
+#endif
 
                 // A second texture in the middle: 16 rings, and one extra texture run.
                 for (int i = 0; i < 16; i++)
