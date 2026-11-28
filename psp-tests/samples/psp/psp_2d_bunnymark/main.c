@@ -182,21 +182,8 @@ int main(void)
                 Color tint = { bc[i][0], bc[i][1], bc[i][2], 255 };
 
 #if (MODE == 6)
-            if (0)   // disabled: the library entry currently traps on device (sprint 100 §8.2)
-            {
-                // One call for all 7,000: the app-level answer to the per-call floor. Source rects
-                // are constant; destinations move, so they are rewritten each frame.
-                Rectangle src = { 0, 0, TEXSIZE, TEXSIZE };
-
-                for (int i = 0; i < COUNT; i++)
-                {
-                    float x = fmodf(bx[i] + bvx[i]*t, 512.0f) - 16.0f;
-                    float y = fmodf(by[i] + bvy[i]*t, 304.0f) - 16.0f;
-                    qdst[i] = (Rectangle){ x, y, SCALE, SCALE };
-                }
-
-                rlpspDrawTextureQuads(tex, &src, qdst, COUNT, (Color){ 200, 200, 200, 255 });
-            }
+                // Only the destination rectangle: the single call happens after the loop.
+                qdst[i] = (Rectangle){ x, y, SCALE, SCALE };
 #elif (MODE == 5)
                 // The exact sequence DrawTexturePro emits, issued here so the seam runs without
                 // raylib's per-sprite body (cull test, corner maths, source/dest handling).
@@ -218,6 +205,18 @@ int main(void)
                 DrawTexturePro(tex, (Rectangle){ 0, 0, TEXSIZE, TEXSIZE },
                                (Rectangle){ x, y, SCALE, SCALE }, (Vector2){ 0, 0 }, 0.0f, tint);
 #endif
+            }
+#endif
+
+#if (MODE == 6)
+            if (QB_ARM)
+            {
+                // One call for all of them - the app-level answer to the per-call floor.
+                // PARKED: this call traps on device at any COUNT (sprint 100 §8.2) while the
+                // standalone probe psp-tests/qb_probe calls the same function at 7,000 fine.
+                Rectangle qsrc = { 0, 0, TEXSIZE, TEXSIZE };
+
+                rlpspDrawTextureQuads(tex, &qsrc, qdst, COUNT, (Color){ 200, 200, 200, 255 });
             }
 #endif
 

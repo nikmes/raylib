@@ -186,10 +186,21 @@ function in the demo's TU or in the library's — so it is not scale, not the th
 same library's single-quad path (§8.1) runs correctly, using the same seam and the same FP arithmetic, which is the
 part that makes this a defect of that entry rather than of the batcher.
 
-State: the sources are kept, the object is **removed from `OBJS`** (the rule is commented out with the reason), the
-arm is disabled, and the library was rebuilt and re-gated — `batch_check` 613. Debugging it is a session of its own
-(minimal repro: one call, `count = 1`), and the shipped result of this sprint stands at **28.7 ms** for 7,000 sprites
-and **15.1 ms** on the 2D demo.
+### 8.3 The minimal repro contradicts that diagnosis
+
+`psp-tests/qb_probe` was built to settle it: `InitWindow`, a generated 32x32 texture, **one**
+`rlpspDrawTextureQuads` call per frame, nothing else. It passes at **N = 1, 100, 1 024, 2 048 and 7 000** — the last
+two crossing the batch capacity and exercising the chunk loop, and the same function that traps in the benchmark.
+
+So the library entry is sound and the fault is in the benchmark's use of it: the arm traps at *any* count (100 or
+7 000) with the same `EPC`, while the probe runs the same call at the same counts. One earlier probe bisect was itself
+wrong — `make N=…` set a make variable, not `-DN`, so those "passes" were all `N = 1`; the corrected Makefile passes the
+count as a compile define.
+
+State: the function is **linked**, the probe is kept as the standing repro, the benchmark arm is **parked** behind
+`QB_ARM` (default 0, with the reason at the call site), the shipped `MODE=1` arm still reads **28.72 ms work** on the
+same device, and the discrepancy between the probe and the benchmark is recorded as unresolved rather than guessed at.
+The next look needs a debugger or a bisect of the *benchmark's* frame (what else it draws), not more black-box runs.
 
 ## 9. References
 

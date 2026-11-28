@@ -18,9 +18,10 @@
 #include "raylib.h"
 
 #if defined(PLATFORM_PSP) && defined(PSP_BATCH) && (PSP_BATCH == 1)
-// NOT LINKED YET (see the Makefile): the first build of this entry crashed on device with a
-// coprocessor-unusable trap inside it, deterministic at any sprite count. Do not call it until
-// that is fixed; DrawTexturePro's single-quad fast path is what ships.
+// STATUS (sprint 100 §8.2): linked, and proven standalone by psp-tests/qb_probe at 1..7,000
+// sprites. The benchmark arm that first called it traps on device at any count with a
+// coprocessor-unusable trap; that discrepancy is unresolved, so nothing in the shipped
+// samples calls it yet. DrawTexturePro's single-quad fast path is what ships.
 //
 // One GE sprite per entry: `src` is a pixel rectangle in `tex`, `dst` the screen rectangle.
 // Both arrays are read in order; `count` may exceed the batch capacity (it is chunked).

@@ -942,6 +942,7 @@ endif
 ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     OBJS += platforms/rlpsp_math.o
     OBJS += platforms/rlpsp_mesh.o
+    OBJS += platforms/rlpsp_2d.o
 endif
 
 ifeq ($(TARGET_PLATFORM),PLATFORM_ANDROID)
