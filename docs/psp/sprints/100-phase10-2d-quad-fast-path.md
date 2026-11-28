@@ -221,10 +221,22 @@ PSPLink's gdb server (`pspsh -e "debug prx"`, `psp-gdb`, `target remote :11001`)
 Fixed properly rather than at the call site: `src == NULL` now means "the whole texture", which is the common case of
 one sprite repeated N times, and `rlpspDrawTextureQuadsEx` takes an optional per-sprite tint array. With that:
 
-| arm, 7,000 sprites | work | 60 fps? |
-|---|---|---|
-| per-sprite API (shipped) | 28.71 ms | no — 30 fps |
-| app-level batch | **18.50 ms** | no, but the ceiling moved: **6,000 sprites hold 60 fps** (16.25 ms) where 6,500 does not |
+| arm, 7,000 sprites | work | presented | fps |
+|---|---|---|---|
+| per-sprite API (shipped) | 28.71 ms | 33.37 | 30 |
+| **app-level batch** | **18.79 ms** (18.789 / 18.787) | 33.37 | **30** |
+
+At 7,000 the batch removes **35 % of the work** and does **not** change the frame rate: 18.8 ms is still above one
+vblank period. Where it does change the frame rate is the count that fits: **6,000 sprites read 16.25 ms and hold
+60 fps**, against a per-call path that would be at ~24.6 ms and 30 fps there. The gain is **capacity** (60 fps ceiling
+~4,000 → 6,000 sprites), exactly the shape the 3D work found.
+
+**A guard that was off measured its own absence, and the numbers were briefly believed.** The arm is parked behind
+`QB_ARM` (default 0); two runs built without `-DQB_ARM=1` reported **16.85 ms and "60 fps at 7,000"** — a scene with no
+sprites at all. What caught it was the capture: 9 distinct colours and no bunny pixels. With the arm on the same scene
+is 185 colours, 74 k sprite pixels, 18.79 ms. The rule the phase already carries applies to parked arms too: a run that
+can silently compile the feature out must be checked for the feature being *on* (a counter, a log line, or a capture),
+not only for the numbers looking plausible.
 
 ### 8.5 The demo batches, its work falls a quarter, its fps does not
 

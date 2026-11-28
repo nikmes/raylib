@@ -219,7 +219,7 @@ int main(void)
                 // standalone probe psp-tests/qb_probe calls the same function at 7,000 fine.
                 // NULL src: the whole texture for every sprite (the first version passed one
                 // rect and the entry read past it - sprint 100 §8.4).
-                rlpspDrawTextureQuads(tex, NULL, qdst, COUNT, (Color){ 200, 200, 200, 255 });
+                rlpspDrawTextureQuadsEx(tex, NULL, qdst, NULL, COUNT, (Color){ 200, 200, 200, 255 });
             }
 #endif
 

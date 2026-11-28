@@ -24,14 +24,14 @@ int main(void)
 
     BeginDrawing();
         ClearBackground(BLACK);
-        rlpspDrawTextureQuads(tex, &src, dst, N, (Color){ 255, 255, 255, 255 });
+        rlpspDrawTextureQuadsEx(tex, (src ? &src : NULL), dst, NULL, N, (Color){ 255, 255, 255, 255 });
         DrawRectangle(0, 0, 8, 8, RED);          // proves the frame reached the GE
     EndDrawing();
 
     TraceLog(LOG_INFO, "QB after first draw");
     BeginDrawing();
         ClearBackground(BLACK);
-        rlpspDrawTextureQuads(tex, &src, dst, N, (Color){ 255, 255, 255, 255 });
+        rlpspDrawTextureQuadsEx(tex, (src ? &src : NULL), dst, NULL, N, (Color){ 255, 255, 255, 255 });
     EndDrawing();
 
     TraceLog(LOG_INFO, "QB ok");
