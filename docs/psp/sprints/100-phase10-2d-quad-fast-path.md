@@ -169,6 +169,28 @@ is fewer calls per sprite, which is exactly what the prebuilt arm (16.0 ms) does
 The reciprocal stays (it is free and matches what a fast-math build would emit), and the 1.8 µs is recorded as
 unreachable from inside this seam.
 
+### 8.2 The app-level batch entry crashed on device and is not linked
+
+The next lever after §8.1 is fewer calls per sprite at the app level. A first entry was written —
+`platforms/rlpsp_2d.c` + `.h`, `rlpspDrawTextureQuads(tex, src, dst, count, tint)` — and the arm that calls it
+(**MODE 6** in the benchmark) traps on device:
+
+```
+EPC 0x088887A4 (module offset 0x847A4) = inside rlpspDrawTextureQuads
+Instruction: add.s $f0, $f0, $f1
+Cause 0x1000003C  (CE = 1, coprocessor unusable)   BadVAddr 0x00000000
+```
+
+Reproducible at **COUNT=100 and 7,000**, with and without `THREAD_ATTR_VFPU` on the main thread, and with the
+function in the demo's TU or in the library's — so it is not scale, not the thread attribute and not inlining. The
+same library's single-quad path (§8.1) runs correctly, using the same seam and the same FP arithmetic, which is the
+part that makes this a defect of that entry rather than of the batcher.
+
+State: the sources are kept, the object is **removed from `OBJS`** (the rule is commented out with the reason), the
+arm is disabled, and the library was rebuilt and re-gated — `batch_check` 613. Debugging it is a session of its own
+(minimal repro: one call, `count = 1`), and the shipped result of this sprint stands at **28.7 ms** for 7,000 sprites
+and **15.1 ms** on the 2D demo.
+
 ## 9. References
 
 - [099 — the third benchmark](099-phase10-third-benchmark.md) §2 (45.4 vs 23.4 ms), §7.1 (list-local bought nothing)

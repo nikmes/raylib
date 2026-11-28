@@ -1050,6 +1050,12 @@ platforms/rlpsp_math.o : platforms/rlpsp_math.c rlpsp_math.h
 platforms/rlpsp_mesh.o : platforms/rlpsp_mesh.c platforms/rlpsp_mesh.h
 	$(CC) -c $< $(CFLAGS) $(INCLUDE_PATHS) -o $@
 
+# P10-S30: the batched entry is NOT linked. Its first build crashed on device (EPC inside
+# rlpspDrawTextureQuads at an add.s, CE=1, reproducible at COUNT=100) and it needs a debug
+# session of its own. Keep the rule so a future build can enable it deliberately:
+# platforms/rlpsp_2d.o : platforms/rlpsp_2d.c platforms/rlpsp_2d.h
+# 	$(CC) -c $< $(CFLAGS) $(INCLUDE_PATHS) -o $@
+
 # Compile text module
 rtext.o : rtext.c raylib.h
 	$(CC) -c $< $(CFLAGS) $(INCLUDE_PATHS)

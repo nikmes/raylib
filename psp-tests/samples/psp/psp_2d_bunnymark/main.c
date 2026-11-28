@@ -21,8 +21,11 @@
 
 #include "raylib.h"
 #include "raymath.h"
-#if (MODE == 5)
+#if (MODE == 5) || (MODE == 6)
 #include "rlgl.h"     // the seam itself: same rlpsp state (defined once in rcore_psp.c)
+#endif
+#if (MODE == 6)
+#include "rlpsp_2d.h" // one call for N sprites (sprint 100 §8.1)
 #endif
 
 #include <stdio.h>
@@ -40,7 +43,7 @@
 PSP_MODULE_INFO("psp_2d_bunnymark", 0, 1, 1);
 // VFPU on purpose: rotation != 0 (MODE 3) makes DrawTexturePro call rlpsp_sincosf, and a
 // thread that touches the VFPU without this attribute corrupts its state across switch.
-PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
+PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 
 #ifndef COUNT
     #define COUNT 7000
@@ -75,6 +78,7 @@ typedef struct {
 } DirectVertex;
 
 static DirectVertex dverts[2*COUNT] __attribute__((aligned(ALIGN)));
+static Rectangle qdst[COUNT];
 
 #if (MODE == 5)
 // Kept out of line on purpose: four inlined vertex expansions inside the demo's loop changed
@@ -177,7 +181,23 @@ int main(void)
                 float y = fmodf(by[i] + bvy[i]*t, 304.0f) - 16.0f;
                 Color tint = { bc[i][0], bc[i][1], bc[i][2], 255 };
 
-#if (MODE == 5)
+#if (MODE == 6)
+            if (0)   // disabled: the library entry currently traps on device (sprint 100 §8.2)
+            {
+                // One call for all 7,000: the app-level answer to the per-call floor. Source rects
+                // are constant; destinations move, so they are rewritten each frame.
+                Rectangle src = { 0, 0, TEXSIZE, TEXSIZE };
+
+                for (int i = 0; i < COUNT; i++)
+                {
+                    float x = fmodf(bx[i] + bvx[i]*t, 512.0f) - 16.0f;
+                    float y = fmodf(by[i] + bvy[i]*t, 304.0f) - 16.0f;
+                    qdst[i] = (Rectangle){ x, y, SCALE, SCALE };
+                }
+
+                rlpspDrawTextureQuads(tex, &src, qdst, COUNT, (Color){ 200, 200, 200, 255 });
+            }
+#elif (MODE == 5)
                 // The exact sequence DrawTexturePro emits, issued here so the seam runs without
                 // raylib's per-sprite body (cull test, corner maths, source/dest handling).
                 // Same state, same vertices: the difference from MODE 1 is raylib's own work.
