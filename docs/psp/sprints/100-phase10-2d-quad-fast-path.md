@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `af9b76b3`; evidence: [099 §2 and §7](099-phase10-third-benchmark.md) |
 | Started / closed | 2026-11-28 (written) / 2026-11-28 (closed) |
 | Build number(s) | driver unchanged (`b38`); the arm is `PSP_BATCH_FAST_QUAD=1` in `libraylib.a` |
-| Tasks | 5/5 — **closed 2026-11-28**, adopted (`RLPSP_FAST_QUAD=1`): 3.5 µs/sprite → 1.8; app-batch arm parked with a standing repro (§8.3) |
+| Tasks | 5/5 — **closed 2026-11-28**, adopted (`RLPSP_FAST_QUAD=1`): 3.5 → 1.8 µs/sprite; the app-level batch entry was fixed (§8.4) and now ships, used by the 2D demo and the third benchmark |
 
 ## 0. Handover
 
@@ -206,8 +206,9 @@ So the library entry is sound and the fault is in the benchmark's use of it: the
 wrong — `make N=…` set a make variable, not `-DN`, so those "passes" were all `N = 1`; the corrected Makefile passes the
 count as a compile define.
 
-State: the function is **linked**, the probe is kept as the standing repro, the benchmark arm is **parked** behind
-`QB_ARM` (default 0, with the reason at the call site), the shipped `MODE=1` arm still reads **28.72 ms work** on the
+**Superseded by §8.4** — gdb found the single-rect read; the arm runs (with `-DQB_ARM=1`) and the entry is
+shipped. State at the time: the function was linked, the probe was the standing repro, the benchmark arm was
+**parked** behind `QB_ARM` (default 0, with the reason at the call site), the shipped `MODE=1` arm still reads **28.72 ms work** on the
 same device, and the discrepancy between the probe and the benchmark is recorded as unresolved rather than guessed at.
 The next look needs a debugger or a bisect of the *benchmark's* frame (what else it draws), not more black-box runs.
 
