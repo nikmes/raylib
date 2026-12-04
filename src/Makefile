@@ -720,6 +720,17 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     PSP_CONFIG_FLAGS ?=
     CUSTOM_CFLAGS += $(PSP_CONFIG_FLAGS)
 
+    # P11-S3 T7: the effective limits, audited against what this platform has. The PSP
+    # advertises one pad and has no touchscreen; paths live under host0:/ and ms0:/.
+    # MAX_GAMEPADS stays 2 because rcore_psp.c indexes ready[1] deliberately (the second
+    # entry is marked not-ready), so 1 would be out of bounds without a code change.
+    # Measured: rcore.o .bss 20,065 -> 6,929 B of load-time RAM at MAX_GAMEPADS=1; with the
+    # safe value of 2 the saving is slightly less. MAX_GAMEPAD_BUTTONS and
+    # MAX_TRACELOG_MSG_LENGTH are left alone (the enum reaches 18 and TextFormat uses the
+    # message buffer), and the rlgl batch defaults only matter to a PSP_BATCH=0 build.
+    CUSTOM_CFLAGS += -DMAX_GAMEPADS=2 -DMAX_GAMEPAD_AXES=6 -DMAX_TOUCH_POINTS=1
+    CUSTOM_CFLAGS += -DMAX_FILEPATH_LENGTH=1024 -DMAX_FILEPATH_CAPACITY=4096
+
     PSP_BUILD_ID := $(shell git -C $(CURDIR)/.. describe --always --dirty 2>/dev/null || echo unknown)
     CUSTOM_CFLAGS += -DPSP_BUILD_ID="\"$(PSP_BUILD_ID)\""
     CUSTOM_CFLAGS += -DPSP_OPT_STR="\"$(strip $(PSP_OPT))\""

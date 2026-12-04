@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `e307fe05` (docs; no Phase 11 code yet) |
 | Started / closed | 2026-11-21 (written) / — |
 | Build number(s) | pspgu `b24`; full and stripped `libraylib.a`; numbers assigned when the sprint opens |
-| Tasks | 6/7 — T1, T2, T4, T5, T6 done; T3 refuted by the manifest; T7 open |
+| Tasks | closed — T1, T2, T4, T5, T6, T7 done; T3 refuted by the manifest |
 
 ## 0. Handover
 
@@ -139,7 +139,7 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 | T4 | **Image formats**: BMP/GIF/QOI/DDS/TTF/FNT, one group at a time; keep PNG/JPG if the corpus loads them | `done` | each group links; a sample needing it still works in the full build; size row | Group build with BMP/QOI/DDS/FNT off: 613 on `batch_check`; part of the measured total below |
 | T5 | **Model and audio formats**: OBJ/MTL/IQM/GLTF/VOX/M3D and WAV/OGG/MP3/QOA, grouped; audio only behind phase 9 | `done` | each group links or is rejected with the missing symbol named; size row | OBJ/MTL/IQM/GLTF/VOX/M3D/QOA/MOD off: no source in the corpus loads any of them; 3D showcase still runs (it generates its mesh) |
 | T6 | **Feature group**: `SUPPORT_IMAGE_EXPORT`, `SUPPORT_IMAGE_GENERATION`, `SUPPORT_COMPRESSION_API`, `SUPPORT_SCREEN_CAPTURE`, `SUPPORT_AUTOMATION_EVENTS`; strip only what no sample uses | `done` | full build unchanged; stripped build has no unresolved symbol; size row | IMAGE_EXPORT, COMPRESSION_API, SCREEN_CAPTURE, AUTOMATION_EVENTS off: zero source users in the corpus |
-| T7 | **`MAX_*` audit**: effective `MAX_GAMEPADS`, `MAX_GAMEPAD_AXES`, `MAX_GAMEPAD_BUTTONS`, `MAX_TOUCH_POINTS`, `MAX_FILEPATH_*`, `MAX_TRACELOG_MSG_LENGTH`, `RL_DEFAULT_BATCH_*`, `RL_MAX_*`; list bytes and reachability; reduce only unreachable | `todo` | each value has a source line and a byte cost; reduced values pass the corpus | — |
+| T7 | **`MAX_*` audit**: effective `MAX_GAMEPADS`, `MAX_GAMEPAD_AXES`, `MAX_GAMEPAD_BUTTONS`, `MAX_TOUCH_POINTS`, `MAX_FILEPATH_*`, `MAX_TRACELOG_MSG_LENGTH`, `RL_DEFAULT_BATCH_*`, `RL_MAX_*`; list bytes and reachability; reduce only unreachable | `done` | each value has a source line and a byte cost; reduced values pass the corpus | Adopted in the PSP block: `MAX_GAMEPADS=2`, `MAX_GAMEPAD_AXES=6`, `MAX_TOUCH_POINTS=1`, `MAX_FILEPATH_LENGTH=1024`, `MAX_FILEPATH_CAPACITY=4096`. **rcore.o .bss 20,065 → 7,153 B (−12,912 B of load RAM)**; gates 613 / 284 / checksum exact. `MAX_GAMEPADS=1` was measured (−13,136 B) and **rejected as unsafe**: `rcore_psp.c` indexes `ready[1]` deliberately. `MAX_GAMEPAD_BUTTONS` and `MAX_TRACELOG_MSG_LENGTH` left alone (enum reaches 18; `TextFormat` uses the buffer), and the rlgl batch defaults untouched because they only matter to a `PSP_BATCH=0` build |
 
 ### T1 design
 
@@ -306,3 +306,22 @@ per-game shipping choice now documented as one string.
 attributable to the group, not per format; per-format sizes remain open if anyone needs to choose between them.
 
 **T3 (module strip) is refuted** by the manifest, and **T7 (`MAX_*` audit) is not done** — it is the last task.
+
+### 9.4 The limits (T7)
+
+| limit | was | now | why |
+|---|---|---|---|
+| `MAX_GAMEPADS` | 4 | **2** | one pad is advertised; 1 is unsafe — `rcore_psp.c` indexes `ready[1]` |
+| `MAX_GAMEPAD_AXES` | 8 | **6** | the gamepad axis enum reaches `RIGHT_TRIGGER` = 5 |
+| `MAX_TOUCH_POINTS` | 8 | **1** | no touchscreen |
+| `MAX_FILEPATH_LENGTH` | 4096 | **1024** | paths live under `host0:/` and `ms0:/` |
+| `MAX_FILEPATH_CAPACITY` | 8192 | **4096** | same |
+| `MAX_GAMEPAD_BUTTONS` | 32 | 32 | the button enum reaches 18; the saving is tens of bytes and the risk is a silent overrun |
+| `MAX_TRACELOG_MSG_LENGTH` | 256 | 256 | `TextFormat` and the samples' messages use it |
+
+Measured effect: **rcore.o `.bss` 20,065 → 7,153 B**, i.e. **−12,912 B of load-time RAM** for a library whose PRX
+size does not move (`.bss` is not stored in the file). Gates after adoption: `batch_check` 613, `basic_shapes` 284,
+checksum `86b1e3c2 / c4b13eb4 / 670d502c`.
+
+**Sprint 054 is closed**: the switch, the manifest, the strip measurement and the limits are in; module strip refuted
+by the manifest; the full build remains the default.
