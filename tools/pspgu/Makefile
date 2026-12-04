@@ -32,6 +32,11 @@ ifdef PSPGU_REPLAY
     CFLAGS += -DPSPGU_REPLAY=1
 endif
 
+# P11-S4: compile in the per-frame clip statistics line (diagnostic builds only).
+ifdef PSPGU_CLIP_STATS
+    CFLAGS += -DPSPGU_CLIP_STATS=$(PSPGU_CLIP_STATS)
+endif
+
 # P10-S15 T6a: list-local vertex memory through sceGuGetMemory (measurement arm).
 ifdef PSPGU_LIST_VERTICES
     CFLAGS += -DPSPGU_LIST_VERTICES=$(PSPGU_LIST_VERTICES)

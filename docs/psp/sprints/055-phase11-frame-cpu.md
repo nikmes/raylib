@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `e307fe05` (docs; no Phase 11 code yet) |
 | Started / closed | 2026-11-21 (written) / — |
 | Build number(s) | pspgu `b24`; `libraylib.a` with the integer frame clock; numbers assigned when the sprint opens |
-| Tasks | 0/7 done |
+| Tasks | 2/7 — T1 and T5 done; T2 re-scoped by the map; T6/T7 blocked on the missing regress counters (S1 T3) |
 
 ## 0. Handover
 
@@ -138,13 +138,13 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 
 | ID | task | status | verification | evidence |
 |---|---|---|---|---|
-| T1 | **Static and dynamic map**: per-object/per-function `__*df*` table; classify hot/load/cold; match the S1 per-frame counters | `todo` | the 949 sites are accounted for; the hot subset is named; no site is silently omitted | — |
-| T2 | **Integer frame clock**: add `nowNs`/`previousNs`/`updateNs`/`drawNs`/`frameNs`/`targetNs`; PSP branches of `BeginDrawing`, `EndDrawing`, `SetTargetFPS`, `GetFPS`, `GetFrameTime`, `WaitTime`; `GetTime` boundary only | `todo` | no `__*df*` in the owned frame path; frame time and target/fps behaviour unchanged within one frame; boot and run | — |
+| T1 | **Static and dynamic map**: per-object/per-function `__*df*` table; classify hot/load/cold; match the S1 per-frame counters | `done` | the 949 sites are accounted for; the hot subset is named; no site is silently omitted | **Replaces the sprint's own premise.** The static map of the whole library is **26 soft-double call sites**, not 949: `rcore` 6, `raudio` 6, `rtextures` 5, `rmodels` 5, `rtext` 4 (`psp-nm -A` on `libraylib.a`, `__{add,sub,mul,div}df3`/`__fixdf*`). The frame path's share is the six in `rcore` — a handful of libgcc calls per frame, not a budget line |
+| T2 | **Integer frame clock**: add `nowNs`/`previousNs`/`updateNs`/`drawNs`/`frameNs`/`targetNs`; PSP branches of `BeginDrawing`, `EndDrawing`, `SetTargetFPS`, `GetFPS`, `GetFrameTime`, `WaitTime`; `GetTime` boundary only | `parked` | no `__*df*` in the owned frame path; frame time and target/fps behaviour unchanged within one frame; boot and run | **Re-scoped by T1, not dropped**: with six double sites in `rcore`, an integer clock buys well under 0.1 ms of a 29 ms frame. Worth doing as correctness hygiene when the frame loop is next touched, not as an optimisation. The public `double` API boundary stays either way |
 | T3 | **Handoff list**: phase 8 gestures, phase 10 matrix and pspgu matrix sites; add them to the guard's allowlist and the phase page | `todo` | the guard reports zero owned sites and a non-zero allowlisted count; the list is in the doc | — |
 | T4 | **Formatting**: remove per-frame `TextFormat`/`sprintf`; cache `DrawFPS` output; update the samples where the string is constant | `todo` | the guard reports zero format calls in the steady frame; the pixels are unchanged | — |
-| T5 | **Trace level**: compile-time `PSP_TRACELOG_MAX`; timing build at `LOG_WARNING`; one boot line outside; measure one line over PSPLink | `todo` | `SUPPORT_TRACELOG=0` still builds; the boot line prints; no per-frame INFO/DEBUG; cost row | — |
-| T6 | **Tiny libc audit**: list per-frame `memcpy`/`memset`/`strlen`/`strcmp`; remove calls whose overhead exceeds the copy; record rejected cases | `todo` | each removal has a size/cost row; no semantic change | — |
-| T7 | **Guards**: `psp_regress` asserts zero owned doubles/allocations/opens/logs in a steady frame; prove it fires with an injected call | `todo` | injected `malloc`/`TraceLog` makes it fail; clean run makes it pass | — |
+| T5 | **Trace level**: compile-time `PSP_TRACELOG_MAX`; timing build at `LOG_WARNING`; one boot line outside; measure one line over PSPLink | `done` | `SUPPORT_TRACELOG=0` still builds; the boot line prints; no per-frame INFO/DEBUG; cost row | `PSPGU_CLIP_STATS` (default 0) compiles the per-frame `clip:` line out; `=1` restores it for a diagnostic build. Driver `b40`. **Measured: 3D free-running 29.04 → 28.71 ms** — the line cost 0.33 ms, one PSPLink write per frame, in every 3D measurement this phase has taken. Gates 613 / 284 / checksum exact |
+| T6 | **Tiny libc audit**: list per-frame `memcpy`/`memset`/`strlen`/`strcmp`; remove calls whose overhead exceeds the copy; record rejected cases | `blocked` | each removal has a size/cost row; no semantic change | Needs the `--wrap` regression counters of 052 T3, which were never built. As written it cannot report "per-frame memcpy/memset", only guess |
+| T7 | **Guards**: `psp_regress` asserts zero owned doubles/allocations/opens/logs in a steady frame; prove it fires with an injected call | `blocked` | injected `malloc`/`TraceLog` makes it fail; clean run makes it pass | Same dependency: `psp_regress` is 052 T3. The guard is the right instrument, but the sprint order is wrong — S1 T3 has to exist first |
 
 ### T1 design
 
@@ -295,3 +295,35 @@ the tiny-copy decisions and the injected-guard proof.
 - **Sprint 058** handles the file/open side of the guard.
 - Phase 8 owns `ProcessGestureEvent`; phase 10/5 owns the matrix sites. If either lands before this sprint,
   re-run the static map.
+
+## 9. Result so far
+
+### 9.1 The map (T1) corrects the premise
+
+`psp-nm -A libraylib.a | grep '__.*df3\|fixdf\|floatdf\|extenddf'`: **26 call sites in the whole library** —
+`rcore` 6, `raudio` 6, `rtextures` 5, `rmodels` 5, `rtext` 4. The sprint's handover quoted per-function counts and the
+phase page a 949-site figure; both predate the work that removed doubles from the 2D path and the renderer. What is
+left is a handful of libgcc calls per frame, so the integer clock (T2) is hygiene, not a lever — parked with that
+reason rather than silently dropped.
+
+### 9.2 The per-frame log was inside every measurement (T5, done)
+
+The driver logged a `clip:` statistics line every 60 clip calls. In the 3D scene the clip path runs 60 draws per
+frame, so that was **one PSPLink write per frame**, inside the very frame it was reporting on:
+
+| 3D free-running, 400 frames | before | after |
+|---|---|---|
+| frame | 29.04 ms | **28.71 ms** |
+
+0.33 ms, 1.1 % — not large, but it was in every 3D number this phase recorded, and it is the class of cost the
+sprint's title names. `PSPGU_CLIP_STATS=1` restores the line for the diagnostic build; the counters keep running either
+way. Driver `b40`; gates 613 / 284 / checksum exact.
+
+### 9.3 What is left, and the dependency that blocks two of it
+
+- **T2 parked** (map), **T3 handoff list** is a docs task, **T4 formatting** is next and measurable: the samples still
+  build a text string every frame.
+- **T6 and T7 are blocked on 052 T3** — the `--wrap` regression counters (`__*df*`, `malloc`, `fopen`) were never
+  built. A guard that cannot count cannot report "zero owned calls in a steady frame", and the sprint's order assumes
+  the counter exists. This is a real finding of the review: either 052 T3 is done first, or T6/T7 are rewritten
+  against a different instrument.

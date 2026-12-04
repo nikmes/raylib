@@ -51,7 +51,13 @@
 // Bump when the driver's observable behaviour changes. Printed in the boot line so a
 // stale archive on the device is visible before a measurement is believed; sprint 014
 // lost runs to archives that had not rebuilt.
-#define PSPGU_BUILD "b39"   // P10-S31: pinned 2D sprites (pspguDrawSpritesPinned)
+#define PSPGU_BUILD "b40"   // P11-S4: per-frame clip stats compile out; pinned 2D (b39)
+
+// P11-S4: the per-frame clip statistics line. Off in every shipped and every benchmark
+// build; =1 for the diagnostic build that watches the classifier.
+#ifndef PSPGU_CLIP_STATS
+    #define PSPGU_CLIP_STATS 0
+#endif
 
 // Sprint 015 T2: per-texture PSM. 8888 is the default and preserves pixel parity;
 // `auto` (make PSP_GU_TEXFMT=auto) picks 16-bit formats where the source permits it.

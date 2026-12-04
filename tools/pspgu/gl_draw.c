@@ -909,8 +909,13 @@ static void drawClipped(unsigned int prim, unsigned int fmt, int count, int firs
 
     if (++clipCalls == 60)
     {
+        // P11-S4 T5: this used to log on every 60 clip calls, which in a 3D scene is every
+        // frame - one PSPLink write per frame inside the measurement it was reporting on.
+        // The counters keep running; the line is compiled in only for a diagnostic build.
+#if PSPGU_CLIP_STATS
         pspguLog("clip: draws=%d clean_runs=%llu dirty_runs=%llu verts=%llu",
                  clipCalls, clipCleanRuns, clipDirtyRuns, clipVertsIn);
+#endif
         clipCalls = 0;
         clipCleanRuns = clipDirtyRuns = clipVertsIn = 0;
     }
