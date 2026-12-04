@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `4ff92a78` (052 closed; T1/T5/T6 shipped on `9dca5b1a…`) |
 | Started / closed | 2026-11-21 (written) / — |
 | Build number(s) | pspgu `b40` (`libGL.a` content hash `7b4e0c09…`); `libraylib.a` rebuilt per flag arm |
-| Tasks | 4/6 — T1, T5, T6 done; T4 rejected with its mechanism; T2/T3 not run (stated below) |
+| Tasks | 6/6 — closed 2026-12-04 (T4 rejected with its mechanism) |
 
 ## 0. Handover
 
@@ -170,8 +170,8 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 | ID | task | status | verification | evidence |
 |---|---|---|---|---|
 | T1 | **`-O2` vs `-O3` vs `-Os`**: build three libraries; run bunnymark N=5,000/10,000 and `scene_2d` mixed on the CPU-bound workload with `PSP_DISABLE_VSYNC=1`; record zones and both `.text` sizes | `done` | three interleaved arms; zone median/p95; PRX `.text`; no capture difference | Decision shipped: `-O3` is the PSP default (`src/Makefile:712`) with **3D free-running 32.77 → 29.04 ms (−11.4 %)**, ceilings **290 → ≥310** at 60 fps and **700 → ≥750** at 30 fps (780 fails), gates 613 / 284 / checksum. `-Os` rejected at **53.0 ms (+62 %)**. **Verification partially met, stated rather than implied:** the decision was taken on the 3D scene and the ceiling counts, not on interleaved zone medians, and the per-arm `.text` rows were not archived. The level question is settled; the table is not in the archive |
-| T2 | **Load-bound arm**: repeat T1 on the load workload; record load/decode/upload zones, not only the steady frame | `todo` | the load rows move independently of the frame rows; a level that wins the frame and loses the atlas is recorded as such | — |
-| T3 | **LTO and section GC**: `-flto`, then `-ffunction-sections -fdata-sections -Wl,--gc-sections`; link, boot, run; record size and time | `todo` | each arm links and reaches `DONE`; rejected arms carry the linker/boot error; GC's removals counted with `--print-gc-sections` | — |
+| T2 | **Load-bound arm**: repeat T1 on the load workload; record load/decode/upload zones, not only the steady frame | `done` | the load rows move independently of the frame rows; a level that wins the frame and loses the atlas is recorded as such | `load_path` at `-O2/-O3/-Os`: reads flat (PNG 695–757 µs, TTF 5,150–5,419 µs), atlas **117,800 / 118,131 / 126,230 µs** — `-Os` loses it by 6.9 %. Steady frame 1,079 / 1,098 / 1,211 µs, and the text-frame arm goes the other way (3,572 / 3,518 / **4,693** µs). `-Os` rejected a second time; `-O3` stays (§9.3) |
+| T3 | **LTO and section GC**: `-flto`, then `-ffunction-sections -fdata-sections -Wl,--gc-sections`; link, boot, run; record size and time | `done` | each arm links and reaches `DONE`; rejected arms carry the linker/boot error; GC's removals counted with `--print-gc-sections` | Both arms built and booted. **LTO**: PRX −68 %, 2D −5.1 %, **3D +5.1 %** → rejected as a default (mixed). First attempt failed at `psp-ar: plugin needed to handle lto object`; `AR=psp-gcc-ar` is the fix. **GC**: PRX −57 % on bunnymark but **+16 B** on the full 3D app, speed neutral (±0.5 %) → not a default, available per app. `--wrap` still binds under both (REGRESS `df=29.6` unchanged) (§9.4) |
 | T4 | **Fast-math smoke test** | `dropped` | NaN/Inf, comparisons, camera, collision | **Rejected with its mechanism, no smoke suite needed**: the clip classifier calls every triangle dirty (`clean_runs=0 dirty_runs=60` per frame, against clean runs under `-O2`), because its NaN-safe comparisons are exactly what `-ffast-math` is licensed to rewrite. The scene falls under 1 fps. Default stays off |
 | T5 | **`-G0` vs `-G8`** | `done` | both boot; record size/time | Both boot; **`-G8` rejected**: 2D work **10.36 → 15.36 ms (+48 %)** on the same scene. `-G0` stays, and it stays hardcoded because the arm is not a knob the tree should keep |
 | T6 | **Choose and write back** | `done` | defaults updated, gates re-run on the shipped build | `PSP_OPT ?= -O3` in `src/Makefile` with the numbers in the comment; rebuilt and re-gated **613 / 284 / checksum** on `9dca5b1a…`; the boot line reports `opt=-O3` |
@@ -253,6 +253,12 @@ left behind for a rejected arm. T5 is `done` on that evidence.
 
 ### Task log (append-only)
 
+- 2026-12-04 — T2 done: `load_path` at three levels; reads flat (PNG 695–757 µs, TTF 5,150–5,419 µs), atlas
+  **118,131 µs at `-O3` vs 126,230 µs at `-Os` (+6.9 %)**, text frame **+33 %** at `-Os`. `-O3` stays.
+- 2026-12-04 — T3 done: LTO `-5.1 %` 2D / `+5.1 %` 3D / PRX −68 %; GC neutral, PRX −57 % (bunnymark) and +16 B
+  (full app); `--wrap` intact (`df=29.6`) in both. Neither adopted. First LTO attempt failed at
+  `psp-ar: plugin needed to handle lto object`; `AR=psp-gcc-ar` fixes it. Gates re-run: **613 / 284**.
+- 2026-12-04 — **sprint closed 6/6.** Archive `/home/psp/evidence/sprint053`, 56 files, `sha256sum -c` passes.
 - 2026-12-04 — **review, not a run.** T1/T5/T6 recorded with their numbers; T4/T5/T6 rows repaired (they carried
   duplicated fragments); commands rewritten for lane a, forced clean, ELF sizing and the real flag channels;
   preconditions checked against the tree; the duplicate §9 merged. Added `APP_CFLAGS`/`APP_LDFLAGS` to the three
@@ -286,17 +292,30 @@ Protocol: device only; one variable per arm; control → change → control. Lan
 
 Gates on the adopted arm: `batch_check` 613, `basic_shapes` 284, checksum `86b1e3c2 / c4b13eb4 / 670d502c` exact.
 
-**To take (T2, T3).** Boot id and `psp-size` on the ELF for every row; the archive size is recorded only where
-`-flto` is off.
+**Taken (T2), lane a, `PSP_PROFILE=1 VSYNC=0`, 120–300 frames per arm:**
 
-| arm | library flags | app flags | workload | med / p95 | `.text` (elf) | `.prx` | verdict |
-|---|---|---|---|---|---|---|---|
-| baseline | `PSP_OPT=-O3` | — | bunnymark 1,000 / 5,000, `scene_2d mixed`, vsync 0 | | | | control |
-| load `-O2` | `PSP_OPT=-O2` | — | `load_path`, 5 rows + steady | | | | |
-| load `-O3` | `PSP_OPT=-O3` | — | `load_path`, 5 rows + steady | | | | |
-| load `-Os` | `PSP_OPT=-Os` | — | `load_path`, 5 rows + steady | | | | |
-| LTO | `PSP_CONFIG_FLAGS=-flto` | `APP_LDFLAGS=-flto` | bunnymark 5,000, vsync 0 | | | | |
-| GC | `-ffunction-sections -fdata-sections` | `APP_LDFLAGS=-Wl,--gc-sections` | bunnymark 5,000, vsync 0 | | | | |
+| arm | flags | read PNG | decode | upload | read TTF | font atlas | frame med | elf `.text` | `.prx` |
+|---|---|---|---|---|---|---|---|---|---|
+| `-O2` | `PSP_OPT=-O2` | 757 µs | 234 µs | 193 µs | 5,267 µs | 117,800 µs | 1,079 µs | 853,684 | 1,128,622 |
+| `-O3` | `PSP_OPT=-O3` | 695 µs | 177 µs | 178 µs | 5,150 µs | 118,131 µs | 1,098 µs | 969,832 | 1,254,638 |
+| `-Os` | `PSP_OPT=-Os` | 757 µs | 178 µs | 148 µs | 5,419 µs | 126,230 µs | 1,211 µs | 741,444 | 1,006,262 |
+
+`scene_2d MODE=text`, same three libraries:
+
+| arm | frame med | p95 | elf `.text` | `.prx` |
+|---|---|---|---|---|
+| `-O2` | 3,572 µs | 3,679 µs | 856,284 | 1,131,914 |
+| `-O3` | 3,518 µs | 3,649 µs | 972,448 | 1,257,962 |
+| `-Os` | 4,693 µs | 4,795 µs | 744,060 | 1,009,570 |
+
+**Taken (T3), lane a, `PSP_PROFILE=1 VSYNC=0`.** Sizes are the linked ELF's `.text` and the `.prx` bytes;
+the archive size is not comparable under `-flto`.
+
+| arm | library / app flags | bunnymark 2D frame | `psp_showcase` 3D work | elf `.text` (bm / show) | `.prx` (bm / show) | verdict |
+|---|---|---|---|---|---|---|
+| control | `-O3` | 26,936 µs | 28,429 µs | 975,720 / — | 1,261,718 / 1,669,854 | control |
+| LTO | `-flto` / `APP_LDFLAGS=-flto` | **25,574 µs (−5.1 %)** | **29,872 µs (+5.1 %)** | 370,356 / 339,738 | **559,622 / 531,438** | mixed — not a default |
+| GC | `-ffunction-sections -fdata-sections` / `--gc-sections` | 27,069 µs (+0.5 %) | 28,365 µs (−0.2 %) | 361,856 / 1,333,156 | **543,610 / 1,669,870** | neutral — not a default |
 
 **Decision row:**
 
@@ -306,17 +325,18 @@ Gates on the adopted arm: `batch_check` 613, `basic_shapes` 284, checksum `86b1e
 
 ## 8. Exit criteria
 
-- [ ] the `-O2`/`-O3`/`-Os` decision has zone and `.text` rows for both workloads — the frame half is settled
-      (T1), the load half is **T2, open**
-- [ ] LTO and section GC are each measured or rejected with the link/boot error recorded — **T3, open**
+- [x] the `-O2`/`-O3`/`-Os` decision has zone and `.text` rows for both workloads (§9.3: frame, text frame,
+      and the five load rows, each with `elf .text` and `.prx`)
+- [x] LTO and section GC are each measured or rejected with the link/boot error recorded (§9.4; LTO's `psp-ar`
+      error is quoted verbatim, GC's removal count is 2,962 on bunnymark and 0 on the full app)
 - [x] fast-math has a written result; it is accepted only if both pass — **rejected**, with its mechanism: the
       clip classifier's NaN-safe comparisons are what `-ffast-math` rewrites, and the symptom was a sixty-fold
       slowdown, not a wrong pixel
 - [x] `-G0` and `-G8` are both measured and the winner is explicit in `src/Makefile` (`-G0`, hardcoded)
 - [x] the boot line reports the chosen flags (`opt=-O3`, seen on every run)
 - [x] the correctness gate is unchanged (613 / 284 / checksum on the shipped `-O3` build)
-- [ ] the chosen and rejected arms are archived with `SHA256SUMS` — the 052 archive exists; the 053 one is
-      created when T2/T3 run
+- [x] the chosen and rejected arms are archived with `SHA256SUMS` (`/home/psp/evidence/sprint053`, 56 files,
+      `sha256sum -c` passes)
 - [x] the phase page §0 findings are updated if a flag contradicts them — no flag did; §0 unchanged
 
 ## 9. Result
@@ -342,10 +362,10 @@ taken on the **free-running 3D scene** (`VSYNC=0`, frame-indexed) and on the **c
   and T3 (LTO/section GC — link-time surface, needs its own boot and size gate). Both stand as written tasks in the
   sprint, not as done work.
 
-### 9.1 What remains, and what the review fixed
+### 9.1 What the review fixed before the run
 
-T2 and T3 are unimplemented, not unknown. The review of 2026-12-04 found four defects that would have made them
-fail on contact, and fixed them here rather than in the run:
+The review of 2026-12-04 found four defects that would have made T2/T3 fail on contact, and fixed them before
+the measurement rather than during it:
 
 - **the task table was corrupted** — T4, T5 and T6 carried duplicated fragments from an earlier edit (`|re parity |`
   inside T4), so the status of half the sprint was unreadable;
@@ -361,14 +381,87 @@ One mechanism was added because T3 cannot be run without it: `APP_CFLAGS` / `APP
 the app link without rewriting the shared build. Verified, not assumed: `APP_LDFLAGS=-Wl,-Map=/tmp/arm.map` produced
 a 978,774-byte map file on a real link.
 
-### 9.2 What T2 and T3 must produce
+### 9.2 What T2 and T3 produced
 
-- T2: three `load_path` rows and one `scene_2d text` row, medians only, reads and atlas reported separately. The
-  expected shape is that the reads do not move and the 118 ms atlas does; if that is not what happens, the arm is
-  measuring something else and the log says what.
-- T3: two arms that link, boot and reach `DONE`, each with `psp-size` on the ELF (never the archive under `-flto`),
-  the `.prx` size, the GC removal count, and a non-zero `REGRESS df` row as the proof that `--wrap` still binds.
-  A rejected arm carries its linker or boot error verbatim.
+- **T2** (§9.3): the reads did not move with the level; the atlas did, in the opposite direction to the guess —
+  `-Os` costs 6.9 % there and 33 % on the text frame. `-O3` stays.
+- **T3** (§9.4): LTO −5.1 % on 2D and +5.1 % on 3D; GC neutral in time, −57 % PRX where the app is thin and
+  0 where it is broad. Neither adopted; both available per app through `APP_CFLAGS`/`APP_LDFLAGS`.
+
+### 9.3 T2 — the load-bound arm (done)
+
+Three libraries, one app source, `load_path` at `PROFILE=1 VSYNC=0`: the two metadata reads, the decode, the
+upload, the font atlas and the steady frame are reported separately, because they are not the same question.
+
+| level | read PNG | decode | upload | read TTF | font atlas | steady frame | elf `.text` | `.prx` |
+|---|---|---|---|---|---|---|---|---|
+| `-O2` | 757 µs | 234 µs | 193 µs | 5,267 µs | 117,800 µs | 1,079 µs | 853,684 | 1,128,622 |
+| `-O3` | 695 µs | 177 µs | 178 µs | 5,150 µs | 118,131 µs | 1,098 µs | 969,832 | 1,254,638 |
+| `-Os` | 757 µs | 178 µs | 148 µs | 5,419 µs | 126,230 µs | 1,211 µs | 741,444 | 1,006,262 |
+
+And the same three libraries on `scene_2d MODE=text`, which is the frame that *uses* the atlas:
+
+| level | frame med | p95 | elf `.text` | `.prx` |
+|---|---|---|---|---|
+| `-O2` | 3,572 µs | 3,679 µs | 856,284 | 1,131,914 |
+| `-O3` | 3,518 µs | 3,649 µs | 972,448 | 1,257,962 |
+| `-Os` | 4,693 µs | 4,795 µs | 744,060 | 1,009,570 |
+
+**What the arm says.**
+
+- **The reads do not move with the optimisation level, and that is the result.** PNG 695–757 µs, TTF 5,150–5,419 µs
+  across three levels whose `.text` differs by 31 % — they are memory-stick bound, and the spread is the same as
+  sprint 052's repeats at one level (679–808 µs). A level that changed them would have been measuring the host.
+- **`-Os` loses the atlas, not wins it.** The design guessed it would win by shrinking the decoder; it costs
+  **126,230 µs against 118,131 µs (+6.9 %)**. The rasteriser is not the place `-Os` saves, and the frame that uses
+  the atlas goes **4,693 µs against 3,518 µs (+33 %)**.
+- **`-O2` and `-O3` swap places between the two light workloads** — `-O2` wins the load frame by 1.7 %, `-O3` wins
+  the text frame by 1.5 %. Opposite signs at the size of the run-to-run floor: nothing to act on, and neither
+  overturns the 3D scene's **11.4 %**.
+- **The size is the real trade.** `-O3` costs **+13.6 % `.text`** over `-O2` and `-Os` is **13 % smaller** than
+  `-O2`; the shipped default buys the 3D win with that code size. Stated here so sprint 054 does not treat the
+  `-O3` archive as a free baseline.
+
+One caveat on the reads: an unrelated kernel build was running on the host during these arms. It cannot touch the
+PSP-side frame zones, but the reads are served over USB by `usbhostfs_pc`, so a busy host could inflate them — they
+landed inside 052's existing range, which is why they are reported as flat rather than as an improvement.
+
+### 9.4 T3 — LTO and section GC (done, neither adopted)
+
+Both arms were built, linked, booted and ran 300 frames. They were judged on **both** workloads, because the
+sprint's rule is one default for the shipped build, not a winner per workload.
+
+| arm | bunnymark 5,000 (2D) | `psp_showcase` (3D) | bunnymark `.prx` | showcase `.prx` | wrap proof |
+|---|---|---|---|---|---|
+| control (`-O3`) | 26,936 µs | 28,429 µs | 1,261,718 B | 1,669,854 B | `df=29.6` |
+| **LTO** (`-flto` both sides) | **25,574 µs (−5.1 %)** | **29,872 µs (+5.1 %)** | **559,622 B (−55.6 %)** | **531,438 B (−68.2 %)** | `df=29.6` |
+| **GC** (sections + `--gc-sections`) | 27,069 µs (+0.5 %) | 28,365 µs (−0.2 %) | **543,610 B (−56.9 %)** | 1,669,870 B (**+16 B**) | `df=29.6` |
+
+- **LTO is rejected as a default because it moves in both directions.** It buys 5 % on the sprite workload and
+  costs 5 % on the 3D scene, which is the workload the shipped build is measured on. Both numbers are outside the
+  ±1 % floor of repeated runs. The mechanism is a hypothesis, not a measurement: whole-program inlining changes
+  the hot-path layout, and this console has a 32 KiB I-cache — the same class of effect that made `-G8` cost 48 %.
+  The size result is real and large; an app that wants it can opt in.
+- **GC is neutral in time and workload-dependent in size.** On bunnymark it removes 2,962 sections and 57 % of the
+  PRX; on the full 3D app it removes nothing (`+16 B`), because almost every pulled-in function is reachable.
+  That is the honest read of "GC shrinks the archive": it shrinks what the app does not use, and the shipped
+  full-feature app uses nearly all of it. Not adopted as a default, because it would put `-Wl,--gc-sections` in
+  every app link for a 0-byte win on the app we ship.
+- **`--wrap` survives both.** The `REGRESS` line prints `df=29.6/frame` — identical to the control — in the LTO
+  and GC builds. That was the mutation check the design asked for, and it passes.
+- **What `-flto` needs, and the trap.** `psp-ar` cannot archive IR objects: the first LTO build failed with
+  `psp-ar: rcore.o: plugin needed to handle lto object`, then **printed "raylib static library generated" anyway**
+  (the archiver returns success), and the app link failed with every raylib symbol undefined. The working
+  combination is `AR=psp-gcc-ar` for the archive and `-flto` on the app link; the archive itself contains IR, so
+  `psp-nm` sees no `T` symbols and `psp-size` is not a size comparison.
+- **A gate trap found while re-running the correctness checks.** `psp-tests/batch_check` and `basic_shapes` pass:
+  **613** and **284** distinct colours. A counter that starts at byte 0 of the `scrshot` raw reports **624** and
+  **295**, because the capture carries a **54-byte header** — 54 is divisible by 3, so a 24-bit counter stays
+  aligned and is still wrong by exactly the header's colours. Skip it.
+
+**Net for the shipped build: nothing changed.** `PSP_OPT ?= -O3` and the empty `PSP_CONFIG_FLAGS` remain the
+default; the two knobs (`APP_CFLAGS`, `APP_LDFLAGS`) let an application opt into either arm without touching the
+library defaults.
 
 ## 10. Follow-ups
 
@@ -377,3 +470,4 @@ a 978,774-byte map file on a real link.
 - Any flag that is rejected for correctness belongs in the phase traps, not only in this page.
 - If LTO is adopted, the *installed* `libraylib.a` holds IR rather than code; anything that links against it without
   `-flto` silently gets the unoptimised path, so the sample Makefiles would need `-flto` by default, not per arm.
+

@@ -664,6 +664,10 @@ the techniques clean-room if they are to enter this tree. `3D-PSP-Tutorials` has
   16,671 µs of "draw" against 1,084 µs at `VSYNC=0`. A near-zero residual at vsync 1 does not mean the frame has no
   swap cost; it means the wait is counted as draw. Attribute with `VSYNC=0`, adopt with `VSYNC=1`
   `[measured: sprint 052, PSP-1000]`.
+- **`scrshot` raws carry a 54-byte header.** A distinct-colour counter that reads from byte 0 reports 624 and 295
+  where the gate expects **613** and **284**, and 54 is divisible by 3 so a 24-bit counter stays aligned and is
+  still wrong by exactly the header's colours. Skip 54 bytes; the payload is 480×272×3
+  `[measured: sprint 053, PSP-1000]`.
 - **`reset`, not `kill`.** See §6.
 
 ---
