@@ -27,8 +27,7 @@ Measurement arms need
 control/change/control arms and report median/p95 with a confidence interval.
 
 **Finding 3 — "zero doubles" is a cross-phase criterion.** Measured 2026-12-04 by `tools/psp-dfcensus.py`
-(relocations, not symbol references): **2,240 soft-double call sites in 181 functions** — `rtextures` 761,
-`raudio` 791, `rmodels` 422, `rcore` 140, `rtext` 77, pspgu 48, `rlpsp_mesh` 1; `rshapes` has none. The sites
+(relocations, not symbol references): **2,240 soft-double call sites in 181 functions** — `rtextures` 761, `raudio` 791 (phase 9 audio), `rmodels` 422, `rcore` 140, `rtext` 77, pspgu 48, `rlpsp_mesh` 1; `rshapes` has none. The sites
 inside a 2D frame are `rcore`'s timing (`EndDrawing` 24, `WaitTime` 14, `GetFPS` 9, `SetTargetFPS` 4,
 `BeginDrawing` 3, `GetTime` 2, `GetFrameTime` 1 = 57) plus gestures (`ProcessGestureEvent` 36, phase 8).
 `BeginMode3D`, `rlOrtho` and `rlFrustum` (12 + 6 + 6) are renderer work, and pspgu adds 48 in its matrix stack
@@ -338,7 +337,7 @@ phases land.
 | [P11-S2 — 053 — Compiler and linker](../sprints/053-phase11-compiler-and-linker.md) | **closed 6/6**: `-O3` adopted (3D −11.4 %); `-Os`/`-G8`/`-ffast-math` rejected; load arm flat (reads) and `-Os` +6.9 % on the atlas / +33 % on text; LTO −5.1 % 2D but **+5.1 % 3D** (PRX −68 %), GC neutral with workload-dependent size — neither adopted, both opt-in via `APP_CFLAGS`/`APP_LDFLAGS` | done |
 | [P11-S3 — 054 — Feature surface and limits](../sprints/054-phase11-feature-surface.md) | `PSP_CONFIG_FLAGS`+manifest (**done**: lib −17.5 %, PRX −8.5 %, gates exact), `SUPPORT_*` strip (**done** as one group), `MAX_*` audit (**done**: −12.9 KiB .bss) | written |
 | [P11-S4 — 055 — Frame CPU: doubles, formatting and logging](../sprints/055-phase11-frame-cpu.md) | **6/7**: census **2,240 sites / 181 functions, all owned** (`tools/psp-dfcensus.py --check`), per-frame log (0.33 ms), formatting (2.1 → 0.1 fmt/frame, no frame-time change), guards mutation-proved; integer clock parked with its 57 sites listed | doing |
-| [P11-S5 — 056 — VFPU math and bulk copy](../sprints/056-phase11-vfpu-math-and-copy.md) | per-operation math, accuracy, 64-byte copy, div/mod, FP exceptions | written |
+| [P11-S5 — 056 — VFPU math and bulk copy](../sprints/056-phase11-vfpu-math-and-copy.md) | **1/6, reviewed and re-scoped**: T1 already measured by 074 (trig adopt, copy rejected at 64 B/1 MiB); open are the loader-size copy, the ~1 ms/frame attribute tax, div/mod and FP exceptions | doing |
 | [P11-S6 — 057 — Heap, stacks and alignment](../sprints/057-phase11-heap-and-stacks.md) | heap map and `-256`, pools, alignment, thread stacks, volatile decision, soak | written |
 | [P11-S7 — 058 — Load path and I/O](../sprints/058-phase11-load-path-and-io.md) | `sceIo` vs stdio, `calloc` vs `malloc`, chunk cache, loader thread, manifests | written |
 | [P11-S8 — 059 — Startup, power, teardown and close](../sprints/059-phase11-startup-and-close.md) | boot split, clock A/B, teardown, suspend/resume, final profile, phase close | written |

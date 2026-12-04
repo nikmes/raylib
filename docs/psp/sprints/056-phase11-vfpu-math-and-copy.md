@@ -4,18 +4,26 @@
 |---|---|
 | Roadmap phase | [Phase 11 — General optimisation outside the renderer](../phases/11-general-optimisation.md) |
 | Sprint | P11-S5 |
-| Branch / base commit | `master` @ `e307fe05` (docs; no Phase 11 code yet) |
-| Started / closed | 2026-11-21 (written) / — |
-| Build number(s) | pspgu `b24`; `libraylib.a` with `PSP_VFPU_MATH`/`PSP_VFPU_COPY`; numbers assigned when the sprint opens |
-| Tasks | 0/6 done |
+| Branch / base commit | `master` @ `6509b8e5` (052 closed, 053 closed, 055 6/7) |
+| Started / closed | 2026-11-21 (written), reviewed 2026-12-04 / — |
+| Build number(s) | pspgu `b40`; the switches are `PSP_VFPU_HELPERS` and `PSP_VFPU_SINCOS` (existing), `RLPSP_VFPU_COPY` / `RLPSP_VFPU_GUM` (existing, opt-in) |
+| Tasks | 1/6 — T1 was measured by sprint 074 and is consumed, not re-run; T2–T6 open |
 
 ## 0. Handover
 
-**Situation.** The PSP has a vector coprocessor with fast `sin`/`cos`/`atan2`/`pow` and a slow `sqrt`/`fabs`
-relative to the FPU. `libpspmath` is installed (`$PSPDEV/psp/sdk/lib/libpspmath.a`, `pspmath.h`), but raylib
-uses libm for everything. The VFPU's special functions are truncated, not rounded, so they are usable per
-operation and dangerous for frame-accumulated state. This sprint measures each operation and the 64-byte
-`lv.q`/`sv.q` copy at loader sizes, then adopts only the winners behind explicit switches.
+**Situation (reviewed 2026-12-04).** The premise that raylib uses libm for everything is out of date. Sprint 074
+built the licence-clean layer and measured the operations: `src/rlpsp_math.h` wraps `pspmath`/`pspgum` behind
+`PSP_VFPU_HELPERS`, and its probe already decided four of the six candidates — `vfpu_sinf` 0.347 vs 1.207 µs,
+`cosf` 0.332 vs 1.200, `atan2f` 0.687 vs 1.615, `powf` 0.501 vs 3.373, error ~4.8e-7 — and rejected GUM's
+vec/mat/quat and the 64-byte VFPU copy (**64 B 3.0 vs 2.375 µs; 1 MiB 15.605 vs 15.602 ms**).
+`PSP_VFPU_SINCOS ?= 1` is shipped and drives rotated texture drawing in `rtextures.c`.
+
+So this sprint **consumes** T1 rather than rebuilding it, and does not create a second helper header. What is
+actually open: migrating the winning calls behind the existing switch (074 T5 only did `sincos`), measuring the
+copy in the **loader range 4–64 KiB** that 074 did not cover, settling the VFPU thread attribute's cost, and the
+two audits (integer division, FP exceptions). The attribute is not free: enabling VFPU on the main thread was
+measured at **~1 ms/frame on a 2D workload that never rotates**, which is why the fourth task is a decision and
+not a formality.
 
 **Read before acting**, in this order:
 
@@ -25,16 +33,18 @@ operation and dangerous for frame-accumulated state. This sprint measures each o
    does/does not transfer.
 3. `../sprints/053-phase11-compiler-and-linker.md` — the chosen flags; VFPU results are only comparable at the
    same optimisation level.
-4. `/home/psp/ref/daedalus/Source/SysPSP/Math/Math.h:19-38` — the source-authored cycle table;
+4. `src/rlpsp_math.h:1-60` and `src/platforms/rlpsp_math.c` — the layer this sprint extends; `src/Makefile:631`
+   — how the switches are defined; `../../sprints/074-phase11-vfpu-helper-layer.md` §9 — the numbers above.
+5. `/home/psp/ref/daedalus/Source/SysPSP/Math/Math.h:19-38` — the source-authored cycle table;
    `Source/SysPSP/Utility/FastMemcpyPSP.cpp:25-140` — the 64-byte copy and its alignment/tail rules.
 5. `$PSPDEV/psp/sdk/include/pspmath.h` and `pspvfpu.h` — the available `vfpu_*` entry points and the context
    API; `psp-nm $PSPDEV/psp/sdk/lib/libpspmath.a` — the symbols actually shipped.
 6. `src/rcore.c` — `LoadFileData`, the font/image buffers and any per-frame `sin`/`cos`/`sqrt`/`atan2` calls;
    `src/rshapes.c` — the 2D rotation and collision paths.
 
-**First action.** Build a microbenchmark that calls `sinf`, `cosf`, `atan2f`, `sqrtf`, `fabsf` and `powf`
-against `vfpu_sinf`, `vfpu_cosf`, `vfpu_atan2f`, `vfpu_sqrtf`, `vfpu_fabsf` and `vfpu_powf` over fixed inputs,
-with a host-generated golden table for accuracy. Run it before changing a library call; the device decides.
+**First action.** Confirm 074's adopted set still holds on this tree (one run of `psp-tests/math_probe`), then
+measure what it did not: the VFPU copy at 4 KiB, 16 KiB, 64 KiB and ±1 around each, and the frame cost of the
+VFPU thread attribute on a workload that never rotates. Do not re-derive the trig table.
 
 **Hard rules.**
 
@@ -55,33 +65,32 @@ with a host-generated golden table for accuracy. Run it before changing a librar
   are phases 4–6. The target is `LoadFileData`, font/image scratch buffers and the asset loader.
 - **Stage only this sprint's paths.** `git status` before every commit; commit messages carry the task ID.
 
-**Commands.**
+**Commands.** Lane a (PSP-1000, port 11000, root `/home/psp/psp-lanes/p1000`); the lane script owns the port,
+root and toolchain.
 
 ```sh
-export PSPDEV=/home/psp/pspdev
-export PATH=$PSPDEV/bin:$PATH
+export PSP_LANE_OWNER=raylib PSPDEV=/home/psp/pspdev PATH=/home/psp/pspdev/bin:$PATH
 set -e
-
 cd /home/psp/raylib-psp
 mkdir -p /home/psp/evidence/sprint056
+./tools/psp-lane.sh --lane a lock --purpose "056 VFPU"
 
-# Microbench: one PRX, N iterations per function, golden table from the host.
-( cd psp-tests/math_vfpu && make clean && make \
-    && cp math_vfpu.prx /tmp/p11s6/app.prx )
-( cd /tmp/p11s6
-  timeout 20 pspsh -e "reset"; sleep 6
-  ( printf './app.prx\n'; sleep 90 ) | timeout 110 pspsh )
+# The layer and the probe already exist (sprint 074). Re-run the probe for confirmation.
+( cd psp-tests/math_probe && rm -f *.o *.elf *.prx && make && \
+  cp math_probe.prx /home/psp/psp-lanes/p1000/vfpu_probe.prx )
+./tools/psp-lane.sh --lane a run vfpu_probe.prx 40 | tee /home/psp/evidence/sprint056/probe.log
 
-# Copy bench: sizes 16 B .. 2 MiB, aligned and unaligned source; one row per size.
-( cd psp-tests/copy_vfpu && make clean && make \
-    && cp copy_vfpu.prx /tmp/p11s6/app.prx )
-( cd /tmp/p11s6
-  timeout 20 pspsh -e "reset"; sleep 6
-  ( printf './app.prx\n'; sleep 90 ) | timeout 110 pspsh )
+# Library arms. The Makefile's clean leaves objects; remove them or the flag arm is silently stale.
+build_lib() { ( cd src && rm -f *.o platforms/*.o libraylib.a \
+                 && make PLATFORM=PLATFORM_PSP -j8 $1 \
+                 && cp libraylib.a $PSPDEV/psp/lib/libraylib.a ); }
 
-# Library arms: VFPU math/copy off and on, same optimisation level.
-( cd src && make clean && make PLATFORM=PLATFORM_PSP -j8 PSP_VFPU_MATH=1 PSP_VFPU_COPY=1 \
-    && cp libraylib.a $PSPDEV/psp/lib/libraylib.a )
+build_lib "PSP_VFPU_HELPERS=1"                                  # helpers on, sincos already 1
+build_lib "PSP_VFPU_SINCOS=0"                                   # attribution: what sincos costs
+build_lib "PSP_CONFIG_FLAGS=-DRLPSP_VFPU_COPY=1"                # copy A/B (opt-in macro, not a Make var)
+
+# Leave the shipped default installed when finished.
+build_lib ""
 ```
 
 **Do not touch.** `src/rlgl.h`, the batcher, `src/rtextures.c` upload paths, `tools/pspgu/`, `src/raudio.c` and
@@ -120,12 +129,15 @@ This sprint produces those decisions and the bulk-copy threshold the loader (058
 
 ## 4. Preconditions
 
-- [ ] Sprints 052/053 are in place; the zone harness and the chosen flags are the baseline
-- [ ] `libpspmath.a`, `libpspvfpu.a` and `pspmath.h` exist in `$PSPDEV/psp/sdk`
-- [ ] The main-thread attribute in the test PRX is known; `THREAD_ATTR_USER` is the current default
-- [ ] A host golden table can be generated for the accuracy test (no `double` math on the device)
-- [ ] The full-feature build and the capture gate are available
-- [ ] `git status` understood; only this sprint's paths will be staged
+- [x] 052 is closed (zones, counters, load path) and 053 is closed (flags); the baseline is 052 §9.6/§9.7
+- [x] `libpspmath.a` (45 `vfpu_*` symbols), `libpspvfpu.a`, `pspmath.h`, `pspvfpu.h` are installed
+- [x] The layer and its switches exist: `src/rlpsp_math.h`, `src/platforms/rlpsp_math.c`,
+      `PSP_VFPU_HELPERS`/`PSP_VFPU_SINCOS` in `src/Makefile:631`, `RLPSP_VFPU_COPY`/`_GUM` as opt-in macros
+- [x] The main thread already carries `PSP_THREAD_ATTR_VFPU` (`rcore_psp.c:976`), and its cost is measured —
+      that is the open question, not the attribute's existence
+- [x] `pspFpuSetEnable` exists (`pspfpu.h:135`) for T6
+- [ ] A host golden table for any new accuracy case (generate with Python at float precision, never on device)
+- [x] `git status` clean at review (`6509b8e5`)
 
 ## 5. Tasks
 
@@ -133,35 +145,40 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 
 | ID | task | status | verification | evidence |
 |---|---|---|---|---|
-| T1 | **Math microbench**: libm vs `vfpu_*` for `sin`, `cos`, `atan2`, `sqrt`, `fabs`, `pow`; N iterations; microseconds/call and a host golden accuracy table | `todo` | each function has a time and an error row; the input range is stated | — |
-| T2 | **Adopt per operation**: add `PSP_VFPU_MATH=0\|1`; route only the winning calls; keep `sqrt`/`fabs` on the FPU unless measured otherwise; no accumulated-state call | `todo` | the switch changes only the selected calls; the frame and capture gate are unchanged | — |
-| T3 | **Bulk copy**: 64-byte `lv.q`/`sv.q` helper with `ulv.q`/tail/fallback rules; compare to libc at the sizes above; choose the threshold | `todo` | aligned and 4-byte-phase rows; the threshold is explicit; no renderer use | — |
-| T4 | **VFPU discipline**: VFPU thread attribute on every caller; `pspvfpu_initcontext`/`use_matrices` 6–7; stress switch between VFPU and non-VFPU work | `todo` | no state corruption over a stress run; PPSSPP is not the evidence | — |
+| T1 | **Math microbench**: libm vs `vfpu_*` for `sin`, `cos`, `atan2`, `sqrt`, `fabs`, `pow`; N iterations; microseconds/call and a host golden accuracy table | `done` | each function has a time and an error row; the input range is stated | **Measured by sprint 074, consumed here, not re-run**: `vfpu_sinf` 0.347 vs 1.207 µs, `cosf` 0.332 vs 1.200, `atan2f` 0.687 vs 1.615, `powf` 0.501 vs 3.373, error ~4.8e-7. GUM vec/mat/quat rejected; `sqrt`/`fabs` stay on the FPU. One confirmation run of `psp-tests/math_probe` on the current tree is the only work T1 still owns |
+| T2 | **Adopt per operation**: extend the existing `rlpsp_math` layer and route only the winning calls; keep `sqrt`/`fabs` on the FPU; no accumulated-state call | `todo` | the switch changes only the selected calls; the frame and capture gate are unchanged | Mechanism exists (`src/rlpsp_math.h`, `PSP_VFPU_HELPERS=0` by default, `PSP_VFPU_SINCOS=1` shipped). Open: which call sites move, and whether `PSP_VFPU_SINCOS` should be gated per app given the attribute tax below |
+| T3 | **Bulk copy at loader sizes**: the 64-byte `lv.q`/`sv.q` helper already lost at 64 B and 1 MiB (074); measure **4–64 KiB** (asset buffers) and decide the threshold | `todo` | 4 KiB, 16 KiB, 64 KiB and ±1 rows; 64 B and 1 MiB re-checked or cited; threshold explicit | `RLPSP_VFPU_COPY` exists as an opt-in macro. A repeat of 074's rejected sizes must agree or say why it does not |
+| T4 | **VFPU discipline and its price**: attribute on every VFPU caller; matrices 6–7; and the measured **~1 ms/frame** the attribute costs a 2D workload that never rotates | `todo` | no corruption over a stress run; the attribute's cost is A/B'd and the default (always-on, lazy, or app-gated) is chosen | The attribute is already on the main thread (`rcore_psp.c:976`) and on the music decoder; PPSSPP is not the evidence |
 | T5 | **Div/mod audit**: static and dynamic integer division/modulo in hot loops; replace only with provably identical shifts/reciprocals | `todo` | each replacement has a proof and a timing row; rejected cases recorded | — |
 | T6 | **FP exceptions**: `pspFpuSetEnable(0)` A/B; verify raylib does not rely on traps; numerical smoke and capture parity | `todo` | both arms run; no trap-dependent path; time row | — |
 
-### T1 design
+### T1 design (already executed)
 
-- Inputs: a fixed table of angles covering 0, ±π/2, ±π, small values, and the camera/collision ranges; for
-  `pow`, a fixed base/exponent grid. Generate the golden values on the host at 32-bit precision and store them
-  as `float` literals or a binary blob; do not compute a `double` reference on the PSP.
-- Time: run each function N times (start at 100,000), measure with `sceKernelGetSystemTimeWide()`, report
-  microseconds/call; if the loop is optimised away, use a volatile accumulator and record the code.
-- Error: absolute and relative; report the maximum and the input where it occurs. The §10.1 table is the
-  expectation, not the result; the device decides.
-- Include the call overhead: a wrapper that calls `vfpu_sinf` is not the same as libm's `sinf` if the wrapper
-  saves/restores VFPU state; measure the wrapper, not the leaf.
+074's probe is the design: fixed angle table, 100,000 iterations per function, `sceKernelGetSystemTimeWide()`,
+host-generated golden values at float precision, and the wrapper measured rather than the leaf. The only open
+item is a confirmation run on the current tree (`psp-tests/math_probe`), because the library has been rebuilt
+with `-O3` since.
+
+### T3 design (re-scoped)
+
+- The question 074 did not answer is the **asset-buffer range**: `LoadFileData` moves 4–64 KiB, and the helper
+  lost at both ends of the range it tested. Measure 4 KiB, 16 KiB, 64 KiB and ±1 byte around each, aligned and
+  4-byte-phase source.
+- Keep 074's rejections as the control: if 64 B and 1 MiB now win, something else changed and the row must say
+  what before it is believed.
+- The helper stays out of `rlgl` vertex copies and texture upload; those are phase 4–6 owners.
 
 ### T2 design
 
-- Add a `psp_math.h` with `pspSin`, `pspCos`, `pspAtan2`, `pspSqrt`, `pspFabs`, `pspPow`; the switch selects
-  the implementation. Keep the names distinct from libm so a grep can audit call sites.
+- There is no new header. `src/rlpsp_math.h` already provides `rlpsp_sincosf` and the switch; extend it with the
+  operations 074 adopted (`atan2`, `pow`) under the same `PSP_VFPU_HELPERS` gate, and keep the `rlpsp_` prefix so
+  a grep lists every call site.
 - Route only the calls the table selects. A blanket `-Dsinf=vfpu_sinf` is forbidden: it changes the meaning of
   every call and makes the A/B unreadable.
 - Do not use the VFPU for `CORE.Time`, camera yaw accumulation, particle velocity integration or collision
   state; the integer/frame path from 055 and the FPU `float` path stay.
-- `pspSqrt` and `pspFabs` default to the FPU; record the measured reason even if the VFPU is faster on one
-  input range, because the Daedalus comment says it is slower.
+- `sqrt`/`fabs` stay on the FPU: 074 measured the VFPU slower and the Daedalus table agrees. Recorded, not
+  assumed — and this sprint does not re-open it without a measurement that contradicts it.
 
 ### T3 design
 
@@ -212,7 +229,24 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 
 ## 7. Measurements
 
-Protocol: device only; one function/size per row; control → change → control. Same clock and flags as 053.
+Protocol: device only; one function/size per row; control → change → control. Same clock and the `-O3` default
+from 053.
+
+**Taken by sprint 074 (2026-12-03), consumed here:**
+
+| function | libm | `vfpu_*` | error | verdict |
+|---|---|---|---|---|
+| `sinf` | 1.207 µs | **0.347 µs** | ~4.8e-7 | adopt |
+| `cosf` | 1.200 µs | **0.332 µs** | ~4.8e-7 | adopt |
+| `atan2f` | 1.615 µs | **0.687 µs** | ~4.8e-7 | adopt |
+| `powf` | 3.373 µs | **0.501 µs** | ~4.8e-7 | adopt |
+| `sqrtf`/`fabsf` | — | slower | — | keep FPU |
+| 64 B copy | 2.375 µs | 3.0 µs | — | reject |
+| 1 MiB copy | 15.602 ms | 15.605 ms | — | reject |
+| GUM vec/mat/quat | faster scalar | — | — | reject |
+
+**To take:** the loader-size copy rows (4–64 KiB), the attribute-cost A/B, the div/mod audit and the FP-exception
+arm.
 
 **Math:**
 
@@ -257,8 +291,20 @@ Protocol: device only; one function/size per row; control → change → control
 
 ## 9. Result
 
-Not started. Record the per-operation winners, the copy threshold, the VFPU discipline evidence, the div/mod
-decisions and the FP-exception result. A function that loses to libm is a result; keep it in the table.
+Not started. Record the loader-size copy threshold, the attribute-cost decision, the div/mod decisions and the
+FP-exception result. A function that loses to libm is a result; keep it in the table.
+
+### 9.0 State at the 2026-12-04 review
+
+Sprint 074 already delivered the microbenchmark and the layer, so this sprint starts 1/6 rather than 0/6:
+
+- the adopted trig set, the GUM and copy rejections, and the licence-clean `src/rlpsp_math.h` exist;
+- `PSP_VFPU_SINCOS ?= 1` is shipped and calls `rlpsp_sincosf` from `rtextures.c`;
+- the main thread carries `PSP_THREAD_ATTR_VFPU` already (`rcore_psp.c:976`), and the tax it imposes on a 2D
+  workload that never rotates (~1 ms/frame, measured while sprint 079 shipped the sincos) is now **T4's**
+  subject rather than an assumption;
+- the census (`tools/psp-dfcensus.py`) shows this sprint owns **no** `double` sites: the 791 in `raudio.o`
+  belong to phase 9 audio and are out of scope here.
 
 ## 10. Follow-ups
 

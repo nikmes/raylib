@@ -1,80 +1,80 @@
 # object	function	owner	reason
 # Regenerate with: python3 tools/psp-dfcensus.py --write-allow
 src/platforms/rlpsp_mesh.o	pspGePack	072	PSP mesh upload packing
-src/raudio.o	ExportWaveAsCode	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	LoadMusicStream	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	LoadMusicStreamFromMemory	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	drwav_f64_to_f32	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	drwav_f64_to_s16	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	drwav_f64_to_s32	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	drwav_read_pcm_frames_f32__ieee	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	drwav_read_pcm_frames_f32__pcm	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	drwav_read_pcm_frames_s16__ieee	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	drwav_read_pcm_frames_s32__ieee	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	drwav_s24_to_f32	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	drwav_s32_to_f32	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	drwav_target_write_size_bytes	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	float32_unpack	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	init_blocksize	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	jar_xm_get_remaining_samples	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	jar_xm_tick	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_biquad_init_preallocated	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_biquad_reinit	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_bpf2_config_init	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_bpf2_init_preallocated	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_bpf2_reinit	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_bpf_reinit__internal	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_data_source_get_cursor_in_seconds	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_data_source_get_length_in_seconds	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_data_source_seek_seconds	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_device_get_master_volume_db	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_device_set_master_volume_db	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_hishelf2_get_heap_size	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_hishelf2_init_preallocated	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_hishelf2_reinit	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_hpf1_init_preallocated	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_hpf1_reinit	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_hpf2_config_init	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_hpf2_init_preallocated	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_hpf2_reinit	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_hpf_reinit__internal	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_linear_resampler_set_rate_internal	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_loshelf2_get_heap_size	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_loshelf2_init_preallocated	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_loshelf2_reinit	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_lpf1_init_preallocated	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_lpf1_reinit	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_lpf2_config_init	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_lpf2_init_preallocated	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_lpf2_reinit	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_lpf_reinit__internal	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_notch2_config_init	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_notch2_init_preallocated	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_notch2_reinit	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_pcm_convert	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_pcm_f32_to_s16	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_pcm_f32_to_s32	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_pcm_f32_to_u8	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_pcm_s32_to_f32	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_peak2_config_init	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_peak2_get_heap_size	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_peak2_init	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_peak2_init_preallocated	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_peak2_reinit	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_spatializer_get_relative_position_and_direction	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_spatializer_process_pcm_frames	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_vec3f_dist	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_vec3f_len	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_vec3f_normalize	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_volume_db_to_linear	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	ma_volume_linear_to_db	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	qoaplay_decode	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	qoaplay_get_duration	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	qoaplay_get_time	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	seek_to_sample_coarse	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	start_decoder	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	stb_vorbis_stream_length_in_seconds	056	miniaudio filters and conversion in the audio thread or mixer
-src/raudio.o	xm_octave_chr	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ExportWaveAsCode	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	LoadMusicStream	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	LoadMusicStreamFromMemory	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	drwav_f64_to_f32	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	drwav_f64_to_s16	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	drwav_f64_to_s32	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	drwav_read_pcm_frames_f32__ieee	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	drwav_read_pcm_frames_f32__pcm	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	drwav_read_pcm_frames_s16__ieee	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	drwav_read_pcm_frames_s32__ieee	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	drwav_s24_to_f32	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	drwav_s32_to_f32	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	drwav_target_write_size_bytes	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	float32_unpack	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	init_blocksize	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	jar_xm_get_remaining_samples	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	jar_xm_tick	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_biquad_init_preallocated	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_biquad_reinit	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_bpf2_config_init	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_bpf2_init_preallocated	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_bpf2_reinit	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_bpf_reinit__internal	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_data_source_get_cursor_in_seconds	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_data_source_get_length_in_seconds	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_data_source_seek_seconds	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_device_get_master_volume_db	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_device_set_master_volume_db	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_hishelf2_get_heap_size	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_hishelf2_init_preallocated	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_hishelf2_reinit	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_hpf1_init_preallocated	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_hpf1_reinit	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_hpf2_config_init	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_hpf2_init_preallocated	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_hpf2_reinit	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_hpf_reinit__internal	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_linear_resampler_set_rate_internal	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_loshelf2_get_heap_size	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_loshelf2_init_preallocated	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_loshelf2_reinit	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_lpf1_init_preallocated	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_lpf1_reinit	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_lpf2_config_init	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_lpf2_init_preallocated	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_lpf2_reinit	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_lpf_reinit__internal	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_notch2_config_init	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_notch2_init_preallocated	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_notch2_reinit	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_pcm_convert	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_pcm_f32_to_s16	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_pcm_f32_to_s32	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_pcm_f32_to_u8	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_pcm_s32_to_f32	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_peak2_config_init	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_peak2_get_heap_size	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_peak2_init	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_peak2_init_preallocated	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_peak2_reinit	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_spatializer_get_relative_position_and_direction	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_spatializer_process_pcm_frames	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_vec3f_dist	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_vec3f_len	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_vec3f_normalize	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_volume_db_to_linear	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	ma_volume_linear_to_db	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	qoaplay_decode	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	qoaplay_get_duration	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	qoaplay_get_time	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	seek_to_sample_coarse	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	start_decoder	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	stb_vorbis_stream_length_in_seconds	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
+src/raudio.o	xm_octave_chr	009	miniaudio filters and conversion: the audio backend owns them, out of 056 scope
 src/rcore.o	BeginDrawing	055-t2	frame clock: integer-clock rewrite parked by sprint 055 T2
 src/rcore.o	BeginMode3D	010	renderer matrix and camera setup: phase 10 owns it
 src/rcore.o	BeginTextureMode	055	rcore outside the frame clock and the renderer matrices
