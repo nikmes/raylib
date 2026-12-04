@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `21bbb3f4`; the `upstream-11-26` merge is written but **unlanded** (device gates pending) — rebase onto it before T1 if it lands first |
 | Started / closed | 2026-11-26 (written) / 2026-11-28 (closed) |
 | Build number(s) | driver unchanged; `libraylib.a` hash changes (files moved), measurements must not |
-| Tasks | 3/4 closed — T1 and T2 done, T3 dropped as a move, T4 deferred with its blocker (§9.3) |
+| Tasks | 3/4 closed — T1, T2 done; T3 dropped as a move; T4 **implementation-ready** after the §9.3 review |
 
 ## 0. Handover
 
@@ -73,7 +73,7 @@ redesign sprints (090-094) must not be folded in here.
 | T1 | **Mesh path → `src/platforms/rlpsp_mesh.c/.h`.** Move `PspGeMesh`, the bounds table, `pspGeClassifyMesh` family and the merge helpers out of `rmodels.c`; leave guarded call sites in `DrawMesh`/`UnloadMesh`/`rlpspMergeFlush` | `done` | `rmodels.c` PSP lines ≤ 40; symbols exported through the new header; no double definition | 2026-11-28: **744 lines** moved to `platforms/rlpsp_mesh.c` with eleven entry points in `rlpsp_mesh.h`; `rmodels.c` keeps **27** PSP-marked lines (call sites only). The probe counters and their scaffolding moved too (the macros `PSP_CALL_BEGIN`/`PSP_CALL_END`, `PSP_MTX_*` and `PSP_DRIVER_*` live in the header), so the 40-line target survived the probes. Both the shipped build and `PSP_CALL_PROBE=1 PSP_MATRIX_PROBE=1` compile — the instrumented paths did not rot. Gates on hardware after the move: `batch_check` **613**, `basic_shapes` **284**, checksum `86b1e3c2 / c4b13eb4 / 670d502c` (identical to before), `MERGEPROBE runs=482` over 241 frames. §9.4 |
 | T2 | **Batcher → `src/platforms/rlpsp_batch.h`.** Move the 402 `rlgl.h` lines behind one `#include` under one guard, preserving include order (the block runs before the GL headers) | `done` | `rlgl.h` PSP lines ≤ 10; header-only semantics intact; desktop build unchanged | done — 231 lines moved to `platforms/rlpsp_batch.h`; rlgl.h 402 → 173 lines; gates 613 / 2D 33.801 |
 | T3 | **Shapes → one switch.** *Dropped as a move (§9.2).* Renaming the negative guards to one macro cuts the count and not the conflict surface; a real fix is function-level variants selected in one place, which is a refactor. Filed to §10 | `dropped` | — | §9.2 |
-| T4 | **Audio decoder → `raudio_psp.c`.** *Deferred (§9.3).* `raudio.c:185` includes the backend before the decoder type at `:187`, so the thread cannot move alone; the type, its create/destroy helpers and the include position move together | `deferred` | `raudio.c` PSP lines ≤ 20; audio smoke unchanged | §9.3 |
+| T4 | **Audio decoder → `raudio_psp.c`.** *Implementation-ready (§9.3 review).* `raudio.c:185` includes the backend before the decoder type at `:187`, so the thread cannot move alone; the type, its create/destroy helpers and the include position move together | `ready` | `raudio.c` PSP lines ≤ 20; `audio_smoke` (**ogg** music + wav) and `audio_demo` (**mp3**) both unchanged, with the decoder-thread creation asserted; destroy still before `CloseAudioDevice` | §9.3 review: the include moves below `AUDIO`/`UpdateAudioStreamInLockedState` (`:424`/`:448`), the type, list, thread and four helpers move into the textual include; a real TU is rejected (codec libraries) |
 | T5 | **Prove no behaviour change.** Same driver hash, same `libraylib` symbols for our API, gates and pair within tolerance | `todo` | 613 / 284 / 0 / 0 / clip; pair 33.5 / 33.8 ±2 %; `psp-nm` diff empty for `rlpsp*`/`pspgu*` | — |
 | T6 | **Close.** Record the line counts before/after, update the port notes, state the merge surface left | `todo` | one number per file, before and after | — |
 
@@ -172,12 +172,32 @@ paths. Renaming the condition to one `PSP_SHAPES_FAST` macro would reduce the *c
 A real fix is one function-level variant per shape selected at a single point, which is a refactor, not a move.
 Recorded so the metric is not gamed.
 
-### 9.3 T4 — the audio decoder: blocked by include order
+### 9.3 T4 — the audio decoder: what the move actually requires (reviewed 2026-12-04)
 
-`raudio.c:185` includes `platforms/raudio_psp.c` **before** `typedef struct PspMusicDecoder` at `:187`, so the
-decoder thread (`:2849`) cannot simply move into the backend: it uses the struct's fields. Moving it means
-moving the type and its create/destroy helpers and relocating the include — a change with an initialisation
-order to preserve, not a cut-and-paste.
+The first note said the thread was blocked by the struct being declared *after* the include. That is true but
+incomplete: the decoder is coupled to **raudio's internals**, not only to its own type.
+
+| what the decoder uses | where it lives | consequence |
+|---|---|---|
+| `PspMusicDecoder` fields | `raudio.c:187-194`, after the include at `:185` | the include must move below the type, or the type moves with the include |
+| `AUDIO.System.lock` (the global audio context) | `raudio.c:424` | the include must move **below `:424`** |
+| `UpdateAudioStreamInLockedState` | declared `:448`, defined `:2799` | same: the include must be below it, or a seam is needed |
+| `drwav_*`, `stb_vorbis`, `qoaplay_*`, `jar_*`, `ma_decoder_*` | the codec libraries included by `raudio.c` | a **separate TU would not see them**; a textual include does |
+
+So the cheap and safe shape is the one raylib already uses for platform code: **keep `raudio_psp.c` a textual
+include, and move the include down to just before the decoder thread** (after `AUDIO` and the upload helper are
+declared), moving the struct, the list, the thread and the four helpers into it. Everything stays `static`, no header,
+no exports, and the codec libraries remain in scope.
+
+Rejected: making `raudio_psp.c` a real translation unit. It would need a private header exporting `AUDIO`, the lock,
+the upload helper and the codec entry points — a much larger surface than the 20-line budget T4 exists for.
+
+**Gate gap found in the same review.** T4's acceptance said "audio smoke unchanged", but the decoder is exercised only
+by *music*: `audio_smoke` plays an `.ogg` (`/p9s4_target.ogg`), and the `.mp3` path lives only in `audio_demo`
+(`/country.mp3`). Both must run, with those two assets staged at the lane root (they exist as `target.ogg` and
+`country.mp3` in `/home/psp/raylib-launch/*/resources/`). And the gate must assert **the decoder thread was created**
+— the 64 KiB stack comes from the user partition and a late failure is `0x80020190`, which a "no crash" check would
+call success. The destroy ordering (before `CloseAudioDevice`) must be preserved by leaving the call sites untouched.
 
 ### 9.4 T1 — the mesh path: not attempted
 
