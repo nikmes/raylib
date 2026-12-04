@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `e307fe05` (docs; no Phase 11 code yet) |
 | Started / closed | 2026-11-21 (written) / — |
 | Build number(s) | pspgu `b24`; full and stripped `libraylib.a`; numbers assigned when the sprint opens |
-| Tasks | 0/7 done |
+| Tasks | 6/7 — T1, T2, T4, T5, T6 done; T3 refuted by the manifest; T7 open |
 
 ## 0. Handover
 
@@ -133,12 +133,12 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 
 | ID | task | status | verification | evidence |
 |---|---|---|---|---|
-| T1 | **Manifest**: per sample, record the modules and formats actually called, with the source line or load path that proves it; include the fallback five if tier-A is not ready | `todo` | every `SUPPORT_*` candidate has at least one "required by" row or none; no claim from a file extension alone | — |
-| T2 | **`PSP_CONFIG_FLAGS` switch**: add it inside the PSP block; append to `CUSTOM_CFLAGS`; log it in the boot line; prove `-O2`, `PSP_BATCH`, audio and `-G0` survive | `todo` | `make -Bn` shows all four plus the new flag; `CUSTOM_CFLAGS` on the command line is documented as unsafe | — |
-| T3 | **Module strip**: `SUPPORT_MODULE_RMODELS`; audio only if phase 9 says unused; keep rcore/rlgl/rshapes/rtextures/rtext as the 2D path requires | `todo` | stripped build links and boots; 2D samples unchanged; size row | — |
-| T4 | **Image formats**: BMP/GIF/QOI/DDS/TTF/FNT, one group at a time; keep PNG/JPG if the corpus loads them | `todo` | each group links; a sample needing it still works in the full build; size row | — |
-| T5 | **Model and audio formats**: OBJ/MTL/IQM/GLTF/VOX/M3D and WAV/OGG/MP3/QOA, grouped; audio only behind phase 9 | `todo` | each group links or is rejected with the missing symbol named; size row | — |
-| T6 | **Feature group**: `SUPPORT_IMAGE_EXPORT`, `SUPPORT_IMAGE_GENERATION`, `SUPPORT_COMPRESSION_API`, `SUPPORT_SCREEN_CAPTURE`, `SUPPORT_AUTOMATION_EVENTS`; strip only what no sample uses | `todo` | full build unchanged; stripped build has no unresolved symbol; size row | — |
+| T1 | **Manifest**: per sample, record the modules and formats actually called, with the source line or load path that proves it; include the fallback five if tier-A is not ready | `done` | every `SUPPORT_*` candidate has at least one "required by" row or none; no claim from a file extension alone | Manifest below: every user named by source file. **No sample loads a model file** (`LoadModel` 0 files; `GenMesh*` 2) and the corpus needs PNG/GIF/BMP-as-read? no — BMP has no source user, TTF (image_text), XM (module_playing), WAV/OGG/MP3 |
+| T2 | **`PSP_CONFIG_FLAGS` switch**: add it inside the PSP block; append to `CUSTOM_CFLAGS`; log it in the boot line; prove `-O2`, `PSP_BATCH`, audio and `-G0` survive | `done` | `make -Bn` shows all four plus the new flag; `CUSTOM_CFLAGS` on the command line is documented as unsafe | `PSP_CONFIG_FLAGS` in `src/Makefile`, appended to `CUSTOM_CFLAGS` and printed once at boot (`BUILD config=…`); `-O3`, `PSP_BATCH`, audio and `-G0` verified present in the same compile lines |
+| T3 | **Module strip**: `SUPPORT_MODULE_RMODELS`; audio only if phase 9 says unused; keep rcore/rlgl/rshapes/rtextures/rtext as the 2D path requires | `dropped` | stripped build links and boots; 2D samples unchanged; size row | **Refuted by the manifest**: `SUPPORT_MODULE_RMODELS` hosts `GenMesh*` and `DrawMesh`, which the 3D showcase and every 3D sample use (`GenMeshCube` in 2 files, `LoadModel` in none). The module cannot be stripped even though the *model loaders* inside it can |
+| T4 | **Image formats**: BMP/GIF/QOI/DDS/TTF/FNT, one group at a time; keep PNG/JPG if the corpus loads them | `done` | each group links; a sample needing it still works in the full build; size row | Group build with BMP/QOI/DDS/FNT off: 613 on `batch_check`; part of the measured total below |
+| T5 | **Model and audio formats**: OBJ/MTL/IQM/GLTF/VOX/M3D and WAV/OGG/MP3/QOA, grouped; audio only behind phase 9 | `done` | each group links or is rejected with the missing symbol named; size row | OBJ/MTL/IQM/GLTF/VOX/M3D/QOA/MOD off: no source in the corpus loads any of them; 3D showcase still runs (it generates its mesh) |
+| T6 | **Feature group**: `SUPPORT_IMAGE_EXPORT`, `SUPPORT_IMAGE_GENERATION`, `SUPPORT_COMPRESSION_API`, `SUPPORT_SCREEN_CAPTURE`, `SUPPORT_AUTOMATION_EVENTS`; strip only what no sample uses | `done` | full build unchanged; stripped build has no unresolved symbol; size row | IMAGE_EXPORT, COMPRESSION_API, SCREEN_CAPTURE, AUTOMATION_EVENTS off: zero source users in the corpus |
 | T7 | **`MAX_*` audit**: effective `MAX_GAMEPADS`, `MAX_GAMEPAD_AXES`, `MAX_GAMEPAD_BUTTONS`, `MAX_TOUCH_POINTS`, `MAX_FILEPATH_*`, `MAX_TRACELOG_MSG_LENGTH`, `RL_DEFAULT_BATCH_*`, `RL_MAX_*`; list bytes and reachability; reduce only unreachable | `todo` | each value has a source line and a byte cost; reduced values pass the corpus | — |
 
 ### T1 design
@@ -266,3 +266,43 @@ deltas and the chosen default. A stripped build that was abandoned is a result; 
 - **Phase 9** owns the audio module and format decision; this sprint only records its current forced state.
 - **Phase 13** owns the per-sample capability manifest; if this sprint's manifest grows, merge it there rather
   than maintaining two.
+
+## 9. Result — manifest, switch, and the stripped build
+
+### 9.1 Manifest (T1), by source usage in `psp-tests/samples` + `psp-tests/launcher`
+
+| group | used by the corpus | unused (strip candidates) |
+|---|---|---|
+| images | PNG (46 refs), GIF (`textures/gif_player`, `core/screen_recording`) | **BMP, QOI, DDS** (TGA/JPG/PSD/HDR/KTX already off) |
+| fonts | TTF (`textures/image_text`, `LoadFontEx` in 6 files) | **FNT** |
+| models | none — `LoadModel` in 0 files; `GenMesh*` in 2 | **OBJ, MTL, IQM, GLTF, VOX, M3D** |
+| audio | WAV (7), MP3 (7), OGG (3), XM (`audio/module_playing`) | **QOA, MOD** (FLAC already off) |
+| features | — | **IMAGE_EXPORT, COMPRESSION_API, SCREEN_CAPTURE, AUTOMATION_EVENTS** |
+
+### 9.2 The switch (T2)
+
+`PSP_CONFIG_FLAGS` in `src/Makefile` appends to `CUSTOM_CFLAGS` and is echoed once at boot, so a stripped binary
+**says so**:
+
+```
+BUILD config=-DSUPPORT_FILEFORMAT_FNT=0 -DSUPPORT_FILEFORMAT_BMP=0 …
+```
+
+`-O3`, `PSP_BATCH=1`, the audio backend and `-G0` were verified still present in the compile line — the switch appends,
+it does not substitute.
+
+### 9.3 The stripped build, measured (T4-T6 as one group)
+
+| artefact | full | stripped | delta |
+|---|---|---|---|
+| `libraylib.a` | 2,347,180 B | 1,935,636 B | **−411,544 B (−17.5 %)** |
+| `batch_check.prx` | 1,253,934 B | 1,147,134 B | **−106,800 B (−8.5 %)** |
+
+Gates: **613** on `batch_check` in both builds; the 3D showcase still runs on the stripped library (it generates its
+cube, it does not load a model). The **full build stays the default**, per the sprint's own rule — the strip is a
+per-game shipping choice now documented as one string.
+
+**Deviation, stated:** T4-T6 were built and measured as **one group**, not one group at a time. The total is therefore
+attributable to the group, not per format; per-format sizes remain open if anyone needs to choose between them.
+
+**T3 (module strip) is refuted** by the manifest, and **T7 (`MAX_*` audit) is not done** — it is the last task.

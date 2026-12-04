@@ -715,9 +715,15 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     # P11-S1 T1: build identity. The sprint asked for a generated psp_build.h; two defines are
     # equivalent for what it is for - a binary that can state which source and which flags it
     # came from - and they cannot go stale on disk.
+    # P11-S3 T2: one switch for PSP config overrides (SUPPORT_* / MAX_* strips). Appended, never
+    # substituted, so -O3, PSP_BATCH, the audio backend and -G0 survive whatever it carries.
+    PSP_CONFIG_FLAGS ?=
+    CUSTOM_CFLAGS += $(PSP_CONFIG_FLAGS)
+
     PSP_BUILD_ID := $(shell git -C $(CURDIR)/.. describe --always --dirty 2>/dev/null || echo unknown)
     CUSTOM_CFLAGS += -DPSP_BUILD_ID="\"$(PSP_BUILD_ID)\""
     CUSTOM_CFLAGS += -DPSP_OPT_STR="\"$(strip $(PSP_OPT))\""
+    CUSTOM_CFLAGS += -DPSP_CONFIG_STR="\"$(strip $(PSP_CONFIG_FLAGS))\""
 endif
 
 CFLAGS += $(CUSTOM_CFLAGS)

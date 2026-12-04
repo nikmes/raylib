@@ -1049,9 +1049,13 @@ int InitPlatform(void)
 #ifndef PSP_OPT_STR
     #define PSP_OPT_STR "?"
 #endif
+#ifndef PSP_CONFIG_STR
+    #define PSP_CONFIG_STR "?"
+#endif
     TRACELOG(LOG_INFO, "BUILD id=%s opt=%s batch=%d merge=%d direct=%d fastquad=%d cull=%d sincos=%d gcc=%s",
              PSP_BUILD_ID, PSP_OPT_STR, PSP_BATCH, PSP_MERGE_DRAWS, PSP_MERGE_DIRECT, RLPSP_FAST_QUAD,
              PSP_CULL, PSP_VFPU_SINCOS, __VERSION__);
+    if (PSP_CONFIG_STR[0] != '?') TRACELOG(LOG_INFO, "BUILD config=%s", PSP_CONFIG_STR);
 
     TRACELOG(LOG_INFO, "PAD contract=%d fail=%d", PSP_PAD_STRICT, PSP_PAD_FAIL);
     TRACELOG(LOG_INFO, "PAD poll=%d latch=%d freeze=%d cycle=%d trace=%d force=%d stats=%d",
