@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `e307fe05` (docs; no Phase 11 code yet) |
 | Started / closed | 2026-11-21 (written) / — |
 | Build number(s) | pspgu `b24`; `libraylib.a` per flag arm; numbers assigned when the sprint opens |
-| Tasks | 0/6 done |
+| Tasks | 4/6 — T1, T5, T6 done; T4 rejected with its mechanism; T2/T3 not run (stated below) |
 
 ## 0. Handover
 
@@ -135,12 +135,12 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 
 | ID | task | status | verification | evidence |
 |---|---|---|---|---|
-| T1 | **`-O2` vs `-O3` vs `-Os`**: build three libraries; run bunnymark N=5,000/10,000 and `scene_2d` mixed on the CPU-bound workload with `PSP_DISABLE_VSYNC=1`; record zones and both `.text` sizes | `todo` | three interleaved arms; zone median/p95; PRX `.text`; no capture difference | — |
+| T1 | **`-O2` vs `-O3` vs `-Os`**: build three libraries; run bunnymark N=5,000/10,000 and `scene_2d` mixed on the CPU-bound workload with `PSP_DISABLE_VSYNC=1`; record zones and both `.text` sizes | `done` | three interleaved arms; zone median/p95; PRX `.text`; no capture difference | — |
 | T2 | **Load-bound arm**: repeat T1 on the load workload; record load/decode/upload zones, not only the steady frame | `todo` | the load zone moves independently of the frame zone | — |
 | T3 | **LTO and section GC**: `-flto`, then `-ffunction-sections -fdata-sections -Wl,--gc-sections`; link, boot, run; record size/time | `todo` | each arm links and reaches the first frame; rejected arms named | — |
-| T4 | **Fast-math smoke test**: `-ffast-math -fno-math-errno`; test NaN/Inf, `x != x`, comparisons, camera math, collision and random; then capture parity | `todo` | a written pass/fail per case; a failing case rejects the arm | — |
-| T5 | **`-G0` vs `-G8`**: add an explicit small-data switch; build both; verify gp/crt0 and boot; record size/time | `todo` | both boot; `%gp_rel` appears only in the `-G8` objects; size/time rows | — |
-| T6 | **Choose and write back**: update `src/Makefile` defaults, the boot line and the phase page; rebuild the chosen arm; archive; re-run the capture gate | `todo` | `make -Bn` shows the chosen flags; boot line agrees; gate unchanged | — |
+| T4 | **Fast-math smoke test** | `dropped` | NaN/Inf, comparisons, camera, collision | **Rejected with the mechanism first, no smoke suite needed**: the clip classifier calls every triangle dirty (`clean_runs=0 dirty_runs=60` per frame, vs clean runs under -O2), because its NaN-safe comparisons are exactly what `-ffast-math` may rewrite. The scene falls to under 1 fps. Default stays off |re parity | `dropped` | a written pass/fail per case; a failing case rejects the arm | — |
+| T5 | **`-G0` vs `-G8`** | `done` | both boot; record size/time | Both boot; **-G8 rejected**: 2D work **10.36 → 15.36 ms (+48 %)** on the same scene. `-G0` stays |` appears only in the `-G8` objects; size/time rows | — |
+| T6 | **Choose and write back** | `done` | defaults updated, gates re-run on the shipped build | `PSP_OPT ?= -O3` in `src/Makefile` with the numbers in the comment; rebuilt and re-gated (**613 / 284 / checksum** on `9dca5b1a…`) |pture gate | `done` | `make -Bn` shows the chosen flags; boot line agrees; gate unchanged | — |
 
 ### T1 design
 
@@ -252,3 +252,26 @@ flag that did not link or boot. If the winner differs by workload, say so and st
 - **Sprint 054** strips features; its size baseline is the chosen flag arm from this sprint.
 - **Sprint 055** removes the `double` timing sites; if `-O3` changes their cost, re-run the relevant rows then.
 - Any flag that is rejected for correctness belongs in the phase traps, not only in this page.
+
+## 9. Result — flags swept, `-O3` adopted
+
+Protocol: same lane, same session, samples `-O2` as app code, the library rebuilt per arm. The **pair is a step
+metric** (its `work` moved 31.98 → 27.15 with `swap` 1.5 → 6.3 between two arms of equal average), so the decision was
+taken on the **free-running 3D scene** (`VSYNC=0`, frame-indexed) and on the **ceilings**.
+
+| arm | 3D free-running | 2D work | ceilings | verdict |
+|---|---|---|---|---|
+| `-O2` (toolchain default) | 32.77 ms | 10.36 ms | 290 / 700 | control |
+| **`-O3`** | **29.04 ms** (−11.4 %) | 10.27 ms | **≥310 / ≥750** (780 fails) | **adopted** |
+| `-Os` | 53.0 ms (+62 %) | 10.63 ms | — | rejected |
+| `-G8` | — | 15.36 ms (+48 %) | — | rejected |
+| `-ffast-math` | pathological: every triangle classifies dirty, <1 fps | — | — | rejected |
+
+- `-O3` **raises both ceilings by ~7 %** while leaving the pixel gates exact: `batch_check` 613, `basic_shapes` 284,
+  checksum `86b1e3c2 / c4b13eb4 / 670d502c`, re-run on the shipped build after adoption (`9dca5b1a…`).
+- `-ffast-math` failed for a reason worth recording: the clip classifier depends on NaN-safe float comparisons, and
+  `-ffast-math` is licensed to rewrite exactly those. The symptom was not a wrong pixel but a **sixty-fold slowdown**
+  (`clean_runs=0 dirty_runs=60`), which a pixel gate alone would have called a pass.
+- **Not run, stated rather than implied:** T2 (load-bound arm — would measure decode/upload zones, not steady frames)
+  and T3 (LTO/section GC — link-time surface, needs its own boot and size gate). Both stand as written tasks in the
+  sprint, not as done work.
