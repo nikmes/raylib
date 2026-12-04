@@ -1748,6 +1748,44 @@ int pspguMergeSlot(void)
 // counted and refused, and raylib then replays the run through the copying entry.
 static unsigned int mergeSlotCalls, mergeSlotMismatches;
 
+// P10-S31: the 2D batch drawn from the caller's own block. Same layout and format as the
+// batched 2D path (uv 2f, colour 8888, position 3f, 24-byte stride); the difference is that
+// nothing is copied: the range is written back and the GE reads it, so the buffer must be
+// free for the whole life of this list - which is why the caller passes the list's slot.
+static unsigned int pinCalls, pinMismatches, pinFallbacks;
+
+void pspguPinStats(unsigned int *calls, unsigned int *mismatches, unsigned int *fallbacks)
+{
+    if (calls != NULL) *calls = pinCalls;
+    if (mismatches != NULL) *mismatches = pinMismatches;
+    if (fallbacks != NULL) *fallbacks = pinFallbacks;
+}
+
+int pspguDrawSpritesPinned(const GLvoid *verts, GLsizei count, int slot)
+{
+    unsigned int fmt;
+    PspGuLayout layout;
+
+    if (!pspgu.current || (verts == NULL) || (count <= 0)) return 0;
+    if (!arraysSupported() || !isBatchedLayout()) return 0;
+
+    pspguUploadMatrices();
+    fmt = guVertexFormat();
+    vertexLayout(fmt, &layout);
+
+    if (layout.stride != 24) return 0;
+
+    pspguBeginFrame();
+
+    if (slot != pspgu.listIndex) { pinMismatches++; return 0; }
+
+    pspguWriteback(verts, (unsigned int)count*24);
+    sceGuDrawArray(GU_SPRITES, fmt, count, NULL, (void *)verts);
+
+    pinCalls++;
+    return 1;
+}
+
 void pspguMergeSlotStats(unsigned int *calls, unsigned int *mismatches)
 {
     if (calls != NULL) *calls = mergeSlotCalls;

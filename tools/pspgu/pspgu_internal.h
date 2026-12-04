@@ -51,7 +51,7 @@
 // Bump when the driver's observable behaviour changes. Printed in the boot line so a
 // stale archive on the device is visible before a measurement is believed; sprint 014
 // lost runs to archives that had not rebuilt.
-#define PSPGU_BUILD "b38"   // P10-S28: pinned merged runs (pspguDrawMergedArraysPinned)
+#define PSPGU_BUILD "b39"   // P10-S31: pinned 2D sprites (pspguDrawSpritesPinned)
 
 // Sprint 015 T2: per-texture PSM. 8888 is the default and preserves pixel parity;
 // `auto` (make PSP_GU_TEXFMT=auto) picks 16-bit formats where the source permits it.
@@ -359,6 +359,11 @@ int pspguDrawMergedArraysPinned(GLenum mode, GLsizei indexCount, const GLvoid *i
                                 GLsizei vertexCount, const GLvoid *verts, int slot,
                                 unsigned int flags);
 void pspguMergeSlotStats(unsigned int *calls, unsigned int *mismatches);
+
+// P10-S31: draw a caller-owned run of 2-vertex sprites (24-byte layout) from the list `slot`
+// returns. Refused (counted) when the slot is not the current list.
+int pspguDrawSpritesPinned(const GLvoid *verts, GLsizei count, int slot);
+void pspguPinStats(unsigned int *calls, unsigned int *mismatches, unsigned int *fallbacks);
 
 // The GE reads vertices and indices straight out of main RAM, through its own path, so
 // anything the CPU wrote has to be written back first. Without this the GE reads stale

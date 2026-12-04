@@ -44,6 +44,7 @@
 *
 **********************************************************************************************/
 #include <pspkernel.h>
+#include "rlpsp_2d.h"
 #include <pspdisplay.h>
 #include <pspdebug.h>
 #include <pspctrl.h>
@@ -1314,6 +1315,9 @@ void rlPspBatchFrameEnd(void)
 {
     rlPspBatchFlush();
     rlpsp.alternations = 0;
+#if defined(PLATFORM_PSP) && defined(PSP_BATCH) && (PSP_BATCH == 1)
+    rlpsp2dFrameEnd();      // P10-S31: the pinned slots belong to the frame's list
+#endif
 }
 
 #endif

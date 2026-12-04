@@ -30,6 +30,10 @@
 // particle system needs, where one texture is drawn with per-sprite tint.
 void rlpspDrawTextureQuadsEx(Texture2D tex, const Rectangle *src, const Rectangle *dst,
                              const Color *tints, int count, Color tint);
+
+// Called once per frame by the batcher's frame end: the pinned slots are per list, so their
+// write offsets restart with the frame's list.
+void rlpsp2dFrameEnd(void);
 #endif
 
 #endif // RLPSP_2D_H

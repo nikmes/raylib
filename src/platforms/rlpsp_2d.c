@@ -13,6 +13,46 @@
 #include <string.h>
 #include "../rlgl.h"
 
+#if defined(GRAPHICS_API_OPENGL_11)
+    #include <GL/gl.h>
+#endif
+
+// P10-S31: the pinned path. Two slots, one per list, written by the CPU and read by the GE
+// after a single writeback - no arena, no copy, one draw for the whole batch.
+extern int pspguMergeSlot(void) __attribute__((weak));
+extern int pspguDrawSpritesPinned(const GLvoid *verts, GLsizei count, int slot) __attribute__((weak));
+extern void pspguPinStats(unsigned int *calls, unsigned int *mismatches, unsigned int *fallbacks) __attribute__((weak));
+
+#ifndef RLPSP2D_MAX_SPRITES
+    #define RLPSP2D_MAX_SPRITES 8192
+#endif
+
+static RLPspVertex rlpsp2dSlots[2][RLPSP2D_MAX_SPRITES*2] __attribute__((aligned(64)));
+static int rlpsp2dUsed[2];
+
+void rlpsp2dFrameEnd(void)
+{
+    rlpsp2dUsed[0] = 0;
+    rlpsp2dUsed[1] = 0;
+}
+
+// Bind the batch's texture if it is not already the bound one. rlPspBatchFlush does this and
+// a pinned draw skips the flush, so it has to be done here or the run samples the last texture.
+static int rlpsp2dBind(unsigned int id)
+{
+    if (rlpsp.boundTex != id)
+    {
+        if (id > 0) { glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, id); }
+        else { glDisable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, 0); }
+        rlpsp.boundTex = id;
+    }
+
+    rlpsp.tex = id;
+    rlpsp.pendTex = id;
+
+    return 1;
+}
+
 void rlpspDrawTextureQuadsEx(Texture2D tex, const Rectangle *src, const Rectangle *dst,
                              const Color *tints, int count, Color tint)
 {
@@ -46,6 +86,68 @@ void rlpspDrawTextureQuadsEx(Texture2D tex, const Rectangle *src, const Rectangl
                           (tints != NULL)? tints[i].a : tint.a);
         return;
     }
+
+#if defined(PSP_BATCH) && (PSP_BATCH == 1)
+    if ((pspguDrawSpritesPinned != NULL) && (pspguMergeSlot != NULL) &&
+        (count <= RLPSP2D_MAX_SPRITES) && (tex.width <= 512) && (tex.height <= 512) &&
+        (rlpsp.alternations < RLPSP_ALTERNATION_BUDGET))
+    {
+        int slot = pspguMergeSlot();
+
+        if ((slot >= 0) && (slot < 2) && ((rlpsp2dUsed[slot] + 2*count) <= RLPSP2D_MAX_SPRITES*2))
+        {
+            RLPspVertex *v = &rlpsp2dSlots[slot][rlpsp2dUsed[slot]];
+
+            if (rlpsp.count > 0) rlPspBatchFlush();      // keep the frame's order
+            rlpsp2dBind(tex.id);
+
+            glEnableClientState(GL_VERTEX_ARRAY);
+            glVertexPointer(3, GL_FLOAT, sizeof(RLPspVertex), &v[0].x);
+            glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+            glTexCoordPointer(2, GL_FLOAT, sizeof(RLPspVertex), &v[0].u);
+            glEnableClientState(GL_COLOR_ARRAY);
+            glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(RLPspVertex), &v[0].r);
+
+            for (int i = 0; i < count; i++)
+            {
+                float sx = (src != NULL)? src[i].x : 0.0f;
+                float sy = (src != NULL)? src[i].y : 0.0f;
+                float sw = (src != NULL)? src[i].width  : (float)tex.width;
+                float sh = (src != NULL)? src[i].height : (float)tex.height;
+
+                v[2*i].u = sx*invW;             v[2*i].v = sy*invH;
+                v[2*i + 1].u = (sx + sw)*invW;  v[2*i + 1].v = (sy + sh)*invH;
+                v[2*i].r = v[2*i + 1].r = (tints != NULL)? tints[i].r : tint.r;
+                v[2*i].g = v[2*i + 1].g = (tints != NULL)? tints[i].g : tint.g;
+                v[2*i].b = v[2*i + 1].b = (tints != NULL)? tints[i].b : tint.b;
+                v[2*i].a = v[2*i + 1].a = (tints != NULL)? tints[i].a : tint.a;
+                v[2*i].x = dst[i].x;                       v[2*i].y = dst[i].y;                       v[2*i].z = 0.0f;
+                v[2*i + 1].x = dst[i].x + dst[i].width;    v[2*i + 1].y = dst[i].y + dst[i].height;   v[2*i + 1].z = 0.0f;
+            }
+
+            if (pspguDrawSpritesPinned(v, 2*count, slot))
+            {
+                rlpsp2dUsed[slot] += 2*count;
+                rlpsp.mode = RLPSP_GL_SPRITES;
+
+                if (pspguPinStats != NULL)
+                {
+                    static unsigned int batches = 0;
+                    if (++batches == 200)
+                    {
+                        unsigned int c = 0, m = 0, f = 0;
+                        pspguPinStats(&c, &m, &f);
+                        TraceLog(LOG_INFO, "PIN2D draws=%u mismatches=%u fallbacks=%u", c, m, f);
+                        batches = 0;
+                    }
+                }
+
+                return;
+            }
+            // Refused (slot moved): fall through to the chunked path, which re-reads `src`.
+        }
+    }
+#endif
 
     while (done < count)
     {

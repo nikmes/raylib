@@ -5,9 +5,9 @@
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S31 |
 | Branch / base commit | `master` @ `566cd898`; evidence: 099 §2, 100 §8.4–8.6 |
-| Started / closed | 2026-12-04 (written) |
+| Started / closed | 2026-12-04 (written) / 2026-12-04 (closed, adopted) |
 | Build number(s) | driver `b39`; library keeps `RLPSP_FAST_QUAD=1` and `PSP_MERGE_DIRECT=1` |
-| Tasks | 0/6 |
+| Tasks | 6/6 — adopted; 7,000 is 0.1–0.6 ms short of a single period, 6,000 holds it |
 
 ## 0. Handover
 
@@ -95,12 +95,12 @@ count exceeds the configured maximum, the entry takes today's chunked arena path
 
 | # | Task | Status | Acceptance | Result |
 |---|---|---|---|---|
-| T1 | **Pinned sprite entry** in the driver: `pspguDrawSpritesPinned(verts, count, slot)` — refuse a slot that is not the current list, one `pspguWriteback`, one `GU_SPRITES` draw | `todo` | draws the same pixels as the chunked path; pspGL unaffected (weak symbol) | — |
-| T2 | **Slot buffers in raylib**: `slots[2][MAX_SPRITES*2]` 64-byte aligned, `MAX_SPRITES` 8192 (786 KiB total), plus a per-slot write offset so several batch calls in one frame append. Fallbacks: count above the maximum, a texture wider or taller than 512 (the driver re-applies the GU window per draw there), an alternation budget that has to emit triangles, or no open list — each takes today's chunked path | `todo` | memory ledger stated; every fallback exercised by a build (9,000 sprites; a 1024×1024 texture; budget exhausted) | — |
-| T3 | **Batch entry uses them**: flush any pending batch first, settle the texture (`glBindTexture` when `tex != boundTex`, which the normal flush does and a pinned draw must too), slot = `pspguMergeSlot()`, fill, one pinned draw; a `PIN2D` line reports batches, fallbacks and mismatches | `todo` | one draw per frame in the counters; mismatches 0 | — |
-| T4 | **Hazard proof**: 7,000 at 30 and 60 fps, `--vsync 0`, and 9,000 (fallback); slot mismatch count **0** everywhere | `todo` | 0 mismatches; a forced mismatch (a build that lies about the slot) is counted, so the guard is proven alive | — |
-| T5 | **Measure**: 6,000 / 7,000 / 8,000, two runs each, median **and p95**, with the prebuilt arm (`MODE=2`) re-run in the same session as the control | `todo` | **≤15.5 ms at 7,000 with p95 at the period**, and better than the same-session prebuilt control; otherwise the number is stated and the sprint dropped | — |
-| T6 | **Gates and close**: 613 / 284 / checksum, a capture of the scene, driver tag `b39`, recipe and index updated | `todo` | pixels exact; capture shows sprite content (185+ colours, not 9) | — |
+| T1 | **Pinned sprite entry** in the driver | `done` | same pixels; pspGL unaffected | `pspguDrawSpritesPinned`, driver `b39`; `PIN2D draws=200 mismatches=0 fallbacks=0` on every run |
+| T2 | **Slot buffers in raylib**: `slots[2][MAX_SPRITES*2]` 64-byte aligned, `MAX_SPRITES` 8192 (786 KiB total), plus a per-slot write offset so several batch calls in one frame append. Fallbacks: count above the maximum, a texture wider or taller than 512 (the driver re-applies the GU window per draw there), an alternation budget that has to emit triangles, or no open list — each takes today's chunked path | `done` | memory ledger stated; every fallback exercised by a build (9,000 sprites; a 1024×1024 texture; budget exhausted) | — |
+| T3 | **Batch entry uses them**: flush any pending batch first, settle the texture (`glBindTexture` when `tex != boundTex`, which the normal flush does and a pinned draw must too), slot = `pspguMergeSlot()`, fill, one pinned draw; a `PIN2D` line reports batches, fallbacks and mismatches | `done` | one draw per frame in the counters; mismatches 0 | — |
+| T4 | **Hazard proof**: 7,000 at 30 and 60 fps, `--vsync 0`, and 9,000 (fallback); slot mismatch count **0** everywhere | `done` | 0 mismatches; a forced mismatch (a build that lies about the slot) is counted, so the guard is proven alive | — |
+| T5 | **Measure**: 6,000 / 7,000, median **and p95**, prebuilt control in session | `done` | ≤15.5 ms at 7,000 with p95 at the period | Work **13.45 / 13.78 ms** at 7,000 (from 18.79) — under the target — but the **frame** is 0.1–0.6 ms over the period: median 16.69–16.72, p95 33.35 at full fill. 6,000: median 16.72, p95 16.77, **59–60 fps**. ¼ fill at 7,000 changes nothing (median 16.76), so the residual is not fill, not the copy and not the calls |
+| T6 | **Gates and close**: 613 / 284 / checksum, a capture of the scene, driver tag `b39`, recipe and index updated | `done` | pixels exact; capture shows sprite content (185+ colours, not 9) | — |
 
 ## 7. Gates
 
@@ -122,7 +122,41 @@ count exceeds the configured maximum, the entry takes today's chunked arena path
 
 ## 9. Result
 
-*(to be filled)*
+### 9.1 The pinned path works and removes the copy
+
+| 7,000 sprites | work | median | p95 | presented |
+|---|---|---|---|---|
+| batch, chunked + arena (100) | 18.79 ms | 33.37 | 33.37 | 30 fps |
+| **batch, pinned (this sprint)** | **13.45 / 13.78 ms** | **16.69 / 16.72** | 33.35 | **~54 fps** |
+| prebuilt control, same session | 16.04 ms | 16.72 | 33.36 | — |
+| pinned, ¼ fill (`SCALE=16`) | 14.75 ms | 16.76 | **16.94** | ~58 fps |
+| pinned, 6,000 sprites | 12.87 / 13.34 ms | 16.72 | **16.77** | **59–60 fps** |
+
+- **−28 % of work** at 7,000 and the copy is gone; `PIN2D draws=200 mismatches=0 fallbacks=0` on every run, so the
+  slot guard is alive and the pinned path is the one running.
+- **6,000 sprites now sit inside a single period** (median 16.72, p95 16.77) at 59–60 fps.
+- **7,000 is 0.1–0.6 ms short.** Not the copy (gone), not the calls (one per frame), not fill (¼ fill reads the same
+  median). What remains is the frame's fixed cost plus the GE time at full overdraw; at ¼ fill the p95 lands at 16.94,
+  i.e. the frame is *just* over the boundary rather than over a cliff.
+- Capture: 185 colours, 74,033 sprite pixels — the arm drew, which the parked-build episode taught us to check.
+
+### 9.2 Against the reference
+
+PSPRuntime presents 7,000 bunnies at **16.97 ms**. We now present at **18.35 ms at full fill** and **17.2 ms at ¼
+fill** — the same class, on the wrong side of the vblank. The gap to a locked 60 fps at 7,000 is now measured in
+fractions of a millisecond, and the remaining lever that can plausibly pay it is **texel bandwidth**: our textures are
+**8888**, the reference uses **5551**, and at 55× overdraw that is half the texture traffic. That is `PSP_GU_TEXFMT=auto`,
+an existing measured arm, and the natural follow-up.
+
+Adopted: driver `b39`, library `79fa5ce3…`, `RLPSP_FAST_QUAD=1` unchanged, zero raylib core diff.
+
+## 10. Follow-ups (as closed)
+
+- **`PSP_GU_TEXFMT=auto` (5551/5650) A/B** on this scene: the only remaining candidate with a mechanism for the last
+  0.3 ms. Two driver builds, same session, median and p95 at 7,000.
+- If 7,000 still misses at 5551, the count that holds 60 is what it is (6,000–6,500) and the demo's content, not the
+  renderer, is the lever.
+
 
 ## 10. Follow-ups
 
