@@ -25,8 +25,11 @@ The gap is already decomposed by arms we have measured:
 | delta from chunking + `dst[]` indirection | ≈ 2.7 | 18.79 − 16.04 |
 | one vblank period | 16.68 | — |
 
-**Target: ≤16.0 ms of work at 7,000 sprites**, median at 16.68 and **p95 at the period** — i.e. 60 fps with margin,
-not the boundary. The reference presents at 16.97 ms; this sprint aims at the same class from raylib's API.
+**Target: ≤15.5 ms of work at 7,000 sprites**, median at 16.68 and **p95 at the period**.
+
+Why 15.5 and not 16.0: the prebuilt arm reads 16.04 ms and **still misses** — median 16.715, p95 33.36 — because 16.0 is
+a hair over the 16.68 period. A target equal to the floor would be a target equal to failure. The floor itself also pays
+the arena copy (~3 ms), so without it the arithmetic lands near **15.3 ms**; 15.5 is the acceptance, not an aspiration.
 
 ## 1. Objective
 
@@ -65,6 +68,21 @@ count exceeds the configured maximum, the entry takes today's chunked arena path
 
 **Out:** vertex format changes, texture format, the merge path, the per-sprite API, the audio/decoder work.
 
+## 4b. Review findings (2026-12-04), folded in before implementation
+
+1. **The target was self-contradictory.** The prebuilt arm at 7,000 reads 16.04 ms and still drops (median 16.715,
+   p95 33.36). "≤16.0 with p95 at the period" cannot both hold; the acceptance is now ≤15.5, with the floor's own
+   numbers named as the reason.
+2. **The pinned draw must bind the texture itself.** `rlPspBatchFlush` does the `glBindTexture`; a pinned path that
+   skips the flush skips the bind. Stated in T3.
+3. **Pending vertices must be flushed first.** A batch call may follow earlier geometry in the same frame; drawing from
+   the slot without flushing `rlpsp.verts` would reorder it.
+4. **>512-pixel textures re-apply the GU window per draw** (`gl_texture.c:314`), which the pinned entry does not do —
+   those textures take the chunked path.
+5. **The triangle fallback needs 6 vertices per sprite**, three times the slot. Rather than tripling 786 KiB, a spent
+   alternation budget routes the call to the chunked path.
+6. **Several batch calls per frame** share a slot and must append, hence the per-slot write offset in T2.
+
 ## 5. Preconditions, checked
 
 - [x] `pspguMergeSlot()` exists and is exported; the merge path uses it (098).
@@ -78,10 +96,10 @@ count exceeds the configured maximum, the entry takes today's chunked arena path
 | # | Task | Status | Acceptance | Result |
 |---|---|---|---|---|
 | T1 | **Pinned sprite entry** in the driver: `pspguDrawSpritesPinned(verts, count, slot)` — refuse a slot that is not the current list, one `pspguWriteback`, one `GU_SPRITES` draw | `todo` | draws the same pixels as the chunked path; pspGL unaffected (weak symbol) | — |
-| T2 | **Slot buffers in raylib**: `slots[2][MAX_SPRITES*2]` 64-byte aligned, `MAX_SPRITES` 8192 (786 KiB total); a count above the maximum takes the chunked fallback | `todo` | memory ledger stated; fallback proven by a build at 9,000 | — |
-| T3 | **Batch entry uses them**: slot = `pspguMergeSlot()`, fill, one pinned draw; `MERGEHZ`-style line reports batches, falls back, mismatches | `todo` | one draw per frame in the counters; mismatches 0 | — |
+| T2 | **Slot buffers in raylib**: `slots[2][MAX_SPRITES*2]` 64-byte aligned, `MAX_SPRITES` 8192 (786 KiB total), plus a per-slot write offset so several batch calls in one frame append. Fallbacks: count above the maximum, a texture wider or taller than 512 (the driver re-applies the GU window per draw there), an alternation budget that has to emit triangles, or no open list — each takes today's chunked path | `todo` | memory ledger stated; every fallback exercised by a build (9,000 sprites; a 1024×1024 texture; budget exhausted) | — |
+| T3 | **Batch entry uses them**: flush any pending batch first, settle the texture (`glBindTexture` when `tex != boundTex`, which the normal flush does and a pinned draw must too), slot = `pspguMergeSlot()`, fill, one pinned draw; a `PIN2D` line reports batches, fallbacks and mismatches | `todo` | one draw per frame in the counters; mismatches 0 | — |
 | T4 | **Hazard proof**: 7,000 at 30 and 60 fps, `--vsync 0`, and 9,000 (fallback); slot mismatch count **0** everywhere | `todo` | 0 mismatches; a forced mismatch (a build that lies about the slot) is counted, so the guard is proven alive | — |
-| T5 | **Measure**: 6,000 / 7,000 / 8,000, two runs each, median **and p95** | `todo` | **≤16.0 ms at 7,000 with p95 at the period**; otherwise the number is stated and the sprint dropped | — |
+| T5 | **Measure**: 6,000 / 7,000 / 8,000, two runs each, median **and p95**, with the prebuilt arm (`MODE=2`) re-run in the same session as the control | `todo` | **≤15.5 ms at 7,000 with p95 at the period**, and better than the same-session prebuilt control; otherwise the number is stated and the sprint dropped | — |
 | T6 | **Gates and close**: 613 / 284 / checksum, a capture of the scene, driver tag `b39`, recipe and index updated | `todo` | pixels exact; capture shows sprite content (185+ colours, not 9) | — |
 
 ## 7. Gates
@@ -96,7 +114,7 @@ count exceeds the configured maximum, the entry takes today's chunked arena path
 
 ## 8. Exit criteria
 
-- [ ] 7,000 sprites at median 16.68 / p95 at the period, or the measured shortfall stated
+- [ ] 7,000 sprites at **≤15.5 ms**, median 16.68 / p95 at the period, better than the same-session prebuilt control; or the shortfall stated
 - [ ] zero core diff; the seam change additive and reversible by one predicate
 - [ ] fallback exercised above the configured maximum
 - [ ] the arm cannot be silently off: counters and a capture both confirm it ran
