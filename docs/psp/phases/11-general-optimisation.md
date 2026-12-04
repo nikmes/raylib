@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| State | started 2026-12-04 — twelve sprints written (052–059, 071–074); **P11-S1 (052) closed 7/7**, P11-S2 (053) closed 6/6, P11-S3 (054) closed, P11-S4 (055) 5/7; the rest unstarted. The 052 baseline is a *harness* baseline: 053 re-takes it at its start |
+| State | started 2026-12-04 — twelve sprints written (052–059, 071–074); **P11-S1 (052) closed 7/7**, P11-S2 (053) closed 6/6, P11-S3 (054) closed, P11-S4 (055) 6/7 (T2 parked); the rest unstarted. The 052 baseline is a *harness* baseline: 053 re-takes it at its start |
 | Depends on | Phases 1–10; a build already at `-O2`, and one asset-heavy sample as well as bunnymark |
 | Exit criterion | every remaining CPU, memory, I/O and startup cost in a real frame and a real load is measured, and either removed or explicitly budgeted |
 
@@ -26,12 +26,13 @@ Measurement arms need
 `GetFrameTime()`. "Two runs per arm" also conflicts with §6's 10–30 % run-to-run variance; use interleaved
 control/change/control arms and report median/p95 with a confidence interval.
 
-**Finding 3 — "zero doubles" is a cross-phase criterion.** The archive has 949 soft-float double relocation
-sites: `rtextures` 443, `rmodels` 349, `rcore` 92, `rtext` 65; `rshapes` and `rlgl` have none. The candidate
-sites in a 2D frame are mostly `rcore` timing — `EndDrawing` 7, `WaitTime` 9, `GetFPS` 6, `BeginDrawing` 2,
-`GetTime`/`GetFrameTime` 1 each — plus gestures (`ProcessGestureEvent` 26 static sites, phase 8). `BeginMode3D`,
-`rlOrtho` and `rlFrustum` (12 + 6 + 6) are renderer work, and pspgu adds 42 in `gl_matrix.c` (`glOrtho` 12,
-`glFrustum` 14, `upload` 16). Phase 11 can remove the timing sites; it cannot remove the input, matrix or driver
+**Finding 3 — "zero doubles" is a cross-phase criterion.** Measured 2026-12-04 by `tools/psp-dfcensus.py`
+(relocations, not symbol references): **2,240 soft-double call sites in 181 functions** — `rtextures` 761,
+`raudio` 791, `rmodels` 422, `rcore` 140, `rtext` 77, pspgu 48, `rlpsp_mesh` 1; `rshapes` has none. The sites
+inside a 2D frame are `rcore`'s timing (`EndDrawing` 24, `WaitTime` 14, `GetFPS` 9, `SetTargetFPS` 4,
+`BeginDrawing` 3, `GetTime` 2, `GetFrameTime` 1 = 57) plus gestures (`ProcessGestureEvent` 36, phase 8).
+`BeginMode3D`, `rlOrtho` and `rlFrustum` (12 + 6 + 6) are renderer work, and pspgu adds 48 in its matrix stack
+(`gl_matrix` 44). The earlier 949 figure used a narrower symbol set; the census is the number to quote. Phase 11 can remove the timing sites; it cannot remove the input, matrix or driver
 sites without breaking its own "not the renderer" rule. Reword the exit criterion to "zero double sites in
 Phase 11-owned code", with a named handoff to phases 8 and 10/5.
 
@@ -275,9 +276,10 @@ model: alloc/free churn fragments it, and its size comments ("32Mb") already dis
   bunnymark at N=1,000 went **33.367 → 16.683 ms** with the batcher, and 66.733 → 50.051 ms unbatched.
   `-O2` is now the PSP default; `-O3`/`-Os`/LTO are still unmeasured. `[measured: sprint 008]`
 - **There is no double FPU.** Every `double` operation becomes a libgcc call; one PC port counted 5,633
-  `__adddf3`-class call sites. Ours: **949** relocation sites across `libraylib.a` (`rtextures` 443,
-  `rmodels` 349, `rcore` 92, `rtext` 65; `rshapes` and `rlgl` 0), before any hot/cold split. `[measured
-  2026-11-21; external: memory-map §10.1]`
+  `__adddf3`-class call sites. Ours: **2,240 relocation sites in 181 functions** (`rtextures` 761, `raudio` 791,
+  `rmodels` 422, `rcore` 140, `rtext` 77, pspgu 48, `rlpsp_mesh` 1; `rshapes` 0), before any hot/cold split, and
+  every one of them has an owner in `tools/psp-dfcensus.allow`. `[measured 2026-12-04, sprint 055 T3; external:
+  memory-map §10.1]`
 - **Code size is a performance variable.** The PSP-1000 has 16 KiB I-cache and 16 KiB D-cache with 64-byte lines;
   feature stripping helps only if it removes code that is actually fetched. `[external: blueprint §16.1]`
 - **Memory Stick opens cost ~17 ms each.** Few long-lived handles and large reads; audio already depends on this
@@ -335,7 +337,7 @@ phases land.
 | [P11-S1 — 052 — Measurement harness and re-baseline](../sprints/052-phase11-measurement-harness.md) | **closed 7/7**: BUILD line, `--wrap` counters, CPU zones, no-vsync arm, load path (5 rows), 14-arm baseline, archive. Harness cost below noise; every residual 11–65 µs | done |
 | [P11-S2 — 053 — Compiler and linker](../sprints/053-phase11-compiler-and-linker.md) | **closed 6/6**: `-O3` adopted (3D −11.4 %); `-Os`/`-G8`/`-ffast-math` rejected; load arm flat (reads) and `-Os` +6.9 % on the atlas / +33 % on text; LTO −5.1 % 2D but **+5.1 % 3D** (PRX −68 %), GC neutral with workload-dependent size — neither adopted, both opt-in via `APP_CFLAGS`/`APP_LDFLAGS` | done |
 | [P11-S3 — 054 — Feature surface and limits](../sprints/054-phase11-feature-surface.md) | `PSP_CONFIG_FLAGS`+manifest (**done**: lib −17.5 %, PRX −8.5 %, gates exact), `SUPPORT_*` strip (**done** as one group), `MAX_*` audit (**done**: −12.9 KiB .bss) | written |
-| [P11-S4 — 055 — Frame CPU: doubles, formatting and logging](../sprints/055-phase11-frame-cpu.md) | map (**done**: 26 sites, not 949), per-frame log (**done**: 0.33 ms), integer clock (parked), formatting (**done**: 2.1 → 0.1 fmt/frame, no frame-time change), guards (**done**: mutation-proved) | written |
+| [P11-S4 — 055 — Frame CPU: doubles, formatting and logging](../sprints/055-phase11-frame-cpu.md) | **6/7**: census **2,240 sites / 181 functions, all owned** (`tools/psp-dfcensus.py --check`), per-frame log (0.33 ms), formatting (2.1 → 0.1 fmt/frame, no frame-time change), guards mutation-proved; integer clock parked with its 57 sites listed | doing |
 | [P11-S5 — 056 — VFPU math and bulk copy](../sprints/056-phase11-vfpu-math-and-copy.md) | per-operation math, accuracy, 64-byte copy, div/mod, FP exceptions | written |
 | [P11-S6 — 057 — Heap, stacks and alignment](../sprints/057-phase11-heap-and-stacks.md) | heap map and `-256`, pools, alignment, thread stacks, volatile decision, soak | written |
 | [P11-S7 — 058 — Load path and I/O](../sprints/058-phase11-load-path-and-io.md) | `sceIo` vs stdio, `calloc` vs `malloc`, chunk cache, loader thread, manifests | written |

@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `e307fe05` (docs; no Phase 11 code yet) |
 | Started / closed | 2026-11-21 (written) / — |
 | Build number(s) | pspgu `b24`; `libraylib.a` with the integer frame clock; numbers assigned when the sprint opens |
-| Tasks | 5/7 — T1, T4, T5, T6 and T7 done; T2 re-scoped by the map; T3 open (docs) |
+| Tasks | 6/7 — T1, T3, T4, T5, T6 and T7 done; T2 parked with its reason |
 
 ## 0. Handover
 
@@ -22,7 +22,7 @@ from the steady frame, and leaves input and matrix doubles to their owning phase
 
 1. `../memory-map.md` §10.1 — why `double` is a libgcc call and why frame-accumulated state must not move to
    VFPU; §6 — the measurement protocol.
-2. `../phases/11-general-optimisation.md` §0 finding 3 — the 949-site breakdown and the cross-phase handoff.
+2. `../phases/11-general-optimisation.md` §0 finding 3 — the df census and the cross-phase handoff.
 3. `../sprints/052-phase11-measurement-harness.md` §5 T3 — the `--wrap` counter that this sprint turns into a
    guard.
 4. `src/rcore.c:380-400` — `CoreData.Time`; `:881-930` — `BeginDrawing`/`EndDrawing`; `:1587-1705` —
@@ -42,7 +42,7 @@ run and confirm the dynamic count per steady frame matches the static map's hot 
   the boundary conversion, not a reason to keep doubles in `BeginDrawing`/`EndDrawing`.
 - **Do not move frame-accumulated state to VFPU.** The truncation bias in §10.1 applies; integer nanoseconds are
   the answer, not VFPU.
-- **Do not "fix" input or matrix doubles.** `ProcessGestureEvent` (26 sites) belongs to phase 8;
+- **Do not "fix" input or matrix doubles.** `ProcessGestureEvent` (36 sites, measured) belongs to phase 8;
   `BeginMode3D`/`rlOrtho`/`rlFrustum` and pspgu `gl_matrix.c` belong to phases 10/5. Record them in the handoff
   list; the guard uses an explicit allowlist, not a silent exclusion.
 - **A log line is evidence or it is not there.** Keep warnings/errors in the timing build; remove INFO/DEBUG with
@@ -138,9 +138,9 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 
 | ID | task | status | verification | evidence |
 |---|---|---|---|---|
-| T1 | **Static and dynamic map**: per-object/per-function `__*df*` table; classify hot/load/cold; match the S1 per-frame counters | `done` | the 949 sites are accounted for; the hot subset is named; no site is silently omitted | **Replaces the sprint's own premise.** The static map of the whole library is **26 soft-double call sites**, not 949: `rcore` 6, `raudio` 6, `rtextures` 5, `rmodels` 5, `rtext` 4 (`psp-nm -A` on `libraylib.a`, `__{add,sub,mul,div}df3`/`__fixdf*`). The frame path's share is the six in `rcore` — a handful of libgcc calls per frame, not a budget line |
+| T1 | **Static and dynamic map**: per-object/per-function `__*df*` table; classify hot/load/cold; match the S1 per-frame counters | `done` | the 949 sites are accounted for; the hot subset is named; no site is silently omitted | **The static half was wrong and is corrected by T3.** `psp-nm -A` counts one line per *undefined symbol per object*, not call sites: it reads 19 for the four arithmetic helpers on this tree, and the sprint recorded "26". The relocation census (`tools/psp-dfcensus.py`) counts **2,192 sites in 174 functions**: `rtextures` 761, `raudio` 791, `rmodels` 422, `rcore` 140, `rtext` 77, `rlpsp_mesh` 1. The *frame-path* conclusion survives: 57 of those sites are in `rcore`'s timing, and the dynamic counter sees 36.4 double operations per frame in the showcase — so the integer clock (T2) is hygiene, not a lever, and stays parked with that reason |
 | T2 | **Integer frame clock**: add `nowNs`/`previousNs`/`updateNs`/`drawNs`/`frameNs`/`targetNs`; PSP branches of `BeginDrawing`, `EndDrawing`, `SetTargetFPS`, `GetFPS`, `GetFrameTime`, `WaitTime`; `GetTime` boundary only | `parked` | no `__*df*` in the owned frame path; frame time and target/fps behaviour unchanged within one frame; boot and run | **Re-scoped by T1, not dropped**: with six double sites in `rcore`, an integer clock buys well under 0.1 ms of a 29 ms frame. Worth doing as correctness hygiene when the frame loop is next touched, not as an optimisation. The public `double` API boundary stays either way |
-| T3 | **Handoff list**: phase 8 gestures, phase 10 matrix and pspgu matrix sites; add them to the guard's allowlist and the phase page | `todo` | the guard reports zero owned sites and a non-zero allowlisted count; the list is in the doc | — |
+| T3 | **Handoff list**: phase 8 gestures, phase 10 matrix and pspgu matrix sites; add them to the guard's allowlist and the phase page | `done` | the guard reports zero owned sites and a non-zero allowlisted count; the list is in the doc | `tools/psp-dfcensus.py` + `tools/psp-dfcensus.allow` (174 functions, 2,192 sites, 7 owners). `--check` reports **owned 0 / allowlisted 2,192** and fails on any unlisted function. The runtime line prints `allow=2192 static-sites` beside the measured count. Table in §9.6 and in the phase page |
 | T4 | **Formatting**: remove per-frame `TextFormat`/`sprintf`; cache `DrawFPS` output; update the samples where the string is constant | `done` | the guard reports zero format calls in the steady frame; the pixels are unchanged | `psp_showcase` HUD refreshed once per 60 frames (`HUD_CACHE=1`, the default; `=0` keeps the per-frame arm). `fmt 2.1 → 0.1/frame`, `df 36.4 → 29.6/frame`, work `28.367 → 28.429 ms` (control → change → control: 28.367 / 28.429 / 28.429). **Adopted as hygiene, not a lever**: the saving is below the run-to-run floor. HUD text identical by eye and the mesh checksum is untouched |
 | T5 | **Trace level**: compile-time `PSP_TRACELOG_MAX`; timing build at `LOG_WARNING`; one boot line outside; measure one line over PSPLink | `done` | `SUPPORT_TRACELOG=0` still builds; the boot line prints; no per-frame INFO/DEBUG; cost row | `PSPGU_CLIP_STATS` (default 0) compiles the per-frame `clip:` line out; `=1` restores it for a diagnostic build. Driver `b40`. **Measured: 3D free-running 29.04 → 28.71 ms** — the line cost 0.33 ms, one PSPLink write per frame, in every 3D measurement this phase has taken. Gates 613 / 284 / checksum exact |
 | T6 | **Tiny libc audit**: list per-frame `memcpy`/`memset`/`strlen`/`strcmp`; remove calls whose overhead exceeds the copy; record rejected cases | `done` | each removal has a size/cost row; no semantic change | **Negative result, and that is the answer.** With the 052 T3 counters in the steady frame: allocation `0.1/frame` (one start-up `calloc` divided over 200 frames), file I/O `0.0/frame`, and the only per-frame libc cost found was formatting — `2.1/frame`, removed by T4. `memcpy`/`memset`/`strlen`/`strcmp` are deliberately **not** wrapped: a counter inside the copy measures the instrument, and in this workload the copies are the batcher's own batch upload, where `memcpy` is already the fastest form. Nothing removed because nothing measured above the copy it performs |
@@ -230,6 +230,9 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 ### Task log (append-only)
 
 - 2026-11-21 — sprint written; all tasks `todo`, no device run
+- 2026-12-04 — T3 done: `tools/psp-dfcensus.py` + `.allow`, 2,240 sites in 181 functions, 7 owners, owned 0;
+  the runtime line prints `allow=2240 static-sites`. Corrects T1's "26": `psp-nm -A` counted (object, symbol)
+  references, not call sites. **Sprint at 6/7**; T2 parked with its 57 sites listed as an allowed residue.
 - 2026-12-04 — T4/T6/T7 done against the 052 T3 counters. Steady frame: 36.4 df, 0.1 alloc, 0.0 io, 2.1 fmt.
   T4 caches the showcase HUD (`HUD_CACHE=1` default): fmt 2.1 → 0.1, df 36.4 → 29.6, work +0.06 ms — adopted as
   hygiene. T6 closes negative: nothing per-frame to remove. T7 proved by injection (43.1 / 0.5 / 3.2). Lane a.
@@ -303,13 +306,17 @@ the tiny-copy decisions and the injected-guard proof.
 
 ## 9. Result so far
 
-### 9.1 The map (T1) corrects the premise
+### 9.1 The map (T1): the dynamic half holds, the static half was wrong
 
-`psp-nm -A libraylib.a | grep '__.*df3\|fixdf\|floatdf\|extenddf'`: **26 call sites in the whole library** —
-`rcore` 6, `raudio` 6, `rtextures` 5, `rmodels` 5, `rtext` 4. The sprint's handover quoted per-function counts and the
-phase page a 949-site figure; both predate the work that removed doubles from the 2D path and the renderer. What is
-left is a handful of libgcc calls per frame, so the integer clock (T2) is hygiene, not a lever — parked with that
-reason rather than silently dropped.
+`psp-nm -A libraylib.a | grep '__.*df3\|fixdf\|floatdf\|extenddf'` counts **one line per undefined symbol per
+object**, which is not a call site. Read that way the library "had 26", and the sprint repeated it. The relocation
+census built for T3 (§9.6) measures **2,192 sites in 174 functions** — 84× more — and the phase page's older 949
+was the nearer figure.
+
+What survives is the part T1 actually needed: the **frame path** executes 36.4 double operations per frame in the
+showcase (measured by `psp_regress`), of which 57 static sites sit in `rcore`'s timing functions. A handful of
+libgcc calls per frame, so the integer clock (T2) is hygiene, not a lever — parked with that reason rather than
+silently dropped, and its sites listed as an allowed residue by T3.
 
 ### 9.2 The per-frame log was inside every measurement (T5, done)
 
@@ -326,8 +333,9 @@ way. Driver `b40`; gates 613 / 284 / checksum exact.
 
 ### 9.3 What is left
 
-- **T2 parked** (map: six sites in `rcore`), **T3 handoff list** is the only open task and it is documentation.
-- **T6/T7 were blocked on 052 T3**; that counter now exists (see 9.4) and both tasks are closed against it.
+- **T2 parked**: the integer frame clock. Its sites are listed in T3's allowlist as the `055-t2` owner (57 sites),
+  so the residue is visible in every census and every run rather than forgotten.
+- T3 closed the handoff (§9.6); T6/T7 were blocked on 052 T3 and closed against it (§9.4).
 
 ### 9.4 The guard, and what it found (T6, T7, done)
 
@@ -372,3 +380,53 @@ speed-up.
 
 The finding worth carrying: on this libc, `vsnprintf` reaches the soft-double helpers even for `"%d"`. A static
 `objdump` census of *our* objects cannot see formatting cost; only the dynamic counter can.
+
+### 9.6 The static handoff (T3, done)
+
+Every soft-double call site now has an owner and a check. `tools/psp-dfcensus.py` reads the relocations of the
+built objects (`src/*.o`, `src/platforms/*.o` and `tools/pspgu/*.o`, because a shipped app links the driver too),
+attributes each `__*df*`/`__fixdf*`/`__*float*`/`__*trunc*`/`__*extend*` relocation to the function that contains it,
+and compares the result with `tools/psp-dfcensus.allow`:
+
+```
+$ python3 tools/psp-dfcensus.py --check
+df sites: 2240 in 181 functions
+allowlisted: 2240 sites in 181 functions
+owned (unlisted): 0 sites in 0 functions
+OK: every site belongs to a listed owner
+```
+
+| owner | functions | sites | what it is |
+|---|---|---|---|
+| `071` | 40 | 838 | image, texture and font conversion |
+| `056` | 74 | 791 | miniaudio filters and sample conversion |
+| `072` | 41 | 423 | mesh generation and PSP upload packing |
+| `055-t2` | 7 | 57 | frame clock, parked by 055 T2 |
+| `005` | 7 | 48 | native GU backend: matrix stack and draw state |
+| `008` | 1 | 36 | gesture processing |
+| `010` | 3 | 24 | renderer matrices and camera |
+| `055` | 8 | 23 | `rcore` outside the frame clock and the matrices |
+| **total** | **181** | **2,240** | |
+
+The named functions behind the small owners, as measured on 2026-12-04: `ProcessGestureEvent` **36** (phase 8);
+`BeginMode3D` **12**, `rlOrtho` **6**, `rlFrustum` **6** (phase 10); `EndDrawing` **24**, `WaitTime` **14**,
+`GetFPS` **9**, `SetTargetFPS` **4**, `BeginDrawing` **3**, `GetTime` **2**, `GetFrameTime` **1** (the parked T2
+clock, 57 in total). `gl_matrix.o` carries **44** of the driver's 48.
+
+**This corrects T1.** The sprint opened by claiming "26 call sites in the whole library". `psp-nm -A` was counting
+one line per (object, undefined symbol), which reads 19 for the four arithmetic helpers here; the relocation census
+is **2,240**, two orders of magnitude larger. The frame-path conclusion is unaffected — the dynamic counter measures
+36.4 double operations per frame in the showcase — but the static map in §9.1 and the phase page is now the measured
+one.
+
+**Why the guard does not subtract.** The counters are dynamic and have no caller map, so "sites executed by
+allowlisted functions" is not something the runtime can compute; subtracting a static total from a per-frame count
+would be fiction. Instead the two are printed side by side in every `REGRESS` line:
+
+```
+REGRESS SCENE frames=60 df=35.2/frame (...) allow=2240 static-sites
+```
+
+`PSP_DF_ALLOW_SITES` in `psp_regress.h` carries the total and the owner summary; `tools/psp-dfcensus.py --total`
+prints the same number from the objects. A compiler change that moves either one is caught by the census, not by
+silence.

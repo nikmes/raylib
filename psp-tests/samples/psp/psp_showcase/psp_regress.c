@@ -51,7 +51,7 @@ void PspRegressDump(const char *tag, int frames)
 
     TraceLog(LOG_INFO, "REGRESS %s frames=%d df=%.1f/frame (add=%.1f sub=%.1f mul=%.1f div=%.1f) "
              "alloc=%.1f/frame (m=%.1f c=%.1f r=%.1f f=%.1f) io=%.1f/frame (open=%.1f close=%.1f read=%.1f write=%.1f) "
-             "fmt=%.1f/frame",
+             "fmt=%.1f/frame allow=%d static-sites",
              tag, frames,
              (double)(pspRegress.adddf + pspRegress.subdf + pspRegress.muldf + pspRegress.divdf)/n,
              (double)pspRegress.adddf/n, (double)pspRegress.subdf/n,
@@ -62,5 +62,5 @@ void PspRegressDump(const char *tag, int frames)
              (double)(pspRegress.fopenCalls + pspRegress.fcloseCalls + pspRegress.freadCalls + pspRegress.fwriteCalls)/n,
              (double)pspRegress.fopenCalls/n, (double)pspRegress.fcloseCalls/n,
              (double)pspRegress.freadCalls/n, (double)pspRegress.fwriteCalls/n,
-             (double)pspRegress.vsnprintfCalls/n);
+             (double)pspRegress.vsnprintfCalls/n, PSP_DF_ALLOW_SITES);
 }

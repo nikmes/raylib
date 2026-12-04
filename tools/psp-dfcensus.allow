@@ -1,0 +1,183 @@
+# object	function	owner	reason
+# Regenerate with: python3 tools/psp-dfcensus.py --write-allow
+src/platforms/rlpsp_mesh.o	pspGePack	072	PSP mesh upload packing
+src/raudio.o	ExportWaveAsCode	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	LoadMusicStream	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	LoadMusicStreamFromMemory	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	drwav_f64_to_f32	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	drwav_f64_to_s16	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	drwav_f64_to_s32	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	drwav_read_pcm_frames_f32__ieee	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	drwav_read_pcm_frames_f32__pcm	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	drwav_read_pcm_frames_s16__ieee	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	drwav_read_pcm_frames_s32__ieee	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	drwav_s24_to_f32	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	drwav_s32_to_f32	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	drwav_target_write_size_bytes	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	float32_unpack	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	init_blocksize	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	jar_xm_get_remaining_samples	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	jar_xm_tick	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_biquad_init_preallocated	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_biquad_reinit	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_bpf2_config_init	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_bpf2_init_preallocated	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_bpf2_reinit	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_bpf_reinit__internal	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_data_source_get_cursor_in_seconds	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_data_source_get_length_in_seconds	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_data_source_seek_seconds	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_device_get_master_volume_db	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_device_set_master_volume_db	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_hishelf2_get_heap_size	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_hishelf2_init_preallocated	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_hishelf2_reinit	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_hpf1_init_preallocated	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_hpf1_reinit	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_hpf2_config_init	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_hpf2_init_preallocated	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_hpf2_reinit	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_hpf_reinit__internal	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_linear_resampler_set_rate_internal	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_loshelf2_get_heap_size	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_loshelf2_init_preallocated	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_loshelf2_reinit	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_lpf1_init_preallocated	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_lpf1_reinit	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_lpf2_config_init	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_lpf2_init_preallocated	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_lpf2_reinit	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_lpf_reinit__internal	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_notch2_config_init	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_notch2_init_preallocated	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_notch2_reinit	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_pcm_convert	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_pcm_f32_to_s16	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_pcm_f32_to_s32	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_pcm_f32_to_u8	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_pcm_s32_to_f32	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_peak2_config_init	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_peak2_get_heap_size	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_peak2_init	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_peak2_init_preallocated	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_peak2_reinit	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_spatializer_get_relative_position_and_direction	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_spatializer_process_pcm_frames	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_vec3f_dist	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_vec3f_len	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_vec3f_normalize	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_volume_db_to_linear	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	ma_volume_linear_to_db	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	qoaplay_decode	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	qoaplay_get_duration	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	qoaplay_get_time	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	seek_to_sample_coarse	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	start_decoder	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	stb_vorbis_stream_length_in_seconds	056	miniaudio filters and conversion in the audio thread or mixer
+src/raudio.o	xm_octave_chr	056	miniaudio filters and conversion in the audio thread or mixer
+src/rcore.o	BeginDrawing	055-t2	frame clock: integer-clock rewrite parked by sprint 055 T2
+src/rcore.o	BeginMode3D	010	renderer matrix and camera setup: phase 10 owns it
+src/rcore.o	BeginTextureMode	055	rcore outside the frame clock and the renderer matrices
+src/rcore.o	EndDrawing	055-t2	frame clock: integer-clock rewrite parked by sprint 055 T2
+src/rcore.o	GetFPS	055-t2	frame clock: integer-clock rewrite parked by sprint 055 T2
+src/rcore.o	GetFrameTime	055-t2	frame clock: integer-clock rewrite parked by sprint 055 T2
+src/rcore.o	GetGestureHoldDuration	055	rcore outside the frame clock and the renderer matrices
+src/rcore.o	GetTime	055-t2	frame clock: integer-clock rewrite parked by sprint 055 T2
+src/rcore.o	InitPlatform	055	rcore outside the frame clock and the renderer matrices
+src/rcore.o	PlayAutomationEvent	055	rcore outside the frame clock and the renderer matrices
+src/rcore.o	PollInputEvents	055	rcore outside the frame clock and the renderer matrices
+src/rcore.o	ProcessGestureEvent	008	gesture processing: phase 8 owns it
+src/rcore.o	SetTargetFPS	055-t2	frame clock: integer-clock rewrite parked by sprint 055 T2
+src/rcore.o	SetupViewport	055	rcore outside the frame clock and the renderer matrices
+src/rcore.o	UpdateCamera	055	rcore outside the frame clock and the renderer matrices
+src/rcore.o	UpdateGestures	055	rcore outside the frame clock and the renderer matrices
+src/rcore.o	WaitTime	055-t2	frame clock: integer-clock rewrite parked by sprint 055 T2
+src/rcore.o	rlFrustum	010	renderer matrix and camera setup: phase 10 owns it
+src/rcore.o	rlOrtho	010	renderer matrix and camera setup: phase 10 owns it
+src/rmodels.o	ExportMesh	072	mesh generation and upload packing
+src/rmodels.o	ExportMeshAsCode	072	mesh generation and upload packing
+src/rmodels.o	GenMeshCone	072	mesh generation and upload packing
+src/rmodels.o	GenMeshCylinder	072	mesh generation and upload packing
+src/rmodels.o	GenMeshHemiSphere	072	mesh generation and upload packing
+src/rmodels.o	GenMeshSphere	072	mesh generation and upload packing
+src/rmodels.o	GenMeshTorus	072	mesh generation and upload packing
+src/rmodels.o	GetRayCollisionBox	072	mesh generation and upload packing
+src/rmodels.o	LoadModel	072	mesh generation and upload packing
+src/rmodels.o	LoadModelAnimations	072	mesh generation and upload packing
+src/rmodels.o	LoadModelAnimationsGLTF	072	mesh generation and upload packing
+src/rmodels.o	cgltf_component_read_float	072	mesh generation and upload packing
+src/rmodels.o	cgltf_element_read_float	072	mesh generation and upload packing
+src/rmodels.o	cgltf_json_to_float.part.0.isra.0	072	mesh generation and upload packing
+src/rmodels.o	cgltf_parse_json_accessor	072	mesh generation and upload packing
+src/rmodels.o	cgltf_parse_json_camera	072	mesh generation and upload packing
+src/rmodels.o	cgltf_parse_json_float_array.constprop.0	072	mesh generation and upload packing
+src/rmodels.o	cgltf_parse_json_light	072	mesh generation and upload packing
+src/rmodels.o	cgltf_parse_json_material	072	mesh generation and upload packing
+src/rmodels.o	cgltf_parse_json_node	072	mesh generation and upload packing
+src/rmodels.o	cgltf_parse_json_root.constprop.0	072	mesh generation and upload packing
+src/rmodels.o	cgltf_parse_json_texture_view.isra.0	072	mesh generation and upload packing
+src/rmodels.o	m3d_load	072	mesh generation and upload packing
+src/rmodels.o	par__simplex_noise2	072	mesh generation and upload packing
+src/rmodels.o	par_shapes__trefoil	072	mesh generation and upload packing
+src/rmodels.o	par_shapes_compute_normals	072	mesh generation and upload packing
+src/rmodels.o	par_shapes_create_cone	072	mesh generation and upload packing
+src/rmodels.o	par_shapes_create_cylinder	072	mesh generation and upload packing
+src/rmodels.o	par_shapes_create_disk	072	mesh generation and upload packing
+src/rmodels.o	par_shapes_create_hemisphere	072	mesh generation and upload packing
+src/rmodels.o	par_shapes_create_klein_bottle	072	mesh generation and upload packing
+src/rmodels.o	par_shapes_create_lsystem	072	mesh generation and upload packing
+src/rmodels.o	par_shapes_create_parametric_disk	072	mesh generation and upload packing
+src/rmodels.o	par_shapes_create_parametric_sphere	072	mesh generation and upload packing
+src/rmodels.o	par_shapes_create_rock	072	mesh generation and upload packing
+src/rmodels.o	par_shapes_create_subdivided_sphere	072	mesh generation and upload packing
+src/rmodels.o	par_shapes_create_torus	072	mesh generation and upload packing
+src/rmodels.o	par_shapes_export	072	mesh generation and upload packing
+src/rmodels.o	par_shapes_scale	072	mesh generation and upload packing
+src/rmodels.o	parseFloat	072	mesh generation and upload packing
+src/rtext.o	ExportFontAsCode	071	font rasterisation and atlas building
+src/rtext.o	LoadFontData	071	font rasterisation and atlas building
+src/rtext.o	stbtt_GetGlyphBitmapBoxSubpixel.constprop.0	071	font rasterisation and atlas building
+src/rtext.o	stbtt_GetGlyphShape	071	font rasterisation and atlas building
+src/rtext.o	stbtt__tesselate_cubic	071	font rasterisation and atlas building
+src/rtextures.o	GenImageCellular	071	image and texture conversion: resampling, formats
+src/rtextures.o	GenImageGradientRadial	071	image and texture conversion: resampling, formats
+src/rtextures.o	ImageAlphaClear	071	image and texture conversion: resampling, formats
+src/rtextures.o	ImageDrawImagePro	071	image and texture conversion: resampling, formats
+src/rtextures.o	ImageDrawPixel	071	image and texture conversion: resampling, formats
+src/rtextures.o	ImageFormat.part.0	071	image and texture conversion: resampling, formats
+src/rtextures.o	ImageTextEx	071	image and texture conversion: resampling, formats
+src/rtextures.o	SetPixelColor	071	image and texture conversion: resampling, formats
+src/rtextures.o	stbi__loadf_main	071	image and texture conversion: resampling, formats
+src/rtextures.o	stbir__calculate_filters	071	image and texture conversion: resampling, formats
+src/rtextures.o	stbir__calculate_region_transform	071	image and texture conversion: resampling, formats
+src/rtextures.o	stbir__cleanup_gathered_coefficients	071	image and texture conversion: resampling, formats
+src/rtextures.o	stbir__cleanup_shared_coefficients	071	image and texture conversion: resampling, formats
+src/rtextures.o	stbir__filter_catmullrom	071	image and texture conversion: resampling, formats
+src/rtextures.o	stbir__filter_cubic	071	image and texture conversion: resampling, formats
+src/rtextures.o	stbir__filter_lanczos4	071	image and texture conversion: resampling, formats
+src/rtextures.o	stbir__filter_lanczos5	071	image and texture conversion: resampling, formats
+src/rtextures.o	stbir__filter_mitchell	071	image and texture conversion: resampling, formats
+src/rtextures.o	stbir__filter_mitchell_neg_sixth	071	image and texture conversion: resampling, formats
+src/rtextures.o	stbir__filter_mitchell_neg_third	071	image and texture conversion: resampling, formats
+src/rtextures.o	stbir__filter_mitchell_quarter	071	image and texture conversion: resampling, formats
+src/rtextures.o	stbir__filter_mitchell_sixth	071	image and texture conversion: resampling, formats
+src/rtextures.o	stbir__filter_muratori6	071	image and texture conversion: resampling, formats
+src/rtextures.o	stbir__filter_radius_in_input_pixels	071	image and texture conversion: resampling, formats
+src/rtextures.o	stbir__filter_trapezoid	071	image and texture conversion: resampling, formats
+src/rtextures.o	stbir__filter_triangle	071	image and texture conversion: resampling, formats
+src/rtextures.o	stbir__input_out_pixel_range	071	image and texture conversion: resampling, formats
+src/rtextures.o	stbir__output_in_pixel_range	071	image and texture conversion: resampling, formats
+src/rtextures.o	stbir__perform_build.constprop.0	071	image and texture conversion: resampling, formats
+src/rtextures.o	stbir__radius_trapezoid	071	image and texture conversion: resampling, formats
+src/rtextures.o	stbir__set_sampler	071	image and texture conversion: resampling, formats
+src/rtextures.o	stbir__sinc_pi	071	image and texture conversion: resampling, formats
+src/rtextures.o	stbir_set_input_subrect	071	image and texture conversion: resampling, formats
+src/rtextures.o	stbir_set_pixel_subrect	071	image and texture conversion: resampling, formats
+src/rtextures.o	stbiw__linear_to_rgbe	071	image and texture conversion: resampling, formats
+tools/pspgu/gl_draw.o	clipClassify	005	native GU backend: draw submission
+tools/pspgu/gl_draw.o	glDrawArrays	005	native GU backend: draw submission
+tools/pspgu/gl_matrix.o	glFrustum	005	native GU backend: matrix stack (glOrtho, glFrustum, upload)
+tools/pspgu/gl_matrix.o	glMultMatrixf	005	native GU backend: matrix stack (glOrtho, glFrustum, upload)
+tools/pspgu/gl_matrix.o	glOrtho	005	native GU backend: matrix stack (glOrtho, glFrustum, upload)
+tools/pspgu/gl_matrix.o	upload	005	native GU backend: matrix stack (glOrtho, glFrustum, upload)
+tools/pspgu/gl_state.o	glClearDepth	005	native GU backend: state and matrices

@@ -113,7 +113,7 @@ Six falsifiable results:
 
 The heap/stacks sprint (057) made the loader thread possible and the S1 counters made the open/read cost
 visible. The load path is the largest remaining block of unmeasured CPU and I/O, and its `double` decoders are
-already counted in the 949-site map. This sprint advances the phase's load-path and file-I/O exit criteria.
+already counted in the df census (055 T3: 2,240 sites, 838 of them in `rtextures`/`rtext`). This sprint advances the phase's load-path and file-I/O exit criteria.
 
 ## 3. Scope
 
