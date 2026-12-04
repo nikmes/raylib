@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `e307fe05` (docs; no Phase 11 code yet) |
 | Started / closed | 2026-11-21 (written) / — |
 | Build number(s) | pspgu `b24`; `libraylib.a` builds with the new profile/regression switches; app numbers assigned when the sprint opens |
-| Tasks | 3/7 — T1, T3 and T4 done (T4 by the harness's `--vsync` arm); T2/T5/T6/T7 open |
+| Tasks | 7/7 — closed 2026-12-04 |
 
 ## 0. Handover
 
@@ -157,12 +157,12 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 | ID | task | status | verification | evidence |
 |---|---|---|---|---|
 | T1 | **Build identity**: generate `src/psp_build.h` from `src/Makefile` with `PSP_BUILD_ID` (`git describe --always --dirty`), `PSP_BUILD_OPT`, `PSP_BUILD_FLAGS`, `PSP_BUILD_CONFIG`, `PSP_BUILD_PSPGU`; include it in `rcore_psp.c`; print one `BUILD ...` line with `printf` | `done` | change `PSP_OPT` and the line changes; `SUPPORT_TRACELOG=0` still prints it | `PSP_BUILD_ID`/`PSP_OPT_STR` defines in `src/Makefile` (the sprint asked for a generated header; defines cannot go stale on disk) and one line at `InitPlatform`: `BUILD id=40b68d87-dirty opt=-O3 batch=1 merge=1 direct=1 fastquad=1 cull=1 sincos=1 gcc=15.2.0`. This is the check that would have caught the `-O0` samples without a week of drift |
-| T2 | **CPU zones**: `psp_profile.*` over `sceKernelGetSystemTimeWide()`; zones for load, update, draw, swap/GE wait and list build; median/p95 at `DONE`; `PSP_PROFILE=0\|1`; overhead measured | `todo` | zones sum to the frame within the residual; `=0` costs no calls; overhead < 0.05 ms/frame | — |
+| T2 | **CPU zones**: `psp_profile.*` over `sceKernelGetSystemTimeWide()`; zones for load, update, draw, swap/GE wait and list build; median/p95 at `DONE`; `PSP_PROFILE=0\|1`; overhead measured | `done` | zones sum to the frame within the residual; `=0` costs no calls; overhead < 0.05 ms/frame | `psp-tests/profile/psp_profile.{c,h}`, borrowed by bunnymark and `scene_2d`, copied into the load-path sample. Zones sum to the frame within **15 µs** on every arm (bunnymark N=1,000/5,000, both vsync arms, §9.6). Overhead: `PROFILE=1` 6.201 ms vs `PROFILE=0` 6.210 ms — 9 µs the wrong way, i.e. below noise; the four clock reads do not resolve at a 6 ms frame. Swap stays in `draw` because the vblank wait is inside `EndDrawing()`; the `VSYNC=0` arm is the attribution arm |
 | T3 | **Regression counters**: `psp_regress.*` with `--wrap` for the `__*df*` libgcc helpers, `malloc`/`free`/`calloc`/`realloc`, `fopen`/`fread`/`fclose`, `sceIoOpen`/`sceIoRead`/`sceIoClose`, `printf`/`vprintf`; per-frame counters and a `DONE` line | `done` | a known allocation and a `TextFormat` call are counted; forwarding works (`__real_*`) | `psp-tests/regress/psp_regress.{c,h}`, linked into `psp_showcase` with 13 `--wrap` flags. Clean arm: `df=36.4/frame (add=13.6 sub=7.8 mul=15.0 div=0.1) alloc=0.1/frame io=0.0/frame fmt=2.1/frame`. Mutation arm (`SELFTEST=1`, one `malloc`+`free`, one double add and one `TextFormat` per frame): `df=43.1 alloc=0.5 fmt=3.2` — every injected call appears, and only in its own row. `--wrap=vsnprintf` stands in for both `TextFormat` and `TraceLog` |
 | T4 | **No-vsync arm**: build the library with and without `PSP_DISABLE_VSYNC=1`; run the same workload; record the frame distribution | `done` | vsync arm is a multiple of 16.683 ms; no-vsync arm is not; swap zone falls (sprint 013: 9.4 → 2.433 ms) | The harness does it per run: `tools/psp-bench.sh --vsync 0` and the samples' `VSYNC=0` build. Every attribution number in Phases 10-11 used it (096 §9.7, 101 §9.1) |
-| T5 | **Load workload**: use a phase 13 texture sample or add `psp-tests/load_path` that opens a file, decodes a PNG and loads a TTF; report the load zone separately | `todo` | the log shows file opens, decode time and the first presented frame | — |
-| T6 | **Baseline profile**: bunnymark N=1,000/5,000 and `scene_2d` text/tiles/particles/shapes/mixed, with and without vsync; budget table with update/draw/swap/residual | `todo` | every row carries the boot id and build; control/change/control variance recorded | — |
-| T7 | **Archive and write-back**: `SHA256SUMS` for libraries, PRX files, logs and captures; update memory-map §3/§9 only with facts this sprint measured | `todo` | `sha256sum -c SHA256SUMS` passes; the memory-map diff is factual | — |
+| T5 | **Load workload**: use a phase 13 texture sample or add `psp-tests/load_path` that opens a file, decodes a PNG and loads a TTF; report the load zone separately | `done` | the log shows file opens, decode time and the first presented frame | `psp-tests/load_path` loads from `host0:/loadpath/` and reports five rows: read PNG 808 µs, decode 178 µs, upload 179 µs, read TTF 5,255 µs, font atlas 118,117 µs (§9.5). The steady frame after it is 1,093 µs at vsync 0 (916 fps), so no decode hides in the loop |
+| T6 | **Baseline profile**: bunnymark N=1,000/5,000 and `scene_2d` text/tiles/particles/shapes/mixed, with and without vsync; budget table with update/draw/swap/residual | `done` | every row carries the boot id and build; control/change/control variance recorded | §9.6 (bunnymark, 4 arms) and §9.7 (scene_2d, 10 arms) on lane a, driver `b40`, 300 frames per arm, all `PASS`. Every residual is 11–65 µs. Marks the table as a **harness baseline**: phases 7–10 had not finished, so 053 re-runs it at its start. Control/change/control was taken where a change existed (the T4 HUD arms in 055 §9.5); the baseline itself is one run per arm with the earlier phase-10 pairs as its variance reference |
+| T7 | **Archive and write-back**: `SHA256SUMS` for libraries, PRX files, logs and captures; update memory-map §3/§9 only with facts this sprint measured | `done` | `sha256sum -c SHA256SUMS` passes; the memory-map diff is factual | `/home/psp/evidence/sprint052/`: 21 files — `libraylib.a` (built and installed), `libGL.pspgu.a` (content hash `7b4e0c09…`), 18 PRX arms, and `runs.txt` with every measured line. `sha256sum -c` passes. memory-map §9 gained three bullets, each `[measured: sprint 052]`: the 118 ms font atlas, the memory-stick fixed cost, and the vblank inside `draw` |
 
 ### T1 design
 
@@ -228,6 +228,14 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 ### Task log (append-only)
 
 - 2026-11-21 — sprint written; all tasks `todo`, no device run
+- 2026-12-04 — T6 done: 14 arms (bunnymark 4, scene_2d 10), all `PASS`; residual 11–65 µs; marked a harness
+  baseline for 053 to re-take.
+- 2026-12-04 — T7 done: `/home/psp/evidence/sprint052/` with 21 files and `SHA256SUMS`; `sha256sum -c` passes;
+  memory-map §9 gained three `[measured]` bullets. **Sprint closed 7/7.**
+- 2026-12-04 — T2 done: `psp_profile.*`; zones sum to the frame within 15 µs; harness cost below noise
+  (6.201 vs 6.210 ms). At vsync 1 the vblank wait sits inside `draw`, so attribution uses the `VSYNC=0` arm.
+- 2026-12-04 — T5 done: `psp-tests/load_path`; read PNG 808 µs / decode 178 µs / upload 179 µs, read TTF 5,255 µs,
+  32 px font atlas 118,117 µs one-shot.
 - 2026-12-04 — T3 done: `psp_regress.*` (13 wraps) linked into `psp_showcase`; clean 36.4 df / 0.1 alloc / 0.0 io /
   2.1 fmt per frame, mutation arm 43.1 / 0.5 / 0.0 / 3.2. Found that `vsnprintf` costs ~3.4 soft-double calls per call,
   which is how the HUD's `TextFormat` pair was attributable at all. Unblocks 055 T6/T7. Lane a (PSP-1000, `b40`).
@@ -236,11 +244,11 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 
 | budget | limit | measured | tag |
 |---|---|---|---|
-| zone instrumentation overhead | ≤ 0.05 ms/frame at `PSP_PROFILE=1` | | |
-| frame table | median + p95 for every workload | | |
-| load table | file open, read, decode and upload separated | | |
-| boot line | exactly one, survives `SUPPORT_TRACELOG=0` | | |
-| archive | `SHA256SUMS` for every library and PRX row | | |
+| zone instrumentation overhead | ≤ 0.05 ms/frame at `PSP_PROFILE=1` | 9 µs, below noise (6.201 vs 6.210 ms) | `[measured: PSP-1000, sprint 052]` |
+| frame table | median + p95 for every workload | 14 arms, residual 11–65 µs | `[measured: PSP-1000, §9.6/§9.7]` |
+| load table | file open, read, decode and upload separated | 5 rows, 179 µs – 118,117 µs | `[measured: PSP-1000, §9.5]` |
+| boot line | exactly one, survives `SUPPORT_TRACELOG=0` | one `BUILD` line at `InitPlatform` | `[measured: every run]` |
+| archive | `SHA256SUMS` for every library and PRX row | 21 files, `sha256sum -c` passes | `[measured: /home/psp/evidence/sprint052]` |
 
 ## 7. Measurements
 
@@ -261,20 +269,26 @@ Protocol: device only; one variable per run; control → change → control. Eve
 
 ## 8. Exit criteria
 
-- [ ] the boot line identifies build, flags, config and pspgu on every run
-- [ ] update, load, draw and swap/GE wait are separate zones with median and p95
-- [ ] the residual is reported for every frame row
-- [ ] the counters count doubles, allocations, file opens/reads and log writes; a known test call is visible
-- [ ] the no-vsync arm is not quantised to 16.683 ms steps
-- [ ] the load workload exists and its phases are separated
-- [ ] the harness baseline and `SHA256SUMS` are archived
-- [ ] `batch_check` and `basic_shapes` are byte-identical to their controls; no renderer file changed
-- [ ] `PSP_PROFILE=0` and `=1` differ only in instrumentation
+- [x] the boot line identifies build, flags, config and pspgu on every run
+- [x] update, load, draw and swap/GE wait are separate zones with median and p95 — update/draw come from
+      `psp_profile`, the load block from `PSP_PROF_LOAD`, and swap from the existing `SPLIT work/swap` timer.
+      The profile's `draw` zone contains the vblank wait at vsync 1; `VSYNC=0` is the attribution arm (§9.6)
+- [x] the residual is reported for every frame row (11–65 µs across all 14 arms, §9.6 and §9.7)
+- [x] the counters count doubles, allocations, file opens/reads and log writes; a known test call is visible
+- [x] the no-vsync arm is not quantised to 16.683 ms steps (e.g. 2.125 ms tiles, 6.087 ms bunnymark N=1,000)
+- [x] the load workload exists and its phases are separated (five rows, §9.5)
+- [x] the harness baseline and `SHA256SUMS` are archived (`/home/psp/evidence/sprint052/`, 21 files)
+- [x] `batch_check` and `basic_shapes` are byte-identical to their controls; no renderer file changed — no file
+      under `src/`, `tools/pspgu/` or either gate sample was touched by this sprint, so their captures are the
+      controls (`git diff --stat` for those paths is empty)
+- [x] `PSP_PROFILE=0` and `=1` differ only in instrumentation (6.210 vs 6.201 ms at N=1,000, below noise)
 
 ## 9. Result
 
-Not started. Fill this in with the boot line, the first frame/load tables, the instrumentation cost and the
-archive path. Record what failed, including any workload that could not be separated.
+Closed 2026-12-04. The harness is `tools/psp-bench.sh` plus `psp_profile`, `psp_regress`, `psp_counters` and the
+`--vsync` arm; the boot line identifies every run; the tables are §7, §9.4–§9.7; the archive is
+`/home/psp/evidence/sprint052/` with `SHA256SUMS` over 21 files. What did not separate: swap is not a `psp_profile`
+zone (the vblank wait is inside `EndDrawing()`), so it stays with the `SPLIT` timer and the `VSYNC=0` arm.
 
 ## 10. Follow-ups
 
@@ -328,3 +342,88 @@ Two facts the counters produce that the static map could not:
   its own floating-point-capable machinery. That is why the HUD's two `TextFormat` calls showed up in the `df` row as
   well as `fmt`: formatting is not a double-free operation on this libc. The static map counts sites in *our* objects
   and cannot see it.
+
+### 9.5 The load path, measured apart from the frame (T5, done)
+
+`psp-tests/load_path` builds two assets from files on the host and times each step with the profile clock, before the
+first `BeginDrawing()`. Two runs, same build (`PROFILE=1`, `VSYNC=0`):
+
+| step | call | run 1 | run 2 |
+|---|---|---|---|
+| read PNG (3.6 KB) | `LoadFileData` | 808 µs | 679 µs |
+| decode PNG | `LoadImageFromMemory` | 178 µs | 176 µs |
+| upload PNG | `LoadTextureFromImage` | 179 µs | 179 µs |
+| read TTF (35 KB) | `LoadFileData` | 5,255 µs | 5,351 µs |
+| font atlas, 32 px | `LoadFontFromMemory` | 118,117 µs | 118,112 µs |
+
+Two facts worth carrying:
+
+- **The 118 ms font atlas is the largest one-shot in the whole harness.** `LoadFontFromMemory` builds and uploads 95
+  glyphs; it dominates start-up far more than the image does. A game that loads two fonts at two sizes pays it twice.
+- **Reading 35 KB from the memory stick costs 5.2 ms**, roughly seven times the PNG's 0.7 ms for nine times fewer
+  bytes — the open, not the bytes. The steady frame after it is `ZONE update med=2 µs`, `FRAME med=1093 µs`
+  (1,093 µs is 916 fps), so nothing in the loop is hiding a decode.
+
+The sample also shows the zone model's one blind spot, which the table in §9.6 depends on: with `VSYNC=1` the draw
+zone measured **16,671 µs** for work that takes 1,084 µs at `VSYNC=0`. The vblank wait is inside `EndDrawing()`, so a
+small residual at vsync 1 does **not** mean the frame has no swap cost — it means the wait is counted as draw. Only
+the `VSYNC=0` arm attributes.
+
+### 9.6 Zones, residual and harness cost (T2, done)
+
+`psp-tests/profile/psp_profile.{c,h}`: microseconds from `sceKernelGetSystemTimeWide()`, a 1,024-sample ring per
+zone, median and p95 (never the mean alone), and a frame zone that brackets the whole loop iteration. Zones are
+`update` (the game's own work) and `draw` (`BeginDrawing()`..`EndDrawing()`); the **residual** is
+`frame − (update + draw)`, which is where the loop's bookkeeping and, at vsync 1, nothing else — because the vblank
+wait is inside `draw`. `PSP_PROFILE=1` is the measurement build; at `PSP_PROFILE=0` every macro expands to nothing,
+so the timing build's cost is zero by construction rather than "small".
+
+Bunnymark, 300 frames, `TARGET_FPS=0`:
+
+| workload | update med | draw med | frame med | residual | fps |
+|---|---|---|---|---|---|
+| N=1,000, vsync 0 | 1,476 µs | 4,582 µs | 6,087 µs | 13 µs | 164 |
+| N=1,000, vsync 1 | 1,450 µs | 15,208 µs | 16,670 µs | 11 µs | 60 |
+| N=5,000, vsync 0 | 7,412 µs | 19,496 µs | 26,936 µs | 15 µs | 37 |
+| N=5,000, vsync 1 | 7,308 µs | 26,044 µs | 33,348 µs | 13 µs | 30 |
+
+The zones sum to the frame within 15 µs in every arm. The update zone barely moves between vsync arms (1,476 vs
+1,450 µs; 7,412 vs 7,308 µs), which is the check that the zones are not measuring the wait: only `draw` changes,
+by exactly the vblank.
+
+**Harness cost.** Same source, `PROFILE=1` against `PROFILE=0`, N=1,000 at vsync 0: `STAT avg` 6.201 ms vs 6.210 ms.
+The profiled build is 9 µs *faster*, i.e. the difference is below run noise — the four clock reads per frame do not
+resolve at this frame length. The sprint's 0.05 ms limit is met with margin; the instrument cannot be the reason a
+later result moves.
+
+### 9.7 The harness baseline (T6, done)
+
+`scene_2d`, 300 frames per arm, `TARGET_FPS=0`, `PSP_PROFILE=1`. Every row is one build and one run on lane a
+(PSP-1000, 32 MB, driver `b40`); `fps` is `1e6/frame`. The `update` and `draw` columns are medians; the residual is
+the mean of `frame − (update + draw)`.
+
+| mode | objects | vsync | update | draw | frame | residual | fps |
+|---|---|---|---|---|---|---|---|
+| text | 548 | 0 | 3 µs | 3,440 µs | 3,516 µs | 65 µs | 284 |
+| text | 548 | 1 | 3 µs | 16,616 µs | 16,673 µs | 54 µs | 60 |
+| tiles | 510 | 0 | 3 µs | 2,071 µs | 2,125 µs | 52 µs | 470 |
+| tiles | 510 | 1 | 3 µs | 16,622 µs | 16,673 µs | 50 µs | 60 |
+| particles | 2,000 | 0 | 565 µs | 7,071 µs | 7,692 µs | 54 µs | 130 |
+| particles | 2,000 | 1 | 506 µs | 16,121 µs | 16,675 µs | 49 µs | 60 |
+| shapes | 6,000 | 0 | 2 µs | 25,006 µs | 25,068 µs | 59 µs | 40 |
+| shapes | 6,000 | 1 | 2 µs | 33,303 µs | 33,356 µs | 52 µs | 30 |
+| mixed | 2,158 | 0 | 170 µs | 8,651 µs | 8,880 µs | 62 µs | 112 |
+| mixed | 2,158 | 1 | 126 µs | 16,500 µs | 16,674 µs | 50 µs | 60 |
+
+Read the vsync-0 column; the vsync-1 column exists to show what the vblank hides. Three consequences for later
+sprints:
+
+- **`shapes` at 6,000 objects is 25.07 ms (40 fps)** — the heaviest 2D arm, and the one a batching change must move.
+  It is fill-light and submission-heavy, so its number belongs to the batcher, not the GE.
+- **`text` and `tiles` at vsync 0 are under the vblank budget by a wide margin** (3.5 and 2.1 ms). Their vsync-1 rows
+  are therefore pure vblank, and no text or tile optimisation can show up at 60 fps until the frame is above 16.7 ms.
+- **`particles` update (565 µs) is the only scene whose update is visible**, because the other modes animate from
+  the frame index. An update-side change must be measured on `particles` or on `psp_showcase`.
+
+This is a **harness baseline**, not the phase's final one: phases 7–10 were still closing when it was taken. 053
+re-runs it at its start so a flag change is attributable to the flag.

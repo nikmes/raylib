@@ -21,6 +21,7 @@
 #include "raylib.h"
 #include "rlgl.h"                   // rlDisableColorBlend, for the sprint 010 blend probe
 #include "psp_counters.h"
+#include "psp_profile.h"
 
 #ifdef PSPGL_PROFILE_APP
     // Counters from inside pspGL: needs the fork built with PSPGL_PROFILE=1 and
@@ -39,6 +40,9 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 #endif
 #ifndef TARGET_FPS
     #define TARGET_FPS 60
+#endif
+#ifndef VSYNC_SET
+    #define VSYNC_SET 1
 #endif
 #ifndef SPRITE_SCALE
     #define SPRITE_SCALE 1
@@ -65,6 +69,7 @@ static int cmpFloat(const void *a, const void *b)
 int main(void)
 {
     InitWindow(480, 272, "bunnymark [counters]");
+    PSP_SetVsync(VSYNC_SET);   // sprint 052 T2: attribution arm runs this at 0
     SetTargetFPS(TARGET_FPS);
 
 #ifdef FIXED_SEED
@@ -146,6 +151,8 @@ int main(void)
             continue;
         }
 #endif
+        PSP_PROF_FRAME_START();
+        PSP_PROF_BEGIN(PSP_ZONE_UPDATE);
         for (int i = 0; i < count; i++)
         {
             bunnies[i].position.x += bunnies[i].speed.x;
@@ -157,6 +164,8 @@ int main(void)
                 ((bunnies[i].position.y + texBunny.height/2 - 40) < 0)) bunnies[i].speed.y *= -1;
         }
 
+        PSP_PROF_END(PSP_ZONE_UPDATE);
+        PSP_PROF_BEGIN(PSP_ZONE_DRAW);
         BeginDrawing();
             ClearBackground(RAYWHITE);
 #ifdef BLEND_OFF
@@ -189,6 +198,8 @@ int main(void)
             DrawFPS(10, 10);
 #endif
         EndDrawing();
+        PSP_PROF_END(PSP_ZONE_DRAW);
+        PSP_PROF_FRAME_END();
 
         frameTimes[frame] = GetFrameTime();
         sum += frameTimes[frame];
@@ -209,6 +220,7 @@ int main(void)
     float best = frameTimes[0];
 
     PspCountersDump("done", frames);
+    PSP_PROF_DUMP("BUNNY");
 #ifdef PSPGL_PROFILE_APP
     struct pspgl_profile_stats ps;
     pspgl_profile_snapshot(&ps);

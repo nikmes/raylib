@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| State | not started — reviewed 2026-11-21; twelve sprints written (052–059, 071–074); blocked on phases 7–10 |
+| State | started 2026-12-04 — twelve sprints written (052–059, 071–074); **P11-S1 (052) closed 7/7**, P11-S4 (055) 5/7, P11-S3 (054) closed; the rest unstarted. The 052 baseline is a *harness* baseline: 053 re-takes it at its start |
 | Depends on | Phases 1–10; a build already at `-O2`, and one asset-heavy sample as well as bunnymark |
 | Exit criterion | every remaining CPU, memory, I/O and startup cost in a real frame and a real load is measured, and either removed or explicitly budgeted |
 
@@ -332,7 +332,7 @@ phases land.
 
 | sprint | scope | state |
 |---|---|---|
-| [P11-S1 — 052 — Measurement harness and re-baseline](../sprints/052-phase11-measurement-harness.md) | boot identity (**done**: BUILD line), `--wrap` counters (**done**: 13 symbols, mutation-proved), no-vsync arm (**done**: `--vsync`), CPU zones, load workload, first profile | written |
+| [P11-S1 — 052 — Measurement harness and re-baseline](../sprints/052-phase11-measurement-harness.md) | **closed 7/7**: BUILD line, `--wrap` counters, CPU zones, no-vsync arm, load path (5 rows), 14-arm baseline, archive. Harness cost below noise; every residual 11–65 µs | done |
 | [P11-S2 — 053 — Compiler and linker](../sprints/053-phase11-compiler-and-linker.md) | `-O2`/`-O3`/`-Os`, LTO, section GC, fast-math, `-G0` vs `-G8` | written |
 | [P11-S3 — 054 — Feature surface and limits](../sprints/054-phase11-feature-surface.md) | `PSP_CONFIG_FLAGS`+manifest (**done**: lib −17.5 %, PRX −8.5 %, gates exact), `SUPPORT_*` strip (**done** as one group), `MAX_*` audit (**done**: −12.9 KiB .bss) | written |
 | [P11-S4 — 055 — Frame CPU: doubles, formatting and logging](../sprints/055-phase11-frame-cpu.md) | map (**done**: 26 sites, not 949), per-frame log (**done**: 0.33 ms), integer clock (parked), formatting (**done**: 2.1 → 0.1 fmt/frame, no frame-time change), guards (**done**: mutation-proved) | written |

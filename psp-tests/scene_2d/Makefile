@@ -14,9 +14,11 @@
 
 BUILD_PRX = 1
 TARGET = scene_2d
-OBJS = main.o psp_counters.o
+OBJS = main.o psp_counters.o psp_profile.o
 
 MODE ?= text
+PROFILE ?= 1
+VSYNC ?= 1
 FRAMES ?= 300
 COUNT ?= 2000
 OFFSCREEN ?= 50
@@ -45,7 +47,7 @@ ATLAS_REF ?= 0
 STRIP ?= 480
 REPEAT ?= 1
 
-CFLAGS = -Wall -O2 -I../bunnymark -DSCENE_FRAMES=$(FRAMES) -DSCENE_COUNT=$(COUNT) \
+CFLAGS = -Wall -O2 -DPLATFORM_PSP -I../bunnymark -I../profile -DPSP_PROFILE=$(PROFILE) -DSCENE_VSYNC=$(VSYNC) -DSCENE_FRAMES=$(FRAMES) -DSCENE_COUNT=$(COUNT) \
          -DSCENE_OFFSCREEN_PCT=$(OFFSCREEN) \
          -DSCENE_LINES=$(LINES) -DBUDGET_FLOOR_KB=$(BUDGET_FLOOR_KB) \
          -DSCENE_MARKER="\"$(MARKER)\"" \
@@ -137,3 +139,6 @@ include $(PSPSDK)/lib/build.mak
 # Keep this rule after the include: build.mak defines the default goal.
 psp_counters.o: ../bunnymark/psp_counters.c ../bunnymark/psp_counters.h
 	$(CC) $(CFLAGS) -I../bunnymark -c $< -o $@
+
+psp_profile.o: ../profile/psp_profile.c ../profile/psp_profile.h
+	$(CC) $(CFLAGS) -I../profile -c $< -o $@

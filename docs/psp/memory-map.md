@@ -654,6 +654,16 @@ the techniques clean-room if they are to enter this tree. `3D-PSP-Tutorials` has
 - **Threads touching the VFPU need `PSP_THREAD_ATTR_VFPU`**, including the audio and loader threads if
   they use `-ffast-math` code paths `[public: pspthreadman.h]`.
 - **Nub deadzone is not a constant.** Values assume 128 is centre; many units do not. Calibrate.
+- **A 32 px font atlas costs ~118 ms one-shot.** `LoadFontFromMemory` over a 35 KB TTF builds and uploads its
+  default glyph set: 118,117 µs against 179 µs to upload a 3.6 KB texture. Two fonts at two sizes pay it twice;
+  load them at start-up, never inside a frame `[measured: 2026-12, sprint 052, PSP-1000]`.
+- **Memory-stick reads carry a fixed cost.** A 3.6 KB PNG read in 808 µs and a 35 KB TTF in 5,255 µs: that fits a
+  ~0.3 ms floor plus ~7 MB/s of transfer, so the small file pays mostly for the open. Budget per file, not per byte
+  `[measured: sprint 052, PSP-1000; rates derived from the two points]`.
+- **A draw zone that contains `EndDrawing()` contains the vblank wait.** At `VSYNC=1` the same workload measured
+  16,671 µs of "draw" against 1,084 µs at `VSYNC=0`. A near-zero residual at vsync 1 does not mean the frame has no
+  swap cost; it means the wait is counted as draw. Attribute with `VSYNC=0`, adopt with `VSYNC=1`
+  `[measured: sprint 052, PSP-1000]`.
 - **`reset`, not `kill`.** See §6.
 
 ---

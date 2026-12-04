@@ -6,15 +6,18 @@
 
 BUILD_PRX = 1
 TARGET = bunnymark
-OBJS = main.o psp_counters.o
+OBJS = main.o psp_counters.o psp_profile.o
 
 BUNNY_COUNT ?= 1000
+PROFILE ?= 1
+VSYNC ?= 1
 FRAMES ?= 600
 TARGET_FPS ?= 60
 SPRITE_SCALE ?= 1
 
 CFLAGS = -Wall -DBUNNY_COUNT=$(BUNNY_COUNT) -DTOTAL_FRAMES=$(FRAMES) \
-         -DTARGET_FPS=$(TARGET_FPS) -DSPRITE_SCALE=$(SPRITE_SCALE)
+         -DTARGET_FPS=$(TARGET_FPS) -DSPRITE_SCALE=$(SPRITE_SCALE) \
+         -DPSP_PROFILE=$(PROFILE) -DVSYNC_SET=$(VSYNC) -DPLATFORM_PSP -I../profile
 
 # Profiling arm: needs the fork's pspGL built with PSPGL_PROFILE=1.
 PSPGL_PROFILE_APP ?= 0
@@ -70,3 +73,9 @@ PSP_LARGE_MEMORY = 0
 
 PSPSDK = $(shell psp-config --pspsdk-path)
 include $(PSPSDK)/lib/build.mak
+
+# Sprint 052 T2: the profile object is borrowed, not copied (scene_2d does the same
+# with psp_counters.o).
+psp_profile.o: ../profile/psp_profile.c ../profile/psp_profile.h
+	$(CC) $(CFLAGS) -I../profile -c $< -o $@
+

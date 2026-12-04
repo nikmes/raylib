@@ -27,6 +27,7 @@
 
 #include "raylib.h"
 #include "psp_counters.h"
+#include "psp_profile.h"
 
 #if defined(TEXT_IMPL_DIRECT) || defined(PARTICLE_IMPL_DIRECT)
     #include "rlgl.h"       // the same inline PSP batcher the library uses
@@ -60,6 +61,9 @@ void pspguWindowStats(unsigned int *draws, unsigned int *switches);
 PSP_MODULE_INFO("scene_2d", 0, 1, 1);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 
+#ifndef SCENE_VSYNC
+    #define SCENE_VSYNC 1
+#endif
 #ifndef SCENE_FRAMES
     #define SCENE_FRAMES 300
 #endif
@@ -1057,6 +1061,7 @@ int main(void)
     if (frames > MAX_FRAMES) frames = MAX_FRAMES;
 
     InitWindow(SCREEN_W, SCREEN_H, "scene_2d");
+    PSP_SetVsync(SCENE_VSYNC);   // sprint 052 T2: 0 is the attribution arm
     SetTargetFPS(TARGET_FPS);
 
     sceneInit();
@@ -1088,20 +1093,27 @@ int main(void)
     {
         gFrame = frame;
 
+        PSP_PROF_FRAME_START();
         double t0 = GetTime();
+        PSP_PROF_BEGIN(PSP_ZONE_UPDATE);
         sceneUpdate();
+        PSP_PROF_END(PSP_ZONE_UPDATE);
         simSum += GetTime() - t0;
 
+        PSP_PROF_BEGIN(PSP_ZONE_DRAW);
         BeginDrawing();
             ClearBackground(BLACK);
             sceneDraw();
         EndDrawing();
+        PSP_PROF_END(PSP_ZONE_DRAW);
+        PSP_PROF_FRAME_END();
 
         frameTimes[frame] = GetFrameTime();
         sum += frameTimes[frame];
     }
 
     PspCountersDump("done", frames);
+    PSP_PROF_DUMP("SCENE2D");
     pspguResidencyStats(&resAfter);
 
     // Snapshot the measured-frame totals; the three freeze frames below must not leak
