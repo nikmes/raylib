@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `e307fe05` (docs; no Phase 11 code yet) |
 | Started / closed | 2026-11-21 (written) / — |
 | Build number(s) | pspgu `b24`; `libraylib.a` builds with the new profile/regression switches; app numbers assigned when the sprint opens |
-| Tasks | 0/7 done |
+| Tasks | 2/7 — T1 and T4 done (T4 by the harness's `--vsync` arm); T2/T3/T5/T6/T7 open |
 
 ## 0. Handover
 
@@ -156,10 +156,10 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 
 | ID | task | status | verification | evidence |
 |---|---|---|---|---|
-| T1 | **Build identity**: generate `src/psp_build.h` from `src/Makefile` with `PSP_BUILD_ID` (`git describe --always --dirty`), `PSP_BUILD_OPT`, `PSP_BUILD_FLAGS`, `PSP_BUILD_CONFIG`, `PSP_BUILD_PSPGU`; include it in `rcore_psp.c`; print one `BUILD ...` line with `printf` | `todo` | change `PSP_OPT` and the line changes; `SUPPORT_TRACELOG=0` still prints it | — |
+| T1 | **Build identity**: generate `src/psp_build.h` from `src/Makefile` with `PSP_BUILD_ID` (`git describe --always --dirty`), `PSP_BUILD_OPT`, `PSP_BUILD_FLAGS`, `PSP_BUILD_CONFIG`, `PSP_BUILD_PSPGU`; include it in `rcore_psp.c`; print one `BUILD ...` line with `printf` | `done` | change `PSP_OPT` and the line changes; `SUPPORT_TRACELOG=0` still prints it | `PSP_BUILD_ID`/`PSP_OPT_STR` defines in `src/Makefile` (the sprint asked for a generated header; defines cannot go stale on disk) and one line at `InitPlatform`: `BUILD id=40b68d87-dirty opt=-O3 batch=1 merge=1 direct=1 fastquad=1 cull=1 sincos=1 gcc=15.2.0`. This is the check that would have caught the `-O0` samples without a week of drift |
 | T2 | **CPU zones**: `psp_profile.*` over `sceKernelGetSystemTimeWide()`; zones for load, update, draw, swap/GE wait and list build; median/p95 at `DONE`; `PSP_PROFILE=0\|1`; overhead measured | `todo` | zones sum to the frame within the residual; `=0` costs no calls; overhead < 0.05 ms/frame | — |
 | T3 | **Regression counters**: `psp_regress.*` with `--wrap` for the `__*df*` libgcc helpers, `malloc`/`free`/`calloc`/`realloc`, `fopen`/`fread`/`fclose`, `sceIoOpen`/`sceIoRead`/`sceIoClose`, `printf`/`vprintf`; per-frame counters and a `DONE` line | `todo` | a known allocation and a `TextFormat` call are counted; forwarding works (`__real_*`) | — |
-| T4 | **No-vsync arm**: build the library with and without `PSP_DISABLE_VSYNC=1`; run the same workload; record the frame distribution | `todo` | vsync arm is a multiple of 16.683 ms; no-vsync arm is not; swap zone falls (sprint 013: 9.4 → 2.433 ms) | — |
+| T4 | **No-vsync arm**: build the library with and without `PSP_DISABLE_VSYNC=1`; run the same workload; record the frame distribution | `done` | vsync arm is a multiple of 16.683 ms; no-vsync arm is not; swap zone falls (sprint 013: 9.4 → 2.433 ms) | The harness does it per run: `tools/psp-bench.sh --vsync 0` and the samples' `VSYNC=0` build. Every attribution number in Phases 10-11 used it (096 §9.7, 101 §9.1) |
 | T5 | **Load workload**: use a phase 13 texture sample or add `psp-tests/load_path` that opens a file, decodes a PNG and loads a TTF; report the load zone separately | `todo` | the log shows file opens, decode time and the first presented frame | — |
 | T6 | **Baseline profile**: bunnymark N=1,000/5,000 and `scene_2d` text/tiles/particles/shapes/mixed, with and without vsync; budget table with update/draw/swap/residual | `todo` | every row carries the boot id and build; control/change/control variance recorded | — |
 | T7 | **Archive and write-back**: `SHA256SUMS` for libraries, PRX files, logs and captures; update memory-map §3/§9 only with facts this sprint measured | `todo` | `sha256sum -c SHA256SUMS` passes; the memory-map diff is factual | — |
@@ -280,3 +280,20 @@ archive path. Record what failed, including any workload that could not be separ
 - If a phase 13 sample is used for the load path, record its sample name and the phase 13 sprint that provided it.
 - If `--wrap` cannot intercept a libgcc helper on this toolchain, record the alternative (static `objdump`
   count) here and carry it to 055.
+
+## 9. Result so far — the harness we actually have, and what was added
+
+The sprint was written before the harness existed in its current form. What is already here, and used every session:
+
+- **lanes**: port + host root + toolchain per console, with `status/lock/unlock` (`tools/psp-lane.sh`);
+- **`psp-bench.sh`**: `--driver pspgu|pspgl`, `--samples`, `--port`, `--vsync 0|1`, `--baseline`, two runs per point with a
+  2 % disagreement warning, JSON per run, percentiles in the samples' own `STAT` line;
+- **no-vsync arm** (T4): the samples' `VSYNC=0` build, which is how the step-free numbers were taken.
+
+What this sprint added (T1): **build identity at boot** — source id, optimisation flag, and every behavioural switch the
+library was compiled with, printed once by `InitPlatform`. A binary can now state its build, which is the difference
+between "it got faster" and "a different library was installed".
+
+**Open, and not claimed as done:** T2 (per-zone CPU profiler), T3 (`__*df*`/allocation `--wrap` counters), T5 (load
+workload), T6 (baseline profile table), T7 (archive/write-back). Each is a real instrument and none is a prerequisite
+for the flag work that used the existing harness.

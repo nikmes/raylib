@@ -556,20 +556,6 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     # layout, and gp-relative accesses from library code are not safe there.
     CUSTOM_CFLAGS += -G0
 
-    # P11-S2: the flag sweep needed one knob instead of a per-arm edit; the sweep then chose
-    # its value. Appended after the defaults, so it wins over the flag above it.
-    #
-    # -O3 is the default: on the merged 3D scene, free-running, 32.77 -> 29.04 ms (-11.4 %,
-    # two runs, and the scene is frame-indexed so it is the same work); ceilings 290 -> >=310
-    # at 60 fps and 700 -> >=750 at 30 fps (780 fails); batch_check 613, basic_shapes 284 and
-    # the checksum unchanged. Rejected with numbers: -Os (3D 53.0 ms, +62 %), -G8 (2D work
-    # 10.36 -> 15.36 ms), -ffast-math (breaks the clip classifier: every triangle classified
-    # dirty, clean_runs=0 dirty_runs=60, the scene drops to under 1 fps).
-    # `PSP_OPT=""` on the make line restores the toolchain's own flag.
-    PSP_OPT ?= -O3
-    ifdef PSP_OPT
-        CUSTOM_CFLAGS += $(PSP_OPT)
-    endif
     # GCC 14+ promotes incompatible-pointer-types to an error by default, and
     # external/m3d.h trips it. The 5.5 port carried the same suppression.
     CUSTOM_CFLAGS += -Wno-incompatible-pointer-types
@@ -713,13 +699,25 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     endif
     # pspdev headers/specs define __PSP__ themselves, so it is not added here.
     EXTRA_INCLUDE_PATHS += -I$(PSPDEV)/psp/include -I$(PSPDEV)/psp/sdk/include
-    # The RELEASE optimisation block above only covers desktop, web and android, so
-    # every PSP build up to sprint 008 was compiled at GCC's -O0 default. -O2 is the
-    # default here (memory map: "-O2 first, not -O3"); PSP_OPT empties or overrides it
-    # so the levels can be A/B'd:
-    #   make PLATFORM=PLATFORM_PSP PSP_OPT=-O0     # what sprints 001-008 measured
-    PSP_OPT ?= -O2
+    # The RELEASE optimisation block above only covers desktop, web and android, so every
+    # PSP build up to sprint 008 was compiled at GCC's -O0 default. P11-S2 swept the levels
+    # and chose -O3; PSP_OPT still overrides it for an A/B:
+    #   make PLATFORM=PLATFORM_PSP PSP_OPT=-O2     # the previous default
+    #   make PLATFORM=PLATFORM_PSP PSP_OPT=""      # the toolchain's own flag
+    #
+    # -O3: 3D free-running 32.77 -> 29.04 ms (-11.4 %, two runs); ceilings 290 -> >=310 at
+    # 60 fps and 700 -> >=750 at 30 fps (780 fails); gates 613 / 284 / checksum unchanged.
+    # Rejected: -Os (3D 53.0 ms, +62 %), -G8 (2D work 10.36 -> 15.36 ms, +48 %), -ffast-math
+    # (breaks the clip classifier: every triangle dirty, clean_runs=0, under 1 fps).
+    PSP_OPT ?= -O3
     CUSTOM_CFLAGS += $(PSP_OPT)
+
+    # P11-S1 T1: build identity. The sprint asked for a generated psp_build.h; two defines are
+    # equivalent for what it is for - a binary that can state which source and which flags it
+    # came from - and they cannot go stale on disk.
+    PSP_BUILD_ID := $(shell git -C $(CURDIR)/.. describe --always --dirty 2>/dev/null || echo unknown)
+    CUSTOM_CFLAGS += -DPSP_BUILD_ID="\"$(PSP_BUILD_ID)\""
+    CUSTOM_CFLAGS += -DPSP_OPT_STR="\"$(strip $(PSP_OPT))\""
 endif
 
 CFLAGS += $(CUSTOM_CFLAGS)

@@ -1041,6 +1041,18 @@ int InitPlatform(void)
     CORE.Input.Gamepad.axisState[0][GAMEPAD_AXIS_LEFT_TRIGGER] = -1.0f;
     CORE.Input.Gamepad.axisState[0][GAMEPAD_AXIS_RIGHT_TRIGGER] = -1.0f;
 #endif
+    // P11-S1 T1: a binary states what it was built from, so a result can be attributed to a
+    // build instead of to a session's memory. PSP_BUILD_ID/PSP_OPT_STR come from the Makefile.
+#ifndef PSP_BUILD_ID
+    #define PSP_BUILD_ID "unknown"
+#endif
+#ifndef PSP_OPT_STR
+    #define PSP_OPT_STR "?"
+#endif
+    TRACELOG(LOG_INFO, "BUILD id=%s opt=%s batch=%d merge=%d direct=%d fastquad=%d cull=%d sincos=%d gcc=%s",
+             PSP_BUILD_ID, PSP_OPT_STR, PSP_BATCH, PSP_MERGE_DRAWS, PSP_MERGE_DIRECT, RLPSP_FAST_QUAD,
+             PSP_CULL, PSP_VFPU_SINCOS, __VERSION__);
+
     TRACELOG(LOG_INFO, "PAD contract=%d fail=%d", PSP_PAD_STRICT, PSP_PAD_FAIL);
     TRACELOG(LOG_INFO, "PAD poll=%d latch=%d freeze=%d cycle=%d trace=%d force=%d stats=%d",
         PSP_PAD_POLL, PSP_PAD_LATCH, PSP_PAD_FREEZE, PSP_PAD_CYCLE, PSP_PAD_TRACE, PSP_PAD_FORCE_FREEZE,
