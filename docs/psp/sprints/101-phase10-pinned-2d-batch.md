@@ -152,8 +152,12 @@ Adopted: driver `b39`, library `79fa5ce3…`, `RLPSP_FAST_QUAD=1` unchanged, zer
 
 ## 10. Follow-ups (as closed)
 
-- **`PSP_GU_TEXFMT=auto` (5551/5650) A/B** on this scene: the only remaining candidate with a mechanism for the last
-  0.3 ms. Two driver builds, same session, median and p95 at 7,000.
+- **`PSP_GU_TEXFMT=auto` (5551/5650) A/B — run, refuted.** Same session, 7,000 sprites: median 16.70–16.72, p95 33.34,
+  work 12.07–12.21 ms, i.e. **identical to 8888**. Texel bandwidth is not the limit at this overdraw; the default stays
+  8888 (better colour for free).
+- **The benchmark's own arithmetic was part of the frame.** It called `fmodf` twice per sprite — 14,000 software
+  \`fmod\` calls a frame — and replacing it with exact integer wrapping took work from **13.45–13.78 to 11.69–12.22 ms**.
+  The scene is now honest: positions are bit-identical, and the reference's bunnies never paid that either.
 - If 7,000 still misses at 5551, the count that holds 60 is what it is (6,000–6,500) and the demo's content, not the
   renderer, is the lever.
 

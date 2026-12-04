@@ -103,6 +103,25 @@ static __attribute__((noinline)) void emitQuad(float x, float y, float size,
 }
 #endif
 
+static float bx[COUNT], by[COUNT], bvx[COUNT], bvy[COUNT];
+
+// Exact integer wrap: fmodf is a software routine on this CPU, and the scene called it twice
+// per sprite - 14,000 calls a frame at 7,000 sprites, several milliseconds of arithmetic the
+// reference path never pays. bx/by/bvx/bvy are whole numbers and t = frame/60, so the same
+// position comes out of integer maths, bit for bit.
+static inline void bunnyPos(int i, int frame, float *x, float *y)
+{
+    const int SX = 512*60, SY = 304*60;
+    int nx = (int)bx[i]*60 + (int)bvx[i]*frame;
+    int ny = (int)by[i]*60 + (int)bvy[i]*frame;
+
+    nx %= SX; if (nx < 0) nx += SX;
+    ny %= SY; if (ny < 0) ny += SY;
+
+    *x = (float)nx*(1.0f/60.0f) - 16.0f;
+    *y = (float)ny*(1.0f/60.0f) - 16.0f;
+}
+
 static int cmpFloat(const void *a, const void *b)
 {
     float x = *(const float *)a, y = *(const float *)b;
@@ -112,7 +131,6 @@ static int cmpFloat(const void *a, const void *b)
 
 int main(void)
 {
-    static float bx[COUNT], by[COUNT], bvx[COUNT], bvy[COUNT];
     static unsigned char bc[COUNT][3];
     float times[FRAMES];
     double sum = 0.0;
@@ -151,8 +169,8 @@ int main(void)
 #if (MODE == 2)
             for (int i = 0; i < COUNT; i++)
             {
-                float x = fmodf(bx[i] + bvx[i]*t, 512.0f) - 16.0f;
-                float y = fmodf(by[i] + bvy[i]*t, 304.0f) - 16.0f;
+                float x, y;
+                bunnyPos(i, frame, &x, &y);
                 DirectVertex *v = &dverts[2*i];
 
                 v[0].u = 0.0f; v[0].v = 0.0f;
@@ -180,8 +198,8 @@ int main(void)
             for (int i = 0; i < COUNT; i++)
             {
                 // Wrap in a 512x304 field so the motion stays on screen without collisions.
-                float x = fmodf(bx[i] + bvx[i]*t, 512.0f) - 16.0f;
-                float y = fmodf(by[i] + bvy[i]*t, 304.0f) - 16.0f;
+                float x, y;
+                bunnyPos(i, frame, &x, &y);
                 Color tint = { bc[i][0], bc[i][1], bc[i][2], 255 };
 
 #if (MODE == 6)
