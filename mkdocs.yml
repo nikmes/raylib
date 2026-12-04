@@ -152,6 +152,7 @@ nav:
               - P10-S28 — The merged-run copy: psp/sprints/098-phase10-merged-copy-removal.md
               - P10-S29 — The third benchmark, 7,000 sprites: psp/sprints/099-phase10-third-benchmark.md
               - P10-S30 — The 2D quad fast path: psp/sprints/100-phase10-2d-quad-fast-path.md
+              - P10-S31 — The pinned 2D batch: psp/sprints/101-phase10-pinned-2d-batch.md
           - 11 — General optimisation outside the renderer:
               - psp/phases/11-general-optimisation.md
               - P11-S1 — Measurement harness and re-baseline: psp/sprints/052-phase11-measurement-harness.md

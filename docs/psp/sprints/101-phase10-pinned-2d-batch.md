@@ -1,0 +1,120 @@
+# Sprint 101 (P10-S31) — The pinned 2D batch: 7,000 sprites at 60 fps
+
+| | |
+|---|---|
+| Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
+| Sprint | P10-S31 |
+| Branch / base commit | `master` @ `566cd898`; evidence: 099 §2, 100 §8.4–8.6 |
+| Started / closed | 2026-12-04 (written) |
+| Build number(s) | driver `b39`; library keeps `RLPSP_FAST_QUAD=1` and `PSP_MERGE_DIRECT=1` |
+| Tasks | 0/6 |
+
+## 0. Handover
+
+The app-level batch entry works — gdb found its crash was the caller passing one source rect for 7,000 sprites —
+and at 7,000 it reads **18.79 ms of work against 28.71 for the per-sprite API**. It still misses one vblank, so the
+scene presents at 30 fps where PSPRuntime's reference path presents at 59.
+
+The gap is already decomposed by arms we have measured:
+
+| component at 7,000 | ms | source |
+|---|---|---|
+| app-level batch, chunked + arena copy | **18.79** | 100 §8.4 |
+| same vertices, one draw, no chunking (prebuilt arm) | 16.04 | 099 §2 |
+| of which the 336 KiB arena copy + writeback | ≈ **3** | 098's copy measurement, ~9 ns/byte |
+| delta from chunking + `dst[]` indirection | ≈ 2.7 | 18.79 − 16.04 |
+| one vblank period | 16.68 | — |
+
+**Target: ≤16.0 ms of work at 7,000 sprites**, median at 16.68 and **p95 at the period** — i.e. 60 fps with margin,
+not the boundary. The reference presents at 16.97 ms; this sprint aims at the same class from raylib's API.
+
+## 1. Objective
+
+Draw the whole 2D batch from a caller-owned, cached, double-buffered block that the GE reads directly — the mechanism
+098 built and validated for merged 3D runs — so the arena copy and the 4,096-vertex chunking both disappear.
+
+## 2. Why this is the right lever, and not the other two
+
+- **16-byte vertices / 5551 colour.** Would cut vertex bytes 33 %, but only for *untextured* sprites; the textured
+  vertex is 24 bytes in our path and in PSPRuntime's. Fill and vertex bandwidth measured flat (099 §2). Not this sprint.
+- **Fewer sprites.** Content, not code.
+- **The copy.** Measured at ~9 ns/byte, present once per frame, and removable without touching what is drawn. This is
+  the lever.
+
+## 3. Design
+
+**Slot selection is inherited, not invented.** `pspguMergeSlot()` already returns the list index this frame is filling,
+and `pspguBeginFrame` already waits for that list before starting it (`egl.c:536-542`). The batch writes into
+`slots[slot]`, so the buffer is free by construction — the same argument 098 validated with zero mismatches over 200
+flushes.
+
+**One draw for the whole frame.** With a caller buffer there is no shared capacity, so the 4,096-vertex chunking goes
+away: one `sceGuDrawArray(GU_SPRITES, …, 2N)` per batch call, and the driver writes the range back once.
+
+**Fallback is mandatory and boring.** If `pspguMergeSlot`/the pinned entry is absent (pspGL, an older pspgu) or the
+count exceeds the configured maximum, the entry takes today's chunked arena path. Nothing else in the renderer changes.
+
+## 4. Scope and the diff surface
+
+| file | whose | change |
+|---|---|---|
+| `src/platforms/rlpsp_2d.c` | ours (100) | build into `slots[slot]`, one pinned draw, fallback |
+| `src/platforms/rlpsp_batch.h` | ours (the seam) | a pinned-buffer hook the flush and the entry share; existing paths unchanged |
+| `tools/pspgu/gl_draw.c` + `pspgu_internal.h` | ours (the driver) | `pspguDrawSpritesPinned(verts, count, slot)`: slot check, one writeback, one draw |
+| raylib core (`r*.c`, `rlgl.h`) | **core** | **zero diff** |
+
+**Out:** vertex format changes, texture format, the merge path, the per-sprite API, the audio/decoder work.
+
+## 5. Preconditions, checked
+
+- [x] `pspguMergeSlot()` exists and is exported; the merge path uses it (098).
+- [x] the slot's list is waited for before it is started (`egl.c:536-542`) — the lifetime argument.
+- [x] a hazard counter exists and read 0 over 200 merge flushes; it is extended to the batch.
+- [x] the batch entry is linked and used by the demo and benchmark (`rlpspDrawTextureQuadsEx`).
+- [ ] the 672–786 KiB of `.bss` for two slots accepted on the 32 MB lane (stated, not snuck in).
+
+## 6. Tasks
+
+| # | Task | Status | Acceptance | Result |
+|---|---|---|---|---|
+| T1 | **Pinned sprite entry** in the driver: `pspguDrawSpritesPinned(verts, count, slot)` — refuse a slot that is not the current list, one `pspguWriteback`, one `GU_SPRITES` draw | `todo` | draws the same pixels as the chunked path; pspGL unaffected (weak symbol) | — |
+| T2 | **Slot buffers in raylib**: `slots[2][MAX_SPRITES*2]` 64-byte aligned, `MAX_SPRITES` 8192 (786 KiB total); a count above the maximum takes the chunked fallback | `todo` | memory ledger stated; fallback proven by a build at 9,000 | — |
+| T3 | **Batch entry uses them**: slot = `pspguMergeSlot()`, fill, one pinned draw; `MERGEHZ`-style line reports batches, falls back, mismatches | `todo` | one draw per frame in the counters; mismatches 0 | — |
+| T4 | **Hazard proof**: 7,000 at 30 and 60 fps, `--vsync 0`, and 9,000 (fallback); slot mismatch count **0** everywhere | `todo` | 0 mismatches; a forced mismatch (a build that lies about the slot) is counted, so the guard is proven alive | — |
+| T5 | **Measure**: 6,000 / 7,000 / 8,000, two runs each, median **and p95** | `todo` | **≤16.0 ms at 7,000 with p95 at the period**; otherwise the number is stated and the sprint dropped | — |
+| T6 | **Gates and close**: 613 / 284 / checksum, a capture of the scene, driver tag `b39`, recipe and index updated | `todo` | pixels exact; capture shows sprite content (185+ colours, not 9) | — |
+
+## 7. Gates
+
+| gate | expected |
+|---|---|
+| `batch_check` / `basic_shapes` | 613 / 284 |
+| checksum 60/120/240 | `86b1e3c2` / `c4b13eb4` / `670d502c` |
+| 2D demo | work not worse than 11.6 ms; fps not worse than 34.0 |
+| capture | sprite pixels present — the arm-on check that a parked build once failed |
+| hazards | 0 mismatches in every configuration, and a forced mismatch counts |
+
+## 8. Exit criteria
+
+- [ ] 7,000 sprites at median 16.68 / p95 at the period, or the measured shortfall stated
+- [ ] zero core diff; the seam change additive and reversible by one predicate
+- [ ] fallback exercised above the configured maximum
+- [ ] the arm cannot be silently off: counters and a capture both confirm it ran
+- [ ] lane unlocked; driver and library left in the adopted state; docs strict
+
+## 9. Result
+
+*(to be filled)*
+
+## 10. Follow-ups
+
+- If the pinned path lands at ≤16.0, the next 2D question is content (the demo is fill-bound), not the batcher.
+- If it lands short, the remainder is per-sprite CPU in the fill loop and `dst[]` traffic — a different change, to be
+  stated with the number rather than guessed.
+
+## 11. References
+
+- 098 — the pinned mechanism, the slot argument and its hazard counter
+- 099 §2 — the arm table at 7,000; 100 §8.4 — the batch entry and the crash that gdb resolved
+- `/home/psp/ref/PSPRuntime/optimal-rendering-path.md` — the reference path (16.97 ms at 7,000)
+- [Benchmarking recipe](../recipes/benchmarking.md) — ceilings, lanes, the lock
