@@ -136,6 +136,13 @@ PSP_LARGE_MEMORY = 0
 PSPSDK = $(shell psp-config --pspsdk-path)
 include $(PSPSDK)/lib/build.mak
 
+# Sprint 053: a flag arm may need the app's own compile or link flags (LTO, --gc-sections)
+# without rewriting build.mak. Appended, never substituted, and empty by default.
+APP_CFLAGS ?=
+APP_LDFLAGS ?=
+CFLAGS += $(APP_CFLAGS)
+LDFLAGS += $(APP_LDFLAGS)
+
 # Keep this rule after the include: build.mak defines the default goal.
 psp_counters.o: ../bunnymark/psp_counters.c ../bunnymark/psp_counters.h
 	$(CC) $(CFLAGS) -I../bunnymark -c $< -o $@

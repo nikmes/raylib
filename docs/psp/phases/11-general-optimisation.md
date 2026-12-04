@@ -333,7 +333,7 @@ phases land.
 | sprint | scope | state |
 |---|---|---|
 | [P11-S1 — 052 — Measurement harness and re-baseline](../sprints/052-phase11-measurement-harness.md) | **closed 7/7**: BUILD line, `--wrap` counters, CPU zones, no-vsync arm, load path (5 rows), 14-arm baseline, archive. Harness cost below noise; every residual 11–65 µs | done |
-| [P11-S2 — 053 — Compiler and linker](../sprints/053-phase11-compiler-and-linker.md) | `-O2`/`-O3`/`-Os`, LTO, section GC, fast-math, `-G0` vs `-G8` | written |
+| [P11-S2 — 053 — Compiler and linker](../sprints/053-phase11-compiler-and-linker.md) | **4/6**: `-O3` adopted (3D −11.4 %, ceilings up, gates exact), `-Os`/`-G8`/`-ffast-math` rejected with numbers; **T2** load-bound arm and **T3** LTO/GC open, sprint repaired and implementation-ready 2026-12-04 | doing |
 | [P11-S3 — 054 — Feature surface and limits](../sprints/054-phase11-feature-surface.md) | `PSP_CONFIG_FLAGS`+manifest (**done**: lib −17.5 %, PRX −8.5 %, gates exact), `SUPPORT_*` strip (**done** as one group), `MAX_*` audit (**done**: −12.9 KiB .bss) | written |
 | [P11-S4 — 055 — Frame CPU: doubles, formatting and logging](../sprints/055-phase11-frame-cpu.md) | map (**done**: 26 sites, not 949), per-frame log (**done**: 0.33 ms), integer clock (parked), formatting (**done**: 2.1 → 0.1 fmt/frame, no frame-time change), guards (**done**: mutation-proved) | written |
 | [P11-S5 — 056 — VFPU math and bulk copy](../sprints/056-phase11-vfpu-math-and-copy.md) | per-operation math, accuracy, 64-byte copy, div/mod, FP exceptions | written |

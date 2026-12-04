@@ -13,6 +13,13 @@ PROFILE ?= 1
 OBJS = main.o psp_profile.o
 include ../samples/Makefile.inc
 
+# Sprint 053: a flag arm may need the app's own compile or link flags (LTO, --gc-sections)
+# without rewriting build.mak. Appended, never substituted, and empty by default.
+APP_CFLAGS ?=
+APP_LDFLAGS ?=
+CFLAGS += $(APP_CFLAGS)
+LDFLAGS += $(APP_LDFLAGS)
+
 # The profile object is borrowed, not copied (same rule scene_2d uses for psp_counters.o).
 psp_profile.o: ../profile/psp_profile.c ../profile/psp_profile.h
 	$(CC) $(CFLAGS) -I../profile -c $< -o $@
