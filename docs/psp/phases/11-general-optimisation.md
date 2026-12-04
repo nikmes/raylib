@@ -332,10 +332,10 @@ phases land.
 
 | sprint | scope | state |
 |---|---|---|
-| [P11-S1 — 052 — Measurement harness and re-baseline](../sprints/052-phase11-measurement-harness.md) | boot identity (**done**: BUILD line), CPU zones, `--wrap` counters, no-vsync arm (**done**: `--vsync`), load workload, first profile | written |
+| [P11-S1 — 052 — Measurement harness and re-baseline](../sprints/052-phase11-measurement-harness.md) | boot identity (**done**: BUILD line), `--wrap` counters (**done**: 13 symbols, mutation-proved), no-vsync arm (**done**: `--vsync`), CPU zones, load workload, first profile | written |
 | [P11-S2 — 053 — Compiler and linker](../sprints/053-phase11-compiler-and-linker.md) | `-O2`/`-O3`/`-Os`, LTO, section GC, fast-math, `-G0` vs `-G8` | written |
 | [P11-S3 — 054 — Feature surface and limits](../sprints/054-phase11-feature-surface.md) | `PSP_CONFIG_FLAGS`+manifest (**done**: lib −17.5 %, PRX −8.5 %, gates exact), `SUPPORT_*` strip (**done** as one group), `MAX_*` audit (**done**: −12.9 KiB .bss) | written |
-| [P11-S4 — 055 — Frame CPU: doubles, formatting and logging](../sprints/055-phase11-frame-cpu.md) | map (**done**: 26 sites, not 949), per-frame log (**done**: 0.33 ms), integer clock (parked), formatting, guards (blocked on S1 T3) | written |
+| [P11-S4 — 055 — Frame CPU: doubles, formatting and logging](../sprints/055-phase11-frame-cpu.md) | map (**done**: 26 sites, not 949), per-frame log (**done**: 0.33 ms), integer clock (parked), formatting (**done**: 2.1 → 0.1 fmt/frame, no frame-time change), guards (**done**: mutation-proved) | written |
 | [P11-S5 — 056 — VFPU math and bulk copy](../sprints/056-phase11-vfpu-math-and-copy.md) | per-operation math, accuracy, 64-byte copy, div/mod, FP exceptions | written |
 | [P11-S6 — 057 — Heap, stacks and alignment](../sprints/057-phase11-heap-and-stacks.md) | heap map and `-256`, pools, alignment, thread stacks, volatile decision, soak | written |
 | [P11-S7 — 058 — Load path and I/O](../sprints/058-phase11-load-path-and-io.md) | `sceIo` vs stdio, `calloc` vs `malloc`, chunk cache, loader thread, manifests | written |

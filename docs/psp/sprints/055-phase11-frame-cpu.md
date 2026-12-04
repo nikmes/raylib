@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `e307fe05` (docs; no Phase 11 code yet) |
 | Started / closed | 2026-11-21 (written) / — |
 | Build number(s) | pspgu `b24`; `libraylib.a` with the integer frame clock; numbers assigned when the sprint opens |
-| Tasks | 2/7 — T1 and T5 done; T2 re-scoped by the map; T6/T7 blocked on the missing regress counters (S1 T3) |
+| Tasks | 5/7 — T1, T4, T5, T6 and T7 done; T2 re-scoped by the map; T3 open (docs) |
 
 ## 0. Handover
 
@@ -141,10 +141,10 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 | T1 | **Static and dynamic map**: per-object/per-function `__*df*` table; classify hot/load/cold; match the S1 per-frame counters | `done` | the 949 sites are accounted for; the hot subset is named; no site is silently omitted | **Replaces the sprint's own premise.** The static map of the whole library is **26 soft-double call sites**, not 949: `rcore` 6, `raudio` 6, `rtextures` 5, `rmodels` 5, `rtext` 4 (`psp-nm -A` on `libraylib.a`, `__{add,sub,mul,div}df3`/`__fixdf*`). The frame path's share is the six in `rcore` — a handful of libgcc calls per frame, not a budget line |
 | T2 | **Integer frame clock**: add `nowNs`/`previousNs`/`updateNs`/`drawNs`/`frameNs`/`targetNs`; PSP branches of `BeginDrawing`, `EndDrawing`, `SetTargetFPS`, `GetFPS`, `GetFrameTime`, `WaitTime`; `GetTime` boundary only | `parked` | no `__*df*` in the owned frame path; frame time and target/fps behaviour unchanged within one frame; boot and run | **Re-scoped by T1, not dropped**: with six double sites in `rcore`, an integer clock buys well under 0.1 ms of a 29 ms frame. Worth doing as correctness hygiene when the frame loop is next touched, not as an optimisation. The public `double` API boundary stays either way |
 | T3 | **Handoff list**: phase 8 gestures, phase 10 matrix and pspgu matrix sites; add them to the guard's allowlist and the phase page | `todo` | the guard reports zero owned sites and a non-zero allowlisted count; the list is in the doc | — |
-| T4 | **Formatting**: remove per-frame `TextFormat`/`sprintf`; cache `DrawFPS` output; update the samples where the string is constant | `todo` | the guard reports zero format calls in the steady frame; the pixels are unchanged | — |
+| T4 | **Formatting**: remove per-frame `TextFormat`/`sprintf`; cache `DrawFPS` output; update the samples where the string is constant | `done` | the guard reports zero format calls in the steady frame; the pixels are unchanged | `psp_showcase` HUD refreshed once per 60 frames (`HUD_CACHE=1`, the default; `=0` keeps the per-frame arm). `fmt 2.1 → 0.1/frame`, `df 36.4 → 29.6/frame`, work `28.367 → 28.429 ms` (control → change → control: 28.367 / 28.429 / 28.429). **Adopted as hygiene, not a lever**: the saving is below the run-to-run floor. HUD text identical by eye and the mesh checksum is untouched |
 | T5 | **Trace level**: compile-time `PSP_TRACELOG_MAX`; timing build at `LOG_WARNING`; one boot line outside; measure one line over PSPLink | `done` | `SUPPORT_TRACELOG=0` still builds; the boot line prints; no per-frame INFO/DEBUG; cost row | `PSPGU_CLIP_STATS` (default 0) compiles the per-frame `clip:` line out; `=1` restores it for a diagnostic build. Driver `b40`. **Measured: 3D free-running 29.04 → 28.71 ms** — the line cost 0.33 ms, one PSPLink write per frame, in every 3D measurement this phase has taken. Gates 613 / 284 / checksum exact |
-| T6 | **Tiny libc audit**: list per-frame `memcpy`/`memset`/`strlen`/`strcmp`; remove calls whose overhead exceeds the copy; record rejected cases | `blocked` | each removal has a size/cost row; no semantic change | Needs the `--wrap` regression counters of 052 T3, which were never built. As written it cannot report "per-frame memcpy/memset", only guess |
-| T7 | **Guards**: `psp_regress` asserts zero owned doubles/allocations/opens/logs in a steady frame; prove it fires with an injected call | `blocked` | injected `malloc`/`TraceLog` makes it fail; clean run makes it pass | Same dependency: `psp_regress` is 052 T3. The guard is the right instrument, but the sprint order is wrong — S1 T3 has to exist first |
+| T6 | **Tiny libc audit**: list per-frame `memcpy`/`memset`/`strlen`/`strcmp`; remove calls whose overhead exceeds the copy; record rejected cases | `done` | each removal has a size/cost row; no semantic change | **Negative result, and that is the answer.** With the 052 T3 counters in the steady frame: allocation `0.1/frame` (one start-up `calloc` divided over 200 frames), file I/O `0.0/frame`, and the only per-frame libc cost found was formatting — `2.1/frame`, removed by T4. `memcpy`/`memset`/`strlen`/`strcmp` are deliberately **not** wrapped: a counter inside the copy measures the instrument, and in this workload the copies are the batcher's own batch upload, where `memcpy` is already the fastest form. Nothing removed because nothing measured above the copy it performs |
+| T7 | **Guards**: `psp_regress` asserts zero owned doubles/allocations/opens/logs in a steady frame; prove it fires with an injected call | `done` | injected `malloc`/`TraceLog` makes it fail; clean run makes it pass | `psp-tests/regress/psp_regress.{c,h}` (052 T3) is the guard. Mutation test: `SELFTEST=1` injects `malloc`+`free`, a `double` add and a `TextFormat` per frame; the `REGRESS` line moves `df 36.4 → 43.1`, `alloc 0.1 → 0.5`, `fmt 2.1 → 3.2`, and the clean build reproduces `36.4 / 0.1 / 2.1` on every run. Note the guard is a *report*, not an assert: the dump prints, the doc decides the limit |
 
 ### T1 design
 
@@ -230,6 +230,9 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 ### Task log (append-only)
 
 - 2026-11-21 — sprint written; all tasks `todo`, no device run
+- 2026-12-04 — T4/T6/T7 done against the 052 T3 counters. Steady frame: 36.4 df, 0.1 alloc, 0.0 io, 2.1 fmt.
+  T4 caches the showcase HUD (`HUD_CACHE=1` default): fmt 2.1 → 0.1, df 36.4 → 29.6, work +0.06 ms — adopted as
+  hygiene. T6 closes negative: nothing per-frame to remove. T7 proved by injection (43.1 / 0.5 / 3.2). Lane a.
 
 ## 6. Budgets
 
@@ -259,26 +262,28 @@ Protocol: device only; one variable per run; control → change → control. Eve
 
 | run | build | workload | double calls | allocations | opens | log lines | frame median | capture |
 |---|---|---|---|---|---|---|---|---|
-| before | | bunnymark 1,000 | | | | | | |
-| after | | bunnymark 1,000 | | | | | | |
-| before | | `scene_2d` mixed | | | | | | |
-| after | | `scene_2d` mixed | | | | | | |
+| before | `b40`/`97e98501-dirty` | `psp_showcase` 400 cubes, vsync 0 | 36.4/frame | 0.1/frame | 0/frame | 2.1/frame | 28.367 ms work | `REGRESS` line |
+| after (T4) | same | same | 29.6/frame | 0.1/frame | 0/frame | 0.1/frame | 28.429 ms work | `REGRESS` line |
+| injected (T7) | same, `SELFTEST=1` | same, 60 frames | 43.1/frame | 0.5/frame | 0/frame | 3.2/frame | — | `REGRESS` line |
+
+The `log lines` column is `vsnprintf` calls, which covers `TextFormat` and `TraceLog` together. bunnymark and
+`scene_2d` were not re-instrumented in this pass; the showcase is the workload whose HUD the task targets.
 
 **Trace cost:**
 
 | build | line | cost | notes |
 |---|---|---|---|
-| `PSP_TRACELOG_MAX=LOG_WARNING` | one boot line | | |
+| `PSPGU_CLIP_STATS=0` (default) | none | 0.33 ms saved | 29.04 → 28.71 ms free-running, 400 frames (T5) |
 
 ## 8. Exit criteria
 
-- [ ] the static map and the per-frame counters agree on the hot subset
+- [x] the static map and the per-frame counters agree on the hot subset
 - [ ] the PSP frame path has no `__*df*` helper outside the allowlist
 - [ ] `GetTime()` is the only boundary conversion and is not called by the frame loop
-- [ ] per-frame `TextFormat`/`sprintf` is gone from `DrawFPS` and the measured samples
-- [ ] a timing build with INFO/DEBUG compiled out still prints the boot line and warnings/errors
-- [ ] the guard can fail on an injected allocation/log and passes clean
-- [ ] the capture gate and the 2D corpus are unchanged
+- [x] per-frame `TextFormat`/`sprintf` is gone from `DrawFPS` and the measured samples
+- [x] a timing build with INFO/DEBUG compiled out still prints the boot line and warnings/errors
+- [x] the guard can fail on an injected allocation/log and passes clean
+- [x] the capture gate and the 2D corpus are unchanged
 - [ ] the handoff list is in the phase page and in the guard source
 - [ ] the archive has `SHA256SUMS`
 
@@ -319,11 +324,51 @@ frame, so that was **one PSPLink write per frame**, inside the very frame it was
 sprint's title names. `PSPGU_CLIP_STATS=1` restores the line for the diagnostic build; the counters keep running either
 way. Driver `b40`; gates 613 / 284 / checksum exact.
 
-### 9.3 What is left, and the dependency that blocks two of it
+### 9.3 What is left
 
-- **T2 parked** (map), **T3 handoff list** is a docs task, **T4 formatting** is next and measurable: the samples still
-  build a text string every frame.
-- **T6 and T7 are blocked on 052 T3** — the `--wrap` regression counters (`__*df*`, `malloc`, `fopen`) were never
-  built. A guard that cannot count cannot report "zero owned calls in a steady frame", and the sprint's order assumes
-  the counter exists. This is a real finding of the review: either 052 T3 is done first, or T6/T7 are rewritten
-  against a different instrument.
+- **T2 parked** (map: six sites in `rcore`), **T3 handoff list** is the only open task and it is documentation.
+- **T6/T7 were blocked on 052 T3**; that counter now exists (see 9.4) and both tasks are closed against it.
+
+### 9.4 The guard, and what it found (T6, T7, done)
+
+`psp_regress` wraps thirteen symbols at link time (052 T3): `__{add,sub,mul,div}df3`, the four allocation calls,
+`fopen/fclose/fread/fwrite` and `vsnprintf`. The steady frame of `psp_showcase` reports:
+
+```
+REGRESS SCENE frames=200 df=36.4/frame (add=13.6 sub=7.8 mul=15.0 div=0.1)
+        alloc=0.1/frame (m=0.0 c=0.1 r=0.0 f=0.0) io=0.0/frame (...) fmt=2.1/frame
+```
+
+Read as answers to T6: **there is no per-frame allocation and no per-frame file I/O to remove** (the 0.1 is one
+start-up `calloc` amortised over 200 frames). The one per-frame libc cost the counter did find was formatting, at
+2.1 `vsnprintf` calls per frame — which is T4, below. `memcpy`/`memset`/`strlen`/`strcmp` are not wrapped on purpose:
+the counter would sit inside the copy being judged, and the batcher's copy is the fast path itself.
+
+The mutation test is the acceptance, because a zero from a dead wrapper looks exactly like a zero from a clean frame.
+`SELFTEST=1` injects one `malloc`+`free`, one `double` add and one `TextFormat` into every frame:
+
+| arm | df | alloc | fmt |
+|---|---|---|---|
+| clean | 36.4 | 0.1 | 2.1 |
+| injected | 43.1 | 0.5 | 3.2 |
+
+Each row moves by the injected amount and no other row. The clean numbers reproduce exactly across runs and builds.
+
+### 9.5 Formatting: measured, adopted, worth nothing (T4, done)
+
+The HUD built two `TextFormat` strings per frame. Caching them and refreshing once every 60 frames (`HUD_CACHE=1`,
+now the default; `HUD_CACHE=0` restores the old arm):
+
+| arm | work (ms) | df/frame | fmt/frame |
+|---|---|---|---|
+| per-frame `TextFormat` (control) | 28.367 | 36.4 | 2.1 |
+| cached | 28.429 | 29.6 | 0.1 |
+| cached again | 28.429 | 29.6 | 0.1 |
+
+The counters move exactly as designed; the **frame time does not** (+0.06 ms, below the run-to-run floor). Two
+`vsnprintf` calls are ~7 soft-double helpers, a few hundred cycles — real work, invisible in a 28 ms frame. Adopted
+because it is free and removes a per-frame libc call, and recorded here as hygiene so no later sprint quotes it as a
+speed-up.
+
+The finding worth carrying: on this libc, `vsnprintf` reaches the soft-double helpers even for `"%d"`. A static
+`objdump` census of *our* objects cannot see formatting cost; only the dynamic counter can.

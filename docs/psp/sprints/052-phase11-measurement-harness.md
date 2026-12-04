@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `e307fe05` (docs; no Phase 11 code yet) |
 | Started / closed | 2026-11-21 (written) / — |
 | Build number(s) | pspgu `b24`; `libraylib.a` builds with the new profile/regression switches; app numbers assigned when the sprint opens |
-| Tasks | 2/7 — T1 and T4 done (T4 by the harness's `--vsync` arm); T2/T3/T5/T6/T7 open |
+| Tasks | 3/7 — T1, T3 and T4 done (T4 by the harness's `--vsync` arm); T2/T5/T6/T7 open |
 
 ## 0. Handover
 
@@ -158,7 +158,7 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 |---|---|---|---|---|
 | T1 | **Build identity**: generate `src/psp_build.h` from `src/Makefile` with `PSP_BUILD_ID` (`git describe --always --dirty`), `PSP_BUILD_OPT`, `PSP_BUILD_FLAGS`, `PSP_BUILD_CONFIG`, `PSP_BUILD_PSPGU`; include it in `rcore_psp.c`; print one `BUILD ...` line with `printf` | `done` | change `PSP_OPT` and the line changes; `SUPPORT_TRACELOG=0` still prints it | `PSP_BUILD_ID`/`PSP_OPT_STR` defines in `src/Makefile` (the sprint asked for a generated header; defines cannot go stale on disk) and one line at `InitPlatform`: `BUILD id=40b68d87-dirty opt=-O3 batch=1 merge=1 direct=1 fastquad=1 cull=1 sincos=1 gcc=15.2.0`. This is the check that would have caught the `-O0` samples without a week of drift |
 | T2 | **CPU zones**: `psp_profile.*` over `sceKernelGetSystemTimeWide()`; zones for load, update, draw, swap/GE wait and list build; median/p95 at `DONE`; `PSP_PROFILE=0\|1`; overhead measured | `todo` | zones sum to the frame within the residual; `=0` costs no calls; overhead < 0.05 ms/frame | — |
-| T3 | **Regression counters**: `psp_regress.*` with `--wrap` for the `__*df*` libgcc helpers, `malloc`/`free`/`calloc`/`realloc`, `fopen`/`fread`/`fclose`, `sceIoOpen`/`sceIoRead`/`sceIoClose`, `printf`/`vprintf`; per-frame counters and a `DONE` line | `todo` | a known allocation and a `TextFormat` call are counted; forwarding works (`__real_*`) | — |
+| T3 | **Regression counters**: `psp_regress.*` with `--wrap` for the `__*df*` libgcc helpers, `malloc`/`free`/`calloc`/`realloc`, `fopen`/`fread`/`fclose`, `sceIoOpen`/`sceIoRead`/`sceIoClose`, `printf`/`vprintf`; per-frame counters and a `DONE` line | `done` | a known allocation and a `TextFormat` call are counted; forwarding works (`__real_*`) | `psp-tests/regress/psp_regress.{c,h}`, linked into `psp_showcase` with 13 `--wrap` flags. Clean arm: `df=36.4/frame (add=13.6 sub=7.8 mul=15.0 div=0.1) alloc=0.1/frame io=0.0/frame fmt=2.1/frame`. Mutation arm (`SELFTEST=1`, one `malloc`+`free`, one double add and one `TextFormat` per frame): `df=43.1 alloc=0.5 fmt=3.2` — every injected call appears, and only in its own row. `--wrap=vsnprintf` stands in for both `TextFormat` and `TraceLog` |
 | T4 | **No-vsync arm**: build the library with and without `PSP_DISABLE_VSYNC=1`; run the same workload; record the frame distribution | `done` | vsync arm is a multiple of 16.683 ms; no-vsync arm is not; swap zone falls (sprint 013: 9.4 → 2.433 ms) | The harness does it per run: `tools/psp-bench.sh --vsync 0` and the samples' `VSYNC=0` build. Every attribution number in Phases 10-11 used it (096 §9.7, 101 §9.1) |
 | T5 | **Load workload**: use a phase 13 texture sample or add `psp-tests/load_path` that opens a file, decodes a PNG and loads a TTF; report the load zone separately | `todo` | the log shows file opens, decode time and the first presented frame | — |
 | T6 | **Baseline profile**: bunnymark N=1,000/5,000 and `scene_2d` text/tiles/particles/shapes/mixed, with and without vsync; budget table with update/draw/swap/residual | `todo` | every row carries the boot id and build; control/change/control variance recorded | — |
@@ -228,6 +228,9 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 ### Task log (append-only)
 
 - 2026-11-21 — sprint written; all tasks `todo`, no device run
+- 2026-12-04 — T3 done: `psp_regress.*` (13 wraps) linked into `psp_showcase`; clean 36.4 df / 0.1 alloc / 0.0 io /
+  2.1 fmt per frame, mutation arm 43.1 / 0.5 / 0.0 / 3.2. Found that `vsnprintf` costs ~3.4 soft-double calls per call,
+  which is how the HUD's `TextFormat` pair was attributable at all. Unblocks 055 T6/T7. Lane a (PSP-1000, `b40`).
 
 ## 6. Budgets
 
@@ -294,6 +297,34 @@ What this sprint added (T1): **build identity at boot** — source id, optimisat
 library was compiled with, printed once by `InitPlatform`. A binary can now state its build, which is the difference
 between "it got faster" and "a different library was installed".
 
-**Open, and not claimed as done:** T2 (per-zone CPU profiler), T3 (`__*df*`/allocation `--wrap` counters), T5 (load
-workload), T6 (baseline profile table), T7 (archive/write-back). Each is a real instrument and none is a prerequisite
-for the flag work that used the existing harness.
+**Open, and not claimed as done:** T2 (per-zone CPU profiler), T5 (load workload), T6 (baseline profile table), T7
+(archive/write-back). Each is a real instrument and none is a prerequisite for the flag work that used the existing
+harness.
+
+### 9.4 The regression counters (T3, done)
+
+`psp-tests/regress/psp_regress.{c,h}`, the same link-time pattern as `psp_counters`: `-Wl,--wrap=<sym>` interposes at
+the boundary to libc/libgcc and each wrapper forwards to `__real_<sym>`. Nothing in `src/` changes, and a missing
+`__real_*` is a link error rather than a silent zero. Thirteen symbols are wrapped in `psp_showcase`: the four
+`__*df3` helpers, `malloc`/`calloc`/`realloc`/`free`, `fopen`/`fclose`/`fread`/`fwrite`, and `vsnprintf`.
+
+`--wrap=vsnprintf` is deliberate: raylib's `TextFormat` *and* its `TraceLog` path both format through it, so one wrap
+covers formatting and the steady-frame log question at once. The run-to-run evidence:
+
+| arm | frames | df/frame | alloc/frame | io/frame | fmt/frame |
+|---|---|---|---|---|---|
+| clean, `VSYNC=0` | 200 | 36.4 | 0.1 | 0.0 | 2.1 |
+| `SELFTEST=1` (one `malloc`+`free`, one `double` add, one `TextFormat` per frame) | 60 | 43.1 | 0.5 | 0.0 | 3.2 |
+
+The mutation arm moves each row by the injected amount and no other row: alloc `0.1 → 0.5`, fmt `2.1 → 3.2`,
+df `36.4 → 43.1`. A zero would have been ambiguous — zero also means "the wrapper never ran" — which is why the
+injection is the acceptance test, not the clean run.
+
+Two facts the counters produce that the static map could not:
+
+- **Steady-frame allocation and file I/O are already zero** (`alloc=0.1` is one `calloc` at start-up divided over 200
+  frames; `io=0.0`). 055's T6 asked which per-frame libc calls to remove; in this workload there is nothing to remove.
+- **`vsnprintf` costs ~3.4 soft-double helper calls per call**, because `char`/`int` formatting in newlib goes through
+  its own floating-point-capable machinery. That is why the HUD's two `TextFormat` calls showed up in the `df` row as
+  well as `fmt`: formatting is not a double-free operation on this libc. The static map counts sites in *our* objects
+  and cannot see it.

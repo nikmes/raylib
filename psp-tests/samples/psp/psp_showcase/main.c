@@ -16,9 +16,11 @@
 
 #include <pspkernel.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <math.h>
 
 #include "raylib.h"
+#include "psp_regress.h"   // P11-S4: per-frame call counters
 #include "rlgl.h"
 #include "raymath.h"
 #include "psp_counters.h"
@@ -46,15 +48,23 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 #define GE_RGBA(r, g, b, a) (((unsigned int)(a) << 24) | ((unsigned int)(b) << 16) | \
                              ((unsigned int)(g) << 8) | (unsigned int)(r))
 
+#ifndef PSP_HUD_CACHE
+#define PSP_HUD_CACHE 1
+#endif
+
 int main(void)
 {
     InitWindow(480, 272, "psp showcase");
+
+    static char hudCubes[32];
+    static char hudFps[24];
 
     // Measurement arm (P10-S26): vsync on for adoption decisions, off for attribution. The
     // harness passes -DSHOWCASE_VSYNC=0|1; default is on, the shipped configuration.
 #if defined(SHOWCASE_VSYNC)
     PSP_SetVsync(SHOWCASE_VSYNC);
 #endif
+    PspRegressReset();   // counters start after boot, so the steady frame is the only row
     SetTargetFPS(0);
 
     Image img = GenImageChecked(64, 64, 8, 8, (Color){ 236, 242, 255, 255 }, (Color){ 176, 192, 226, 255 });
@@ -126,7 +136,19 @@ int main(void)
             DrawRectangle(8, 8, 212, 62, (Color){ 6, 10, 22, 210 });
             DrawRectangleLines(8, 8, 212, 62, (Color){ 90, 140, 210, 255 });
             DrawText("PSP-1000  GE  pspgu", 14, 14, 10, (Color){ 150, 190, 240, 255 });
+            // P11-S4 T4: the HUD formatted two strings per frame (REGRESS reported fmt=2.1/frame).
+            // Refresh them once a second instead. PSP_HUD_CACHE=0 keeps the per-frame arm so the
+            // change can be measured against its own control.
+#if PSP_HUD_CACHE
+            if ((frames % 60) == 0)
+            {
+                snprintf(hudCubes, sizeof(hudCubes), "%d cubes merged", COLS*ROWS);
+                snprintf(hudFps, sizeof(hudFps), "%d fps", GetFPS());
+            }
+            DrawText(hudCubes, 14, 28, 10, RAYWHITE);
+#else
             DrawText(TextFormat("%d cubes merged", COLS*ROWS), 14, 28, 10, RAYWHITE);
+#endif
 #if defined(SHOWCASE_CHECKSUM)
             // The hash gate must not hash a measured number: GetFPS() is a timing result, and a
             // build that merely changes code size moves the digit, which rewrites the whole FNV
@@ -134,7 +156,11 @@ int main(void)
             // of this line and nothing else, and the three hashes all changed.
             DrawText("checksum build", 14, 42, 10, (Color){ 120, 220, 160, 255 });
 #else
+#if PSP_HUD_CACHE
+            DrawText(hudFps, 14, 42, 10, (Color){ 120, 220, 160, 255 });
+#else
             DrawText(TextFormat("%d fps", GetFPS()), 14, 42, 10, (Color){ 120, 220, 160, 255 });
+#endif
 #endif
 
             BeginMode3D(cam);
@@ -176,6 +202,19 @@ int main(void)
 
         EndDrawing();
 
+#if defined(PSP_REGRESS_SELFTEST)
+        // Mutation test for the guard: a frame that allocates and does soft double maths
+        // must show up in REGRESS. If it does not, the instrument is dead.
+        {
+            void *p = malloc(16);
+            free(p);
+            volatile double d = 1.0 + (double)frames;
+            (void)d;
+            const char *s = TextFormat("selftest %d", frames);   // vsnprintf: the fmt row
+            (void)s;
+        }
+#endif
+
 #if defined(SHOWCASE_CHECKSUM)
         if ((frames == 60) || (frames == 120) || (frames == 240))
         {
@@ -206,6 +245,7 @@ int main(void)
     TraceLog(LOG_INFO, "STAT n=%d avg=%.3f fps=%.1f", frames, avg, (avg > 0.0)? 1000.0/avg : 0.0);
     TraceLog(LOG_INFO, "SPLIT n=%d work=%.3f swap=%.3f", frames, avg - swapAvg, swapAvg);
     PspCountersDump("SCENE", frames);
+    PspRegressDump("SCENE", frames);
     TraceLog(LOG_INFO, "DONE frames %d cubes %d", frames, COLS*ROWS);
     sceKernelSleepThread();
 
