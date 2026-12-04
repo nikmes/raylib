@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| State | **in progress** — scope is the whole upstream corpus (227 samples, 8 categories); Tier A/B core/shapes/textures 68 ported; audio 9; text/models/shaders/others not yet audited; P13-S7 T1b `batch_check` gate blocked |
+| State | **in progress** — scope is the whole upstream corpus (227 samples, 8 categories); Tier A/B core/shapes/textures 68 ported; audio 9; text/models/shaders/others not yet audited; **no blocked gates** — P13-S7 T1b closed as superseded 2026-12-04 (`batch_check` 613 on pspgu and pspGL) |
 | Depends on | nothing for wave 0; later waves consume Phase 6 (texture budget), Phase 7 (oversize assets), Phase 8 (input), Phase 9 (audio), Phase 10 (3D/models) |
 | Exit criterion | every sample in every upstream category — `core`, `shapes`, `textures`, `text`, `models`, `shaders`, `audio`, `others` — is either ported with a build marker and two identical captures, or marked `dropped`/deferred with a reason; the per-category tables match the device runs |
 

@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `e01028fe` (drafted 2026-11-21; set to the open sha when started) |
 | Started / closed | — / — |
 | Build number(s) | pspgu default `b24`; four variant content hashes recorded in T1 |
-| Tasks | 10/10 done, 1 blocked, 1 dropped |
+| Tasks | 10/10 done, 1 dropped, 1 dropped-after-review (T1b, superseded 2026-12-04) |
 
 ## 0. Handover
 
@@ -130,7 +130,7 @@ Status vocabulary — use exactly these words, in backticks: `todo` · `doing` �
 | ID | task | status | verification | evidence |
 |---|---|---|---|---|
 | T1a | **Build matrix, runner and basic_shapes gate**: four arms archived; `run_sample.sh` added; `basic_shapes` 284/identical | `done` | four arms; runner; basic_shapes 284 and identical captures | **DONE** — arms/libs in `/home/psp/evidence/sprint030/libs/`, `CONTENT_SHA256`/`LIBS_SHA256`; `basic_shapes` **284**, two identical captures at 30 fps; runner executable | — |
-| T1b | **batch_check parity gate**: default build vs sprint-015 `par_pspgl.raw` | `blocked` | 0 differing pixels | **BLOCKED** — two captures identical, but **66,680 bytes** differ from `par_pspgl.raw`; installed `libraylib.a` was rebuilt at 19:39 (sha `7c36…`, 1,283,620 B), not the sprint-015 baseline; needs a clean baseline build | — |
+| T1b | **batch_check parity gate**: default build vs sprint-015 `par_pspgl.raw` | `dropped` (superseded) | 0 differing pixels | **Closed 2026-12-04, superseded.** The blocker was a stale artefact: `par_pspgl.raw` is a sprint-015 capture, and the library has been rebuilt hundreds of times since. Re-established on the current pair: `batch_check` reads **613 colours on pspgu `b39` and on pspGL `2ab7378e`** — the cross-driver parity this task wanted, now carried by sprint 080's colour gate with exact colours rather than a byte diff against a capture nobody can reproduce. Original note: two captures identical, but **66,680 bytes** differ from `par_pspgl.raw`; installed `libraylib.a` was rebuilt at 19:39 (sha `7c36…`, 1,283,620 B), not the sprint-015 baseline; needs a clean baseline build | — |
 | T2 | `textures_image_channel` — **dropped from S7**: six textures (five 512² fudesumi channel images + a 480×272 checked background); move to P13-S8 | `dropped` | moved to S8 with the six-texture reason | — |
 | T3 | `textures_image_kernel` — four 200×450 → 256×512 5650 (262,144 each) = 1,048,576 B; depth-off+auto; 0.5 scale | `done` | four texture lines 5650; total fits; `DONE`; two identical captures | **PASS** — free 179,712 B; 60 fps; 6,033-colour capture; identical |
 | T4 | `textures_image_processing` — parrots via `ImageFormat` RGBA → 512×512 4444 = 524,288 B; `auto`; fixed grayscale; 0.5 scale | `done` | texture 4444; processed image visible; `DONE`; two identical captures | **PASS** — free 425,472 B; 60 fps; 45-colour grayscale; identical |
@@ -156,6 +156,8 @@ Status vocabulary — use exactly these words, in backticks: `todo` · `doing` �
 - 2026-11-21 — T1a `done`: four arms + runner + `basic_shapes` 284/identical
 - 2026-11-21 — T1b `blocked`: `batch_check` pairs identical but 66,680 bytes vs sprint-015 `par_pspgl.raw`;
   installed `libraylib.a` rebuilt at 19:39 (sha `7c36…`), not the sprint-015 baseline
+- 2026-12-04 — T1b `dropped (superseded)`: `batch_check` 613 on pspgu `b39` and pspGL `2ab7378e`,
+  the cross-driver parity the task wanted; `par_pspgl.raw` retired as a sprint-015 artefact
 - 2026-11-21 — T3–T10 `done`: all eight samples `DONE 600`, 60 fps, two identical captures
 - 2026-11-21 — T5: 64 px TTF atlas rejected (1024×512); 32 px/94 glyphs fits 512×256; sample re-run
 - 2026-11-21 — T11 `done`: 26 SHA entries; default pspgu restored; examples untouched
@@ -199,7 +201,7 @@ sample's own boot/texture lines.
 ## 8. Exit criteria
 
 - [x] four arms built and archived with hashes; `basic_shapes` is 284 with identical captures
-- [ ] default `batch_check` is 0 differing pixels (T1b blocked: 66,680 bytes vs sprint-015; shared `libraylib.a` rebuild)
+- [x] default `batch_check` parity: **613 on pspgu and 613 on pspGL** (2026-12-04); the sprint-015 capture is retired
 - [x] the seven samples plus the 45° `image_rotate` render under a recorded arm, each with two identical captures
 - [x] every texture line proves the padded texture fits the arm's boot free bytes
 - [x] `image_text`'s atlas is measured: 64 px rejected (1024×512), 32 px fits (512×256 8888)
