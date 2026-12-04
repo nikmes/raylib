@@ -254,3 +254,213 @@ void raudio_psp_log_stats(void)
              raudioPspCallbacks, callbacksPerSec, raudioPspRestMin, raudioPspRestMax, raudioPspUnderruns,
              (long long)raudioPspMaxGap, raudioPspErrors, runClocks, (long long)elapsed);
 }
+
+/* P10-S25 T4: the music decoder, moved here so raudio.c carries call sites only. It needs
+   AUDIO, the upload helper and the codec libraries, which this textual include can see. */
+
+typedef struct PspMusicDecoder PspMusicDecoder;
+struct PspMusicDecoder {
+    Music music;
+    SceUID thread;
+    volatile int stop;
+    unsigned int pcmFrames;
+    unsigned char *pcm;
+    PspMusicDecoder *next;
+};
+static PspMusicDecoder *pspMusicDecoders = NULL;
+static bool PspMusicDecoderExists(Music music);
+static void PspMusicDecoderSync(Music music);
+static void PspMusicDecoderCreate(Music music);
+static void PspMusicDecoderDestroy(Music music);
+
+#if defined(PLATFORM_PSP)
+// Decode/synthesise ahead of the mixer without holding AUDIO.System.lock on the main thread.
+static int PspMusicDecoderThread(SceSize args, void *argp)
+{
+    (void)args;
+    PspMusicDecoder *decoder = *(PspMusicDecoder **)argp;
+    Music *music = &decoder->music;
+
+    while (!decoder->stop)
+    {
+        if ((music->stream.buffer == NULL) || !music->stream.buffer->playing)
+        {
+            sceKernelDelayThread(5000);
+            continue;
+        }
+
+        ma_mutex_lock(&AUDIO.System.lock);
+        bool freeSubBuffer = music->stream.buffer->isSubBufferProcessed[0] || music->stream.buffer->isSubBufferProcessed[1];
+        ma_mutex_unlock(&AUDIO.System.lock);
+
+        if (!freeSubBuffer)
+        {
+            sceKernelDelayThread(2000);
+            continue;
+        }
+
+        unsigned int frames = 0;
+
+        if (music->ctxType == MUSIC_AUDIO_OGG)
+        {
+            frames = (unsigned int)stb_vorbis_get_samples_short_interleaved((stb_vorbis *)music->ctxData,
+                music->stream.channels, (short *)decoder->pcm,
+                (int)(decoder->pcmFrames*music->stream.channels));
+        }
+#if SUPPORT_FILEFORMAT_WAV
+        else if (music->ctxType == MUSIC_AUDIO_WAV)
+        {
+            drwav *wav = (drwav *)music->ctxData;
+            if (music->stream.sampleSize == 16)
+            {
+                frames = (unsigned int)drwav_read_pcm_frames_s16(wav, decoder->pcmFrames, (drwav_int16 *)decoder->pcm);
+            }
+            else
+            {
+                frames = (unsigned int)drwav_read_pcm_frames(wav, decoder->pcmFrames, decoder->pcm);
+            }
+        }
+#endif
+#if SUPPORT_FILEFORMAT_MP3
+        else if (music->ctxType == MUSIC_AUDIO_MP3)
+        {
+            frames = (unsigned int)drmp3_read_pcm_frames_f32((drmp3 *)music->ctxData,
+                decoder->pcmFrames, (float *)decoder->pcm);
+        }
+#endif
+#if SUPPORT_FILEFORMAT_QOA
+        else if (music->ctxType == MUSIC_AUDIO_QOA)
+        {
+            // qoaplay_decode() loops to the first frame at EOF and always fills the request
+            frames = qoaplay_decode((qoaplay_desc *)music->ctxData, (float *)decoder->pcm, (int)decoder->pcmFrames);
+        }
+#endif
+#if SUPPORT_FILEFORMAT_XM
+        else if (music->ctxType == MUSIC_MODULE_XM)
+        {
+            if (music->stream.sampleSize == 32) jar_xm_generate_samples((jar_xm_context_t *)music->ctxData, (float *)decoder->pcm, decoder->pcmFrames);
+            else if (music->stream.sampleSize == 16) jar_xm_generate_samples_16bit((jar_xm_context_t *)music->ctxData, (short *)decoder->pcm, decoder->pcmFrames);
+            else jar_xm_generate_samples_8bit((jar_xm_context_t *)music->ctxData, (char *)decoder->pcm, decoder->pcmFrames);
+            frames = decoder->pcmFrames;
+        }
+#endif
+#if SUPPORT_FILEFORMAT_MOD
+        else if (music->ctxType == MUSIC_MODULE_MOD)
+        {
+            jar_mod_fillbuffer((jar_mod_context_t *)music->ctxData, (short *)decoder->pcm, decoder->pcmFrames, 0);
+            frames = decoder->pcmFrames;
+        }
+#endif
+
+        if (frames == 0)
+        {
+            if (music->looping)
+            {
+                if (music->ctxType == MUSIC_AUDIO_OGG) stb_vorbis_seek_start((stb_vorbis *)music->ctxData);
+#if SUPPORT_FILEFORMAT_WAV
+                else if (music->ctxType == MUSIC_AUDIO_WAV) drwav_seek_to_first_pcm_frame((drwav *)music->ctxData);
+#endif
+#if SUPPORT_FILEFORMAT_MP3
+                else if (music->ctxType == MUSIC_AUDIO_MP3) drmp3_seek_to_start_of_stream((drmp3 *)music->ctxData);
+#endif
+                continue;
+            }
+
+            // Non-looping: once the queued sub-buffers drain, stop like UpdateMusicStream does
+            ma_mutex_lock(&AUDIO.System.lock);
+            bool drained = music->stream.buffer->isSubBufferProcessed[0] && music->stream.buffer->isSubBufferProcessed[1];
+            if (drained)
+            {
+                music->stream.buffer->playing = false;
+                music->stream.buffer->frameCursorPos = 0;
+                music->stream.buffer->framesProcessed = 0;
+            }
+            ma_mutex_unlock(&AUDIO.System.lock);
+
+            sceKernelDelayThread(5000);
+            continue;
+        }
+
+        ma_mutex_lock(&AUDIO.System.lock);
+        UpdateAudioStreamInLockedState(music->stream, decoder->pcm, (int)frames);
+        ma_mutex_unlock(&AUDIO.System.lock);
+    }
+
+    return 0;
+}
+
+static bool PspMusicDecoderExists(Music music)
+{
+    for (PspMusicDecoder *decoder = pspMusicDecoders; decoder != NULL; decoder = decoder->next)
+    {
+        if (decoder->music.stream.buffer == music.stream.buffer) return true;
+    }
+
+    return false;
+}
+
+// Keep the decoder thread's view of user-editable fields (looping) current
+static void PspMusicDecoderSync(Music music)
+{
+    for (PspMusicDecoder *decoder = pspMusicDecoders; decoder != NULL; decoder = decoder->next)
+    {
+        if (decoder->music.stream.buffer == music.stream.buffer) { decoder->music = music; return; }
+    }
+}
+
+static void PspMusicDecoderCreate(Music music)
+{
+    if (music.stream.buffer == NULL) return;
+    if ((music.ctxType != MUSIC_AUDIO_OGG) && (music.ctxType != MUSIC_AUDIO_WAV) &&
+        (music.ctxType != MUSIC_AUDIO_MP3) && (music.ctxType != MUSIC_AUDIO_QOA) &&
+        (music.ctxType != MUSIC_MODULE_XM) && (music.ctxType != MUSIC_MODULE_MOD)) return;
+
+    PspMusicDecoder *decoder = (PspMusicDecoder *)RL_CALLOC(1, sizeof(PspMusicDecoder));
+    if (decoder == NULL) return;
+
+    decoder->music = music;
+    decoder->pcmFrames = music.stream.buffer->sizeInFrames/2;
+    size_t pcmBytes = decoder->pcmFrames*music.stream.channels*(music.stream.sampleSize/8);
+
+    decoder->pcm = (unsigned char *)RL_CALLOC(1, pcmBytes);
+    decoder->thread = sceKernelCreateThread("music_decoder", PspMusicDecoderThread, 0x40, 0x10000, PSP_THREAD_ATTR_VFPU, NULL);
+
+    if ((decoder->pcm == NULL) || (decoder->thread < 0))
+    {
+        TRACELOG(LOG_WARNING, "AUDIO: PSP music decoder thread could not start");
+        if (decoder->pcm != NULL) RL_FREE(decoder->pcm);
+        if (decoder->thread >= 0) sceKernelDeleteThread(decoder->thread);
+        RL_FREE(decoder);
+        return;
+    }
+
+    decoder->next = pspMusicDecoders;
+    pspMusicDecoders = decoder;
+    sceKernelStartThread(decoder->thread, sizeof(decoder), &decoder);
+    TRACELOG(LOG_INFO, "AUDIO: PSP music decoder thread started (%u frames x %u ch/%u bit)",
+        decoder->pcmFrames, music.stream.channels, music.stream.sampleSize);
+}
+
+static void PspMusicDecoderDestroy(Music music)
+{
+    PspMusicDecoder **link = &pspMusicDecoders;
+
+    while (*link != NULL)
+    {
+        PspMusicDecoder *decoder = *link;
+
+        if (decoder->music.stream.buffer == music.stream.buffer)
+        {
+            *link = decoder->next;
+            decoder->stop = 1;
+            sceKernelWaitThreadEnd(decoder->thread, NULL);
+            sceKernelDeleteThread(decoder->thread);
+            RL_FREE(decoder->pcm);
+            RL_FREE(decoder);
+            return;
+        }
+
+        link = &decoder->next;
+    }
+}
+#endif
