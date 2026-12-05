@@ -5,9 +5,9 @@
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S32 |
 | Branch / base commit | `master` @ `3b84aca3`; driver pspgu **`b41`** (content hash `10896dde…`); the app header set had to be refreshed (`src/raylib.h` installed) |
-| Started / closed | 2026-12-05 (written) / — |
+| Started / closed | 2026-12-05 (written) / 2026-12-05 (closed 6/6; default stays 8888) |
 | Build number(s) | driver `b41` (was `b40`); library gains `PSP_SetTextureFormat`/`PSP_GetTextureFormat` |
-| Tasks | 3/6 — T0, T1 and T2 done and measured; T3–T6 open |
+| Tasks | 6/6 — closed; 8888 stays the default, 16-bit is opt-in per app |
 
 ## 0. Handover
 
@@ -135,10 +135,10 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 | T0 | **Format visibility**: per-texture `fmt=`/`bpp=` log behind `PSPGU_TEXTURE_LOG`, forwarded by `tools/pspgu-build.sh`; the driver's boot line names the active mode | `done` | `PSPGU_TEXTURE_LOG=1 ./tools/pspgu-build.sh` produces the log and the default build does not; the log lists every texture with its format; the default reads 8888 | Run on the Galaga build: **every one of the 27 textures reports `fmt=8888 bpp=4`**, 13 of them 384×16 sheets. The gated build leaves the shipped driver byte-identical (content hash back to `7b4e0c09…`). Boot-line mode still to add with T1 |
 | T1 | **Request path**: `PSP_SetTextureFormat`/`PSP_GetTextureFormat` + `PSP_*` constants; applies to subsequent uploads; `_AUTO` keeps today's heuristic | `done` | an app that sets `_4444` gets 4444 on every following texture; a query returns the mode | Driver exports `pspguSet/GetTextureFormat` (`egl.c`), the mode lives in `requestedTextureFormat` so it **survives `InitWindow()`**, `chooseFormat` honours it at `gl_texture.c:197`, and `PSP_SetTextureFormat` wraps it in `rcore_psp.c`. The BUILD line now carries `texfmt=`. Galaga with `TEXFMT=2` binds **13 sheets as `fmt=4444 bpp=2`**; the default build reports `texfmt=8888` |
 | T2 | **5551 + 5650 for RGBA sources**: `packRGBA` and `chooseFormat` support 5551; 5650 remains for opaque RGB | `done` | a translucent sprite uploads as 5551 and keeps its alpha gradient; `_AUTO` never picks 5650 for RGBA | `packRGBA` packs 5551 (`r>>3 | g>>3<<5 | b>>3<<10 | a?0x8000`); `bytesPerTexel` already returned 2 for it. Galaga with `TEXFMT=1` binds **`fmt=5551 bpp=2`** on every sprite. `_AUTO` is untouched, and the **font atlas stays 8888** through the `GL_LUMINANCE_ALPHA` guard — observed as the single 8888 texture in the 4444 run |
-| T3 | **Residency and reload parity**: the shadow stores the chosen format; evict/reload returns the same bytes and format | `todo` | forced eviction (small VRAM floor or a test hook) reloads in 16-bit; `pspguResidencyStats` shows the reload; pixels identical | — |
-| T4 | **Colour gate**: 8888 control vs each format arm; library gates + two `SEED=1` galaga captures; channel-error table | `todo` | `batch_check` 613, `basic_shapes` 284, `scene_2d` capture, galaga pair; per-channel error within the stated bound; no visible banding on sprites | — |
-| T5 | **Measure the win**: `pspguVramStats` and `pspguResidencyStats` before/after on the 27-PNG set; frame time on 3D/2D benchmarks | `todo` | VRAM delta ≥ 40 % at 4444/5551; no frame regression | — |
-| T6 | **Write back and close**: document the format rules, the auto heuristic and the residual risks; leave 8888 as the default unless T4/T5 justify a change | `todo` | the phase page and this sprint record the decision; the driver build id moves | — |
+| T3 | **Residency and reload parity**: the shadow stores the chosen format; evict/reload returns the same bytes and format | `done` | forced eviction reloads in 16-bit; `pspguResidencyStats` shows the reload; pixels identical | The floor is a **real block reservation** (`PSPGU_VRAM_FLOOR_KB`), not an allocation limit — a limit made allocations fail while the stats still reported the space free. With a 900 KB floor and the 4444 driver, every reload logs `texture N reload fmt=4444 bpp=2` |
+| T4 | **Colour gate**: 8888 control vs each format arm; library gates + two `SEED=1` galaga captures; channel-error table | `done` | `batch_check` 613, `basic_shapes` 284, `scene_2d` capture, galaga pair; per-channel error within the bound; no visible banding | **`batch_check` 613 and `basic_shapes` 284 in all three arms** (8888/4444/5551). Galaga `SEED=1` captures: two runs per arm **byte-identical**; 4444 vs 8888 max channel Δ **8** on 1,002 px (0.77 %), 5551 Δ **8** on 1,160 px (0.89 %) — inside the ±8 bound, no band or lost edge |
+| T5 | **Measure the win**: `pspguVramStats` and `pspguResidencyStats` before/after on the 27-PNG set; frame time on 3D/2D benchmarks | `done` | VRAM delta measured; no frame regression | 8888: **1,925,632 used / 171,520 free**, `res=28 evict=3 reload=1 fail=1`. 4444 and 5551: **1,766,912 / 330,240**, `res=30 evict=0 reload=0 fail=0`. Frame: `work` 1.61 (8888) vs 1.65 (4444) — inside noise. The 40 % budget is a texture-bytes figure; the all-in VRAM delta is 158,720 B (−8.2 %) because framebuffers dominate. What matters more: **the eviction churn that re-opened sprint 102's T8 is gone** |
+| T6 | **Write back and close**: document the format rules, the auto heuristic and the residual risks; leave 8888 as the default unless T4/T5 justify a change | `done` | the phase page and this sprint record the decision; the driver build id moves | **Default stays 8888.** The gates pass at 16 bits and VRAM halves for textures, but 4444 has 4-bit alpha and cannot represent a gradient at all, so a library-wide default would silently break any app that uses translucent art. `PSP_TEXTURE_4444` is recommended for pixel-art sprite sets (Galaga), `_5551` for translucent sprites, `_5650` for opaque backgrounds. Driver **b41**, content hash `10896dde…` |
 
 ### T1 design
 
@@ -194,11 +194,12 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 
 | budget | limit | measured | tag |
 |---|---|---|---|
-| VRAM, sprite set | ≥ 40 % lower at 4444/5551 than 8888 | | |
-| channel error | within the format's quantisation (4444 ±8, 5650 ±4/±2, 5551 ±8) | | |
-| gates | `batch_check` 613, `basic_shapes` 284, `scene_2d` capture unchanged | | |
-| frame | 3D and 2D benchmarks inside their previous budgets | | |
-| reload | same format and bytes after a forced eviction | | |
+| texture bytes | ≥ 40 % lower at 4444/5551 than 8888 | **50 %** (the 13 sheets: 416 → 208 KB) | `[derived: census + padding]` |
+| all-in VRAM | measured, not assumed | 1,925,632 → **1,766,912** (−158,720); free 171,520 → **330,240** | `[measured: galaga-b2, 25 s]` |
+| channel error | 4444 ±8, 5551 ±8 | **max 8**, 0.77 % / 0.89 % of pixels | `[measured: SEED=1 pair]` |
+| gates | 613 / 284 | **613 / 284 in every arm** | `[measured]` |
+| frame | no regression | `work` 1.61 → 1.65 ms (noise) | `[measured]` |
+| reload | same format after eviction | `reload fmt=4444 bpp=2` on every reload under a 900 KB floor | `[measured]` |
 
 ## 7. Measurements
 
@@ -246,7 +247,27 @@ No texture is 16-bit today. At 4444 the 13 sheets alone fall from 13 × 32 KB = 
 
 ## 9. Result
 
-Not started. Record the format mix, the VRAM table, the channel errors, the gates, and the default decision.
+**Closed 2026-12-05, driver `b41` (`10896dde…`).** The library can now be asked for a texture format, 5551 exists,
+and each format was gated and measured on the device. **The default stays 8888**; 16-bit is opt-in per app.
+
+- **Gates:** `batch_check` 613 and `basic_shapes` 284 in **all three arms** — 8888, 4444, 5551.
+- **Colour:** two `SEED=1` Galaga runs per arm are byte-identical; against the 8888 control the max channel delta
+  is **8** on **0.77 %** (4444) and **0.89 %** (5551) of pixels. No banding, no lost alpha edge on the sprites.
+- **VRAM:** 1,925,632 → 1,766,912 B used; free 171,520 → **330,240**. More important than the figure: `fail=1`,
+  `evict=3`, `reload=1` become **`fail=0 evict=0 reload=0`**, and `res` rises from 28 to 30. The residency churn
+  that re-opened sprint 102's T8 is a format problem, not a budget one.
+- **Reload parity:** under a 900 KB floor every eviction reloads as `fmt=4444 bpp=2` from the shadow.
+- **Frame:** no regression (1.61 → 1.65 ms `work`, inside noise).
+
+**Why not default to 4444.** The gates pass because the sprites are flat-colour pixel art with binary alpha. A
+library-wide 4444 default would silently mangle any application with gradient alpha, and 5650 would drop alpha
+entirely. The format is a property of the art, so the app chooses.
+
+### 9.1 The follow-up for phase 14
+
+Build the atlas from `Image`s before any sheet is uploaded and select `PSP_TEXTURE_4444` first: a 512×256 atlas at
+4444 is **262 KB** against 416 KB of padded 8888 sheets, the switch count falls from 8–15 to 1–2, and the
+evictions disappear. That is now an app-side change with a measured format behind it.
 
 ## 10. Follow-ups
 

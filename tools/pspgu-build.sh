@@ -38,6 +38,8 @@ build() {
     [ -n "${PSPGU_FAST_CLEAR:-}" ] && args+=("PSPGU_FAST_CLEAR=${PSPGU_FAST_CLEAR}")
     [ -n "${PSPGU_VFPU:-}" ] && args+=("PSPGU_VFPU=${PSPGU_VFPU}")
     [ -n "${PSPGU_TEXTURE_LOG:-}" ] && args+=("PSPGU_TEXTURE_LOG=${PSPGU_TEXTURE_LOG}")
+    [ -n "${PSP_GU_TEXFMT_DEFAULT:-}" ] && args+=("PSP_GU_TEXFMT_DEFAULT=${PSP_GU_TEXFMT_DEFAULT}")
+    [ -n "${PSPGU_VRAM_FLOOR_KB:-}" ] && args+=("PSPGU_VRAM_FLOOR_KB=${PSPGU_VRAM_FLOOR_KB}")
     [ -n "${PSPGU_VFPU_CLIP:-}" ] && args+=("PSPGU_VFPU_CLIP=${PSPGU_VFPU_CLIP}")
     [ -n "${PSPGU_REPLAY:-}" ] && args+=("PSPGU_REPLAY=${PSPGU_REPLAY}")
     [ -n "${PSPGU_LIST_VERTICES:-}" ] && args+=("PSPGU_LIST_VERTICES=${PSPGU_LIST_VERTICES}")

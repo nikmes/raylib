@@ -486,6 +486,11 @@ static int residencyMakeResident(PspGuTexture *t)
 
     uploadShadowToVram(t);
     pspgu.residencyReloads++;
+#if PSPGU_TEXTURE_LOG
+    pspguLog("texture %u reload fmt=%s bpp=%d", (unsigned int)(t - textures),
+             (t->guFormat == GU_PSM_4444)? "4444" : (t->guFormat == GU_PSM_5551)? "5551" :
+             (t->guFormat == GU_PSM_5650)? "5650" : "8888", bytesPerTexel(t->guFormat));
+#endif
     applyTexture(t);
 
     return 1;

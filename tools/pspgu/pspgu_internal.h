@@ -55,6 +55,18 @@
     #define PSPGU_TEXTURE_LOG 0
 #endif
 
+// P10-S32: the shipped default upload format (GU_PSM_8888). A gate arm builds the driver
+// with PSP_GU_TEXFMT_DEFAULT=2 (4444) or 1 (5551) so the samples need no source change.
+#ifndef PSPGU_TEXFMT_DEFAULT
+    #define PSPGU_TEXFMT_DEFAULT 3
+#endif
+
+// P10-S32 T3: diagnostic cap on usable VRAM. 0 = off; a value reserves that many KiB at
+// the top of EDRAM so residency must evict, which is how a reload is provoked on demand.
+#ifndef PSPGU_VRAM_FLOOR_KB
+    #define PSPGU_VRAM_FLOOR_KB 0
+#endif
+
 #define PSPGU_BUILD "b41"   // P10-S32: explicit texture format + 5551 (b40 was pinned 2D)
 
 // P11-S4: the per-frame clip statistics line. Off in every shipped and every benchmark

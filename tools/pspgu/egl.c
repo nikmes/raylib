@@ -15,7 +15,10 @@
 
 // P10-S32: the request must survive eglInitialize, because an app legitimately sets it
 // before InitWindow(). Keep it here and copy it into the context on every init.
-static int requestedTextureFormat = GU_PSM_8888;
+static int requestedTextureFormat = PSPGU_TEXFMT_DEFAULT;
+
+static unsigned int vramAllocRaw(unsigned int bytes, unsigned int align, int fixed);
+
 
 
 PspGuContext pspgu;
@@ -78,6 +81,12 @@ static void vramInit(void)
     vramUsedBlocks = 0;
 
     pspgu.textureFormat = requestedTextureFormat;   // P10-S32: survives an app call before InitWindow
+#if (PSPGU_VRAM_FLOOR_KB > 0)
+    // P10-S32 T3: reserve the floor as a real block so the map, the free/largest stats and
+    // the eviction path all see the same constrained VRAM. A limit check instead made
+    // allocations fail while the stats still reported the space as free.
+    vramAllocRaw((unsigned int)PSPGU_VRAM_FLOOR_KB*1024u, 512u, 1);
+#endif
     pspgu.vramEnd = 2*1024*1024;
     pspgu.vramReserved = 0;
     pspgu.vramReservedRequested = 0;
