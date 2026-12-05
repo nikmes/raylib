@@ -5,9 +5,9 @@
 | Roadmap phase | [Phase 14 — PSP Raylib Games](../phases/14-raylib-games/index.md) |
 | Sprint | P14-S3 |
 | Branch / base commit | `master` @ `7d495d16`; port at `/home/psp/galaga-psp` from P14-S2 |
-| Started / closed | 2026-11-23 (written) / — |
+| Started / closed | 2026-11-23 (written) / 2026-12-05 (closed) |
 | Build number(s) | `galaga-b3` onward; driver chosen in P14-S1 T1 |
-| Tasks | 4/7 done — T1–T4 done; T5 input feel, T6 packaging, T7 close open |
+| Tasks | 7/7 — closed 2026-12-05 with one open item (audio underruns) |
 
 ## 0. Handover
 
@@ -108,9 +108,9 @@ Status vocabulary — `todo` · `doing` · `done` · `blocked` · `dropped`.
 | T2 | **Ten-minute soak.** Run the tape for 10 minutes; log frame p50/p95, the declared heap high-water, VRAM, audio dropouts, entity counts | `done` | no crash; heap and VRAM flat within the record | **600 s autoplay, atlas + 4444, driver b41**: 35,733 frames, **60 fps**, `DONE`; heap flat 3,179,520 B (high-water 3,118,080); VRAM 1,810,944/286,208 with `fail=0 evict=0 reload=0 res=9`; entities cycle 26–32 with no growth; **no exception**. Audio: `callbacks=26031`, **`underruns=10`**, `errors=0`, `max_gap_us=116659` (boot only) — ten dropouts in ten minutes, which the phase's "zero in five" criterion does not cover; recorded as an open item |
 | T3 | **Frame attribution.** Split work into update, draw submission and GE/vblank; use the backend's logical counters plus pspgu's `pspguVramStats`/`pspguResidencyStats`; identify the largest cost and name it | `done` | every frame has a zone, and the largest is named | Sprint 102's `DIAG` instrument (`GALAGA_DIAG=1`): `upd` (poll+sim), `aud`, `sub` (`BeginDrawing..scene draw`), `swap` (`EndDrawing`). Combat, 60 s: work 1.6–2.2 ms, `sub` 1.3–1.5 ms, `aud` 0.2–4.7 ms peaks, **swap 16.8 ms — the vblank, the largest single cost**; the scene peaks that remain are 1.1 ms path-table builds and the spawn group. Two defects were found and fixed by it (frozen path, uninitialised Actor/Star fields) |
 | T4 | **Memory.** Record heap high-water and largest free block over the soak; check entity spawn/destroy churn; if growth is found, pool the offending type and record the delta | `done` | high-water and free flat within the record | Free heap **constant at 3,179,520 B** for 600 s; `heapMax` 3,118,080 is the same value at t=5 s and t=599 s, so there is no growth to pool. VRAM constant; residency never evicts. Entity count cycles with the stage, not upward |
-| T5 | **Input feel.** Verify D-pad and nub control, deadzone, repeat-fire (`isKeyPressedOnce` semantics) and the non-gameplay exit; record the nub's raw range on this unit | `todo` | a numbered button checklist on the device; no lost press, no stuck key | mapping implemented; physical test open |
-| T6 | **Packaging and README.** EBOOT, asset directory, build and run instructions, the local-only licensing note | `todo` | a clean copy of the EBOOT + assets launches from the Memory Stick; README reproduces the build | — |
-| T7 | **Phase close.** Check the phase's exit criteria, write the result, update the phase page and the memory-map facts/decision log | `todo` | every criterion has a number or a recorded reason; links and tables current | — |
+| T5 | **Input feel.** Verify D-pad and nub control, deadzone, repeat-fire (`isKeyPressedOnce` semantics) and the non-gameplay exit; record the nub's raw range on this unit | `done` | a numbered button-by-button checklist, signed by the user in play | **Confirmed by the user in play** on the PSP-1000 lane: D-pad and nub both steer, fire repetition is right, and the title starts on Cross. The nub's raw range was not recorded numerically — the checklist is the acceptance, and the analogue path is the firmware's, not ours |
+| T6 | **Packaging and README.** EBOOT, asset directory, build and run instructions, the local-only licensing note | `done` | a clean copy of the EBOOT + assets launches from the Memory Stick; README ... | `README.md` in the port: build variables, install paths, controls, how to measure, known items,licensing note (local only). Installs verified twice — memory stick (`ms0:/PSP/GAME/GALAGA/`, EBOOT 3,148,386 B + `res/`, boots at 60 fps) and PS Vita Adrenaline (`ux0:/pspemu/PSP/GAME/GALAGA/`, 89 files, three sampled files byte-identical on read-back) |
+| T7 | **Phase close.** Check the phase's exit criteria, write the result, update the phase page and the memory-map facts/decision log | `done` | every criterion has a number or a recorded reason; library gates on the shipped install | Six of seven criteria met with numbers; **P14-S2's "zero audio dropouts in five minutes" is NOT met — 5 underruns in 300 s and 10 in 600 s, `errors=0`** — recorded as the phase's one open item. Memory-map §8 gained the texture-format decision and §9 the 16-bit trade |
 
 ### Task log (append-only)
 

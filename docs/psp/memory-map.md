@@ -541,6 +541,7 @@ the techniques clean-room if they are to enter this tree. `3D-PSP-Tutorials` has
 
 | date | decision | evidence |
 |---|---|---|
+| 2026-12-05 | **Texture format is an app-level choice; the library default stays 8888 (P10-S32)** | `PSP_SetTextureFormat(4444/5551/5650/8888/auto)`. Gates exact at 16 bits (`batch_check` 613, `basic_shapes` 284 in all arms); Galaga max channel Δ8 on 0.8 % of pixels; VRAM −158,720 B and residency churn to zero. Not a default because 4444 has 4-bit alpha and would mangle gradient art |
 | 2026-11-22 | **Adopt pad→keyboard/mouse behind off-by-default switches (P8-S4)** | `PSP_PAD_AS_KEYBOARD=1` maps D-pad/nub past 0.5 to `KEY_LEFT/RIGHT/UP/DOWN` and fills `previousKeyState` + `keyPressedQueue`; `PSP_PAD_AS_MOUSE=1` moves `Mouse.currentPosition` at 600 px/s. Device: `input_keys` moved its ball unmodified; one press/queue per tap; mouse tracked without rest drift. Shipped default `0` keeps `IsKeyDown` meaning "no keyboard". Also: second pad rejected (PSP-1000); `GetGamepadName` stays `"PSP Controller"`; both no-op messages at `LOG_DEBUG` |
 | 2026-11-20 | **Adopt `TheMrIron2/pspgl` @ `ae9a668` with `PSPGL_DLIST_SIZE_WORDS=8192`** | A/B: 90.29 → 81.24 ms for the commits (−10.0 %), then 81.24 → 61.63 ms for the list size (−24.1 %); total −31.8 %. Superset ABI (287 + 6 symbols), BSD-3. Reproducible via `tools/pspgl-build.sh` (content hash `2ab7378e…`, stable across rebuilds except two `__DATE__` objects). Costs 512 KiB of main RAM |
 | 2026-11-20 | Instrumentation counts at the GL boundary via `-Wl,--wrap` in the test harness, **not** inside `rlgl.h` | keeps rlgl byte-identical to upstream ahead of the planned native rGL backend, and counts what crosses into pspGL rather than what raylib intended; the same harness re-points at `sceGuDrawArray` in phase 5 |
@@ -668,6 +669,11 @@ the techniques clean-room if they are to enter this tree. `3D-PSP-Tutorials` has
   where the gate expects **613** and **284**, and 54 is divisible by 3 so a 24-bit counter stays aligned and is
   still wrong by exactly the header's colours. Skip 54 bytes; the payload is 480×272×3
   `[measured: sprint 053, PSP-1000]`.
+- **16-bit textures halve the texture VRAM and stop residency churn — but 4444 cannot carry gradient alpha.**
+  Galaga's 27-texture set at 4444: VRAM 1,925,632 → 1,766,912 B, free 171,520 → 330,240, and
+  `fail/evict/reload` 1/3/1 → 0/0/0. The format belongs to the art, not the library: pixel-art sprites take 4444,
+  translucent art needs 5551 or 8888, opaque backgrounds take 5650. `PSP_SetTextureFormat` is opt-in per app
+  `[measured: sprint 103, PSP-1000]`.
 - **`reset`, not `kill`.** See §6.
 
 ---
