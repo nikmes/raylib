@@ -45,6 +45,11 @@ static unsigned int raudioPspUnderruns = 0;
 #ifndef PSP_AUDIO_STALL_MS
     #define PSP_AUDIO_STALL_MS 0
 #endif
+// P14-S5 T2b: raise the device worker at its first callback instead of after two slow gaps.
+// 0 keeps the adaptive rule; a value is a PSP priority (lower number = higher priority).
+#ifndef PSP_AUDIO_WORKER_PRIO
+    #define PSP_AUDIO_WORKER_PRIO 0
+#endif
 static unsigned long long raudioPspFirstWriteUs = 0;
 static int raudioPspHighPriority = 0;
 static int raudioPspSlowGaps = 0;
@@ -146,6 +151,11 @@ static ma_result OnPspDeviceWrite(ma_device *device, const void *frames, ma_uint
 
     if (raudioPspCallbacks == 0)
     {
+#if (PSP_AUDIO_WORKER_PRIO > 0)
+        sceKernelChangeThreadPriority(sceKernelGetThreadId(), PSP_AUDIO_WORKER_PRIO);
+        raudioPspHighPriority = 1;
+        TRACELOG(LOG_INFO, "AUDIO: worker pinned to 0x%02X at first callback", PSP_AUDIO_WORKER_PRIO);
+#endif
         raudioPspFirstWrite = now;
         raudioPspFirstWriteUs = (unsigned long long)now;
         raudioPspThreadId = sceKernelGetThreadId();
@@ -190,8 +200,9 @@ static ma_result OnPspDeviceWrite(ma_device *device, const void *frames, ma_uint
                 {
                     unsigned long long t = (raudioPspFirstWriteUs != 0)?
                         (unsigned long long)((now - (SceInt64)raudioPspFirstWriteUs)/1000) : 0;
-                    TRACELOG(LOG_INFO, "AUDIO: underrun #%u t=%llums gap=%lldus block=%u rest=%d",
-                             raudioPspUnderruns, t, (long long)writeGap, blockFrames, preRest);
+                    TRACELOG(LOG_INFO, "AUDIO: underrun #%u t=%llums gap=%lldus block=%u rest=%d prio=%s",
+                             raudioPspUnderruns, t, (long long)writeGap, blockFrames, preRest,
+                             raudioPspHighPriority? "0x1E" : "default");
                 }
 #endif
             }

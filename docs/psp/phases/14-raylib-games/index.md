@@ -153,7 +153,7 @@ names collide with raylib's colour macros, so the backend `#undef`s them after `
 | [P14-S2 — Assets, VRAM and audio](../../sprints/083-phase14-assets-vram-and-audio.md) | texture budget/repack, 8 px font, audio with alias pools, asset staging, EBOOT | `todo` |
 | [P14-S3 — Gameplay validation and close](../../sprints/084-phase14-gameplay-validation-and-close.md) | deterministic run, 10-minute soak, attribution, packaging, phase close | `todo` |
 | [P14-S4 — Galaga frame smoothness](../../sprints/102-phase14-galaga-frame-smoothness.md) | **closed 11/11**: path table, clamp, hygiene, `Vec2` inlined; combat p95 **16.79–16.83**, 0–1 frame over 20 ms. Atlas at 4444: switches **8–15 → 3.7–4.7**, `sub` 1.4 ms, `evict/reload/fail` **0/0/0** | `done` |
-| [P14-S5 — Audio underruns](../../sprints/104-phase14-audio-underruns.md) | **closed 4/5**: counter proven by mutation; 2 real events/300 s at 40 ms gaps; 2048-block fix rejected on audible artefacts; the fix moves to the decoder/mixer interaction | `done` |
+| [P14-S5 — Audio underruns](../../sprints/104-phase14-audio-underruns.md) | **closed**: counter proven by mutation; 2 real events/300 s at 40 ms gaps; 2048-block arm rejected (audible); pinning the worker gives 0 events but costs 1.4 fps, so it is opt-in (`PSP_AUDIO_WORKER_PRIO`) and the default trades the events for frames | `done` |
 
 The order is deliberate: the seam and the display decision first, because every later measurement is taken
 through them; assets and audio next, because they decide whether the port fits at all; validation last, because
