@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `7d495d16`; port at `/home/psp/galaga-psp` from P14-S2 |
 | Started / closed | 2026-11-23 (written) / 2026-12-05 (closed) |
 | Build number(s) | `galaga-b3` onward; driver chosen in P14-S1 T1 |
-| Tasks | 7/7 — closed 2026-12-05 with one open item (audio underruns) |
+| Tasks | 7/7 — closed 2026-12-05; the audio item it left open was closed by P14-S6 |
 
 ## 0. Handover
 
@@ -110,7 +110,7 @@ Status vocabulary — `todo` · `doing` · `done` · `blocked` · `dropped`.
 | T4 | **Memory.** Record heap high-water and largest free block over the soak; check entity spawn/destroy churn; if growth is found, pool the offending type and record the delta | `done` | high-water and free flat within the record | Free heap **constant at 3,179,520 B** for 600 s; `heapMax` 3,118,080 is the same value at t=5 s and t=599 s, so there is no growth to pool. VRAM constant; residency never evicts. Entity count cycles with the stage, not upward |
 | T5 | **Input feel.** Verify D-pad and nub control, deadzone, repeat-fire (`isKeyPressedOnce` semantics) and the non-gameplay exit; record the nub's raw range on this unit | `done` | a numbered button-by-button checklist, signed by the user in play | **Confirmed by the user in play** on the PSP-1000 lane: D-pad and nub both steer, fire repetition is right, and the title starts on Cross. The nub's raw range was not recorded numerically — the checklist is the acceptance, and the analogue path is the firmware's, not ours |
 | T6 | **Packaging and README.** EBOOT, asset directory, build and run instructions, the local-only licensing note | `done` | a clean copy of the EBOOT + assets launches from the Memory Stick; README ... | `README.md` in the port: build variables, install paths, controls, how to measure, known items,licensing note (local only). Installs verified twice — memory stick (`ms0:/PSP/GAME/GALAGA/`, EBOOT 3,148,386 B + `res/`, boots at 60 fps) and PS Vita Adrenaline (`ux0:/pspemu/PSP/GAME/GALAGA/`, 89 files, three sampled files byte-identical on read-back) |
-| T7 | **Phase close.** Check the phase's exit criteria, write the result, update the phase page and the memory-map facts/decision log | `done` | every criterion has a number or a recorded reason; library gates on the shipped install | Six of seven criteria met with numbers; **P14-S2's "zero audio dropouts in five minutes" is NOT met — 5 underruns in 300 s and 10 in 600 s, `errors=0`** — recorded as the phase's one open item. Memory-map §8 gained the texture-format decision and §9 the 16-bit trade |
+| T7 | **Phase close.** Check the phase's exit criteria, write the result, update the phase page and the memory-map facts/decision log | `done` | every criterion has a number or a recorded reason; library gates on the shipped install | Six of seven criteria met with numbers; **P14-S2's "zero audio dropouts in five minutes" is NOT met — 5 underruns in 300 s and 10 in 600 s, `errors=0`** — recorded as the phase's one open item. Memory-map §8 gained the texture-format decision and §9 the 16-bit trade. **The seventh criterion was closed on 2026-12-05 by [P14-S6](105-phase14-cheap-audio-mix.md): 0 underruns in 300 s on the default worker** |
 
 ### Task log (append-only)
 
@@ -174,25 +174,27 @@ modifications in a short, dated note.
 
 ## 8. Exit criteria
 
-- [ ] §1 is met, with the determinism and soak numbers in §7
-- [ ] the phase's exit criteria are checked line by line, each with a number or a recorded reason
-- [ ] no per-frame stall or wait introduced; audio and input do not appear in the frame profile
-- [ ] the EBOOT + assets launch from a clean Memory Stick copy
-- [ ] the port's source, assets and EBOOT are still outside this repository
-- [ ] new facts written back into `memory-map.md` §3/§9, and decisions into §8
-- [ ] the phase page's state row and sprint table are current
+- [x] §1 is met, with the determinism and soak numbers in §7
+- [x] the phase's exit criteria are checked line by line, each with a number or a recorded reason
+- [x] no per-frame stall or wait introduced; audio and input do not appear in the frame profile
+- [x] the EBOOT + assets launch from a clean Memory Stick copy
+- [x] the port's source, assets and EBOOT are still outside this repository
+- [x] new facts written back into `memory-map.md` §3/§9, and decisions into §8
+- [x] the phase page's state row and sprint table are current (reconciled 2026-12-05)
 
 ## 9. Result
 
-**P14-S3 is in progress.** The deterministic autoplay tape runs by simulation update and `RUN_SECONDS` limits
+**P14-S3 is closed, 7/7.** The deterministic autoplay tape runs by simulation update and `RUN_SECONDS` limits
 the run by game time, so audio-on and audio-off arms reach the same state (stage 1, score 310, lives 2 at 30 s).
-The quiet pspgu driver and the direct phase-9 audio path hold 60 fps for the first ~15 s; the user confirmed the audio is correct. The 30 s arm ends with a 72–102 ms main-thread audio stall.
+The quiet pspgu driver and the direct phase-9 audio path hold 60 fps.
 
-The aggressive 10-minute soak was stopped at t≈173 s after the audio correction, so the 10-minute gate is
-**not complete**. It reached **GAMEOVER** at t≈75 s (stage 1, score 2320, lives 0) with no crash and 0 underruns
-to that point. Under sustained autoplay it ran 33–40 fps; the post-game attract ran 44–45 fps. The direct
-phase-9 audio path is correct by ear but stalls the main thread for 72–102 ms late in the stage, so the p50/p95
-and 60 fps gate remain open. EBOOT packaging and the physical input pass also remain open.
+The 600 s soak completed: **35,733 frames, 60 fps**, heap flat at 3,179,520 B, VRAM 1,810,944/286,208 with
+`fail=0 evict=0 reload=0 res=9`, no exception. Input feel was confirmed by the user in play (T5), and the EBOOT
+plus README were installed and verified on the Memory Stick and on Vita Adrenaline (T6).
+
+The one criterion this sprint recorded as **unmet** — zero audio dropouts over five minutes (10 events in
+600 s) — was closed on 2026-12-05 by [P14-S6](105-phase14-cheap-audio-mix.md): **0 underruns in 300 s** on the
+default worker, mix CPU 351 → 174 µs. The p50/p95 attribution this sprint produced is in §7.
 
 ## 10. Follow-ups
 

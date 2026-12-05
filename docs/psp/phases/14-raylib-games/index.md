@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| State | **closed 2026-12-05** — all three sprints done; the game runs start to game over at 60 fps with stable memory. One open item: the audio underrun counter (5 per 5 min, inaudible in play). Port at `/home/psp/galaga-psp` (outside this repo) |
+| State | **closed 2026-12-05** — six sprints done (082–084, 102, 104, 105); the game runs start to game over at **60 fps** with stable memory and **0 underruns in 300 s** on the default audio worker. One task was dropped unmeasured (P14-S2 T5, load timing). Port at `/home/psp/galaga-psp` (outside this repo) |
 | Depends on | Phases 5–10 closed (renderer, textures/VRAM, input, audio, 3D); Phase 13 for the text and input paths it validated |
 | Exit criterion | one complete third-party game runs on a PSP-1000 at 60 fps from a cold launch to game over, with stable input, all sprites and text, audio without dropouts, two identical captures, and no crash in a 10-minute soak — without a change to raylib's public API; any library change is its own sprint |
 
@@ -145,13 +145,19 @@ soak is **not complete**; its log is `/tmp/galaga-soak.log`.
 `return`; GCC let them fall through into the next function (the former crashed the stage). The game's `ol::Color`
 names collide with raylib's colour macros, so the backend `#undef`s them after `raylib.h`.
 
+**Closed (2026-12-05).** The paragraph above is the 2026-11-24 snapshot; later sprints finished its open ends.
+The soak completed at **600 s / 35,733 frames / 60 fps** with flat heap and VRAM (084 T2). The audio stall was
+attributed in [P14-S4](../../sprints/102-phase14-galaga-frame-smoothness.md) and the underruns were removed in
+[P14-S5](../../sprints/104-phase14-audio-underruns.md) and [P14-S6](../../sprints/105-phase14-cheap-audio-mix.md):
+**0 in 300 s** on the default worker, mix CPU 351 → 174 µs. Input feel and packaging were signed off in 084 T5/T6.
+
 ## Sprints
 
 | sprint | scope | state |
 |---|---|---|
-| [P14-S1 — Backend and first frame](../../sprints/082-phase14-backend-and-first-frame.md) | port scaffold, display decision, renderer, input, game loop, title and first stage without audio | `todo` |
-| [P14-S2 — Assets, VRAM and audio](../../sprints/083-phase14-assets-vram-and-audio.md) | texture budget/repack, 8 px font, audio with alias pools, asset staging, EBOOT | `todo` |
-| [P14-S3 — Gameplay validation and close](../../sprints/084-phase14-gameplay-validation-and-close.md) | deterministic run, 10-minute soak, attribution, packaging, phase close | `todo` |
+| [P14-S1 — Backend and first frame](../../sprints/082-phase14-backend-and-first-frame.md) | **closed 8/8**: port scaffold, display decision, renderer, 8 px text, input, fixed-step loop; title and stage render, two identical captures, 0 load/VRAM failures. Physical D-pad/nub/CROSS confirmed later in P14-S3 T5 | `done` |
+| [P14-S2 — Assets, VRAM and audio](../../sprints/083-phase14-assets-vram-and-audio.md) | **7/8**: textures at 4444 auto (1,766,912/330,240 B, 0 failures), 8 px atlas, 17 Sounds + 6 Music with alias pools, EBOOT installed. T5 (load timing) dropped unmeasured at the 2026-12-05 reconciliation | `done` |
+| [P14-S3 — Gameplay validation and close](../../sprints/084-phase14-gameplay-validation-and-close.md) | **closed 7/7**: autoplay tape, 600 s soak (35,733 frames, 60 fps, heap flat), frame attribution, user-confirmed input, EBOOT + README, phase close. The audio criterion it left open was closed by P14-S6 | `done` |
 | [P14-S4 — Galaga frame smoothness](../../sprints/102-phase14-galaga-frame-smoothness.md) | **closed 11/11**: path table, clamp, hygiene, `Vec2` inlined; combat p95 **16.79–16.83**, 0–1 frame over 20 ms. Atlas at 4444: switches **8–15 → 3.7–4.7**, `sub` 1.4 ms, `evict/reload/fail` **0/0/0** | `done` |
 | [P14-S5 — Audio underruns](../../sprints/104-phase14-audio-underruns.md) | **closed**: counter proven by mutation; 2 real events/300 s at 40 ms gaps; 2048-block arm rejected (audible); pinning the worker gives 0 events but costs 1.4 fps, so it is opt-in (`PSP_AUDIO_WORKER_PRIO`) and the default trades the events for frames | `done` |
 | [P14-S6 — Cheap audio mix](../../sprints/105-phase14-cheap-audio-mix.md) | **closed on the metric**: the converter, not the mixer, cost 351 µs/callback; stateless and mono→stereo fast paths take it to 176 µs (stream read 579 → 90 µs); default worker now **17,873 frames / 0 underruns in 300 s**; pin stays opt-in; 613/284 gates exact | `done` |

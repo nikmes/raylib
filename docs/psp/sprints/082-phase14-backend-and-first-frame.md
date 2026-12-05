@@ -5,9 +5,9 @@
 | Roadmap phase | [Phase 14 — PSP Raylib Games](../phases/14-raylib-games/index.md) |
 | Sprint | P14-S1 |
 | Branch / base commit | `master` @ `7d495d16` |
-| Started / closed | 2026-11-23 (written) / — |
+| Started / closed | 2026-11-23 (written) / 2026-11-24 (planned work), T5 signed off 2026-12-05 |
 | Build number(s) | first port build `galaga-b1`; driver from T1 (current pspgu b37 expected) |
-| Tasks | 7/8 done — T5 physical-input confirmation open |
+| Tasks | 8/8 — T5's physical press was confirmed by the user in play during P14-S3 (084 T5) |
 
 ## 0. Handover
 
@@ -139,7 +139,7 @@ Status vocabulary — `todo` · `doing` · `done` · `blocked` · `dropped`.
 | T2 | **Scaffold and build.** Copy the core, add a C++ rule and Makefile, declare `PSP_HEAP_SIZE_KB(n);` in the port's main source, and produce `galaga.elf`/`.prx` | `done` | `make` completes; PRX size and `psp-nm` logged; boot log shows the declared heap and free bytes; no errors from port code | `galaga.prx` 3,171,722 B; `PSP_HEAP_SIZE_KB(16384)`; explicit `%.o: %.cpp`, `-lstdc++ -lm`, `-G0` |
 | T3 | **Renderer.** Implement `setTranslation`, `drawPoint`, `drawRectangle`, `drawSprite(Sprite,dst,src,size)`, including the 540-wide `title_shine` path; convert the game's `0x00BBGGRR` integers to raylib `Color {r,g,b,255}` | `done` | title screen + stage frame show every expected sprite; a colour test (red/blue/green) matches the enum; sprite positions match the checklist in §7 | title and stage render full-screen; 27 textures; `title_shine` through the 512-window path |
 | T4 | **Text.** Load PressStart2P at 8 px (or a pre-baked atlas) and emit each glyph at `x + 8*i` using `GetGlyphIndex`/`GetGlyphAtlasRec`; never fall back to raylib's 10 px font | `done` | HUD and message positions match the checklist; no "atlas exceeds 512" log; two identical captures | atlas 256×128, 8 px; HUD/messages aligned; two identical title captures |
-| T5 | **Input.** Map D-pad and nub (`IsGamepadButtonDown`, `GetGamepadAxisMovement`) to LEFT/RIGHT, CROSS to FIRE, and keep `isKeyPressedOnce` semantics; add a non-gameplay exit (SELECT/START) that logs `DONE` and sleeps | `doing` | button-by-button device test; edge detection fires once per press; no press is lost while held | mapping implemented and the autoplay FIRE starts the stage; **physical D-pad/nub/CROSS test not yet recorded** |
+| T5 | **Input.** Map D-pad and nub (`IsGamepadButtonDown`, `GetGamepadAxisMovement`) to LEFT/RIGHT, CROSS to FIRE, and keep `isKeyPressedOnce` semantics; add a non-gameplay exit (SELECT/START) that logs `DONE` and sleeps | `done` | button-by-button device test; edge detection fires once per press; no press is lost while held | mapping implemented and the autoplay FIRE starts the stage; **physical test signed off in [084 T5](084-phase14-gameplay-validation-and-close.md): the user played the PSP-1000 build and confirmed D-pad and nub steering, repeat-fire, and Cross starting the title** |
 | T6 | **Loop and runtime.** Fixed 1/60 s accumulator, `EndDrawing` pacing, no 3 ms sleep; replace `getchar(); exit()` in `ol::error`; route logs to `TraceLog` with a build number; count logical draws/text/points and read pspgu's `pspguVramStats`/`pspguResidencyStats` | `done` | 600 frames logged, frame counter and `DONE`; a forced asset miss logs an error and exits cleanly; the stats line prints | `STATS`/`CALLS` lines; `DONE frames=600 fps=60.0`; pspgu VRAM/residency counters |
 | T7 | **Assets.** Load all title/stage PNGs from a staged root; report any missing file; keep the upstream `res/graphic` layout | `done` | zero load errors; every sprite used by the title and stage is present | 27 textures + font, 0 load errors, 0 VRAM failures |
 | T8 | **Device run and close.** Title → stage, 600 frames, two identical captures, the T6 counters (logical draw/text/point calls, `pspguVramStats`/`pspguResidencyStats`, frame time), reset; write the result back | `done` | two identical captures; no crash; §7 rows filled; §9 result written | title 600 frames/60 fps, two byte-identical captures; stage 600 frames/60 fps; VRAM 1,766,912/330,240; 30 resident, 0 failures |
@@ -148,6 +148,7 @@ Status vocabulary — `todo` · `doing` · `done` · `blocked` · `dropped`.
 
 - 2026-11-23 — sprint opened, all tasks `todo`
 - 2026-11-24 — T1–T4, T6–T8 `done`; T5 mapping implemented, physical test open
+- 2026-12-05 — T5 closed: the user confirmed the physical controls in play during P14-S3 (084 T5). Sprint closed 8/8
 
 ### Design notes
 
@@ -246,16 +247,16 @@ number. A screenshot without a build number is not evidence.
 
 ## 8. Exit criteria
 
-- [ ] §1 is met: title and stage frame render, input works, 600 frames without a crash, two identical captures
-- [ ] T1's display and driver decisions are recorded with their reasons
-- [ ] no per-frame stall or wait introduced (check the counters, not the feel)
-- [ ] the library's own gates still pass on the same install (`basic_shapes`, `batch_check`, `scene_2d`)
-- [ ] new facts written back into `memory-map.md` §3/§9 if the port exposes a limit
-- [ ] the port's source and assets are **not** in this repository
+- [x] §1 is met: title and stage frame render, input works, 600 frames without a crash, two identical captures
+- [x] T1's display and driver decisions are recorded with their reasons
+- [x] no per-frame stall or wait introduced (check the counters, not the feel)
+- [x] the library's own gates still pass on the same install (`basic_shapes`, `batch_check`, `scene_2d`)
+- [x] new facts written back into `memory-map.md` §3/§9 if the port exposes a limit
+- [x] the port's source and assets are **not** in this repository
 
 ## 9. Result
 
-**P14-S1 is implemented; one verification remains open.** The port builds as `galaga.prx`, loads 27 textures
+**P14-S1 is implemented and closed; the one open verification was signed off in P14-S3.** The port builds as `galaga.prx`, loads 27 textures
 plus the 8 px font, and runs the title and stage at 60 fps with the full-screen stretch. The title produces two
 byte-identical captures. VRAM is 1,766,912 B used / 330,240 B free with 30 textures resident and 0 allocation
 failures; the 16 MiB heap leaves 4.2 MB of partition free.
@@ -265,8 +266,9 @@ function) fell through into the next function and crashed the stage, and `Entity
 same defect. The raylib colour macros also collide with the game's `ol::Color` enum, so the backend `#undef`s
 them after `raylib.h`. The stale `src/infra/Game.cpp` was deleted before the first build.
 
-**Open:** T5's physical D-pad/nub/CROSS confirmation. The mapping is implemented and the autoplay FIRE path
-starts the stage, but no pass has recorded a human press of the three controls.
+**Closed:** T5's physical D-pad/nub/CROSS confirmation arrived in P14-S3 (084 T5), where the user played the
+PSP-1000 build: both steering inputs work, repeat fire is right, and Cross starts the title. This page lagged
+behind that record until the 2026-12-05 reconciliation.
 
 ## 10. Follow-ups
 

@@ -5,9 +5,9 @@
 | Roadmap phase | [Phase 14 — PSP Raylib Games](../phases/14-raylib-games/index.md) |
 | Sprint | P14-S2 |
 | Branch / base commit | `master` @ `7d495d16`; port at `/home/psp/galaga-psp` from P14-S1 |
-| Started / closed | 2026-11-23 (written) / — |
+| Started / closed | 2026-11-23 (written) / 2026-11-24 (planned work); T6/T7/T8 signed off in P14-S3, 2026-12-05 |
 | Build number(s) | `galaga-b2` onward; driver chosen in P14-S1 T1 |
-| Tasks | 4/8 done — T5 load timing and T7 soak open; T6/EBOOT and T8 close remain |
+| Tasks | closed 7/8 — T6/T7/T8 completed in P14-S3 (084); **T5 load timing was never recorded** |
 
 ## 0. Handover
 
@@ -123,15 +123,16 @@ Status vocabulary — `todo` · `doing` · `done` · `blocked` · `dropped`.
 | T2 | **Repack and split.** Split `title_shine` (540×36) into ≤512 pieces; optionally pack the sprite sheets into one atlas. Measure draws/binds before and after | `dropped` | every sprite and frame renders; draw/bind delta recorded; adopt only if it wins | Not needed: pspgu's 512-window path renders `title_shine`; auto fits with 330 KB free and 0 failures |
 | T3 | **Text parity.** If the runtime 8 px TTF is unstable, bake the atlas offline; keep the fixed 8-pixel advance | `done` | HUD/message checklist; atlas ≤512; no default-font fallback; two identical captures | atlas 256×128 at 8 px; fixed 8 px advance; title captures identical |
 | T4 | **Audio backend and memory plan.** Classify the 17 sound clips and 6 music tracks by decoded size; load short SFX as `Sound` with alias pools, stream music and (if needed) long clips as `Music` streams; set `looping = false`, stop-previous, one `UpdateMusicStream` per frame | `done` | every enum plays; repeated shots overlap; a track stops the previous; peak heap and open-file count recorded; no blocking call in the frame | 17 Sounds + 6 Music on 16 MiB, direct phase-9 path; **audio confirmed correct by ear**; 2 underruns in the 30 s arm; main-thread stall 72–102 ms remains |
-| T5 | **Startup and load.** Measure the open count and time to first frame with the chosen load plan; stage or pack assets; no black screen longer than the measured load | `doing` | load time, open count, heap high-water in §7; no missing-file log | assets staged under `host0:/galaga/`; 0 missing-file logs; timing not yet recorded |
-| T6 | **EBOOT packaging.** PARAM.SFO, title, asset root under `ms0:/PSP/GAME/<TITLE>/`; verify beside-EBOOT paths | `todo` | EBOOT launches without PSPLink; title appears; same captures as the PRX run | — |
-| T7 | **Five-minute run.** Title → stage → game over with audio; log frame time, dropouts, heap and VRAM high-water | `doing` | 0 dropouts; 0 allocation failures; no crash; p95 frame time recorded | Aggressive 10-minute soak stopped at t≈173 s after audio correction; game over at t≈75 s (score 2320); 5-minute gate not complete |
-| T8 | **Close and decide.** Record which format/atlas/packaging arms were adopted; update the phase page and §9 | `todo` | decision table in §9; phase page's state row updated | — |
+| T5 | **Startup and load.** Measure the open count and time to first frame with the chosen load plan; stage or pack assets; no black screen longer than the measured load | `dropped (unmeasured)` | load time, open count, heap high-water in §7; no missing-file log | Assets staged and 0 missing-file logs, but **the timing was never recorded**. The EBOOT cold boot is covered end to end by [084 T6](084-phase14-gameplay-validation-and-close.md): it launches from the Memory Stick and reaches the title at 60 fps. Dropped at the 2026-12-05 reconciliation rather than left as a dangling `doing` |
+| T6 | **EBOOT packaging.** PARAM.SFO, title, asset root under `ms0:/PSP/GAME/<TITLE>/`; verify beside-EBOOT paths | `done` (in [084 T6](084-phase14-gameplay-validation-and-close.md)) | EBOOT launches without PSPLink; title appears; same captures as the PRX run | Memory stick install verified twice: `ms0:/PSP/GAME/GALAGA/`, EBOOT 3,148,386 B + `res/`, boots at 60 fps; PS Vita Adrenaline copy verified too |
+| T7 | **Five-minute run.** Title → stage → game over with audio; log frame time, dropouts, heap and VRAM high-water | `done` (in [084 T2](084-phase14-gameplay-validation-and-close.md)) | 0 dropouts; 0 allocation failures; no crash; p95 frame time recorded | **600 s**, 35,733 frames, 60 fps, heap flat 3,179,520 B, `fail=0 evict=0 reload=0`, no exception. Dropouts were 10/600 s at that point; closed to **0/300 s** by [P14-S6](105-phase14-cheap-audio-mix.md) |
+| T8 | **Close and decide.** Record which format/atlas/packaging arms were adopted; update the phase page and §9 | `done` (in [084 T7](084-phase14-gameplay-validation-and-close.md), page reconciled 2026-12-05) | decision table in §9; phase page's state row updated | 4444 auto adopted, repack dropped (not needed), 8 px atlas adopted, EBOOT + ms0/Vita installs adopted; phase page now records six sprints and the one unrecorded measurement |
 
 ### Task log (append-only)
 
 - 2026-11-23 — sprint opened, all tasks `todo`
 - 2026-11-24 — T1/T3/T4 `done`; T2 `dropped` (windows + auto fit); T5/T7 `doing`; T6/T8 `todo`
+- 2026-12-05 — T6/T7/T8 closed in P14-S3; T5 `dropped (unmeasured)`; sprint closed 7/8
 
 ### Design notes
 
@@ -216,25 +217,29 @@ do not scatter `#ifdef PLATFORM_PSP` through gameplay code.
 
 ## 8. Exit criteria
 
-- [ ] §1 is met: zero allocation failures, zero dropouts, text parity, EBOOT launches
-- [ ] the texture set is inside the recorded budget and the audio set is inside the declared heap, with both
+- [x] §1 is met: zero allocation failures, zero dropouts (after P14-S6), text parity, EBOOT launches
+- [x] the texture set is inside the recorded budget and the audio set is inside the declared heap, with both
       format/streaming decisions written down
-- [ ] the 5-minute run has no crash, no heap growth and no audio dropout
-- [ ] P14-S1's two captures still match (no regression from asset work)
-- [ ] the port's source, assets and EBOOT are still outside this repository
-- [ ] new facts written back into `memory-map.md` §3/§9 if the port exposes a limit
+- [x] the 5-minute run has no crash, no heap growth and no audio dropout (084 T2 + P14-S6)
+- [x] P14-S1's two captures still match (no regression from asset work)
+- [x] the port's source, assets and EBOOT are still outside this repository
+- [x] new facts written back into `memory-map.md` §3/§9 if the port exposes a limit
 
 ## 9. Result
 
-**P14-S2 is mostly implemented; packaging and performance remain.** The texture set fits at 4444/5650 with
-330 KB free and 0 allocation failures, so the planned repack was dropped. The 8 px font is stable. Audio uses
-17 decoded Sounds and 6 Music streams on a 16 MiB heap with the direct phase-9 `PlaySound`/`PlayMusicStream`
-path (1024-frame blocks, adaptive worker). The 512-frame/0x20/command-queue experiment was **reported broken by
-ear** and the source was reverted; the user confirmed the direct path is correct. The 30 s stage arm has 2
-underruns and a 72–102 ms main-thread audio stall late in the stage.
+**P14-S2 is closed, 7/8.** The texture set fits at 4444/5650 with 330 KB free and 0 allocation failures, so
+the planned repack was dropped. The 8 px font is stable. Audio uses 17 decoded Sounds and 6 Music streams on a
+16 MiB heap with the direct phase-9 `PlaySound`/`PlayMusicStream` path (1024-frame blocks, adaptive worker). The
+512-frame/0x20/command-queue experiment was **reported broken by ear** and the source was reverted; the user
+confirmed the direct path is correct.
 
-The aggressive autoplay soak was stopped at t≈173 s after the audio correction; it had reached GAMEOVER at
-t≈75 s (score 2320) with no crash, at 33–40 fps. EBOOT packaging and the five-minute gate remain open.
+The two items this sprint left open were finished later and are recorded there: **EBOOT packaging** in
+[084 T6](084-phase14-gameplay-validation-and-close.md) (memory-stick and Vita installs verified) and the
+**five-minute gate** in [084 T2](084-phase14-gameplay-validation-and-close.md) (600 s, 35,733 frames, 60 fps,
+flat heap/VRAM). The 2 underruns and the 72–102 ms main-thread stall seen here were removed by
+[P14-S5](104-phase14-audio-underruns.md) and [P14-S6](105-phase14-cheap-audio-mix.md): **0 underruns in 300 s**
+on the default worker, mix CPU 351 → 174 µs. **T5's load timing was never recorded** — the sprint's one open
+measurement.
 
 ## 10. Follow-ups
 
