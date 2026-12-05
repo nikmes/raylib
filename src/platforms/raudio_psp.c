@@ -15,7 +15,12 @@
 #include <stdint.h>
 #include <string.h>
 
-#define RAUDIO_PSP_FRAMES 1024
+// P14-S5 T2: block depth. At 1024 frames (23 ms at 44.1 kHz) a worker wakeup 40 ms late
+// drains the channel; 2048 (46 ms) covers that without touching the mixing path.
+#ifndef PSP_AUDIO_BLOCK_FRAMES
+    #define PSP_AUDIO_BLOCK_FRAMES 1024
+#endif
+#define RAUDIO_PSP_FRAMES PSP_AUDIO_BLOCK_FRAMES
 #define RAUDIO_PSP_CHANNEL_FRAMES PSP_AUDIO_SAMPLE_ALIGN(RAUDIO_PSP_FRAMES)
 
 static int16_t raudioPspPcm[2][RAUDIO_PSP_FRAMES*2] __attribute__((aligned(64)));
@@ -30,6 +35,17 @@ static SceUID raudioPspThreadId = -1;
 static int raudioPspRestMin = INT_MAX;
 static int raudioPspRestMax = 0;
 static unsigned int raudioPspUnderruns = 0;
+
+// P14-S5 T0: the counter above cannot tell a real starvation from the boundary case of a
+// blocking design (the channel drains exactly as the worker refills it). Log every event
+// with the gap since the previous submit so the difference is visible.
+#ifndef PSP_AUDIO_UNDERRUN_LOG
+    #define PSP_AUDIO_UNDERRUN_LOG 0
+#endif
+#ifndef PSP_AUDIO_STALL_MS
+    #define PSP_AUDIO_STALL_MS 0
+#endif
+static unsigned long long raudioPspFirstWriteUs = 0;
 static int raudioPspHighPriority = 0;
 static int raudioPspSlowGaps = 0;
 static SceInt64 raudioPspPrevWrite = 0;
@@ -131,6 +147,7 @@ static ma_result OnPspDeviceWrite(ma_device *device, const void *frames, ma_uint
     if (raudioPspCallbacks == 0)
     {
         raudioPspFirstWrite = now;
+        raudioPspFirstWriteUs = (unsigned long long)now;
         raudioPspThreadId = sceKernelGetThreadId();
     }
 
@@ -156,8 +173,29 @@ static ma_result OnPspDeviceWrite(ma_device *device, const void *frames, ma_uint
 
         if (raudioPspCallbacks > 0)
         {
+#if (PSP_AUDIO_STALL_MS > 0)
+            // Mutation: the stall must precede the rest-length read, or it cannot trip the
+            // counter — an early version injected it after the read and read zero.
+            if (raudioPspCallbacks == 500)
+            {
+                sceKernelDelayThread(PSP_AUDIO_STALL_MS*1000);
+                TRACELOG(LOG_INFO, "AUDIO: injected %d ms stall at callback 500", PSP_AUDIO_STALL_MS);
+            }
+#endif
             int preRest = sceAudioGetChannelRestLength(raudioPspChannel);
-            if (preRest == 0) raudioPspUnderruns++;
+            if (preRest == 0)
+            {
+                raudioPspUnderruns++;
+#if PSP_AUDIO_UNDERRUN_LOG
+                {
+                    unsigned long long t = (raudioPspFirstWriteUs != 0)?
+                        (unsigned long long)((now - (SceInt64)raudioPspFirstWriteUs)/1000) : 0;
+                    TRACELOG(LOG_INFO, "AUDIO: underrun #%u t=%llums gap=%lldus block=%u rest=%d",
+                             raudioPspUnderruns, t, (long long)writeGap, blockFrames, preRest);
+                }
+#endif
+            }
+
 
             // miniaudio creates this worker at PSP priority 60, below the 0x20 game thread.
             // At 60 fps the block pacing is ~23 ms and the frame gaps are enough. A frame

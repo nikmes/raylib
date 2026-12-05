@@ -193,6 +193,7 @@ nav:
               - P14-S2 — Assets, VRAM and audio: psp/sprints/083-phase14-assets-vram-and-audio.md
               - P14-S3 — Gameplay validation and close: psp/sprints/084-phase14-gameplay-validation-and-close.md
               - P14-S4 — Galaga frame smoothness: psp/sprints/102-phase14-galaga-frame-smoothness.md
+              - P14-S5 — Audio underruns: psp/sprints/104-phase14-audio-underruns.md
       - Templates:
           - psp/templates/sprint.md
           - psp/templates/feature.md
