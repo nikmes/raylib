@@ -51,6 +51,181 @@ static unsigned int raudioPspUnderruns = 0;
     #define PSP_AUDIO_WORKER_PRIO 0
 #endif
 static unsigned long long raudioPspFirstWriteUs = 0;
+
+// P14-S6: where the callback time goes. The mixer runs in the same device thread as the
+// write; timing them separately says whether to make the mix cheaper or move it.
+#if (PSP_AUDIO_PROFILE == 1)
+unsigned long long raudioPspMixUs = 0, raudioPspMixMaxUs = 0;
+unsigned int raudioPspMixCount = 0;
+unsigned long long raudioPspWriteUs = 0, raudioPspWriteMaxUs = 0;
+
+unsigned long long raudioPspReadUs = 0, raudioPspReadMaxUs = 0;
+unsigned long long raudioPspMixFnUs = 0, raudioPspMixFnMaxUs = 0;
+unsigned long long raudioPspReadStreamUs = 0, raudioPspReadStreamMaxUs = 0;
+unsigned long long raudioPspReadStaticUs = 0, raudioPspReadStaticMaxUs = 0;
+unsigned int raudioPspReadStreamCalls = 0, raudioPspReadStaticCalls = 0;
+
+// Wall time around a callback on a low-priority worker is mostly preemption, so also read
+// the thread's own run clocks: that is the CPU the mix actually costs.
+unsigned long long raudioPspMixCpuUs = 0, raudioPspMixCpuMaxUs = 0;
+
+static unsigned long long raudioPspThreadRunClocks(void)
+{
+    SceKernelThreadRunStatus status;
+    memset(&status, 0, sizeof(status));
+    status.size = sizeof(status);
+    if (raudioPspThreadId < 0) return 0;
+    if (sceKernelReferThreadRunStatus(raudioPspThreadId, &status) != 0) return 0;
+    return ((unsigned long long)status.runClocks.hi << 32) | status.runClocks.low;
+}
+
+void raudioPspMixCpuProbe(unsigned long long us)
+{
+    raudioPspMixCpuUs += us;
+    if (us > raudioPspMixCpuMaxUs) raudioPspMixCpuMaxUs = us;
+}
+
+unsigned int raudioPspReadFastCalls = 0;
+unsigned int raudioPspReadSlowCalls = 0;
+#endif
+
+static float raudioPspSampleToFloat(ma_format format, const void *sample)
+{
+    switch (format)
+    {
+        case ma_format_u8: return ((float)*(const ma_uint8 *)sample - 128.0f)*(1.0f/128.0f);
+        case ma_format_s16: return (float)*(const short *)sample*(1.0f/32768.0f);
+        case ma_format_f32: return *(const float *)sample;
+        default: return 0.0f;
+    }
+}
+
+// P14-S6: miniaudio's converter runs every stage through a function pointer per frame, which
+// costs about a microsecond per output frame on Allegrex even when the conversion is the
+// identity. Buffers that need no rate change (identity, mono->stereo, s16/u8->f32) are
+// converted here in one tight loop; everything else returns 0xFFFFFFFF and keeps the generic
+// converter, so pitch shifting and resampling still work.
+static ma_uint32 raudioPspReadFast(AudioBuffer *audioBuffer, float *framesOut, ma_uint32 frameCount)
+{
+    ma_format formatIn = audioBuffer->converter.formatIn;
+    ma_uint32 channelsIn = audioBuffer->converter.channelsIn;
+    ma_uint32 rateIn = audioBuffer->converter.resampler.sampleRateIn;
+    ma_uint32 rateOut = audioBuffer->converter.resampler.sampleRateOut;
+
+    ma_uint32 channelsOut = audioBuffer->converter.channelsOut;
+
+    if (channelsOut != AUDIO_DEVICE_CHANNELS) return 0xFFFFFFFFu;
+
+    if (rateIn != rateOut) return 0xFFFFFFFFu;
+
+    if ((formatIn != ma_format_f32) && (formatIn != ma_format_s16) && (formatIn != ma_format_u8)) return 0xFFFFFFFFu;
+
+    // Mono at the device rate: the sample is duplicated into both channels.
+    if (channelsIn == 1)
+    {
+        ma_uint8 raw[2048];
+        ma_uint32 frameSize = ma_get_bytes_per_frame(formatIn, 1);
+        ma_uint32 want = frameCount;
+        if (want*frameSize > sizeof(raw)) want = (ma_uint32)(sizeof(raw)/frameSize);
+
+        ma_uint32 gotMono = ReadAudioBufferFramesInInternalFormat(audioBuffer, raw, want);
+
+        for (ma_uint32 i = 0; i < gotMono; i++)
+        {
+            float v = raudioPspSampleToFloat(formatIn, raw + i*frameSize);
+            framesOut[i*AUDIO_DEVICE_CHANNELS] = v;
+            framesOut[i*AUDIO_DEVICE_CHANNELS + 1] = v;
+        }
+
+        if (gotMono < frameCount)
+        {
+            memset(framesOut + gotMono*AUDIO_DEVICE_CHANNELS, 0, (frameCount - gotMono)*AUDIO_DEVICE_CHANNELS*sizeof(float));
+            if (audioBuffer->usage != AUDIO_BUFFER_USAGE_STATIC) gotMono = frameCount;
+        }
+
+#if defined(PLATFORM_PSP) && (PSP_AUDIO_PROFILE == 1)
+        raudioPspReadFastCalls++;
+#endif
+        return gotMono;
+    }
+
+    if (channelsIn != AUDIO_DEVICE_CHANNELS) return 0xFFFFFFFFu;
+
+    ma_uint32 got = 0;
+
+    if (formatIn == AUDIO_DEVICE_FORMAT)
+    {
+        got = ReadAudioBufferFramesInInternalFormat(audioBuffer, framesOut, frameCount);
+    }
+    else
+    {
+        float scratch[1024];
+        ma_uint32 want = frameCount;
+        if (want > 1024/AUDIO_DEVICE_CHANNELS) want = 1024/AUDIO_DEVICE_CHANNELS;
+
+        got = ReadAudioBufferFramesInInternalFormat(audioBuffer, scratch, want);
+
+        if (formatIn == ma_format_s16)
+        {
+            const short *in = (const short *)scratch;
+            for (ma_uint32 i = 0; i < got*AUDIO_DEVICE_CHANNELS; i++) framesOut[i] = (float)in[i]*(1.0f/32768.0f);
+        }
+        else
+        {
+            const unsigned char *in = (const unsigned char *)scratch;
+            for (ma_uint32 i = 0; i < got*AUDIO_DEVICE_CHANNELS; i++) framesOut[i] = ((float)in[i] - 128.0f)*(1.0f/128.0f);
+        }
+    }
+
+    if (got < frameCount)
+    {
+        memset(framesOut + got*AUDIO_DEVICE_CHANNELS, 0, (frameCount - got)*AUDIO_DEVICE_CHANNELS*sizeof(float));
+        if (audioBuffer->usage != AUDIO_BUFFER_USAGE_STATIC) got = frameCount;
+    }
+
+#if defined(PLATFORM_PSP) && (PSP_AUDIO_PROFILE == 1)
+    raudioPspReadFastCalls++;
+#endif
+    return got;
+}
+
+#if (PSP_AUDIO_PROFILE == 1)
+
+void raudioPspReadProbe(unsigned long long us)
+{
+    raudioPspReadUs += us;
+    if (us > raudioPspReadMaxUs) raudioPspReadMaxUs = us;
+}
+
+void raudioPspReadProbeClass(int isStream, unsigned long long us)
+{
+    if (isStream)
+    {
+        raudioPspReadStreamUs += us;
+        raudioPspReadStreamCalls++;
+        if (us > raudioPspReadStreamMaxUs) raudioPspReadStreamMaxUs = us;
+    }
+    else
+    {
+        raudioPspReadStaticUs += us;
+        raudioPspReadStaticCalls++;
+        if (us > raudioPspReadStaticMaxUs) raudioPspReadStaticMaxUs = us;
+    }
+}
+
+void raudioPspMixFnProbe(unsigned long long us)
+{
+    raudioPspMixFnUs += us;
+    if (us > raudioPspMixFnMaxUs) raudioPspMixFnMaxUs = us;
+}
+
+void raudioPspMixProbe(unsigned long long us)
+{
+    raudioPspMixUs += us;
+    if (us > raudioPspMixMaxUs) raudioPspMixMaxUs = us;
+    raudioPspMixCount++;
+}
+#endif
 static int raudioPspHighPriority = 0;
 static int raudioPspSlowGaps = 0;
 static SceInt64 raudioPspPrevWrite = 0;
@@ -243,7 +418,15 @@ static ma_result OnPspDeviceWrite(ma_device *device, const void *frames, ma_uint
         }
 
         raudioPspCallbacks++;
-        raudioPspLastWrite = sceKernelGetSystemTimeWide();
+#if (PSP_AUDIO_PROFILE == 1)
+        {
+            unsigned long long end = (unsigned long long)sceKernelGetSystemTimeWide();
+            unsigned long long dur = end - (unsigned long long)now;
+            raudioPspWriteUs += dur;
+            if (dur > raudioPspWriteMaxUs) raudioPspWriteMaxUs = dur;
+        }
+#endif
+        raudioPspLastWrite = (SceInt64)sceKernelGetSystemTimeWide();
         raudioPspPcmIndex ^= 1;
 
         source += blockFrames*2;
@@ -302,6 +485,23 @@ void raudio_psp_log_stats(void)
     TRACELOG(LOG_INFO, "AUDIO: PSP callbacks=%u callbacks_per_sec=%u rest_min=%d rest_max=%d underruns=%u max_gap_us=%lld errors=%u runClocks=%llu elapsed_us=%lld",
              raudioPspCallbacks, callbacksPerSec, raudioPspRestMin, raudioPspRestMax, raudioPspUnderruns,
              (long long)raudioPspMaxGap, raudioPspErrors, runClocks, (long long)elapsed);
+
+#if (PSP_AUDIO_PROFILE == 1)
+    TRACELOG(LOG_INFO, "AUDIO: mixfn avg=%lluus max=%lluus | read avg=%lluus max=%lluus",
+             raudioPspMixFnUs/(raudioPspMixCount? raudioPspMixCount : 1), raudioPspMixFnMaxUs,
+             raudioPspReadUs/(raudioPspMixCount? raudioPspMixCount : 1), raudioPspReadMaxUs);
+    TRACELOG(LOG_INFO, "AUDIO: read stream avg=%lluus max=%lluus n=%u | static avg=%lluus max=%lluus n=%u",
+             raudioPspReadStreamUs/(raudioPspReadStreamCalls? raudioPspReadStreamCalls : 1), raudioPspReadStreamMaxUs, raudioPspReadStreamCalls,
+             raudioPspReadStaticUs/(raudioPspReadStaticCalls? raudioPspReadStaticCalls : 1), raudioPspReadStaticMaxUs, raudioPspReadStaticCalls);
+    TRACELOG(LOG_INFO, "AUDIO: readfast hits=%u slow=%u",
+             raudioPspReadFastCalls, raudioPspReadSlowCalls);
+    TRACELOG(LOG_INFO, "AUDIO: mixcpu avg=%lluus max=%lluus total=%llums n=%u",
+             raudioPspMixCpuUs/(raudioPspMixCount? raudioPspMixCount : 1), raudioPspMixCpuMaxUs,
+             raudioPspMixCpuUs/1000, raudioPspMixCount);
+    TRACELOG(LOG_INFO, "AUDIO: mix avg=%lluus max=%lluus n=%u | write avg=%lluus max=%lluus",
+             raudioPspMixUs/(raudioPspMixCount? raudioPspMixCount : 1), raudioPspMixMaxUs, raudioPspMixCount,
+             raudioPspWriteUs/(raudioPspCallbacks? raudioPspCallbacks : 1), raudioPspWriteMaxUs);
+#endif
 }
 
 /* P10-S25 T4: the music decoder, moved here so raudio.c carries call sites only. It needs

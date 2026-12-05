@@ -425,6 +425,9 @@ static ma_uint32 ReadAudioBufferFramesInInternalFormat(AudioBuffer *audioBuffer,
 static ma_uint32 ReadAudioBufferFramesInMixingFormat(AudioBuffer *audioBuffer, float *framesOut, ma_uint32 frameCount);
 
 static void OnSendAudioDataToDevice(ma_device *pDevice, void *pFramesOut, const void *pFramesInput, ma_uint32 frameCount);
+#if defined(PLATFORM_PSP) && (PSP_AUDIO_PROFILE == 1)
+static void OnSendAudioDataProfiled(ma_device *pDevice, void *pFramesOut, const void *pFramesInput, ma_uint32 frameCount);
+#endif
 static void MixAudioFrames(float *framesOut, const float *framesIn, ma_uint32 frameCount, AudioBuffer *buffer);
 
 static bool IsAudioBufferPlayingInLockedState(AudioBuffer *buffer);
@@ -510,7 +513,11 @@ void InitAudioDevice(void)
     config.playback.channels = AUDIO_DEVICE_CHANNELS;
     config.sampleRate = AUDIO_DEVICE_SAMPLE_RATE;
     config.periodSizeInFrames = AUDIO_DEVICE_PERIOD_SIZE_IN_FRAMES;
+#if defined(PLATFORM_PSP) && (PSP_AUDIO_PROFILE == 1)
+    config.dataCallback = OnSendAudioDataProfiled;   // P14-S6: mixes in the device thread
+#else
     config.dataCallback = OnSendAudioDataToDevice;
+#endif
     config.pUserData = NULL;
     config.noPreSilencedOutputBuffer = true;    // raylib pre-silences the output buffer manually
     config.noFixedSizedCallback = true;         // raylib does not require fixed sized callback guarantees. This bypasses an internal intermediary buffer
@@ -2539,6 +2546,16 @@ static ma_uint32 ReadAudioBufferFramesInInternalFormat(AudioBuffer *audioBuffer,
 // Reads audio data from an AudioBuffer object in device format, returned data will be in a format appropriate for mixing
 static ma_uint32 ReadAudioBufferFramesInMixingFormat(AudioBuffer *audioBuffer, float *framesOut, ma_uint32 frameCount)
 {
+#if defined(PLATFORM_PSP)
+    {
+        ma_uint32 fastFrames = raudioPspReadFast(audioBuffer, framesOut, frameCount);
+        if (fastFrames != 0xFFFFFFFFu) return fastFrames;
+#if (PSP_AUDIO_PROFILE == 1)
+        raudioPspReadSlowCalls++;
+#endif
+    }
+#endif
+
     // NOTE: Continuously converting data from the AudioBuffer's internal format to the mixing format,
     // which should be defined by the output format of the data converter
     // This is done until frameCount frames have been output
@@ -2617,6 +2634,17 @@ static ma_uint32 ReadAudioBufferFramesInMixingFormat(AudioBuffer *audioBuffer, f
 // Sending audio data to device callback function
 // This function will be called when miniaudio needs more data
 // NOTE: All the mixing takes place here
+#if defined(PLATFORM_PSP) && (PSP_AUDIO_PROFILE == 1)
+static void OnSendAudioDataProfiled(ma_device *pDevice, void *pFramesOut, const void *pFramesInput, ma_uint32 frameCount)
+{
+    unsigned long long t0 = (unsigned long long)sceKernelGetSystemTimeWide();
+    unsigned long long c0 = raudioPspThreadRunClocks();
+    OnSendAudioDataToDevice(pDevice, pFramesOut, pFramesInput, frameCount);
+    raudioPspMixProbe((unsigned long long)sceKernelGetSystemTimeWide() - t0);
+    raudioPspMixCpuProbe(raudioPspThreadRunClocks() - c0);
+}
+#endif
+
 static void OnSendAudioDataToDevice(ma_device *pDevice, void *pFramesOut, const void *pFramesInput, ma_uint32 frameCount)
 {
     (void)pDevice;
@@ -2652,7 +2680,14 @@ static void OnSendAudioDataToDevice(ma_device *pDevice, void *pFramesOut, const 
                         framesToReadRightNow = (1024/AUDIO_DEVICE_CHANNELS);
                     }
 
+#if defined(PLATFORM_PSP) && (PSP_AUDIO_PROFILE == 1)
+                    unsigned long long probeT0 = (unsigned long long)sceKernelGetSystemTimeWide();
+#endif
                     ma_uint32 framesJustRead = ReadAudioBufferFramesInMixingFormat(audioBuffer, tempBuffer, framesToReadRightNow);
+#if defined(PLATFORM_PSP) && (PSP_AUDIO_PROFILE == 1)
+                    raudioPspReadProbeClass(audioBuffer->usage != AUDIO_BUFFER_USAGE_STATIC,
+                                            (unsigned long long)sceKernelGetSystemTimeWide() - probeT0);
+#endif
                     if (framesJustRead > 0)
                     {
                         float *framesOut = (float *)pFramesOut + (framesRead*AUDIO.System.device.playback.channels);
@@ -2666,7 +2701,13 @@ static void OnSendAudioDataToDevice(ma_device *pDevice, void *pFramesOut, const 
                             processor = processor->next;
                         }
 
+#if defined(PLATFORM_PSP) && (PSP_AUDIO_PROFILE == 1)
+                        unsigned long long probeM0 = (unsigned long long)sceKernelGetSystemTimeWide();
+#endif
                         MixAudioFrames(framesOut, framesIn, framesJustRead, audioBuffer);
+#if defined(PLATFORM_PSP) && (PSP_AUDIO_PROFILE == 1)
+                        raudioPspMixFnProbe((unsigned long long)sceKernelGetSystemTimeWide() - probeM0);
+#endif
 
                         framesToRead -= framesJustRead;
                         framesRead += framesJustRead;

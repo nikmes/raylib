@@ -154,6 +154,7 @@ names collide with raylib's colour macros, so the backend `#undef`s them after `
 | [P14-S3 — Gameplay validation and close](../../sprints/084-phase14-gameplay-validation-and-close.md) | deterministic run, 10-minute soak, attribution, packaging, phase close | `todo` |
 | [P14-S4 — Galaga frame smoothness](../../sprints/102-phase14-galaga-frame-smoothness.md) | **closed 11/11**: path table, clamp, hygiene, `Vec2` inlined; combat p95 **16.79–16.83**, 0–1 frame over 20 ms. Atlas at 4444: switches **8–15 → 3.7–4.7**, `sub` 1.4 ms, `evict/reload/fail` **0/0/0** | `done` |
 | [P14-S5 — Audio underruns](../../sprints/104-phase14-audio-underruns.md) | **closed**: counter proven by mutation; 2 real events/300 s at 40 ms gaps; 2048-block arm rejected (audible); pinning the worker gives 0 events but costs 1.4 fps, so it is opt-in (`PSP_AUDIO_WORKER_PRIO`) and the default trades the events for frames | `done` |
+| [P14-S6 — Cheap audio mix](../../sprints/105-phase14-cheap-audio-mix.md) | **closed on the metric**: the converter, not the mixer, cost 351 µs/callback; stateless and mono→stereo fast paths take it to 176 µs (stream read 579 → 90 µs); default worker now **17,873 frames / 0 underruns in 300 s**; pin stays opt-in; 613/284 gates exact | `done` |
 
 The order is deliberate: the seam and the display decision first, because every later measurement is taken
 through them; assets and audio next, because they decide whether the port fits at all; validation last, because
@@ -163,7 +164,8 @@ it measures a build that is no longer moving.
 
 - [x] P14-S1: title scene and one stage frame render correctly, input works, 600 frames without a crash
 - [x] P14-S2: texture set fits with zero allocation failures (`fail=0` at 4444 + atlas); 8 px text matches;
-      **[ ] audio dropouts: 5 in 300 s — open item, this criterion fails**
+      0 audio dropouts in 300 s on the default worker after P14-S6 (was 5 at phase close; the audio conversion
+      fast path removed the starvation)
 - [x] P14-S3: a 10-minute deterministic run reaches game over with stable heap and VRAM, 60 fps and p95 recorded
 - [x] two identical captures for the title and the first stage, archived with the build number
 - [x] no change to raylib's public API beyond `PSP_SetTextureFormat`, which has its own sprint (103)
