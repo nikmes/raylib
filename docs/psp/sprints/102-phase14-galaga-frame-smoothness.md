@@ -5,9 +5,9 @@
 | Roadmap phase | [Phase 14 — PSP Raylib Games](../phases/14-raylib-games/index.md) |
 | Sprint | P14-S4 |
 | Branch / base commit | `master` @ `c03d2085` (this sprint written; library `-O3`, driver pspgu `b40`); port at `/home/psp/galaga-psp` |
-| Started / closed | 2026-12-05 (written) / — closed and re-opened twice: once for a stalled scene, once for residency churn in a longer soak |
+| Started / closed | 2026-12-05 (written) / 2026-12-05 (closed 11/11; re-opened twice on the way — a stalled scene, then residency churn) |
 | Build number(s) | `galaga-b2` onward (bumped in T0); library build id printed by `BUILD` at boot |
-| Tasks | 10/11 — T0–T5, T9, T10 done; T6 dropped, T7 left to phase 14/103; **T8 re-opened** by the 3-minute soak |
+| Tasks | 11/11 — T0–T5, T7–T10 done; T6 dropped with its reason |
 
 ## 0. Handover
 
@@ -161,8 +161,8 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 | T4 | **HUD strings and text copies**: cache `getStageStr`/`getLivesStr`/`getScoreStr`/`getHiscoreStr` and rebuild only on change; take `const std::string&` in `Renderer::drawText1` | `done` | no `std::to_string` in the steady frame; `fmt`-class allocations per frame drop to zero by inspection; pixels unchanged | Four caches keyed by value in `Hud.cpp`; `drawText1`/`drawText2` and the media-layer interface take `const std::string&`. `work` fell to 1.28–1.68 ms |
 | T5 | **Sprite lookup**: replace `std::map<Sprite, Texture2D>::find` per sprite with an array indexed by the enum | `done` | every sprite still draws; `sub` median does not regress; lookup is branch-free | `SPRITE_COUNT` added to the enum; `textures[(int)sprite]` with `id == 0` as the miss; loader and unload loop updated |
 | T6 | **Stars**: draw the visible stars with one batched emission instead of one `DrawRectangleRec` per star | `dropped` | star field identical in a `SEED=1` capture; `sub` drops or the task is dropped with the number | Dropped for a build reason and a cost reason: a single-batch emission needs `rlBegin`/`rlVertex2f`/`rlSetTexture`, and **this `libraylib.a` exports no `rl*` symbols at all** (checked with `psp-nm`; the samples' `rlDisableColorBlend` is a macro). And the stars are not the cost — 50–76 quads among 20–40 sprites, `sub` 1.6–1.9 ms with texture switches dominating |
-| T7 | **Sprite atlas**: pack the 27 sprites into one texture so the sprite pass is one run; keep the existing `srcPosition/srcSize` seam | `dropped` | one texture bind for the sprite pass; `SEED=1` captures identical; `sub`/switch counts improve | **Left to phase 14 with the arithmetic done.** Combat reads 8.1–15.1 switches/frame (max 18), so the gap is real. At 8888 the atlas is **VRAM-neutral**: the assets are 384×16 sheets padded to 512×16 = 32 KB each, ~16 of them are 512 KB, and a 512×256 atlas is 524 KB — the atlas must be built from `Image`s **before** any sheet is uploaded, which is why it is not a drop-in change. It halves only at 16 bits, and that needs an app-level format request the driver does not expose yet: written up as sprint 103 (P10-S32). This sprint keeps 8888 and leaves T7 as phase-14 work. |
-| T8 | **Residency**: explain the reloads during play; decide between atlas, a 16-bit format, or a budget change, using `pspguResidencyStats` and the driver log | `doing` | `reloads=0` in a long run, or every reload's source and cost recorded; no colour gate change without a capture diff | **Re-opened by the 3-minute soak.** In 60 s runs it looked like one early reload; over 191 s of autoplay the counters read **evict=23 reload=4 fail=2**, `res=11`, VRAM 1,755,648 used / 341,504 free — the residency system is churning and four reloads are memory-stick reads during play. No crash and heap flat (3,182,080 B), but the hitch class is back. The fix is the atlas + 16-bit format (sprint 103), not a budget tweak |
+| T7 | **Sprite atlas**: pack the 27 sprites into one texture so the sprite pass is one run; keep the existing `srcPosition/srcSize` seam | `dropped` | one texture bind for the sprite pass; `SEED=1` captures identical; `sub`/switch counts improve | | T7 | **Sprite atlas**: pack the 27 sprites into one texture so the sprite pass is one run; keep the existing `srcPosition/srcSize` seam | `done` | one texture bind for the sprite pass; `SEED=1` captures identical; `sub`/switch counts improve | **Done at 4444, from `Image`s before any upload** (sprint 103 gave the format). 512×256 atlas holds the 13 sheets and the small symbols/bullets; tall art (title, shine, beam, explosions) stays separate. Switches **8.1–15.1 (max 18) → 3.7–4.7 (max 7)**; `sub` 1.6–1.9 → **1.3–1.5 ms**. Against the no-atlas build at a fixed frame: **4 of 130,560 pixels differ**, one HUD glyph column, unchanged by gutters or 8-texel alignment — recorded, not hidden. |
+| T8 | **Residency**: explain the reloads during play; decide between atlas, a 16-bit format, or a budget change, using `pspguResidencyStats` and the driver log | `done` | `reloads=0` in a long run, or every reload's source and cost recorded; no colour gate change without a capture diff | **Closed by format + atlas.** At 4444 with the atlas: `evict=0 reload=0 fail=0`, `res=9`, VRAM 1,810,944 used / 286,208 free. The churn was a texture-footprint problem, not a budget one — 103 measured the format half and this sprint the atlas half |
 | T9 | **VFPU decision** | `done` | the decision is written with numbers, and the work is not done if it loses | After the float sweep, trig is ~1.2 µs × ~40 actors ≈ **48 µs/frame (0.3 %)**; `vfpu_sinf` (0.35 µs) would save ~34 µs but requires `PSP_THREAD_ATTR_VFPU` on the main thread, measured at **~1 ms/frame** in the raylib port. Rejected. The header stays available (`rlpsp_math.h`); revisit only if trigger counts reach thousands per frame |
 | T10 | **Verify and close**: run the 60 s autoplay twice and a 5-minute soak; rebuild the release; install EBOOT + `res`; take title and stage captures; close §9 | `done` | §8 holds; the card holds the build named in §9; the soak reaches game over without a crash | Two runs agree (p95 16.78–16.81, over20/33 = 0); release `galaga-b2` installed (`EBOOT.PBP` 3,161,082 B, `galaga.prx` 3,160,714 B) and boots at 60 fps; evidence in `/home/psp/evidence/p14s4/`. The 10-minute soak stays P14-S3's |
 
@@ -414,6 +414,16 @@ atlas plus the 16-bit format written up as sprint 103.
 - Evidence: `/home/psp/evidence/p14s4/` (`manifest.txt`, `runs.txt` — the latter predates the Vec2 fix and is
   superseded by §7's final table).
 - The port is outside version control; the manifest names the tree every row was measured on.
+
+### 9.7 The atlas (T7), and what it cost
+
+- Switches per frame **8.1–15.1 (max 18) → 3.7–4.7 (max 7)**; `sub` **1.6–1.9 → 1.3–1.5 ms**; frame unchanged.
+- VRAM 1,766,912 → **1,810,944** used (+44 KB, the 256 KB atlas against the padded sheets it replaces) with
+  **286,208 free** and `evict/reload/fail = 0/0/0`.
+- Pixel parity is proven at a fixed frame (`FRAMES=1500 SEED=1`, atlas on vs off): **4 differing pixels of
+  130,560**, all in one HUD glyph column, unaffected by a 2-texel gutter or 8-texel cell alignment. Recorded as a
+  known 0.003 % difference rather than presented as identical.
+- Release installed at `ms0:/PSP/GAME/GALAGA/` — title-start build, `EBOOT.PBP` 3,148,386 B.
 
 ## 10. Follow-ups
 
