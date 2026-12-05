@@ -338,6 +338,47 @@ void SwapScreenBuffer(void)
 
 // Enable/disable display vblank sync at runtime (PSP only).
 // pspgu implements this through eglSwapInterval; on means wait for vblank.
+// P10-S32: the format lives in the driver; these wrap its exports so the app never
+// includes a driver header. Mapping is explicit so the public numbers do not depend on
+// GU_PSM_* happening to line up.
+extern void pspguSetTextureFormat(int format);
+extern int pspguGetTextureFormat(void);
+
+static int pspToGuFormat(int format)
+{
+    switch (format)
+    {
+        case PSP_TEXTURE_5650: return 0;    // GU_PSM_5650
+        case PSP_TEXTURE_5551: return 1;    // GU_PSM_5551
+        case PSP_TEXTURE_4444: return 2;    // GU_PSM_4444
+        case PSP_TEXTURE_8888: return 3;    // GU_PSM_8888
+        default:               return -1;   // auto
+    }
+}
+
+static const char *pspFormatName(int format)
+{
+    switch (format)
+    {
+        case 0: return "5650";
+        case 1: return "5551";
+        case 2: return "4444";
+        case 3: return "8888";
+        default: return "auto";
+    }
+}
+
+void PSP_SetTextureFormat(int format)
+{
+    pspguSetTextureFormat(pspToGuFormat(format));
+}
+
+int PSP_GetTextureFormat(void)
+{
+    int gu = pspguGetTextureFormat();
+    return (gu < 0)? PSP_TEXTURE_AUTO : gu;   // 0..3 map back one-to-one
+}
+
 void PSP_SetVsync(int enable)
 {
     pspVsync = (enable != 0);
@@ -1052,9 +1093,9 @@ int InitPlatform(void)
 #ifndef PSP_CONFIG_STR
     #define PSP_CONFIG_STR "?"
 #endif
-    TRACELOG(LOG_INFO, "BUILD id=%s opt=%s batch=%d merge=%d direct=%d fastquad=%d cull=%d sincos=%d gcc=%s",
+    TRACELOG(LOG_INFO, "BUILD id=%s opt=%s batch=%d merge=%d direct=%d fastquad=%d cull=%d sincos=%d texfmt=%s gcc=%s",
              PSP_BUILD_ID, PSP_OPT_STR, PSP_BATCH, PSP_MERGE_DRAWS, PSP_MERGE_DIRECT, RLPSP_FAST_QUAD,
-             PSP_CULL, PSP_VFPU_SINCOS, __VERSION__);
+             PSP_CULL, PSP_VFPU_SINCOS, pspFormatName(pspguGetTextureFormat()), __VERSION__);
     if (PSP_CONFIG_STR[0] != '?') TRACELOG(LOG_INFO, "BUILD config=%s", PSP_CONFIG_STR);
 
     TRACELOG(LOG_INFO, "PAD contract=%d fail=%d", PSP_PAD_STRICT, PSP_PAD_FAIL);

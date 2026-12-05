@@ -13,6 +13,11 @@
 
 #include "pspgu_internal.h"
 
+// P10-S32: the request must survive eglInitialize, because an app legitimately sets it
+// before InitWindow(). Keep it here and copy it into the context on every init.
+static int requestedTextureFormat = GU_PSM_8888;
+
+
 PspGuContext pspgu;
 int pspguWarnedNoContext = 0;
 
@@ -72,6 +77,7 @@ static void vramInit(void)
     vramMap[0].free = 1;
     vramUsedBlocks = 0;
 
+    pspgu.textureFormat = requestedTextureFormat;   // P10-S32: survives an app call before InitWindow
     pspgu.vramEnd = 2*1024*1024;
     pspgu.vramReserved = 0;
     pspgu.vramReservedRequested = 0;
@@ -232,6 +238,19 @@ void pspguVramFree(unsigned int offset)
     vramFreeRaw(offset);
 }
 
+void pspguSetTextureFormat(int format)
+{
+    requestedTextureFormat = format;
+    pspgu.textureFormat = format;
+}
+
+int pspguGetTextureFormat(void)
+{
+    // The requested mode, not the context copy: the boot line can run before the GL
+    // context exists, and a query must answer the same thing then.
+    return requestedTextureFormat;
+}
+
 void pspguVramStats(PspGuVramStats *out)
 {
     if (out == NULL) return;
@@ -334,6 +353,7 @@ static void pspguInitGu(void)
     // because every buffer is a whole number of blocks).
     pspgu.vramReserved = vramUsedBlocks*PSPGU_VRAM_BLOCK;
     pspgu.vramReservedRequested = pspgu.vramRequested;
+    pspgu.textureFormat = requestedTextureFormat;   // P10-S32: survives an app call before InitWindow
     pspgu.vramEnd = 2*1024*1024;        // the whole of EDRAM
     pspgu.readOffset = pspgu.fbOffset[PSP_GU_FB_COUNT - 1];
     pspgu.drawOffset = pspgu.fbOffset[0];

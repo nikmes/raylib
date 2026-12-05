@@ -1094,6 +1094,15 @@ RLAPI Matrix GetCameraMatrix2D(Camera2D camera);                        // Get c
 RLAPI void SetTargetFPS(int fps);                       // Set target FPS (maximum)
 #if defined(PLATFORM_PSP)
 RLAPI void PSP_SetVsync(int enable);                    // Enable/disable PSP display vblank sync (PSP only)
+// P10-S32: texture format of subsequent uploads (PSP only). PSP_TEXTURE_AUTO keeps the
+// driver's build heuristic; the shipped default is 8888.
+#define PSP_TEXTURE_5650  0
+#define PSP_TEXTURE_5551  1
+#define PSP_TEXTURE_4444  2
+#define PSP_TEXTURE_8888  3
+#define PSP_TEXTURE_AUTO  4
+RLAPI void PSP_SetTextureFormat(int format);            // Set the upload format for textures created after this call
+RLAPI int  PSP_GetTextureFormat(void);                  // Active upload format
 RLAPI unsigned int PSP_FramebufferHash(void) __attribute__((weak)); // Deterministic hash of the frame just drawn (pspgu only)
 #endif
 RLAPI float GetFrameTime(void);                         // Get time in seconds for last frame drawn (delta time)

@@ -55,7 +55,7 @@
     #define PSPGU_TEXTURE_LOG 0
 #endif
 
-#define PSPGU_BUILD "b40"   // P11-S4: per-frame clip stats compile out; pinned 2D (b39)
+#define PSPGU_BUILD "b41"   // P10-S32: explicit texture format + 5551 (b40 was pinned 2D)
 
 // P11-S4: the per-frame clip statistics line. Off in every shipped and every benchmark
 // build; =1 for the diagnostic build that watches the classifier.
@@ -230,6 +230,7 @@ typedef struct {
 
     void *drawOffset;                       // current draw buffer, as GU wants it
     int drawPsm;                            // GU_PSM_* of the current draw buffer
+    int textureFormat;                      // P10-S32: requested upload format, -1 = auto (build heuristic)
     int ditherEnabled;                      // GL_DITHER request, default on
     int ditherScoped;                       // additive blend suppresses GU_DITHER
     void *dispOffset;
@@ -313,6 +314,11 @@ typedef struct {
 unsigned int pspguVramAlloc(unsigned int bytes);                 // texture wrapper, 64-byte aligned
 unsigned int pspguVramAllocAligned(unsigned int bytes, unsigned int align);  // INVALID on failure
 void pspguVramFree(unsigned int offset);                          // ignores fixed reservations
+// P10-S32: the texture format of subsequent uploads. -1 keeps the build's heuristic
+// (PSPGU_TEXFMT_AUTO); GU_PSM_8888 is the shipped default; 4444/5551/5650 are explicit.
+void pspguSetTextureFormat(int format);
+int pspguGetTextureFormat(void);
+
 void pspguVramStats(PspGuVramStats *out);
 unsigned int pspguVramFreeBytes(void);      // probes use these two for the churn self-check
 unsigned int pspguVramLargestBytes(void);

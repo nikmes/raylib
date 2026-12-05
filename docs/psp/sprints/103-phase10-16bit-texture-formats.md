@@ -4,10 +4,10 @@
 |---|---|
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S32 |
-| Branch / base commit | `master` @ `e951a16a`; driver pspgu `b40` |
+| Branch / base commit | `master` @ `3b84aca3`; driver pspgu **`b41`** (content hash `10896dde…`); the app header set had to be refreshed (`src/raylib.h` installed) |
 | Started / closed | 2026-12-05 (written) / — |
-| Build number(s) | driver `b41` onward; library unchanged |
-| Tasks | 1/6 — T0 done and measured (the census below); T1–T6 open |
+| Build number(s) | driver `b41` (was `b40`); library gains `PSP_SetTextureFormat`/`PSP_GetTextureFormat` |
+| Tasks | 3/6 — T0, T1 and T2 done and measured; T3–T6 open |
 
 ## 0. Handover
 
@@ -133,8 +133,8 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 | ID | task | status | verification | evidence |
 |---|---|---|---|---|
 | T0 | **Format visibility**: per-texture `fmt=`/`bpp=` log behind `PSPGU_TEXTURE_LOG`, forwarded by `tools/pspgu-build.sh`; the driver's boot line names the active mode | `done` | `PSPGU_TEXTURE_LOG=1 ./tools/pspgu-build.sh` produces the log and the default build does not; the log lists every texture with its format; the default reads 8888 | Run on the Galaga build: **every one of the 27 textures reports `fmt=8888 bpp=4`**, 13 of them 384×16 sheets. The gated build leaves the shipped driver byte-identical (content hash back to `7b4e0c09…`). Boot-line mode still to add with T1 |
-| T1 | **Request path**: `PSP_SetTextureFormat`/`PSP_GetTextureFormat` + `PSP_*` constants; applies to subsequent uploads; `_AUTO` keeps today's heuristic | `todo` | an app that sets `_4444` gets 4444 on every following texture; a query returns the mode | — |
-| T2 | **5551 + 5650 for RGBA sources**: `packRGBA` and `chooseFormat` support 5551; 5650 remains for opaque RGB | `todo` | a translucent sprite uploads as 5551 and keeps its alpha gradient; `_AUTO` never picks 5650 for RGBA | — |
+| T1 | **Request path**: `PSP_SetTextureFormat`/`PSP_GetTextureFormat` + `PSP_*` constants; applies to subsequent uploads; `_AUTO` keeps today's heuristic | `done` | an app that sets `_4444` gets 4444 on every following texture; a query returns the mode | Driver exports `pspguSet/GetTextureFormat` (`egl.c`), the mode lives in `requestedTextureFormat` so it **survives `InitWindow()`**, `chooseFormat` honours it at `gl_texture.c:197`, and `PSP_SetTextureFormat` wraps it in `rcore_psp.c`. The BUILD line now carries `texfmt=`. Galaga with `TEXFMT=2` binds **13 sheets as `fmt=4444 bpp=2`**; the default build reports `texfmt=8888` |
+| T2 | **5551 + 5650 for RGBA sources**: `packRGBA` and `chooseFormat` support 5551; 5650 remains for opaque RGB | `done` | a translucent sprite uploads as 5551 and keeps its alpha gradient; `_AUTO` never picks 5650 for RGBA | `packRGBA` packs 5551 (`r>>3 | g>>3<<5 | b>>3<<10 | a?0x8000`); `bytesPerTexel` already returned 2 for it. Galaga with `TEXFMT=1` binds **`fmt=5551 bpp=2`** on every sprite. `_AUTO` is untouched, and the **font atlas stays 8888** through the `GL_LUMINANCE_ALPHA` guard — observed as the single 8888 texture in the 4444 run |
 | T3 | **Residency and reload parity**: the shadow stores the chosen format; evict/reload returns the same bytes and format | `todo` | forced eviction (small VRAM floor or a test hook) reloads in 16-bit; `pspguResidencyStats` shows the reload; pixels identical | — |
 | T4 | **Colour gate**: 8888 control vs each format arm; library gates + two `SEED=1` galaga captures; channel-error table | `todo` | `batch_check` 613, `basic_shapes` 284, `scene_2d` capture, galaga pair; per-channel error within the stated bound; no visible banding on sprites | — |
 | T5 | **Measure the win**: `pspguVramStats` and `pspguResidencyStats` before/after on the 27-PNG set; frame time on 3D/2D benchmarks | `todo` | VRAM delta ≥ 40 % at 4444/5551; no frame regression | — |
@@ -224,6 +224,14 @@ library hash. Control is 8888.
 | font atlas | 1 | 128×128 | 8888 | 4 |
 
 No texture is 16-bit today. At 4444 the 13 sheets alone fall from 13 × 32 KB = 416 KB to 208 KB.
+
+**Format arms measured (2026-12-05):**
+
+| arm | sprite textures | font atlas | bpp |
+|---|---|---|---|
+| default (`TEXFMT=-1`) | 8888 | 8888 | 4 |
+| `TEXFMT=2` (4444) | **4444** | 8888 (guard) | 2 |
+| `TEXFMT=1` (5551) | **5551** | 8888 (guard) | 2 |
 
 ## 8. Exit criteria
 

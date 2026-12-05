@@ -168,6 +168,14 @@ static unsigned int packRGBA(int r, int g, int b, int a, unsigned int fmt)
                (((unsigned)(b >> 4) & 0x0F) << 8) |
                (((unsigned)(a >> 4) & 0x0F) << 12);
 
+    // P10-S32: 5551 has one alpha bit; gradients cannot survive it, 4444 is the
+    // translucency format. Packed here so an explicit request can reach the GE.
+    if (fmt == GU_PSM_5551)
+        return ((unsigned)(r >> 3) & 0x1F) |
+               (((unsigned)(g >> 3) & 0x1F) << 5) |
+               (((unsigned)(b >> 3) & 0x1F) << 10) |
+               ((a >= 128)? 0x8000u : 0u);
+
     return ((unsigned)a << 24) | ((unsigned)b << 16) | ((unsigned)g << 8) | (unsigned)r;
 }
 
@@ -179,6 +187,15 @@ static unsigned int packRGBA(int r, int g, int b, int a, unsigned int fmt)
 static unsigned int chooseFormat(GLenum format, GLenum type, const unsigned char *pixels,
                                  int width, int height)
 {
+    // The font atlas arrives as luminance+alpha and has no packed-colour representation;
+    // an explicit request must not turn glyphs into blocks.
+    if ((format == GL_LUMINANCE_ALPHA) || (format == GL_LUMINANCE)) return GU_PSM_8888;
+
+    // P10-S32: an explicit request wins over the build's heuristic. The app can choose
+    // 5650 for an RGBA source deliberately (alpha is then dropped) - that is its call,
+    // and the gate records the result.
+    if (pspgu.textureFormat >= 0) return (unsigned int)pspgu.textureFormat;
+
 #if PSPGU_TEXFMT_AUTO
     if (pixels != NULL)
     {
@@ -283,7 +300,8 @@ static void uploadTexels(PspGuTexture *t, const unsigned char *pixels, GLenum fo
     // P10-S32 T0: the format census, opt-in so the shipped driver stays byte-identical.
     if (textureLogEnabled)
         pspguLog("texture %ux%u fmt=%s bpp=%d", t->width, t->height,
-                 (t->guFormat == GU_PSM_4444)? "4444" : (t->guFormat == GU_PSM_5650)? "5650" : "8888", bpp);
+                 (t->guFormat == GU_PSM_4444)? "4444" : (t->guFormat == GU_PSM_5551)? "5551" :
+                 (t->guFormat == GU_PSM_5650)? "5650" : "8888", bpp);
 #endif
 
     t->swizzled = PSPGU_SWIZZLE? 1 : 0;
