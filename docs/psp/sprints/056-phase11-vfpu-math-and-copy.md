@@ -133,8 +133,9 @@ This sprint produces those decisions and the bulk-copy threshold the loader (058
 - [x] `libpspmath.a` (45 `vfpu_*` symbols), `libpspvfpu.a`, `pspmath.h`, `pspvfpu.h` are installed
 - [x] The layer and its switches exist: `src/rlpsp_math.h`, `src/platforms/rlpsp_math.c`,
       `PSP_VFPU_HELPERS`/`PSP_VFPU_SINCOS` in `src/Makefile:631`, `RLPSP_VFPU_COPY`/`_GUM` as opt-in macros
-- [x] The main thread already carries `PSP_THREAD_ATTR_VFPU` (`rcore_psp.c:976`), and its cost is measured —
-      that is the open question, not the attribute's existence
+- [x] The attribute exists on the threads the library creates (`update_thread`, `raudio_psp.c:675`); the
+      **main thread** is created by each app's `PSP_MAIN_THREAD_ATTR`, and the samples set `THREAD_ATTR_USER`
+      only. Whether the main thread needs it, and its ~1 ms/frame tax, is T4's open question
 - [x] `pspFpuSetEnable` exists (`pspfpu.h:135`) for T6
 - [ ] A host golden table for any new accuracy case (generate with Python at float precision, never on device)
 - [x] `git status` clean at review (`6509b8e5`)
@@ -148,7 +149,7 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 | T1 | **Math microbench**: libm vs `vfpu_*` for `sin`, `cos`, `atan2`, `sqrt`, `fabs`, `pow`; N iterations; microseconds/call and a host golden accuracy table | `done` | each function has a time and an error row; the input range is stated | **Measured by sprint 074, consumed here, not re-run**: `vfpu_sinf` 0.347 vs 1.207 µs, `cosf` 0.332 vs 1.200, `atan2f` 0.687 vs 1.615, `powf` 0.501 vs 3.373, error ~4.8e-7. GUM vec/mat/quat rejected; `sqrt`/`fabs` stay on the FPU. One confirmation run of `psp-tests/math_probe` on the current tree is the only work T1 still owns |
 | T2 | **Adopt per operation**: extend the existing `rlpsp_math` layer and route only the winning calls; keep `sqrt`/`fabs` on the FPU; no accumulated-state call | `todo` | the switch changes only the selected calls; the frame and capture gate are unchanged | Mechanism exists (`src/rlpsp_math.h`, `PSP_VFPU_HELPERS=0` by default, `PSP_VFPU_SINCOS=1` shipped). Open: which call sites move, and whether `PSP_VFPU_SINCOS` should be gated per app given the attribute tax below |
 | T3 | **Bulk copy at loader sizes**: the 64-byte `lv.q`/`sv.q` helper already lost at 64 B and 1 MiB (074); measure **4–64 KiB** (asset buffers) and decide the threshold | `todo` | 4 KiB, 16 KiB, 64 KiB and ±1 rows; 64 B and 1 MiB re-checked or cited; threshold explicit | `RLPSP_VFPU_COPY` exists as an opt-in macro. A repeat of 074's rejected sizes must agree or say why it does not |
-| T4 | **VFPU discipline and its price**: attribute on every VFPU caller; matrices 6–7; and the measured **~1 ms/frame** the attribute costs a 2D workload that never rotates | `todo` | no corruption over a stress run; the attribute's cost is A/B'd and the default (always-on, lazy, or app-gated) is chosen | The attribute is already on the main thread (`rcore_psp.c:976`) and on the music decoder; PPSSPP is not the evidence |
+| T4 | **VFPU discipline and its price**: attribute on every VFPU caller; matrices 6–7; and the measured **~1 ms/frame** the attribute costs a 2D workload that never rotates | `todo` | no corruption over a stress run; the attribute's cost is A/B'd and the default (always-on, lazy, or app-gated) is chosen | Present on `update_thread` (`rcore_psp.c:1017`) and the music decoder; **absent on the main thread in every test PRX** (`PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER)`), while `PSP_VFPU_SINCOS` runs there. PPSSPP is not the evidence |
 | T5 | **Div/mod audit**: static and dynamic integer division/modulo in hot loops; replace only with provably identical shifts/reciprocals | `todo` | each replacement has a proof and a timing row; rejected cases recorded | — |
 | T6 | **FP exceptions**: `pspFpuSetEnable(0)` A/B; verify raylib does not rely on traps; numerical smoke and capture parity | `todo` | both arms run; no trap-dependent path; time row | — |
 
@@ -300,9 +301,10 @@ Sprint 074 already delivered the microbenchmark and the layer, so this sprint st
 
 - the adopted trig set, the GUM and copy rejections, and the licence-clean `src/rlpsp_math.h` exist;
 - `PSP_VFPU_SINCOS ?= 1` is shipped and calls `rlpsp_sincosf` from `rtextures.c`;
-- the main thread carries `PSP_THREAD_ATTR_VFPU` already (`rcore_psp.c:976`), and the tax it imposes on a 2D
-  workload that never rotates (~1 ms/frame, measured while sprint 079 shipped the sincos) is now **T4's**
-  subject rather than an assumption;
+- `update_thread` and the music decoder carry `PSP_THREAD_ATTR_VFPU`; the **main thread does not** in any test
+  PRX (`PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER)`) even though `PSP_VFPU_SINCOS` runs there, and the tax the
+  attribute imposes on a 2D workload that never rotates (~1 ms/frame, measured while sprint 079 shipped the
+  sincos) is now **T4's** subject rather than an assumption;
 - the census (`tools/psp-dfcensus.py`) shows this sprint owns **no** `double` sites: the 791 in `raudio.o`
   belong to phase 9 audio and are out of scope here.
 
