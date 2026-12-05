@@ -1,0 +1,229 @@
+# Sprint 103 (P10-S32) — 16-bit texture formats: explicit control, 5551, and the colour gate
+
+| | |
+|---|---|
+| Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
+| Sprint | P10-S32 |
+| Branch / base commit | `master` @ `e951a16a`; driver pspgu `b40` |
+| Started / closed | 2026-12-05 (written) / — |
+| Build number(s) | driver `b41` onward; library unchanged |
+| Tasks | 0/6 |
+
+## 0. Handover
+
+**Why this exists.** Phase 14's sprint 102 measured 8–15 texture switches per frame in Galaga combat (max 18):
+27 separate PNGs, ~15 drawn per frame. The fix there is an app-side atlas, and it is **VRAM-neutral at 8888** —
+a 512×256 atlas is 524 KB and replaces 16 padded 512×16 sheets at 32 KB each (512 KB). What turns neutral into a
+win is 16 bits per texel: the same atlas becomes 262 KB and frees ~250 KB for the next stage.
+
+**What the driver already has.** `tools/pspgu/gl_texture.c`:
+
+| piece | state |
+|---|---|
+| `packRGBA()` (`:158`) | packs 5650, 4444 and 8888 correctly |
+| `chooseFormat()` (`:180`) | **`auto` only under `PSP_GU_TEXFMT=auto`**; the shipped default is 8888 (`tools/pspgu/Makefile:59`) |
+| swizzle (`:51`) | bpp-aware: 4 texels per 16-byte block at 8888, 8 at 16-bit |
+| shadow (`:272`) | stores the **packed** texels, so a reload reproduces the upload format |
+| GRAY_ALPHA guard (`:176`) | the font atlas must never take a packed-colour path |
+
+**What is missing.**
+
+1. **An app-level request.** Today a 16-bit format is a *driver rebuild* (`PSP_GU_TEXFMT=auto`), not something the
+   application or even a single asset can choose. `auto` also refuses any RGBA source with non-binary alpha, and it
+   has no 5551 option — translucent sprites and the atlas are therefore stuck at 8888.
+2. **5551.** `packRGBA()` knows 4444 and 5650 only. A translucent sprite at 4444 loses its alpha gradient; 5551 is
+   the right 16-bit format for it.
+3. **A gate.** No sprint has compared 16-bit output against the 8888 captures at the channel level, so "16-bit
+   looks the same" is currently an assumption.
+
+**Read before acting**, in this order:
+
+1. `tools/pspgu/gl_texture.c` — `chooseFormat`, `packRGBA`, `uploadTexels`, `swizzledOffset`, the shadow and the
+   residency path; `pspgu_internal.h` — `PSPGU_TEXFMT_AUTO`, the build string.
+2. `../sprints/102-phase14-galaga-frame-smoothness.md` §9.4 — the measurement that motivates this.
+3. `../memory-map.md` §9 — the trap list; §10 — what VRAM the framebuffer and font already take.
+4. `src/raylib.h` — the existing `PSP_*` extension pattern (`PSP_SetVsync`, `pspguVramStats`, `pspguResidencyStats`)
+   and why a platform-specific setter is preferable to changing `rlLoadTexture`'s public signature.
+5. `psp-tests/batch_check`, `psp-tests/basic_shapes`, `psp-tests/scene_2d` — the gates and their expected numbers.
+
+**First action.** Make the format visible. The per-texture line
+`[PSPGU] texture WxH fmt=… bpp=…` is already added under `textureLogEnabled` (uncommitted at writing); boot the
+galaga build and record the mix — it proves the default really is 8888 before anything changes.
+
+**Hard rules.**
+
+- **The default does not move on its own.** 8888 stays the default until the gate passes; a new format is opt-in.
+- **The font atlas stays 8888.** Its source is GRAY_ALPHA; any packed-colour path turns glyphs into blocks.
+- **The shadow must store what is uploaded.** A 16-bit texture that reloads as 8888 after an eviction is a bug
+  that only shows under VRAM pressure.
+- **No `rlLoadTexture` signature change.** Add a `PSP_*` entry point; phase 14 already consumed `PSP_SetVsync` the
+  same way.
+- **One variable per arm**, and every format arm carries two identical captures plus the library gates.
+- **A 16-bit arm must state its quantisation.** 4444 is 4/4/4/4, 5650 is 5/6/5 with no alpha, 5551 is 5/5/5/1. The
+  gate compares against the expected quantisation, not against "identical".
+
+**Commands.** Lane a; the driver is rebuilt with `tools/pspgu-build.sh`, the app relinks against `libGL.a`.
+
+```sh
+export PSP_LANE_OWNER=raylib PSPDEV=/home/psp/pspdev PATH=/home/psp/pspdev/bin:$PATH
+cd /home/psp/raylib-psp
+./tools/psp-lane.sh --lane a lock --purpose "P10-S32 16-bit textures"
+
+# Driver arm. The Makefile's clean does not remove objects.
+rm -f tools/pspgu/*.o
+./tools/pspgu-build.sh                     # installs libGL.a for the arm
+./tools/pspgu-build.sh --check             # content hash + build id, recorded
+
+# App relink (galaga is the proving workload; any textured sample works for the gate).
+cd /home/psp/galaga-psp && find . -name '*.o' -delete && make -j8
+cp galaga.prx /home/psp/psp-lanes/p1000/galaga/
+
+# Gate arms, two runs each, with the same seed for captures.
+make START_SCENE=2 AUTOPLAY=0 SEED=1 -j8
+```
+
+**Done means** §8, with the format log, the VRAM delta, the channel-error table and the gate captures archived.
+
+## 1. Objective
+
+Six falsifiable results:
+
+1. `PSP_SetTextureFormat(PSP_TEXTURE_8888 | _4444 | _5650 | _5551 | _AUTO)` selects the format of **subsequent**
+   uploads, the app can query the active mode, and every texture logs the format it actually got.
+2. VRAM for the Galaga sprite set drops by **≥ 40 %** with `_4444` (measured by `pspguVramStats` before/after).
+3. **5551 works for translucent sources** and 4444 still refuses non-binary alpha in `_AUTO`, so no sprite loses
+   its gradient by accident.
+4. The gate: `batch_check` 613 colours, `basic_shapes` 284, `scene_2d` capture, and two `SEED=1` galaga captures
+   match their 8888 controls within the stated quantisation (4444: ±8 per channel after expansion; 5650: ±4 on
+   R/B, ±2 on G; 5551: ±8).
+5. Residency survives: evict and reload a 16-bit texture and it returns in 16-bit, with the same pixels.
+6. No frame-time regression: the 3D and 2D benchmarks stay inside their sprint-102/101 budgets.
+
+## 2. Why now
+
+Phase 14's next lever is a sprite atlas, and at 8888 it buys texture switches but no VRAM. 16 bits halves both the
+atlas and every texture it replaces, and the driver already contains the packing and swizzle maths — what is
+missing is the request path, 5551, and evidence that the output is acceptable. Doing this before the atlas means
+the atlas is built once, at the right format.
+
+## 3. Scope
+
+**In:** `tools/pspgu/gl_texture.c`, `tools/pspgu/pspgu_internal.h`, `tools/pspgu/Makefile` (the build string and
+any knob), the `PSP_*` declaration and wrapper in `src/raylib.h` / `src/platforms/rcore_psp.c`, the per-texture
+format log, and the gate records.
+
+**Out:** any change to `rlLoadTexture`'s public signature, the batcher, the renderer's vertex paths, asset
+content, and the app-side atlas itself (phase 14). No default change without T4 passing.
+
+## 4. Preconditions
+
+- [ ] `tools/pspgu-build.sh --check` reports pspgu and its content hash; the shipped default is `PSPGU_TEXFMT_AUTO=0`
+- [ ] The per-texture `fmt=` log exists and boots show `8888` for the sprite set (T0 of this sprint)
+- [ ] The gates' current numbers are recorded: `batch_check` 613, `basic_shapes` 284, `scene_2d` capture
+- [ ] Galaga builds and runs from `/home/psp/galaga-psp` with its 27 PNGs (the proving set)
+- [ ] A `SEED=1` capture path exists in the app (sprint 102 T0)
+- [ ] Lane a free; a second console is someone else's lane
+
+## 5. Tasks
+
+Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
+
+| ID | task | status | verification | evidence |
+|---|---|---|---|---|
+| T0 | **Format visibility**: per-texture `fmt=`/`bpp=` log; boot shows the real mix | `todo` | the log lists every texture with its format; the default build reads 8888 | — |
+| T1 | **Request path**: `PSP_SetTextureFormat`/`PSP_GetTextureFormat` + `PSP_*` constants; applies to subsequent uploads; `_AUTO` keeps today's heuristic | `todo` | an app that sets `_4444` gets 4444 on every following texture; a query returns the mode | — |
+| T2 | **5551 + 5650 for RGBA sources**: `packRGBA` and `chooseFormat` support 5551; 5650 remains for opaque RGB | `todo` | a translucent sprite uploads as 5551 and keeps its alpha gradient; `_AUTO` never picks 5650 for RGBA | — |
+| T3 | **Residency and reload parity**: the shadow stores the chosen format; evict/reload returns the same bytes and format | `todo` | forced eviction (small VRAM floor or a test hook) reloads in 16-bit; `pspguResidencyStats` shows the reload; pixels identical | — |
+| T4 | **Colour gate**: 8888 control vs each format arm; library gates + two `SEED=1` galaga captures; channel-error table | `todo` | `batch_check` 613, `basic_shapes` 284, `scene_2d` capture, galaga pair; per-channel error within the stated bound; no visible banding on sprites | — |
+| T5 | **Measure the win**: `pspguVramStats` and `pspguResidencyStats` before/after on the 27-PNG set; frame time on 3D/2D benchmarks | `todo` | VRAM delta ≥ 40 % at 4444/5551; no frame regression | — |
+| T6 | **Write back and close**: document the format rules, the auto heuristic and the residual risks; leave 8888 as the default unless T4/T5 justify a change | `todo` | the phase page and this sprint record the decision; the driver build id moves | — |
+
+### T1 design
+
+- API shape: `void PSP_SetTextureFormat(int format)` and `int PSP_GetTextureFormat(void)`, constants
+  `PSP_TEXTURE_8888/_4444/_5650/_5551/_AUTO`. Platform-specific, like `PSP_SetVsync`; no raylib public signature
+  moves.
+- The mode is a **global consumed at upload**: `rlLoadTexture` reaches `glTexImage2D`, which calls `chooseFormat`.
+  Pass the mode through a driver-side global (`pspgu.textureFormat`) that `chooseFormat` reads before its own
+  heuristics; `_AUTO` means "the existing binary-alpha heuristic".
+- The setter affects **subsequent** uploads only; a texture keeps the format it was created with. Document that,
+  and print it once at boot (`[PSPGU] texture format 4444`).
+
+### T2 design
+
+- `packRGBA()` gains `GU_PSM_5551`: `r>>3 | (g>>3)<<5 | (b>>3)<<10 | (a?0x8000:0)`. 5551 has **one** alpha bit;
+  state that a gradient cannot survive it and that 4444 is the translucency format.
+- `bytesPerTexel()` must return 2 for 5551 as well; the swizzle's `texelsPerBlock = 16/bpp` already generalises.
+- `_AUTO` keeps its rule (binary alpha → 4444, RGB → 5650) and **adds**: non-binary alpha → 5551 **only** if the
+  app asked for `_AUTO_16`, otherwise stay 8888. Do not silently change the default's output.
+
+### T3 design
+
+- `uploadTexels()` packs into the shadow with `packRGBA(t->guFormat)`; the shadow size is `tbw*padH*bpp`, so it is
+  already format-correct. The task is to **prove** it: a reload path that reads the shadow and writes bands must
+  not consult the source pixels again, and `sceGuTexMode` must use `t->guFormat`.
+- Forced-eviction hook: a `PSP_GU_VRAM_FLOOR_KB` debug knob that caps the residency budget, so a reload can be
+  provoked on demand instead of waiting for a natural eviction.
+
+### T4 design
+
+- 8888 control → 4444 → 5650 → 5551, one at a time, library gates each time. `batch_check` and `basic_shapes`
+  capture 24-bit raws; convert to 565/444 by the same rule the driver uses and compare **after expansion**.
+- Galaga captures: `SEED=1 AUTOPLAY=1 START_SCENE=2 RUN_SECONDS=18`, screenshot after `DONE` (the last frame is
+  held), two runs per arm, raw compared byte-for-byte inside one arm and channel-wise across arms.
+- A failure that is *expected quantisation* is not a failure; a band, a black sprite or a lost alpha edge is.
+
+### T5 design
+
+- Record `pspguVramStats` at boot and after the first stage for each arm; the delta is the win (or the absence).
+- Record `pspguResidencyStats` (resident/evictions/reloads) and the `lists:`/`draw` counters to confirm the
+  switch count does not change with format (it should not — same textures, same order).
+
+## 6. Budgets
+
+| budget | limit | measured | tag |
+|---|---|---|---|
+| VRAM, sprite set | ≥ 40 % lower at 4444/5551 than 8888 | | |
+| channel error | within the format's quantisation (4444 ±8, 5650 ±4/±2, 5551 ±8) | | |
+| gates | `batch_check` 613, `basic_shapes` 284, `scene_2d` capture unchanged | | |
+| frame | 3D and 2D benchmarks inside their previous budgets | | |
+| reload | same format and bytes after a forced eviction | | |
+
+## 7. Measurements
+
+Protocol: lane a, driver rebuilt per arm, one format per build. Every row names the driver build id and the
+library hash. Control is 8888.
+
+| arm | format | VRAM used | free | resident | reloads | batch_check | shapes | 3D work | 2D work | channel Δ |
+|---|---|---|---|---|---|---|---|---|---|---|
+| control | 8888 | | | | | | | | | — |
+| 4444 | | | | | | | | | | |
+| 5650 | | | | | | | | | | |
+| 5551 | | | | | | | | | | |
+
+**Format mix at boot (T0):**
+
+| texture | source size | padded | format (default) |
+|---|---|---|---|
+
+## 8. Exit criteria
+
+- [ ] the app can select a format and the driver logs what each texture actually got
+- [ ] 5551 exists and `_AUTO` never downgrades a translucent source to 4444 or 5650
+- [ ] the font atlas cannot enter a packed-colour path
+- [ ] a forced eviction reloads a 16-bit texture in 16-bit with identical bytes
+- [ ] the gates pass for every arm, with the channel-error table written
+- [ ] VRAM savings measured; frame time not regressed
+- [ ] the default is either unchanged (with the reason) or moved with the gate evidence
+- [ ] the decision and the residual risks are in the phase page
+
+## 9. Result
+
+Not started. Record the format mix, the VRAM table, the channel errors, the gates, and the default decision.
+
+## 10. Follow-ups
+
+- **Phase 14** builds the sprite atlas at the chosen 16-bit format; with `_4444` a 512×256 atlas is 262 KB and the
+  switch count falls from 8–15 to 1–2.
+- If 4444 shows banding on the background gradients, try 5551 for those textures and 4444 for flat sprites.
+- Any change to `chooseFormat`'s heuristic needs the same gate; do not let it drift with a driver rebuild.

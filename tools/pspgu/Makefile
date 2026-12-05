@@ -57,6 +57,9 @@ ifeq ($(PSPGU_SUBMIT),single)
         CFLAGS += -DPSPGU_LIST_VERTICES=1
     endif
 endif
+ifeq ($(PSPGU_TEXTURE_LOG),1)
+    CFLAGS += -DPSPGU_TEXTURE_LOG=1
+endif
 ifeq ($(PSP_GU_TEXFMT),auto)
     CFLAGS += -DPSPGU_TEXFMT_AUTO=1
 endif

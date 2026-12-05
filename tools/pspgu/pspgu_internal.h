@@ -51,6 +51,10 @@
 // Bump when the driver's observable behaviour changes. Printed in the boot line so a
 // stale archive on the device is visible before a measurement is believed; sprint 014
 // lost runs to archives that had not rebuilt.
+#ifndef PSPGU_TEXTURE_LOG
+    #define PSPGU_TEXTURE_LOG 0
+#endif
+
 #define PSPGU_BUILD "b40"   // P11-S4: per-frame clip stats compile out; pinned 2D (b39)
 
 // P11-S4: the per-frame clip statistics line. Off in every shipped and every benchmark

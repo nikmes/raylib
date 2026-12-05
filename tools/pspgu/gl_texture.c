@@ -279,6 +279,13 @@ static void uploadTexels(PspGuTexture *t, const unsigned char *pixels, GLenum fo
 
     if (!t->shadow || (t->shadowBytes < total)) return;
 
+#if PSPGU_TEXTURE_LOG
+    // P10-S32 T0: the format census, opt-in so the shipped driver stays byte-identical.
+    if (textureLogEnabled)
+        pspguLog("texture %ux%u fmt=%s bpp=%d", t->width, t->height,
+                 (t->guFormat == GU_PSM_4444)? "4444" : (t->guFormat == GU_PSM_5650)? "5650" : "8888", bpp);
+#endif
+
     t->swizzled = PSPGU_SWIZZLE? 1 : 0;
     memset(t->shadow, 0, total);
 
