@@ -37,6 +37,7 @@ build() {
     [ -n "${PSPGU_FAST2D:-}" ] && args+=("PSPGU_FAST2D=${PSPGU_FAST2D}")
     [ -n "${PSPGU_FAST_CLEAR:-}" ] && args+=("PSPGU_FAST_CLEAR=${PSPGU_FAST_CLEAR}")
     [ -n "${PSPGU_VFPU:-}" ] && args+=("PSPGU_VFPU=${PSPGU_VFPU}")
+    [ -n "${PSPGU_TEXTURE_LOG:-}" ] && args+=("PSPGU_TEXTURE_LOG=${PSPGU_TEXTURE_LOG}")
     [ -n "${PSPGU_VFPU_CLIP:-}" ] && args+=("PSPGU_VFPU_CLIP=${PSPGU_VFPU_CLIP}")
     [ -n "${PSPGU_REPLAY:-}" ] && args+=("PSPGU_REPLAY=${PSPGU_REPLAY}")
     [ -n "${PSPGU_LIST_VERTICES:-}" ] && args+=("PSPGU_LIST_VERTICES=${PSPGU_LIST_VERTICES}")

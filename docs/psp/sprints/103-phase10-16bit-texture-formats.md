@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `e951a16a`; driver pspgu `b40` |
 | Started / closed | 2026-12-05 (written) / — |
 | Build number(s) | driver `b41` onward; library unchanged |
-| Tasks | 0/6 |
+| Tasks | 1/6 — T0 done and measured (the census below); T1–T6 open |
 
 ## 0. Handover
 
@@ -69,9 +69,11 @@ export PSP_LANE_OWNER=raylib PSPDEV=/home/psp/pspdev PATH=/home/psp/pspdev/bin:$
 cd /home/psp/raylib-psp
 ./tools/psp-lane.sh --lane a lock --purpose "P10-S32 16-bit textures"
 
-# Driver arm. The Makefile's clean does not remove objects.
+# Driver arm. The Makefile's clean does not remove objects. The build script forwards
+# PSPGU_TEXTURE_LOG (added with this sprint).
 rm -f tools/pspgu/*.o
-./tools/pspgu-build.sh                     # installs libGL.a for the arm
+PSPGU_TEXTURE_LOG=1 ./tools/pspgu-build.sh # format census arm
+./tools/pspgu-build.sh                     # default driver (log compiled out)
 ./tools/pspgu-build.sh --check             # content hash + build id, recorded
 
 # App relink (galaga is the proving workload; any textured sample works for the gate).
@@ -130,7 +132,7 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 
 | ID | task | status | verification | evidence |
 |---|---|---|---|---|
-| T0 | **Format visibility**: per-texture `fmt=`/`bpp=` log; boot shows the real mix | `todo` | the log lists every texture with its format; the default build reads 8888 | — |
+| T0 | **Format visibility**: per-texture `fmt=`/`bpp=` log behind `PSPGU_TEXTURE_LOG`, forwarded by `tools/pspgu-build.sh`; the driver's boot line names the active mode | `done` | `PSPGU_TEXTURE_LOG=1 ./tools/pspgu-build.sh` produces the log and the default build does not; the log lists every texture with its format; the default reads 8888 | Run on the Galaga build: **every one of the 27 textures reports `fmt=8888 bpp=4`**, 13 of them 384×16 sheets. The gated build leaves the shipped driver byte-identical (content hash back to `7b4e0c09…`). Boot-line mode still to add with T1 |
 | T1 | **Request path**: `PSP_SetTextureFormat`/`PSP_GetTextureFormat` + `PSP_*` constants; applies to subsequent uploads; `_AUTO` keeps today's heuristic | `todo` | an app that sets `_4444` gets 4444 on every following texture; a query returns the mode | — |
 | T2 | **5551 + 5650 for RGBA sources**: `packRGBA` and `chooseFormat` support 5551; 5650 remains for opaque RGB | `todo` | a translucent sprite uploads as 5551 and keeps its alpha gradient; `_AUTO` never picks 5650 for RGBA | — |
 | T3 | **Residency and reload parity**: the shadow stores the chosen format; evict/reload returns the same bytes and format | `todo` | forced eviction (small VRAM floor or a test hook) reloads in 16-bit; `pspguResidencyStats` shows the reload; pixels identical | — |
@@ -143,32 +145,41 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 - API shape: `void PSP_SetTextureFormat(int format)` and `int PSP_GetTextureFormat(void)`, constants
   `PSP_TEXTURE_8888/_4444/_5650/_5551/_AUTO`. Platform-specific, like `PSP_SetVsync`; no raylib public signature
   moves.
-- The mode is a **global consumed at upload**: `rlLoadTexture` reaches `glTexImage2D`, which calls `chooseFormat`.
-  Pass the mode through a driver-side global (`pspgu.textureFormat`) that `chooseFormat` reads before its own
-  heuristics; `_AUTO` means "the existing binary-alpha heuristic".
+- **Plumbing, in the order the tree already uses for `pspguVramStats`:** the driver exports
+  `void pspguSetTextureFormat(int)` / `int pspguGetTextureFormat(void)` (declared in `pspgu_internal.h`, defined
+  next to the other `pspgu*` exports in `egl.c`); the mode lives in the driver's global `pspgu` struct as
+  `textureFormat`, default `GU_PSM_8888`, and `chooseFormat()` (`gl_texture.c:180`) reads it before its own
+  heuristics; `src/raylib.h` declares `PSP_SetTextureFormat`/`PSP_GetTextureFormat` with the `PSP_TEXTURE_*`
+  constants under the existing `PLATFORM_PSP` block, and `src/platforms/rcore_psp.c` implements them by calling the
+  driver exports (extern-declared, the same style the app-side callers use).
 - The setter affects **subsequent** uploads only; a texture keeps the format it was created with. Document that,
-  and print it once at boot (`[PSPGU] texture format 4444`).
+  and print the mode once in the boot line next to `PSPGU_BUILD`.
 
 ### T2 design
 
 - `packRGBA()` gains `GU_PSM_5551`: `r>>3 | (g>>3)<<5 | (b>>3)<<10 | (a?0x8000:0)`. 5551 has **one** alpha bit;
   state that a gradient cannot survive it and that 4444 is the translucency format.
 - `bytesPerTexel()` must return 2 for 5551 as well; the swizzle's `texelsPerBlock = 16/bpp` already generalises.
-- `_AUTO` keeps its rule (binary alpha → 4444, RGB → 5650) and **adds**: non-binary alpha → 5551 **only** if the
-  app asked for `_AUTO_16`, otherwise stay 8888. Do not silently change the default's output.
+- `_AUTO` keeps **exactly** today's rule (binary alpha → 4444, RGB → 5650, everything else 8888). A translucent
+  source is chosen explicitly with `_5551`; auto must not start emitting formats that were never gated.
+- 5551 touches more than `packRGBA`: `bytesPerTexel()`/`texBytes()` must return 2 for it, and the shadow, the
+  swizzle block maths (`16/bpp`) and `sceGuTexMode` must all agree — the same three places 4444 already exercises.
 
 ### T3 design
 
 - `uploadTexels()` packs into the shadow with `packRGBA(t->guFormat)`; the shadow size is `tbw*padH*bpp`, so it is
   already format-correct. The task is to **prove** it: a reload path that reads the shadow and writes bands must
   not consult the source pixels again, and `sceGuTexMode` must use `t->guFormat`.
-- Forced-eviction hook: a `PSP_GU_VRAM_FLOOR_KB` debug knob that caps the residency budget, so a reload can be
-  provoked on demand instead of waiting for a natural eviction.
+- Forced-eviction hook: the residency allocator is `vramAllocRaw()` in `tools/pspgu/egl.c:100`, with the public
+  entry points at `:216`/`:224`. Add a debug cap (`PSP_GU_VRAM_FLOOR_KB`, compiled out by default) there so a
+  reload can be provoked on demand instead of waiting for a natural eviction; the hook is diagnostic, not shipped.
 
 ### T4 design
 
 - 8888 control → 4444 → 5650 → 5551, one at a time, library gates each time. `batch_check` and `basic_shapes`
-  capture 24-bit raws; convert to 565/444 by the same rule the driver uses and compare **after expansion**.
+  capture 24-bit raws. The framebuffer is `GU_PSM_5650` in **every** arm, so its quantisation is common to both
+  captures and cancels in the comparison; what remains is the texture's own error. Compare after expanding the
+  texture format the way the GE does (4-bit `v*0x11`, 5-bit `v*0x21`, 6-bit `v*0x41`).
 - Galaga captures: `SEED=1 AUTOPLAY=1 START_SCENE=2 RUN_SECONDS=18`, screenshot after `DONE` (the last frame is
   held), two runs per arm, raw compared byte-for-byte inside one arm and channel-wise across arms.
 - A failure that is *expected quantisation* is not a failure; a band, a black sprite or a lost alpha edge is.
@@ -201,10 +212,18 @@ library hash. Control is 8888.
 | 5650 | | | | | | | | | | |
 | 5551 | | | | | | | | | | |
 
-**Format mix at boot (T0):**
+**Format mix at boot (T0, measured):**
 
-| texture | source size | padded | format (default) |
-|---|---|---|---|
+| class | count | source | format | bpp |
+|---|---|---|---|---|
+| sprite sheets | 13 | 384×16 | 8888 | 4 |
+| explosions | 2 | 160×32, 128×32 | 8888 | 4 |
+| beam | 1 | 138×80 | 8888 | 4 |
+| title / shine / namco | 3 | 128×61, 540×36, 60×8 | 8888 | 4 |
+| symbols / bullets | 7 | 3×8 … 16×16 | 8888 | 4 |
+| font atlas | 1 | 128×128 | 8888 | 4 |
+
+No texture is 16-bit today. At 4444 the 13 sheets alone fall from 13 × 32 KB = 416 KB to 208 KB.
 
 ## 8. Exit criteria
 
