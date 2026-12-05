@@ -5,9 +5,9 @@
 | Roadmap phase | [Phase 14 — PSP Raylib Games](../phases/14-raylib-games/index.md) |
 | Sprint | P14-S4 |
 | Branch / base commit | `master` @ `c03d2085` (this sprint written; library `-O3`, driver pspgu `b40`); port at `/home/psp/galaga-psp` |
-| Started / closed | 2026-12-05 (written) / 2026-12-05 (closed; T6/T7 dropped with their numbers) |
+| Started / closed | 2026-12-05 (written) / — **re-opened**: the first close was measured on a stalled scene |
 | Build number(s) | `galaga-b2` onward (bumped in T0); library build id printed by `BUILD` at boot |
-| Tasks | 11/11 — T0–T5, T8–T10 done; T6/T7 dropped with the numbers (budget already met) |
+| Tasks | 9/11 — T0–T5, T8, T9 done; **T6/T7 re-opened**, T10 re-opened (combat numbers invalidate the close) |
 
 ## 0. Handover
 
@@ -155,13 +155,13 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 | ID | task | status | verification | evidence |
 |---|---|---|---|---|
 | T0 | **Build identity, instrument and baseline**: bump `GALAGA_BUILD` to `galaga-b2`; add `p95` to the DIAG window and a `GALAGA_FIXED_SEED` knob for captures; write a `sha256sum` manifest; run the baseline into §7 | `done` | the boot line prints `galaga-b2`; `p95=` appears in every DIAG line; `SEED=1` makes two runs produce the same spawns; the manifest names the tree each row was measured on; two baseline runs agree within 0.2 ms on the mean | `GALAGA build=galaga-b2`; `p95=` in all 11 windows of every run; `SEED=1` seeds `Util.cpp:7` and the challenging-stage `srand`; manifest at `/home/psp/evidence/p14s4/manifest.txt` (85 files) |
-| T1 | **Path arc-length cache**: a `(t, cumulative distance)` table over the immutable prefix (0.01 sampling, 0.001 refinement), shared for the four constant patterns and per actor for random paths; `advance()` becomes a binary search, the moving final segment keeps the scan | `done` | spawn burst gone: `scene` max < 3 ms, transition window mean ≤ 17.2 ms; `SPAWN us=` drops; positions match the scan within one step | The table is shared **by content** (the callers pass copies, so an address key cannot work), and the tail is sampled on the fly rather than cached. Result: `scene` max 0.2–2.1 ms, every window 16.65–16.72 ms, `PATHSLOW` max 1,540 µs (a one-time 401-entry table). The design's `[0, n-2]` prefix was one segment too long — `[n-3, n-2]` already reads the moving last point (§7.1) |
+| T1 | **Path arc-length cache**: a `(t, cumulative distance)` table over the immutable prefix (0.01 sampling, 0.001 refinement), shared for the four constant patterns and per actor for random paths; `advance()` becomes a binary search, the moving final segment keeps the scan | `done` | spawn burst gone: `scene` max < 3 ms, transition window mean ≤ 17.2 ms; `SPAWN us=` drops; positions match the scan within one step | The table is shared **by content** (the callers pass copies, so an address key cannot work), and the tail is sampled on the fly rather than cached. Result on the (later found to be stalled) scene: `scene` max 0.2–2.1 ms, every window 16.65–16.72 ms. **The first tail implementation was a regression**: it restarted the tail scan at `tableTMax` regardless of `currentT`, so any actor past the prefix boundary re-tested an interval behind it and froze (`pathT_` stuck at 4.129 on a 6-unit path). The fighter's intro never finished, so nothing spawned. Fixed by starting the tail at `max(currentT, tableTMax)`; `PATHSELFTEST` now compares the table with the original scan on two paths at boot |
 | T2 | **Loop tail**: clamp the catch-up loop to 2 steps (`Game.cpp:241`) and drop the unsimulated time instead of replaying it | `done` | after a forced 30 ms hitch the next frames are normal, not `steps=3`; no visible speed change under normal play | Forced hitch at frame 600: `HITCH frame=600 wall=46.0 ... steps=1`, one frame over 20 ms, the next window back to 0; no `steps=2/3` anywhere. `HITCH_AT` is a Makefile knob |
 | T3 | **shared_ptr copies**: `const auto&` in `Stage.cpp:112/123/131` | `done` | the frame's `scene` median does not regress; the loops bind by reference (inspection) | `Stage.cpp` and `Stage::isEntityAlive` bind by reference; no regression (scene 0.3 ms) |
 | T4 | **HUD strings and text copies**: cache `getStageStr`/`getLivesStr`/`getScoreStr`/`getHiscoreStr` and rebuild only on change; take `const std::string&` in `Renderer::drawText1` | `done` | no `std::to_string` in the steady frame; `fmt`-class allocations per frame drop to zero by inspection; pixels unchanged | Four caches keyed by value in `Hud.cpp`; `drawText1`/`drawText2` and the media-layer interface take `const std::string&`. `work` fell to 1.28–1.68 ms |
 | T5 | **Sprite lookup**: replace `std::map<Sprite, Texture2D>::find` per sprite with an array indexed by the enum | `done` | every sprite still draws; `sub` median does not regress; lookup is branch-free | `SPRITE_COUNT` added to the enum; `textures[(int)sprite]` with `id == 0` as the miss; loader and unload loop updated |
-| T6 | **Stars**: draw the visible stars with one batched emission instead of one `DrawRectangleRec` per star (conditional on T1–T5 leaving a gap) | `dropped` | star field identical in a `SEED=1` capture; `sub` median drops or the task is dropped with the number | Dropped: `sub` median is 1.4 ms and the frame is at budget (p95 16.79, 0 over 20 ms). The star pass is not a lever at this scene's cost |
-| T7 | **Sprite atlas** (conditional, structural): pack the 27 sprites into one texture so the sprite pass is one run; keep the existing `srcPosition/srcSize` seam | `dropped` | one texture bind for the sprite pass; `SEED=1` captures identical; adopt only if bind/split counts and `sub` justify it | Dropped **with the switch count**: the game loads 27 separate PNGs (28 textures with the font atlas) but the batcher merges consecutive same-texture draws, and the device measures **2.0–4.1 texture switches per frame (max 5)** — about 3–6 draw runs. An atlas would remove ~2 state changes at `sub` 1.4 ms. Kept as the first lever if a stage grows the number of sprite types on screen at once |
+| T6 | **Stars**: draw the visible stars with one batched emission instead of one `DrawRectangleRec` per star | `todo` | star field identical in a `SEED=1` capture; `sub` median drops or the task is dropped with the number | Re-opened: combat runs show `sub` max 5.1–7.9 ms and 0–61 frames over 20 ms per window, so there is a gap again |
+| T7 | **Sprite atlas**: pack the 27 sprites into one texture so the sprite pass is one run; keep the existing `srcPosition/srcSize` seam | `todo` | one texture bind for the sprite pass; `SEED=1` captures identical; `sub`/switch counts improve | **Re-opened with the combat number**: on a near-empty scene the counter read 2.0–4.1 switches/frame; during actual combat (24–38 entities, 20–40 sprites/frame) it reads **8.0–12.1, max 18**. An atlas collapses that to 1–2 binds per frame |
 | T8 | **Residency**: explain `reload=1` during play; decide between atlas (T7), a 16-bit sprite format, or a budget change, using `pspguResidencyStats` and the driver log | `done` | `reloads=0` in a 60 s run, or the reload's source and cost recorded; no colour gate change without a capture diff | Budgeted, no change: VRAM 1,925,632 used / 171,520 free, `evict=3 reload=1` reached before frame 900 and constant thereafter, and **no frame over 20 ms in three runs** — the reload is not visible in the frame data. Revisit if a stage adds textures or a hitch appears |
 | T9 | **VFPU decision** | `done` | the decision is written with numbers, and the work is not done if it loses | After the float sweep, trig is ~1.2 µs × ~40 actors ≈ **48 µs/frame (0.3 %)**; `vfpu_sinf` (0.35 µs) would save ~34 µs but requires `PSP_THREAD_ATTR_VFPU` on the main thread, measured at **~1 ms/frame** in the raylib port. Rejected. The header stays available (`rlpsp_math.h`); revisit only if trigger counts reach thousands per frame |
 | T10 | **Verify and close**: run the 60 s autoplay twice and a 5-minute soak; rebuild the release; install EBOOT + `res`; take title and stage captures; close §9 | `done` | §8 holds; the card holds the build named in §9; the soak reaches game over without a crash | Two runs agree (p95 16.78–16.81, over20/33 = 0); release `galaga-b2` installed (`EBOOT.PBP` 3,161,082 B, `galaga.prx` 3,160,714 B) and boots at 60 fps; evidence in `/home/psp/evidence/p14s4/`. The 10-minute soak stays P14-S3's |
@@ -276,11 +276,11 @@ spawn row asks for it. Then the frame-level checks in §8.
 
 | budget | limit | measured | tag |
 |---|---|---|---|
-| frame p95 | ≤ 16.9 ms | **16.78–16.84 ms**, every window | `[measured: galaga-b2, 2 runs]` |
-| frames over 20 ms | 0 in 60 s | **0** in all 11 windows of both runs | `[measured]` |
+| frame p95 | ≤ 16.9 ms | **16.79–23.63 ms in combat** (16.78–16.84 only on the stalled scene) | `[measured: galaga-b2]` |
+| frames over 20 ms | 0 in 60 s | **0–61 per 300-frame window** in combat | `[measured]` |
 | frames over 33 ms | 0 in 60 s | **0** | `[measured]` |
-| `scene` max | < 3 ms | **0.2–2.1 ms** (2.1 is a one-time 401-entry table build) | `[measured]` |
-| `sub` median | ≤ 2 ms | **1.2–1.5 ms** | `[measured]` |
+| `scene` max | < 3 ms | **6.3–19.0 ms** in combat (table builds up to 4.2 ms; spawn group 12.3 ms) | `[measured]` |
+| `sub` max | ≤ 2 ms | **1.6–7.9 ms** in combat | `[measured]` |
 | `audio` max | ≤ 2 ms | **0.1–0.9 ms** | `[measured]` |
 | residency reloads | 0 during play, or budgeted | **1, before frame 900, invisible in the frame data** (T8) | `[measured]` |
 | heap free | stable within 16 KB over 60 s | 3,169,024 B flat across the run | `[measured]` |
@@ -303,7 +303,8 @@ rows stay as history:
 
 The 74-frame window is the transition/spawn burst this sprint is about.
 
-**Taken (2026-12-05, `galaga-b2`):**
+**Taken (2026-12-05, `galaga-b2`). Rows A/B/again/hitch were measured while the tail regression was live: the
+scene was stalled at two entities and the numbers are kept only as history.**
 
 | run | change | window means (ms) | p95 | over20 | over33 | scene max | notes |
 |---|---|---|---|---|---|---|---|
@@ -312,8 +313,20 @@ The 74-frame window is the transition/spawn burst this sprint is about.
 | B again | same build | 16.71–16.72 | 16.79–16.81 | 0 | 0 | 0.3 ms | control-again; agrees with B within 0.01 ms |
 | hitch | `HITCH_AT=600` | 16.71 / 16.81 / 16.71 | 16.79–16.81 | 1 | 1 | 1.8 ms | one `wall=46.0 steps=1` frame, no cascade |
 
-The worst frame in the whole sprint is that injected one. The pre-sprint baseline's worst was 74 frames over 20 ms
-in a single window.
+**Combat, after the tail fix (`galaga-b2`, 60 s, 24–38 entities, 20–40 sprites/frame):**
+
+| window | mean | p95 | max | over20 | scene max | sub max | texsw avg/max |
+|---|---|---|---|---|---|---|---|
+| 1 | 16.75 | 16.79 | 30.5 | 2 | 18.6 | 1.6 | 8.0 / 11 |
+| 2 | 16.68 | 16.80 | 21.3 | 1 | 19.0 | 1.7 | 8.6 / 11 |
+| 3 | 16.97 | 19.28 | 31.9 | 8 | 17.1 | 6.4 | 10.7 / 12 |
+| 4 | 18.26 | 23.63 | 29.8 | 61 | 12.7 | 6.4 | 12.1 / 17 |
+| 5 | 17.66 | 23.17 | 25.6 | 41 | 6.3 | 5.4 | 11.0 / 18 |
+| 6 | 17.23 | 22.00 | 29.9 | 23 | 8.9 | 7.9 | 11.5 / 15 |
+| 7 | 17.00 | 19.23 | 24.5 | 8 | 13.1 | 5.1 | 9.3 / 12 |
+
+The `scene` peaks are `PATHSLOW` table builds of long random paths (**4.2 ms for a 1,501-entry table**) and the
+spawn group that pays them (`SLOWENT GameController 12.3 ms`). The atlas gap is real: 8–12 switches per frame.
 
 **Spawn-cost row (T1, isolated):** time `moveToFormation` for one enemy at `advance = 126`, old and new, in
 microseconds, printed once per run under `DIAG`.
@@ -337,59 +350,40 @@ microseconds, printed once per run under `DIAG`.
 
 ## 9. Result
 
-**Closed 2026-12-05. The game is at budget: every window 16.65–16.72 ms, p95 16.78–16.84, zero frames over 20 or
-33 ms, `scene` max 0.3 ms, `sub` 1.4 ms, audio 0.2 ms, 60 fps to `DONE`.** The pre-sprint build showed up to 74
-frames over 20 ms in a window and `scene` spikes of 17–36 ms.
+**Re-opened 2026-12-05.** The first close photographed a stalled scene: a tail regression in T1 froze `pathT_` at
+the prefix boundary, so the fighter's intro never finished and no enemy ever spawned. The frames were fast because
+nothing was being drawn. The user caught it by looking at the screen ("only starfield"), not at the numbers — which
+is the lesson this section records.
 
-### 9.1 What was built
+### 9.1 What is actually true
 
-- **T1 — `Path` prefix table, shared by content.** `advance()` now scans a 0.01-spaced table of the immutable
-  prefix and refines the crossing interval at 0.001, so a given `(t, distance)` lands on the same sample the old
-  0.001 scan picked. The table is keyed by an FNV hash of the points and held through `weak_ptr`: the two spawn
-  paths (`move`/`moveToFormation`) receive their path **by value**, so an address key cannot work, and a random
-  challenging-stage path must be freed with its actors.
-- **The tail is sampled on the fly, not cached.** `moveToFormation` rewrites the last control point every frame;
-  a cached tail would be stale, and the old 0.001 scan over it cost ~2,000 curve evaluations per enemy — the
-  reason a whole formation arriving together produced a 30 ms frame.
-- **T2** clamp + drop, **T3** `const auto&`, **T4** cached HUD strings and `const std::string&`, **T5** array lookup
-  with a `SPRITE_COUNT` sentinel.
+- **T1–T5, T8, T9 are implemented and correct as code.** `PATHSELFTEST` now compares the table against the
+  original scan on two paths at boot and they match to four decimals over 130 advances.
+- **The tail bug is fixed** (start the tail at `max(currentT, tableTMax)`), and with it the game plays: 24–38
+  entities, score ~1,500 in a 60 s autoplay, textures 8–12 switches per frame.
+- **The frame budget is not met in combat.** p95 16.79–23.63, 0–61 frames over 20 ms per window, `scene` peaks
+  6.3–19.0 ms, `sub` peaks 5.1–7.9 ms.
 
-### 9.2 What the measurements changed against the design
+### 9.2 What the remaining cost is
 
-Three design claims did not survive the device, and are corrected here rather than left in the plan:
+- **Table builds for long paths.** A 1,501-entry prefix costs **4.2 ms**; the spawn group that pays several of
+  them shows as `SLOWENT GameController 12.3 ms`. Options: coarser sampling for long paths, a direct
+  Catmull-Rom evaluation inside the build, or building the table in the frames before it is needed.
+- **Texture switches: 8–12 per frame, max 18.** The atlas (T7) is back on the table with this number.
+- **`sub` peaks 5.1–7.9 ms** with 20–40 sprites/frame; that is where T6/T7 bite.
 
-| design said | reality |
-|---|---|
-| prefix `[0, n-2]` | **`[0, n-3]`**: the segment `[n-3, n-2]` already uses the moving last point, so the prefix is one segment shorter |
-| shared tables keyed by the source vector's address | the callers pass the path **by value**, so the address is a temporary. Sharing is by content hash, verified by construction and freed through `weak_ptr` |
-| the build is cheap enough per actor | `getPoint()` measures **~2.8 µs** (901 samples = 2.5 ms), so one table per enemy still cost 20 ms per spawn group. Sharing is not an optimisation here, it is the fix |
+### 9.3 Method correction
 
-The tail was also not in the design as a cost at all; it is where the spike actually lived once the prefix was
-cached.
+A performance run must assert the workload, not only the frame time: `STATE ... ents=`, `score=` and the sprite
+count are now printed with every window. A run where `ents` stays at 2 or `score` stays 0 is a stall, not a pass.
+The same applies to the capture gate: `SEED=1` runs must show a live stage before their pixels are trusted.
 
-### 9.3 New findings
+### 9.4 Artifacts
 
-- **`stars_[99]` was never initialised.** `createStars()` fills `3 × (STARS_COUNT/3)` = 99 of 100 entries; the
-  last star's `blinkTime` carried heap garbage, and once the Path allocations moved the heap it became a NaN and
-  `StarsBackground::draw` raised **FPU Exception (IUV)** on `(int)blinkTime`. The array is now value-initialised.
-  Same class as the pre-sprint `Actor` fields: a fixed array filled by a loop that does not cover it.
-- **`getPoint()` at ~2.8 µs** is the unit cost that made the naive table a regression risk. Any future path work
-  should reduce samples before adding features.
-- **A forced 30 ms hitch now costs exactly one frame** (`steps=1`, no cascade).
-
-### 9.4 Dropped and budgeted
-
-- **T6 (stars) and T7 (atlas) dropped with the number**: `sub` is 1.4 ms and the frame is at budget; both are
-  levers without a gap to close. The atlas remains the first lever if a later stage grows the sprite count.
-- **T8 budgeted**: `evict=3 reload=1` is reached before frame 900 and never changes; no frame over 20 ms occurs,
-  so the reload is not observable in the frame data. Revisit if a stage adds textures.
-
-### 9.5 Artifacts
-
-- Release `galaga-b2` installed at `ms0:/PSP/GAME/GALAGA/` — `EBOOT.PBP` 3,161,082 B, `galaga.prx` 3,160,714 B —
-  and boots at 60 fps from the card's `res/`.
-- Evidence: `/home/psp/evidence/p14s4/` (manifest of 85 source files and `runs.txt` with the device lines).
-- The port is outside version control; the manifest is the record of what was measured.
+- `galaga-b2` installed at `ms0:/PSP/GAME/GALAGA/` — `EBOOT.PBP` 3,161,306 B, `galaga.prx` 3,160,938 B. It boots;
+  its gameplay correctness is proven by the DIAG build, not by the release (autoplay is a DIAG-only tape).
+- Evidence: `/home/psp/evidence/p14s4/` (`manifest.txt`, `runs.txt`). `runs.txt` predates the stall discovery and
+  is superseded by §7's combat table.
 
 ## 10. Follow-ups
 

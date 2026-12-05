@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| State | **in progress** — P14-S1 done; P14-S2 audio corrected to the proven phase-9 direct path; **P14-S4 (102) closed 2026-12-05** (60 fps, p95 16.8, zero late frames); P14-S3 owns the 10-minute soak and the phase close. Port at `/home/psp/galaga-psp` (outside this repo) |
+| State | **in progress** — P14-S1 done; P14-S2 audio corrected to the proven phase-9 direct path; **P14-S4 (102) re-opened 2026-12-05** — combat measurement invalidated the first close; P14-S3 owns the soak and the phase close. Port at `/home/psp/galaga-psp` (outside this repo) |
 | Depends on | Phases 5–10 closed (renderer, textures/VRAM, input, audio, 3D); Phase 13 for the text and input paths it validated |
 | Exit criterion | one complete third-party game runs on a PSP-1000 at 60 fps from a cold launch to game over, with stable input, all sprites and text, audio without dropouts, two identical captures, and no crash in a 10-minute soak — without a change to raylib's public API; any library change is its own sprint |
 
@@ -152,7 +152,7 @@ names collide with raylib's colour macros, so the backend `#undef`s them after `
 | [P14-S1 — Backend and first frame](../../sprints/082-phase14-backend-and-first-frame.md) | port scaffold, display decision, renderer, input, game loop, title and first stage without audio | `todo` |
 | [P14-S2 — Assets, VRAM and audio](../../sprints/083-phase14-assets-vram-and-audio.md) | texture budget/repack, 8 px font, audio with alias pools, asset staging, EBOOT | `todo` |
 | [P14-S3 — Gameplay validation and close](../../sprints/084-phase14-gameplay-validation-and-close.md) | deterministic run, 10-minute soak, attribution, packaging, phase close | `todo` |
-| [P14-S4 — Galaga frame smoothness](../../sprints/102-phase14-galaga-frame-smoothness.md) | **closed 11/11**: path table shared by content (spawn burst gone), loop clamp, hygiene; p95 16.8, zero frames over 20/33 ms, `scene` 0.3 ms; T6/T7 dropped with numbers, T8 budgeted | `done` |
+| [P14-S4 — Galaga frame smoothness](../../sprints/102-phase14-galaga-frame-smoothness.md) | **re-opened**: T1–T5/T8/T9 done, but the first close measured a stalled scene (tail bug, fixed). In combat p95 is 16.8–23.6 and `scene` peaks 6–19 ms from table builds; T6/T7 back open (8–12 texture switches/frame) | `doing` |
 
 The order is deliberate: the seam and the display decision first, because every later measurement is taken
 through them; assets and audio next, because they decide whether the port fits at all; validation last, because
