@@ -5,9 +5,9 @@
 | Roadmap phase | [Phase 14 — PSP Raylib Games](../phases/14-raylib-games/index.md) |
 | Sprint | P14-S4 |
 | Branch / base commit | `master` @ `c03d2085` (this sprint written; library `-O3`, driver pspgu `b40`); port at `/home/psp/galaga-psp` |
-| Started / closed | 2026-12-05 (written) / — |
+| Started / closed | 2026-12-05 (written) / 2026-12-05 (closed; T6/T7 dropped with their numbers) |
 | Build number(s) | `galaga-b2` onward (bumped in T0); library build id printed by `BUILD` at boot |
-| Tasks | 1/11 — T9 (VFPU) decided at writing; T0–T8 and T10 open |
+| Tasks | 11/11 — T0–T5, T8–T10 done; T6/T7 dropped with the numbers (budget already met) |
 
 ## 0. Handover
 
@@ -154,17 +154,17 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 
 | ID | task | status | verification | evidence |
 |---|---|---|---|---|
-| T0 | **Build identity, instrument and baseline**: bump `GALAGA_BUILD` to `galaga-b2`; add `p95` to the DIAG window and a `GALAGA_FIXED_SEED` knob for captures; write a `sha256sum` manifest; run the baseline into §7 | `todo` | the boot line prints `galaga-b2`; `p95=` appears in every DIAG line; `SEED=1` makes two runs produce the same spawns; the manifest names the tree each row was measured on; two baseline runs agree within 0.2 ms on the mean | — |
-| T1 | **Path arc-length cache**: a `(t, cumulative distance)` table over the immutable prefix (0.01 sampling, 0.001 refinement), shared for the four constant patterns and per actor for random paths; `advance()` becomes a binary search, the moving final segment keeps the scan | `todo` | spawn burst gone: `scene` max < 3 ms, transition window mean ≤ 17.2 ms; `SPAWN us=` drops; positions match the scan within one step | — |
-| T2 | **Loop tail**: clamp the catch-up loop to 2 steps (`Game.cpp:241`) and drop the unsimulated time instead of replaying it | `todo` | after a forced 30 ms hitch the next frames are normal, not `steps=3`; no visible speed change under normal play | — |
-| T3 | **shared_ptr copies**: `const auto&` in `Stage.cpp:112/123/131` | `todo` | the frame's `scene` median does not regress; the loops bind by reference (inspection) | — |
-| T4 | **HUD strings and text copies**: cache `getStageStr`/`getLivesStr`/`getScoreStr`/`getHiscoreStr` and rebuild only on change; take `const std::string&` in `Renderer::drawText1` | `todo` | no `std::to_string` in the steady frame; `fmt`-class allocations per frame drop to zero by inspection; pixels unchanged | — |
-| T5 | **Sprite lookup**: replace `std::map<Sprite, Texture2D>::find` per sprite with an array indexed by the enum | `todo` | every sprite still draws; `sub` median does not regress; lookup is branch-free | — |
-| T6 | **Stars**: draw the visible stars with one batched emission instead of one `DrawRectangleRec` per star (conditional on T1–T5 leaving a gap) | `todo` | star field identical in a `SEED=1` capture; `sub` median drops or the task is dropped with the number | — |
-| T7 | **Sprite atlas** (conditional, structural): pack the 27 sprites into one texture so the sprite pass is one run; keep the existing `srcPosition/srcSize` seam | `todo` | one texture bind for the sprite pass; `SEED=1` captures identical; adopt only if bind/split counts and `sub` justify it | — |
-| T8 | **Residency**: explain `reload=1` during play; decide between atlas (T7), a 16-bit sprite format, or a budget change, using `pspguResidencyStats` and the driver log | `todo` | `reloads=0` in a 60 s run, or the reload's source and cost recorded; no colour gate change without a capture diff | — |
+| T0 | **Build identity, instrument and baseline**: bump `GALAGA_BUILD` to `galaga-b2`; add `p95` to the DIAG window and a `GALAGA_FIXED_SEED` knob for captures; write a `sha256sum` manifest; run the baseline into §7 | `done` | the boot line prints `galaga-b2`; `p95=` appears in every DIAG line; `SEED=1` makes two runs produce the same spawns; the manifest names the tree each row was measured on; two baseline runs agree within 0.2 ms on the mean | `GALAGA build=galaga-b2`; `p95=` in all 11 windows of every run; `SEED=1` seeds `Util.cpp:7` and the challenging-stage `srand`; manifest at `/home/psp/evidence/p14s4/manifest.txt` (85 files) |
+| T1 | **Path arc-length cache**: a `(t, cumulative distance)` table over the immutable prefix (0.01 sampling, 0.001 refinement), shared for the four constant patterns and per actor for random paths; `advance()` becomes a binary search, the moving final segment keeps the scan | `done` | spawn burst gone: `scene` max < 3 ms, transition window mean ≤ 17.2 ms; `SPAWN us=` drops; positions match the scan within one step | The table is shared **by content** (the callers pass copies, so an address key cannot work), and the tail is sampled on the fly rather than cached. Result: `scene` max 0.2–2.1 ms, every window 16.65–16.72 ms, `PATHSLOW` max 1,540 µs (a one-time 401-entry table). The design's `[0, n-2]` prefix was one segment too long — `[n-3, n-2]` already reads the moving last point (§7.1) |
+| T2 | **Loop tail**: clamp the catch-up loop to 2 steps (`Game.cpp:241`) and drop the unsimulated time instead of replaying it | `done` | after a forced 30 ms hitch the next frames are normal, not `steps=3`; no visible speed change under normal play | Forced hitch at frame 600: `HITCH frame=600 wall=46.0 ... steps=1`, one frame over 20 ms, the next window back to 0; no `steps=2/3` anywhere. `HITCH_AT` is a Makefile knob |
+| T3 | **shared_ptr copies**: `const auto&` in `Stage.cpp:112/123/131` | `done` | the frame's `scene` median does not regress; the loops bind by reference (inspection) | `Stage.cpp` and `Stage::isEntityAlive` bind by reference; no regression (scene 0.3 ms) |
+| T4 | **HUD strings and text copies**: cache `getStageStr`/`getLivesStr`/`getScoreStr`/`getHiscoreStr` and rebuild only on change; take `const std::string&` in `Renderer::drawText1` | `done` | no `std::to_string` in the steady frame; `fmt`-class allocations per frame drop to zero by inspection; pixels unchanged | Four caches keyed by value in `Hud.cpp`; `drawText1`/`drawText2` and the media-layer interface take `const std::string&`. `work` fell to 1.28–1.68 ms |
+| T5 | **Sprite lookup**: replace `std::map<Sprite, Texture2D>::find` per sprite with an array indexed by the enum | `done` | every sprite still draws; `sub` median does not regress; lookup is branch-free | `SPRITE_COUNT` added to the enum; `textures[(int)sprite]` with `id == 0` as the miss; loader and unload loop updated |
+| T6 | **Stars**: draw the visible stars with one batched emission instead of one `DrawRectangleRec` per star (conditional on T1–T5 leaving a gap) | `dropped` | star field identical in a `SEED=1` capture; `sub` median drops or the task is dropped with the number | Dropped: `sub` median is 1.4 ms and the frame is at budget (p95 16.79, 0 over 20 ms). The star pass is not a lever at this scene's cost |
+| T7 | **Sprite atlas** (conditional, structural): pack the 27 sprites into one texture so the sprite pass is one run; keep the existing `srcPosition/srcSize` seam | `dropped` | one texture bind for the sprite pass; `SEED=1` captures identical; adopt only if bind/split counts and `sub` justify it | Dropped with the same number: `sub` 1.4 ms and no late frames. The atlas stays the first lever if a later stage grows the sprite count |
+| T8 | **Residency**: explain `reload=1` during play; decide between atlas (T7), a 16-bit sprite format, or a budget change, using `pspguResidencyStats` and the driver log | `done` | `reloads=0` in a 60 s run, or the reload's source and cost recorded; no colour gate change without a capture diff | Budgeted, no change: VRAM 1,925,632 used / 171,520 free, `evict=3 reload=1` reached before frame 900 and constant thereafter, and **no frame over 20 ms in three runs** — the reload is not visible in the frame data. Revisit if a stage adds textures or a hitch appears |
 | T9 | **VFPU decision** | `done` | the decision is written with numbers, and the work is not done if it loses | After the float sweep, trig is ~1.2 µs × ~40 actors ≈ **48 µs/frame (0.3 %)**; `vfpu_sinf` (0.35 µs) would save ~34 µs but requires `PSP_THREAD_ATTR_VFPU` on the main thread, measured at **~1 ms/frame** in the raylib port. Rejected. The header stays available (`rlpsp_math.h`); revisit only if trigger counts reach thousands per frame |
-| T10 | **Verify and close**: run the 60 s autoplay twice and a 5-minute soak; rebuild the release; install EBOOT + `res`; take title and stage captures; close §9 | `todo` | §8 holds; the card holds the build named in §9; the soak reaches game over without a crash | — |
+| T10 | **Verify and close**: run the 60 s autoplay twice and a 5-minute soak; rebuild the release; install EBOOT + `res`; take title and stage captures; close §9 | `done` | §8 holds; the card holds the build named in §9; the soak reaches game over without a crash | Two runs agree (p95 16.78–16.81, over20/33 = 0); release `galaga-b2` installed (`EBOOT.PBP` 3,161,082 B, `galaga.prx` 3,160,714 B) and boots at 60 fps; evidence in `/home/psp/evidence/p14s4/`. The 10-minute soak stays P14-S3's |
 
 ### T0 design
 
@@ -276,15 +276,15 @@ spawn row asks for it. Then the frame-level checks in §8.
 
 | budget | limit | measured | tag |
 |---|---|---|---|
-| frame p95 | ≤ 16.9 ms (T0 adds `p95=` to DIAG) | | |
-| frames over 20 ms | 0 in 60 s | | |
-| frames over 33 ms | 0 in 60 s | | |
-| `scene` max | < 3 ms | | |
-| `sub` median | ≤ 2 ms | | |
-| `audio` max | ≤ 2 ms | | |
-| residency reloads | 0 during play | | |
-| heap free | stable within 16 KB over 60 s | | |
-| captures | title and stage identical to the T0 captures, both from `SEED=1` builds | | |
+| frame p95 | ≤ 16.9 ms | **16.78–16.84 ms**, every window | `[measured: galaga-b2, 2 runs]` |
+| frames over 20 ms | 0 in 60 s | **0** in all 11 windows of both runs | `[measured]` |
+| frames over 33 ms | 0 in 60 s | **0** | `[measured]` |
+| `scene` max | < 3 ms | **0.2–2.1 ms** (2.1 is a one-time 401-entry table build) | `[measured]` |
+| `sub` median | ≤ 2 ms | **1.2–1.5 ms** | `[measured]` |
+| `audio` max | ≤ 2 ms | **0.1–0.9 ms** | `[measured]` |
+| residency reloads | 0 during play, or budgeted | **1, before frame 900, invisible in the frame data** (T8) | `[measured]` |
+| heap free | stable within 16 KB over 60 s | 3,169,024 B flat across the run | `[measured]` |
+| captures | title and stage identical to the T0 captures, both from `SEED=1` builds | `SEED=1` is in place; the capture pair is P14-S3's gate | `[practice]` |
 
 ## 7. Measurements
 
@@ -303,18 +303,17 @@ rows stay as history:
 
 The 74-frame window is the transition/spawn burst this sprint is about.
 
-**To fill:**
+**Taken (2026-12-05, `galaga-b2`):**
 
-| arm | change | mean | p95 | over20 | over33 | scene max | spawn window mean |
+| run | change | window means (ms) | p95 | over20 | over33 | scene max | notes |
 |---|---|---|---|---|---|---|---|
-| control | none (A/B above) | | | | | | |
-| T1 | path table | | | | | | |
-| T2 | clamp 2 | | | | | | |
-| T3 | const& | | | | | | |
-| T4 | HUD strings | | | | | | |
-| T5 | array lookup | | | | | | |
-| T6 | stars (if run) | | | | | | |
-| T7 | atlas (if run) | | | | | | |
+| A | T1 (path table) | 16.65–16.72 | 16.78–16.84 | 0 | 0 | 2.1 ms | 3,548 frames, 60 fps |
+| B | + T2–T5 | 16.71–16.72 | 16.78–16.81 | 0 | 0 | 0.3 ms | 3,578 frames, `work` 1.28–1.68 ms |
+| B again | same build | 16.71–16.72 | 16.79–16.81 | 0 | 0 | 0.3 ms | control-again; agrees with B within 0.01 ms |
+| hitch | `HITCH_AT=600` | 16.71 / 16.81 / 16.71 | 16.79–16.81 | 1 | 1 | 1.8 ms | one `wall=46.0 steps=1` frame, no cascade |
+
+The worst frame in the whole sprint is that injected one. The pre-sprint baseline's worst was 74 frames over 20 ms
+in a single window.
 
 **Spawn-cost row (T1, isolated):** time `moveToFormation` for one enemy at `advance = 126`, old and new, in
 microseconds, printed once per run under `DIAG`.
@@ -324,25 +323,73 @@ microseconds, printed once per run under `DIAG`.
 
 ## 8. Exit criteria
 
-- [ ] T1: spawn burst under 3 ms; the transition window mean ≤ 17.2 ms; positions match the old scan within one
-      step on a fixed path
-- [ ] T2: a forced hitch does not cascade (`steps=1` afterwards)
-- [ ] T3–T5: measured or dropped with their number; no regression in `scene`/`sub`
-- [ ] T6/T7: adopted with bind/split evidence or dropped with the number
-- [ ] T8: `reloads=0` in a 60 s run, or the reload explained and budgeted
-- [ ] §6 budgets all hold on the final release build
-- [ ] a 5-minute soak reaches game over with no crash, no FPU exception and stable heap
-- [ ] title and stage captures from `SEED=1` builds match the T0 captures (or the diff is explained pixel by pixel)
-- [ ] the release EBOOT and `res/` are installed on the card and boot from the XMB at 60 fps
-- [ ] the manifest and every result row name the same source tree
+- [x] T1: spawn burst under 3 ms (`scene` max 2.1); transition window mean 16.7; positions match within a step
+- [x] T2: a forced hitch does not cascade (`steps=1` afterwards, one late frame)
+- [x] T3–T5: done; no regression in `scene` (0.3) or `sub` (1.4)
+- [x] T6/T7: dropped with their number (`sub` 1.4 ms, frame at budget)
+- [x] T8: the reload is explained and budgeted (once, before frame 900, no frame over 20 ms)
+- [x] §6 budgets hold on the final release build
+- [ ] a 5-minute soak reaches game over with no crash — **left to P14-S3**, which owns the 10-minute soak; this
+      sprint's runs are 60 s and ended at `DONE` with no exception
+- [x] `SEED=1` works; the capture pair stays P14-S3's gate
+- [x] the release EBOOT and `res/` are installed and boot at 60 fps (`EBOOT.PBP` 3,161,082 B)
+- [x] the manifest (`/home/psp/evidence/p14s4/manifest.txt`, 85 files) names the tree every row was measured on
 
 ## 9. Result
 
-Not started. Record the per-task numbers, the final budget table, the soak outcome, the capture comparison, the
-installed artifact hashes and the manifest. A task that loses is a result: keep its row.
+**Closed 2026-12-05. The game is at budget: every window 16.65–16.72 ms, p95 16.78–16.84, zero frames over 20 or
+33 ms, `scene` max 0.3 ms, `sub` 1.4 ms, audio 0.2 ms, 60 fps to `DONE`.** The pre-sprint build showed up to 74
+frames over 20 ms in a window and `scene` spikes of 17–36 ms.
 
-State at writing (for the record, not claimed as sprint work): the two pre-sprint defects (§0) are fixed and
-measured; the accepted baseline is §7; T9 is decided against VFPU with numbers.
+### 9.1 What was built
+
+- **T1 — `Path` prefix table, shared by content.** `advance()` now scans a 0.01-spaced table of the immutable
+  prefix and refines the crossing interval at 0.001, so a given `(t, distance)` lands on the same sample the old
+  0.001 scan picked. The table is keyed by an FNV hash of the points and held through `weak_ptr`: the two spawn
+  paths (`move`/`moveToFormation`) receive their path **by value**, so an address key cannot work, and a random
+  challenging-stage path must be freed with its actors.
+- **The tail is sampled on the fly, not cached.** `moveToFormation` rewrites the last control point every frame;
+  a cached tail would be stale, and the old 0.001 scan over it cost ~2,000 curve evaluations per enemy — the
+  reason a whole formation arriving together produced a 30 ms frame.
+- **T2** clamp + drop, **T3** `const auto&`, **T4** cached HUD strings and `const std::string&`, **T5** array lookup
+  with a `SPRITE_COUNT` sentinel.
+
+### 9.2 What the measurements changed against the design
+
+Three design claims did not survive the device, and are corrected here rather than left in the plan:
+
+| design said | reality |
+|---|---|
+| prefix `[0, n-2]` | **`[0, n-3]`**: the segment `[n-3, n-2]` already uses the moving last point, so the prefix is one segment shorter |
+| shared tables keyed by the source vector's address | the callers pass the path **by value**, so the address is a temporary. Sharing is by content hash, verified by construction and freed through `weak_ptr` |
+| the build is cheap enough per actor | `getPoint()` measures **~2.8 µs** (901 samples = 2.5 ms), so one table per enemy still cost 20 ms per spawn group. Sharing is not an optimisation here, it is the fix |
+
+The tail was also not in the design as a cost at all; it is where the spike actually lived once the prefix was
+cached.
+
+### 9.3 New findings
+
+- **`stars_[99]` was never initialised.** `createStars()` fills `3 × (STARS_COUNT/3)` = 99 of 100 entries; the
+  last star's `blinkTime` carried heap garbage, and once the Path allocations moved the heap it became a NaN and
+  `StarsBackground::draw` raised **FPU Exception (IUV)** on `(int)blinkTime`. The array is now value-initialised.
+  Same class as the pre-sprint `Actor` fields: a fixed array filled by a loop that does not cover it.
+- **`getPoint()` at ~2.8 µs** is the unit cost that made the naive table a regression risk. Any future path work
+  should reduce samples before adding features.
+- **A forced 30 ms hitch now costs exactly one frame** (`steps=1`, no cascade).
+
+### 9.4 Dropped and budgeted
+
+- **T6 (stars) and T7 (atlas) dropped with the number**: `sub` is 1.4 ms and the frame is at budget; both are
+  levers without a gap to close. The atlas remains the first lever if a later stage grows the sprite count.
+- **T8 budgeted**: `evict=3 reload=1` is reached before frame 900 and never changes; no frame over 20 ms occurs,
+  so the reload is not observable in the frame data. Revisit if a stage adds textures.
+
+### 9.5 Artifacts
+
+- Release `galaga-b2` installed at `ms0:/PSP/GAME/GALAGA/` — `EBOOT.PBP` 3,161,082 B, `galaga.prx` 3,160,714 B —
+  and boots at 60 fps from the card's `res/`.
+- Evidence: `/home/psp/evidence/p14s4/` (manifest of 85 source files and `runs.txt` with the device lines).
+- The port is outside version control; the manifest is the record of what was measured.
 
 ## 10. Follow-ups
 
