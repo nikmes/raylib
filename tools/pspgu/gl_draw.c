@@ -39,6 +39,7 @@ typedef struct {
     unsigned int stride;
     unsigned int offTex, offCol, offNrm, offVtx;
     int vshort;                         // vertex field is signed 16-bit
+    int nbyte;                          // normal field is 3 signed bytes + pad, not 3 floats
 } PspGuLayout;
 
 // The converting path understands float texcoords/normals/positions and u8 colours.
@@ -50,7 +51,7 @@ static int arraysSupported(void)
     int ok = (arrVertex.type == GL_FLOAT) || (arrVertex.type == GL_SHORT);
 
     if (pspgu.clientBits & PSPGU_CS_TEXCOORD) ok = ok && (arrTexCoord.type == GL_FLOAT);
-    if (pspgu.clientBits & PSPGU_CS_NORMAL)   ok = ok && (arrNormal.type == GL_FLOAT);
+    if (pspgu.clientBits & PSPGU_CS_NORMAL)   ok = ok && ((arrNormal.type == GL_FLOAT) || (arrNormal.type == GL_BYTE));
     if (pspgu.clientBits & PSPGU_CS_COLOR)    ok = ok && (arrColor.type == GL_UNSIGNED_BYTE) && (arrColor.size == 4);
 
     if (!ok && !logged)
@@ -72,7 +73,9 @@ static void vertexLayout(unsigned int fmt, PspGuLayout *l)
 
     l->offTex = off; if (fmt & GU_TEXTURE_BITS) off += 8;
     l->offCol = off; if (fmt & GU_COLOR_BITS)   off += 4;
-    l->offNrm = off; if (fmt & GU_NORMAL_BITS)  off += 12;
+    l->offNrm = off;
+    l->nbyte = ((fmt & GU_NORMAL_BITS) == GU_NORMAL_8BIT)? 1 : 0;
+    if (fmt & GU_NORMAL_BITS) off += l->nbyte? 4 : 12;
     l->offVtx = off;
     l->vshort = ((fmt & GU_VERTEX_BITS) == GU_VERTEX_16BIT);
     off += l->vshort? 6 : 12;
@@ -111,7 +114,7 @@ static int isDirectLayout(unsigned int fmt, const PspGuLayout *l)
     {
         if (arrNormal.ptr != (const void *)(base + l->offNrm)) return 0;
         if (arrNormal.stride != (int)l->stride) return 0;
-        if (arrNormal.type != GL_FLOAT) return 0;
+        if (arrNormal.type != (l->nbyte? GL_BYTE : GL_FLOAT)) return 0;
     }
 
     return 1;
@@ -164,9 +167,18 @@ static void packVertex(unsigned char *dst, const PspGuLayout *l, int index)
 
     if (pspgu.clientBits & PSPGU_CS_NORMAL)
     {
-        const float *n = (const float *)(arrNormal.ptr + (arrNormal.stride? index*arrNormal.stride : index*12));
-        float *o = (float *)(dst + l->offNrm);
-        o[0] = n[0]; o[1] = n[1]; o[2] = n[2];
+        if (arrNormal.type == GL_BYTE)
+        {
+            const signed char *n = (const signed char *)(arrNormal.ptr + (arrNormal.stride? index*arrNormal.stride : index*3));
+            signed char *o = (signed char *)(dst + l->offNrm);
+            o[0] = n[0]; o[1] = n[1]; o[2] = n[2]; o[3] = 0;
+        }
+        else
+        {
+            const float *n = (const float *)(arrNormal.ptr + (arrNormal.stride? index*arrNormal.stride : index*12));
+            float *o = (float *)(dst + l->offNrm);
+            o[0] = n[0]; o[1] = n[1]; o[2] = n[2];
+        }
     }
 
     {
@@ -367,8 +379,17 @@ void fetchClipVertex(ClipV *out, int index, const float vm[16], int attrs)
 
     if (attrs && (pspgu.clientBits & PSPGU_CS_NORMAL))
     {
-        const float *n = (const float *)(arrNormal.ptr + (arrNormal.stride? index*arrNormal.stride : index*12));
-        out->nx = n[0]; out->ny = n[1]; out->nz = n[2];
+        if (arrNormal.type == GL_BYTE)
+        {
+            const signed char *n = (const signed char *)(arrNormal.ptr + (arrNormal.stride? index*arrNormal.stride : index*3));
+            const float inv = 1.0f/127.0f;
+            out->nx = n[0]*inv; out->ny = n[1]*inv; out->nz = n[2]*inv;
+        }
+        else
+        {
+            const float *n = (const float *)(arrNormal.ptr + (arrNormal.stride? index*arrNormal.stride : index*12));
+            out->nx = n[0]; out->ny = n[1]; out->nz = n[2];
+        }
     }
 
     if (!attrs)
@@ -796,11 +817,21 @@ static void clipEmitClean(int t0, int t1, unsigned int prim, unsigned int fmt,
     }
 }
 
+// The clipper carries every attribute as floats, so its output format is 32-bit vertices
+// and 32-bit normals whatever the source arrays held. Keeping GU_NORMAL_8BIT here would
+// make packClipVertex write 12 bytes into a 4-byte field.
+static unsigned int clipFormat(unsigned int fmt)
+{
+    unsigned int f = (fmt & ~GU_VERTEX_BITS) | GU_VERTEX_32BITF;
+    if (f & GU_NORMAL_BITS) f = (f & ~GU_NORMAL_BITS) | GU_NORMAL_32BITF;
+    return f;
+}
+
 static void clipEmitDirty(int t0, int t1, unsigned int prim, unsigned int fmt,
                           const PspGuLayout *cl, const unsigned short *idx, int first,
                           const float vm[16])
 {
-    unsigned int cfmt = (fmt & ~GU_VERTEX_BITS) | GU_VERTEX_32BITF;
+    unsigned int cfmt = clipFormat(fmt);
     unsigned char *stage = clipStageEnsure(cl->stride);
 
     if (stage == NULL) return;
@@ -852,7 +883,7 @@ static void drawClipped(unsigned int prim, unsigned int fmt, int count, int firs
 {
     float mvp[16];
     float vm[16] __attribute__((aligned(16)));
-    unsigned int cfmt = (fmt & ~GU_VERTEX_BITS) | GU_VERTEX_32BITF;
+    unsigned int cfmt = clipFormat(fmt);
     PspGuLayout cl, layout;
 
     vertexLayout(cfmt, &cl);
@@ -1309,7 +1340,7 @@ static unsigned int guVertexFormat(void)
 
     if (pspgu.clientBits & PSPGU_CS_TEXCOORD) fmt |= GU_TEXTURE_32BITF;
     if (pspgu.clientBits & PSPGU_CS_COLOR)    fmt |= GU_COLOR_8888;
-    if (pspgu.clientBits & PSPGU_CS_NORMAL)   fmt |= GU_NORMAL_32BITF;
+    if (pspgu.clientBits & PSPGU_CS_NORMAL)   fmt |= (arrNormal.type == GL_BYTE)? GU_NORMAL_8BIT : GU_NORMAL_32BITF;
 
     fmt |= (arrVertex.type == GL_SHORT)? GU_VERTEX_16BIT : GU_VERTEX_32BITF;
 

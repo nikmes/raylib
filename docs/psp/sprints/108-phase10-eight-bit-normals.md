@@ -5,9 +5,9 @@
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S34 |
 | Branch / base commit | `master` @ `ae481762`; driver pspgu `b42` |
-| Started / closed | 2026-12-06 (written) / — |
+| Started / closed | 2026-12-06 (started) / — |
 | Build number(s) | driver bumped by this sprint; library `libraylib.a` rebuilt |
-| Tasks | 0/7 |
+| Tasks | 2/7 — T0 and T1 done; T2-T6 open |
 
 ## 0. Handover
 
@@ -170,8 +170,11 @@ the two scales. Expected from `ge-arithmetic.md:142-144`: identical, because the
 bake scale cancels. Record the actual numbers; if s8 is uniformly darker the premise is wrong and the sprint
 stops at T2 with the measurement rather than shipping a wrong encoding.
 
-The probe is written as a small raw-GU test beside `psp-tests/ge_probe` (which already draws with
-`sceGuDrawArray` and needs no raylib), not as a change to the benchmarks.
+The probe is `psp-tests/normal8_probe` (`make` = float control, `make NORMAL8=1` = s8), but it is a weak
+lighting instrument: its quads render black because `rlpspLight` delivers no diffuse term with the setup it
+uses, so its captures cannot decide parity. T2's acceptance capture should be the `CHECKSUM=1` frame-indexed
+`psp_showcase` (stable to ±0.005 ms across runs); the probe stays as the T1 acceptance test, where "the draw
+happened at all" is the claim.
 
 ### 4.3 The bake and the draw site
 
@@ -194,9 +197,19 @@ matrix composition does not change: `pgModel` still carries `Scale(32768/K) * Tr
 
 | # | Arm | Build | Stride | 3D work ms | Vertex B | basic_shapes | batch_check | Capture |
 |---|---|---|---|---|---|---|---|---|
-| 0 | baseline f32 | | 28 | | | 284 | 613 | reference |
-| 1 | normal8 | | 20 | | | | | |
-| 2 | forced f32 (`PSP_BAKE_NORMAL8=0`) | | 28 | | | | | |
+| 0 | baseline f32 (bench, vsync 1) | b41 | 28 | 26.99 (avg 33.44) | | 284 | 613 | reference |
+| 1 | control, CHECKSUM, vsync 1 | b41 | 28 | 28.42 + swap 5.15 = 33.57 | | | | |
+| 2 | T1 driver, CHECKSUM, vsync 1 | b43 | 28 | 31.77 + swap 1.84 = 33.57 | | | | |
+| 3 | T1 driver, CHECKSUM, vsync 0 | b43 | 28 | 32.65 (avg 32.85, 30.4 fps) | | | | |
+| 4 | control, CHECKSUM, vsync 0 | b41 | 28 | not run | | | | |
+| 5 | normal8 bake | | 20 | | | | | |
+| 6 | forced f32 (`PSP_BAKE_NORMAL8=0`) | | 28 | | | | | |
+
+**Reading the first four rows.** With vsync on, both drivers total the same 33.57 ms/frame; the work/swap
+split moves because the driver's own wait lands on the other side of the swap call. The split is therefore an
+attribution figure, not a cost — and rows 3/4, the only comparison that binds, are half done. Do not compare
+a `GetTime()`-driven `psp_showcase` across builds: the 400 frames start at a different scene phase, which is
+what made an earlier pair read 26.99 vs 30.08. Use `make CHECKSUM=1` (frame-indexed) for every A/B here.
 
 Capture rule: the 103 bound — max channel Δ8 on <1 % of pixels; a larger difference means the encoding is
 wrong, not that the gate is strict.
@@ -212,7 +225,21 @@ wrong, not that the gate is strict.
 
 ## 8. Result
 
-Not started. Written 2026-12-06; reviewed against the tree the same day — the mechanism in the original draft
+In progress — 2/7.
+
+- **T0 done.** Clean driver (`b41`) and library: baked `stride=28`, `psp_showcase` work 26.99 ms, gates
+  `basic_shapes` 284 and `batch_check` 613 (both exact), result `psp-tests/bench/results/p10s34-t0.json`.
+- **T1 done in the driver, `b43`.** `arraysSupported`, `vertexLayout` (new `nbyte`), `isDirectLayout`,
+  `guVertexFormat`, `packVertex` and `fetchClipVertex` accept `GL_BYTE`, and a `clipFormat()` helper keeps the
+  clipper's float output from advertising 8-bit normals. The `normal8_probe` s8 arm draws with no
+  "unsupported array types" skip, and a diagnostic on the merged path reads `fmt=0x1e3 stride=32 nbyte=0
+  type=GL_FLOAT`, so the float path is unchanged.
+- **A real bug was found by the regression run**: `fmt & GU_NORMAL_8BIT` is true for `GU_NORMAL_32BITF`
+  (`3<<5` contains `1<<5`), so the first build made every normal 4 bytes, missed the 32-byte merge contract and
+  turned 4 draws into 379. The width test is now `(fmt & GU_NORMAL_BITS) == GU_NORMAL_8BIT`.
+- **Not concluded:** whether T1 costs anything. Rows 3/4 of §6 need the vsync-off control. T2-T6 open.
+
+Written 2026-12-06; reviewed against the tree the same day — the mechanism in the original draft
 (inverse-transpose) was corrected to the measured one (WORLD matrix, no renormalisation, dots divided by |N|),
 the task order was fixed so the driver accepts `GL_BYTE` before a probe needs it, and the function names and
 the `scene_3d` path were corrected.

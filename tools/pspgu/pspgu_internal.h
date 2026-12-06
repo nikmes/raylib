@@ -67,7 +67,7 @@
     #define PSPGU_VRAM_FLOOR_KB 0
 #endif
 
-#define PSPGU_BUILD "b41"   // P10-S32: explicit texture format + 5551 (b40 was pinned 2D)
+#define PSPGU_BUILD "b43"   // P10-S34: GL_BYTE normals in layout, format, pack and clip
 
 // P11-S4: the per-frame clip statistics line. Off in every shipped and every benchmark
 // build; =1 for the diagnostic build that watches the classifier.
