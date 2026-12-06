@@ -300,6 +300,10 @@ The raylib measurements remain the gate evidence:
 | `MERGEPROBE` | runs=800 instances=150147 clean=150147 dirty=400 cull=9853 | identical |
 | Work time, session A / B | 30.55 / 31.13 ms | 28.59 / 32.65 ms (not an instrument) |
 
+Regression sweep on the adopted default (2026-12-06, after the bake flip): `scene_2d` `DONE PASS`, work
+3.343 ms; `bunnymark` 600 frames, median 16.718 ms, work 10.367 ms — both inside their records, so the 3D-only
+bake change did not disturb the 2D paths.
+
 ### What the sprint found on the way
 
 - **The probe's quads were back-face culled.** With raylib's default culling the CCW quads render nothing;

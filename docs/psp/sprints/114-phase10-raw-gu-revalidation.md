@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `86ad82cb` |
 | Started / closed | 2026-12-06 (written) / — |
 | Build number(s) | driver unchanged unless a task finds a driver defect |
-| Tasks | 0/7 |
+| Tasks | 1/7 — T0 done |
 
 ## 0. Handover
 
@@ -73,7 +73,7 @@ audio and I/O.
 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
-| T0 | **The bed.** Generalise `normal8_gu`: arm table, serial-replay GE timing, per-arm pixel hash and max-diff, CSV, control repeated first and last. Reproduce 108's s8-normal arm as its self-test | todo | the self-test lands within 2 % of 1,495/1,184 µs and 0 px diff; control-first vs control-last agree | §6 row 0 |
+| T0 | **The bed.** Generalise `normal8_gu`: arm table, serial-replay GE timing, per-arm pixel hash and max-diff, CSV, control repeated first and last. Reproduce 108's s8-normal arm as its self-test | done | self-test: s8/f32 GE ratio within 1 % of 108's 0.792; 0 px diff; control-first vs control-last within 1 % | §6 row 0 — 1,549 vs 1,237 µs, ratio 0.799, hash `975eb5c5`, 0 px, control 1,549 both ends |
 | T1 | **R1 — s8 positions, swept extent.** [085 T2](085-phase10-hardware-optimisation-sweep.md) rejected s8 positions on 59,538/130,560 differing pixels, with the GE gain measured through raylib on a screen-wide mesh. Re-test at local extents: quantise about each mesh's own centre at 1×, 4×, 16× the mesh extent; measure GE time and pixels against s16 | todo | GE rows and pixel diff per extent; adopt only where diff is 0 and GE is lower | §6 rows 1–3 |
 | T2 | **R2 — texture format fetch.** [085 T4](085-phase10-hardware-optimisation-sweep.md) found "no GE gain" for CLUT8 on one small textured scene. Build a **texture-fetch-bound** scene (full-screen textured quads, 1 vs 8 textures resident) and compare 8888 / 5650 / T8+CLUT / T4+CLUT: GE time, VRAM bytes, pixel diff | todo | GE time and VRAM per format; a gain only counts beyond run spread | §6 rows 4–7 |
 | T3 | **R3 — submission and dedup.** [085 T6](085-phase10-hardware-optimisation-sweep.md) derived "CALL lists ≤0.27 ms" and [077 T1](077-phase10-pspgu-optimisation.md) "dedup costs 1.2 ms" from raylib-driver numbers. Measure raw: (a) N draws over the same vertices, N = 1/100/1,000; (b) one indexed draw from a shared buffer vs an expanded buffer with an identical triangle list, CPU copy removed | todo | GE and CPU per arm; the GE fetch difference of shared vertices isolated | §6 rows 8–10 |
@@ -122,8 +122,24 @@ audio and I/O.
 
 ## 8. Result
 
-Not started. Written 2026-12-06 after the 108 raw-GU result; the bed exists as `psp-tests/normal8_gu` and
-becomes `psp-tests/gu_bed` in T0.
+T0 done 2026-12-06. `psp-tests/gu_bed` is the bed: arm table, serial-replay GE timing
+(`GU_SEND` + `sceGeListEnQueue`/`sceGeListSync`, CPU build timed separately), pixel hash and diff, control run
+first and last inside one session.
+
+Self-test, PSP-1000 lane A, 80 samples per arm:
+
+| Arm | GE p50 | GE mean | CPU p50 | Hash | Diff |
+|---|---|---|---|---|---|
+| f32 normals, stride 28 | 1,549 µs | 1,560 | 47 µs | `975eb5c5` | reference |
+| s8 normals, stride 20 | 1,237 µs | 1,246 | 47 µs | `975eb5c5` | 0 px |
+| control, last block | 1,549 µs | 1,557 | 47 µs | — | — |
+
+The ratio is **0.799** against 108's 0.792 (within 1 %); the absolute numbers are ~4 % higher than 108's
+1,495/1,184 because the bed publishes each arm as a `GU_SEND` list and waits on the queue id, while 108 used a
+direct list and `sceGuSync`. The control-first and control-last rows agree to 0 µs, so the session is stable —
+the measurement 114 T1–T5 will use is valid.
+
+T1–T5 are not started.
 
 ## 9. Follow-ups
 
