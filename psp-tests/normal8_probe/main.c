@@ -106,6 +106,10 @@ int main(void)
 {
     InitWindow(480, 272, "normal8_probe");
     SetTargetFPS(0);
+    // The quad order is CCW in GL terms; under the driver's cull-face/front-face mapping
+    // that is a back face, so with raylib's default culling the probe rendered nothing.
+    // A lighting probe must not lose faces to winding.
+    rlDisableBackfaceCulling();
 
     Camera cam = { 0 };
     cam.position = (Vector3){ 0.0f, 0.0f, 6.0f };

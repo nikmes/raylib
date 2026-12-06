@@ -50,6 +50,7 @@ static unsigned char mesh28[VERTS * 28] __attribute__((aligned(64)));
 /* uv 8 + normal 4 + pos 6 + pad 2 */
 static unsigned char mesh20[VERTS * 20] __attribute__((aligned(64)));
 
+static unsigned char tiny[6 * 16] __attribute__((aligned(64)));   /* probe layout: n8 + f32 pos, stride 16 */
 static unsigned short framebuffer[SCR_WIDTH * SCR_HEIGHT] __attribute__((aligned(64)));
 static unsigned short reference[SCR_WIDTH * SCR_HEIGHT] __attribute__((aligned(64)));
 

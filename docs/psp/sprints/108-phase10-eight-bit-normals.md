@@ -144,7 +144,7 @@ Make the object-space baked mesh 20 bytes per vertex (uv 8, normal 4, position 6
 |---|---|---|---|---|
 | T0 | Baseline: stride, 3D work, lit capture, gates | todo | `stride=28` logged; work ±0.5 ms of 26.6 (`psp_showcase`); 284 / 613; capture | §6 row 0 |
 | T1 | Driver: accept `GL_BYTE` normals end to end | todo | a hand-built s8-normal draw is not skipped; stride computes 20 | §4.1 |
-| T2 | Probe: s8 vs f32 lighting at three axes and two model scales | done — probe unusable | three face colours match the f32 arm; scale 1 and 2 identical | §4.2 |
+| T2 | Probe: s8 vs f32 lighting at three axes and two model scales | done — parity from the raw-GU app; GL_BYTE client-array defect filed | three face colours match the f32 arm; scale 1 and 2 identical | §4.2 |
 | T3 | Bake + draw site: encode s8, stride 20, `glNormalPointer(GL_BYTE)` | done | `stride=20` logged; `PSP_BAKE_NORMAL8=0` still 28 | §4.3 |
 | T4 | A/B the 3D benchmark, matched, one variable | done — inconclusive | work and vertex bytes per arm | §6 |
 | T5 | Gates: `basic_shapes` 284, `batch_check` 613, lit capture | done | exact / max channel Δ8 on <1 % | §6 |
@@ -302,10 +302,14 @@ The raylib measurements remain the gate evidence:
 
 ### What the sprint found on the way
 
-- **The driver's 3D client-array path renders nothing.** The raylib-based `normal8_probe` submissions are
-  logged and accepted but produce no pixels — vertex-only, lit, unlit, f32, s8, `glBegin`, `glDrawArrays` and
-  the converting path all fail, while the batched path renders. T1's "no skip" acceptance never proved a
-  pixel. Filed for the driver backlog; the baked path is unaffected, which is why the raw-GU app could decide.
+- **The probe's quads were back-face culled.** With raylib's default culling the CCW quads render nothing;
+  `rlDisableBackfaceCulling()` makes the f32 arm render. My first conclusion — "the whole 3D client-array path
+  is dead" — was wrong; corrected here.
+- **But the s8 arm still renders nothing.** The draw is accepted (`fmt=0x1a0`, stride 16), the converting path
+  packs the right bytes (logged: normal `00 00 7f 00`, position `9a 99 39 c0 …`), and the *same* format and
+  stride from a raw-GU buffer renders. So the defect is inside the driver's GL path for `GL_BYTE` normals
+  between packing and submission, not in the GE. Filed with `normal8_probe` as the reproduction; the baked
+  path (direct interleaved buffers) is unaffected, which is why the raw-GU app could decide the sprint.
 - **`make clean` did not remove `platforms/*.o`.** The first "f32 arm" silently reused the s8
   `rlpsp_mesh.o` and still logged `stride=20`. Fixed in `src/Makefile`.
 - **The build command in §0 omitted `PLATFORM=PLATFORM_PSP`**, which builds host objects and fails in
@@ -317,8 +321,9 @@ The raylib measurements remain the gate evidence:
   dots divided by |N|).
 ## 9. Follow-ups
 
-- **Driver backlog:** the 3D client-array path (direct and converting) must be fixed and given a pixel test;
-  `normal8_probe` is the reproduction (three quads, no pixels, draws logged).
+- **Driver backlog:** `glNormalPointer(GL_BYTE)` through the converting path renders nothing (`normal8_probe`
+  s8 arm is the reproduction; f32 renders after the cull fix; packed bytes and format verified correct; a raw
+  GU draw with the same format renders). Give it a pixel test, not a "draw not skipped" check.
 - **Next 108 attempt:** a vertex-bound benchmark (or the 400-cube ceiling sweep) with interleaved A/B/A across
   sessions; if the 20-byte stride is the cost, test a padded 16-byte-multiple stride, which needs driver
   support for a layout wider than the format implies.
