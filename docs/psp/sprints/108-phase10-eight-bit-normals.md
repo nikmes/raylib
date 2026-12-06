@@ -272,10 +272,17 @@ wrong, not that the gate is strict.
 raw-GU app, not raylib: `psp-tests/normal8_gu` draws the same 3,200-triangle / 9,600-vertex height field from
 two vertex buffers, alternating the arm every frame with a `sceGuSync`, and syncs the GE into the timing.
 
-| Arm | Format | Stride | CPU list build p50 | **GE p50** | GE min | GE mean |
-|---|---|---|---|---|---|---|
-| f32 | `TEX32F \| NORMAL32F \| VERTEX16` (0x163) | 28 | 77 µs | **1,495–1,496 µs** | 1,428–1,430 | 1,503–1,504 |
-| s8 | `TEX32F \| NORMAL8 \| VERTEX16` (0x123) | 20 | 77 µs | **1,184 µs** | 1,117–1,128 | 1,189 |
+| Arm | Format | Stride | CPU list build p50 | **GE p50** | Non-background px |
+|---|---|---|---|---|---|
+| f32 | `TEX32F \| NORMAL32F \| VERTEX16` (0x163) | 28 | 46 µs | **1,552 µs** | 34,052 |
+| s8 | `TEX32F \| NORMAL8 \| VERTEX16` (0x123) | 20 | 45 µs | **1,240 µs** | 34,052 |
+
+**Correction (2026-12-06, same day).** The first raw-GU app (`psp-tests/normal8_gu`) used `1/K` as the s16
+model scale; the GE divides integer positions by 32768, so the mesh collapsed to a point and its "identical
+hash" was the clear frame. The numbers above are from `psp-tests/gu_bed`, which uses `32768/K`, reports
+non-background pixels (34,052 — the mesh renders) and keeps the same −20 % GE result. The pixel evidence for
+the adoption remains the raylib captures: `scene_3d` pixel-identical, the 284/613 gates and the 400-cube
+framebuffer hashes.
 
 Three runs, PSP-1000 lane A. The GE is **311 µs/frame faster (−21 %)** on the 20-byte stream; the CPU list
 build is identical (the CPU does not fetch vertices), and the result is stable to ±1 µs between runs. The two

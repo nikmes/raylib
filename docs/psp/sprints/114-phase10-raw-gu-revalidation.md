@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `86ad82cb` |
 | Started / closed | 2026-12-06 (written) / — |
 | Build number(s) | driver unchanged unless a task finds a driver defect |
-| Tasks | 1/7 — T0 done |
+| Tasks | 2/7 — T0, T1 done |
 
 ## 0. Handover
 
@@ -73,8 +73,8 @@ audio and I/O.
 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
-| T0 | **The bed.** Generalise `normal8_gu`: arm table, serial-replay GE timing, per-arm pixel hash and max-diff, CSV, control repeated first and last. Reproduce 108's s8-normal arm as its self-test | done | self-test: s8/f32 GE ratio within 1 % of 108's 0.792; 0 px diff; control-first vs control-last within 1 % | §6 row 0 — 1,549 vs 1,237 µs, ratio 0.799, hash `975eb5c5`, 0 px, control 1,549 both ends |
-| T1 | **R1 — s8 positions, swept extent.** [085 T2](085-phase10-hardware-optimisation-sweep.md) rejected s8 positions on 59,538/130,560 differing pixels, with the GE gain measured through raylib on a screen-wide mesh. Re-test at local extents: quantise about each mesh's own centre at 1×, 4×, 16× the mesh extent; measure GE time and pixels against s16 | todo | GE rows and pixel diff per extent; adopt only where diff is 0 and GE is lower | §6 rows 1–3 |
+| T0 | **The bed.** Generalise `normal8_gu`: arm table, serial-replay GE timing, per-arm pixel hash and max-diff, CSV, control repeated first and last. Reproduce 108's s8-normal arm as its self-test | done | self-test renders a real mesh (non-background pixels), s8/f32 GE ratio within 1 % of 108's 0.792, 0 px diff, control-first vs control-last within 0.2 % | §6 row 0 — 1,552 vs 1,240 µs, ratio 0.799, hash `e14adaa5`, non-bg 34,052, 0 px, control 1,240 both ends |
+| T1 | **R1 — s8 positions, swept extent.** [085 T2](085-phase10-hardware-optimisation-sweep.md) rejected s8 positions on 59,538/130,560 differing pixels, with the GE gain measured through raylib on a screen-wide mesh. Re-test at local extents: quantise about each mesh's own centre at 1×, 4×, 16× the mesh extent; measure GE time and pixels against s16 | done — **rejected, with the mechanism** | GE rows and pixel diff per extent; adopt only where diff is 0 and GE is lower | §6 rows 1–3 — s8+n8 (16 B) renders **nothing**; s8+n32f (24 B) renders and is **slower** than the 20-byte s16 layout |
 | T2 | **R2 — texture format fetch.** [085 T4](085-phase10-hardware-optimisation-sweep.md) found "no GE gain" for CLUT8 on one small textured scene. Build a **texture-fetch-bound** scene (full-screen textured quads, 1 vs 8 textures resident) and compare 8888 / 5650 / T8+CLUT / T4+CLUT: GE time, VRAM bytes, pixel diff | todo | GE time and VRAM per format; a gain only counts beyond run spread | §6 rows 4–7 |
 | T3 | **R3 — submission and dedup.** [085 T6](085-phase10-hardware-optimisation-sweep.md) derived "CALL lists ≤0.27 ms" and [077 T1](077-phase10-pspgu-optimisation.md) "dedup costs 1.2 ms" from raylib-driver numbers. Measure raw: (a) N draws over the same vertices, N = 1/100/1,000; (b) one indexed draw from a shared buffer vs an expanded buffer with an identical triangle list, CPU copy removed | todo | GE and CPU per arm; the GE fetch difference of shared vertices isolated | §6 rows 8–10 |
 | T4 | **R4 — compact vertex formats on a vertex-bound scene.** [077 T5](077-phase10-pspgu-optimisation.md) rejected compact 2D/s8 formats with "no device experiment spent", because the raylib scene is per-call bound. Draw a vertex-bound scene (≥10k vertices, few calls) with f32, s16 and s8-normal vertex layouts and compare GE time and pixels | todo | GE time per layout; pixels within the 103 bound or 0 | §6 rows 11–13 |
@@ -139,7 +139,25 @@ The ratio is **0.799** against 108's 0.792 (within 1 %); the absolute numbers ar
 direct list and `sceGuSync`. The control-first and control-last rows agree to 0 µs, so the session is stable —
 the measurement 114 T1–T5 will use is valid.
 
-T1–T5 are not started.
+**T0 correction (same day).** The first version of the bed used `1/K` as the s16 model scale, so the mesh
+collapsed to a point and its "identical hash" was the clear frame. The scale is `32768/K` (the GE divides
+integer positions by 32768), the bed now reports non-background pixels, and the self-test renders 34,052 of
+them. The GE ratio is unchanged: **1,552 vs 1,240 µs (−20 %)**.
+
+**T1 result — s8 positions rejected, with the mechanism.** The swept-extent arms show why the 16-byte idea
+cannot work:
+
+| Arm | Bytes | GE z20 / z40 | Pixels | Verdict |
+|---|---|---|---|---|
+| s16 + n8 | 20 | 1,238 / 1,238 | 8,514 / 2,088 non-bg | reference |
+| s8 + n8 | 16 | 1,151 / 1,151 | **0 / 0** — blank | the GE draws nothing for two 8-bit fields in one vertex |
+| s8 + n32f | 24 | 1,395 / 1,394 | 8,494 / 2,088; diff 48 at z20, 0 at z40 | renders, but 24 B is larger than 20 B and **+13 % GE** |
+
+The only s8-position pairing that renders is 24 bytes per vertex — 4 more than today's adopted 20 — so the
+candidate has no byte saving to trade the quantisation error for. 085's pixel rejection is confirmed and
+replaced by the mechanism: the 16-byte format is not a GE format the hardware draws.
+
+T2–T5 are not started.
 
 ## 9. Follow-ups
 
