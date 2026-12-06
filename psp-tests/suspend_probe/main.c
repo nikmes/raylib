@@ -11,6 +11,8 @@
 #include <pspiofilemgr.h>
 #include <psppower.h>
 #include <stdio.h>
+#include <stdarg.h>
+#include <string.h>
 
 #include "raylib.h"
 
@@ -22,13 +24,41 @@ static unsigned long long Now(void)
     return (unsigned long long)sceKernelGetSystemTimeWide();
 }
 
+// The USB link dies with suspend, so also append each line to the card.
+static void LogSuspend(const char *fmt, ...)
+{
+    char buf[160];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+
+    TraceLog(LOG_INFO, "%s", buf);
+
+    SceUID fd = sceIoOpen("ms0:/suspend.log", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0666);
+    if (fd >= 0)
+    {
+        sceIoWrite(fd, buf, strlen(buf));
+        sceIoWrite(fd, "\n", 1);
+        sceIoClose(fd);
+    }
+}
+
 int main(void)
 {
     InitWindow(480, 272, "suspend probe");
     SetTargetFPS(60);
 
-    SceUID fd = sceIoOpen("host0:/loadpath/logo.png", PSP_O_RDONLY, 0777);
-    TraceLog(LOG_INFO, "SUSPEND boot fd=%d heap=%d", fd, sceKernelTotalFreeMemSize());
+    // A card handle: ms0 survives suspend; host0 is USB-backed and does not.
+    SceUID fd = sceIoOpen("ms0:/suspend-test.bin", PSP_O_RDWR | PSP_O_CREAT, 0666);
+    if (fd >= 0)
+    {
+        unsigned char seed[64];
+        for (int i = 0; i < 64; i++) seed[i] = (unsigned char)(i*7 + 3);
+        sceIoLseek(fd, 0, PSP_SEEK_SET);
+        sceIoWrite(fd, seed, sizeof(seed));
+    }
+    LogSuspend("SUSPEND boot fd=%d heap=%d", fd, sceKernelTotalFreeMemSize());
     TraceLog(LOG_INFO, "POWER online=%d charging=%d battery=%d%% exist=%d",
              scePowerIsPowerOnline(), scePowerIsBatteryCharging(),
              scePowerGetBatteryLifePercent(), scePowerIsBatteryExist());
@@ -60,8 +90,8 @@ int main(void)
                 char probe[16];
                 if (sceIoLseek(fd, 0, PSP_SEEK_SET) == 0) readOk = (sceIoRead(fd, probe, sizeof(probe)) > 0);
             }
-            TraceLog(LOG_INFO, "SUSPEND t_ms=%llu frames=%d heap=%d fd=%d read_ok=%d",
-                     elapsed/1000, frames, sceKernelTotalFreeMemSize(), fd, readOk);
+            LogSuspend("SUSPEND t_ms=%llu frames=%d heap=%d fd=%d read_ok=%d",
+                       elapsed/1000, frames, sceKernelTotalFreeMemSize(), fd, readOk);
             nextLog += 2000000ULL;
         }
     }

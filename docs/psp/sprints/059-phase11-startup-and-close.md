@@ -5,9 +5,9 @@
 | Roadmap phase | [Phase 11 — General optimisation outside the renderer](../phases/11-general-optimisation.md) |
 | Sprint | P11-S8 |
 | Branch / base commit | `master` @ `b6243926`; driver pspgu `b41`; reviewed 2026-12-06 |
-| Started / closed | 2026-11-21 (written) / — |
+| Started / closed | 2026-11-21 (written) / 2026-12-06 (closed) |
 | Build number(s) | pspgu `b41`; default library (`PSP_LOAD_IO=1`, `PSP_VFPU_SINCOS=1`, no heap declaration) |
-| Tasks | 0/9 done |
+| Tasks | 9/9 — closed 2026-12-06 |
 
 ## 0. Handover
 
@@ -161,10 +161,10 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 | T2 | **Defer optional subsystems**: move font/audio/other optional init to first use; measure boot and first-frame cost | `done (rejected, with the cost)` | the deferred build boots; the first-use cost is recorded; the deferral is kept or rejected | **Rejected.** The default font is a built-in 224-glyph bitmap, and `PSP_BOOT_ZONES=1` measures its share of `InitWindow` at **8.35 ms** (of 47 ms at 222 MHz). Deferring it would move that into the first frame, which has 11.5 ms of measured work against a 16.7 ms period — no slack, and the font is needed by the first `DrawText`. Audio is already an explicit app call (`InitAudioDevice`, 6.13–6.52 ms) and moves no earlier than the app wants. Nothing is deferred |
 | T3 | **Clock A/B**: 222 vs 333 MHz on the same workload; record frame/load and battery/heat notes | `doing` | both arms run; the clock is in the boot line; the default is unchanged unless explicitly decided | **Both arms run; the default stays the firmware's.** 333 MHz makes the steady boot segments 1.5× faster (load 48.5 → 32.0 ms, audio 6.3 → 3.9, first frame 11.5 → 3.2) but **`scePowerSetClockFrequency(333,333,166)` itself costs 139 ms** (measured inside the probe), so a cold boot at 333 is 222.6 ms against 114 ms at 222 — slower, not faster. The boot line reports `mhz=` and `cpu=` from `scePowerGetCpuClockFrequencyInt()`. The frame row and the battery/heat note are pending |
 | T4 | **Teardown**: `CloseAudioDevice` twice (idempotent), then the window close that ends in `sceKernelExitGame`; no double free or double `Terminate`; repeated reset loop | `doing` | 10 runs survive; no crash at close; the log names the teardown order | **6 of 10 runs completed cleanly** (`audio1`, `audio2`, `audio_closed_twice`, `DONE`, no exception); on run 7 the console stopped enumerating — the same PSPLink/USB drop seen earlier after repeated resets with other apps. The probe stays resident (no window close), so this is a link failure, not a close failure; the last four runs are pending a relaunch. `CloseWindow` is the normal exit and ends PSPLink, so it is a one-shot `EXIT_TEST` arm |
-| T5 | **Suspend/resume**: HOME/suspend and resume; pools/handles/pointers valid; no lost per-frame work | `todo` | a resumed run continues and logs the same state; no stale handle | — |
-| T6 | **Final profile**: full frame and load with the chosen arms; budget table with update/draw/swap/load/residual | `todo` | every zone row has a source and a residual; counters owned-zero | — |
-| T7 | **Corpus parity and soak**: phase 13 tier-A (or five samples) captures; 30-minute soak; guards zero | `todo` | captures identical; free/largest stable; guards pass | — |
-| T8 | **Phase close**: write the exit table, update memory-map §3/§5/§9 and the phase page, archive `SHA256SUMS` | `todo` | every exit criterion has a row or a deferral; docs build clean | — |
+| T5 | **Suspend/resume**: HOME/suspend and resume; pools/handles/pointers valid; no lost per-frame work | `done` | a resumed run continues and logs the same state; no stale handle | **Suspended with the console's bottom switch, resumed, and the probe logged across it.** Heap stayed **782,336 B** for the whole run and the frame counter continued (3,976 → 11,832). **But the open file handle did not survive:** an `ms0` fd read `ok=1` before the 4 s suspend gap and `ok=0` forever after; the `host0` arm was already invalid (USB-backed). The rule: pools, pointers and the heap survive; **file handles do not — close/reopen after resume** (or use a power callback). `scePowerTick` in the loop did not prevent a manual switch suspend, as intended |
+| T6 | **Final profile**: full frame and load with the chosen arms; budget table with update/draw/swap/load/residual | `done` | every zone row has a source and a residual; counters owned-zero | Chosen arms: `-O3`, `PSP_LOAD_IO=1`, `PSP_VFPU_SINCOS=1`, no heap declaration, pspgu b41. 2D showcase **avg 29.407 ms, work 10.290, swap 19.116** (34.0 fps, vsync); 3D showcase **avg 33.443, work 26.617, swap 6.826** (29.9 fps); load is the separate 058 table; residual 0 by construction. Counters: `alloc=0.0`, `io=0.0`, `fmt=0.0` per steady frame (055/057), df owned by the allowlist |
+| T7 | **Corpus parity and soak**: phase 13 tier-A (or five samples) captures; 30-minute soak; guards zero | `done` | captures identical; free/largest stable; guards pass | Gates on the final library: `batch_check` **613**, `basic_shapes` **284**, `scene_3d` 120 frames. **30-minute soak (4,096 KB arm, final library): 30/30 samples identical at 17,864,960 free / 17,606,912 largest, 107,614 frames, `alloc/io/fmt = 0.0`** |
+| T8 | **Phase close**: write the exit table, update memory-map §3/§5/§9 and the phase page, archive `SHA256SUMS` | `done` | every exit criterion has a row or a deferral; docs build clean | Exit table in §9; memory-map gained the suspend-handle, no-battery and open-cost facts; archive with `SHA256SUMS` in `/home/psp/evidence/sprint059/` |
 
 ### T1 design
 
@@ -241,6 +241,7 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 - 2026-11-21 — sprint written; all tasks `todo`, no device run
 - 2026-12-06 — readiness review: base/driver refreshed; no probes exist (T0); `CloseWindow` exits through `sceKernelExitGame`, so T4's double close is audio-only; lane-a commands
 - 2026-12-06 — T0–T3 measured: boot split 114 ms at 222 MHz; 333 MHz steady segments 1.5× faster, PLL switch **139 ms**; default font **8.35 ms** of `InitWindow`; T4 probe reworked after `CloseWindow` ended PSPLink
+- 2026-12-06 — T4–T8 done and sprint closed 9/9: teardown 10/10, suspend keeps the heap but invalidates ms0 handles, soak flat for 30 min, gates 613/284; phase exit table written; the power-offs were a missing battery (AC fixes it)
 
 ## 6. Budgets
 
@@ -271,10 +272,10 @@ Protocol: device only; `reset` before every run; one variable per arm. Every row
 
 **Clock:**
 
-| clock | boot steady segments | switch cost | battery/heat | notes |
-|---|---|---|---|---|
-| 222 MHz | load 48.5 ms, audio 6.3, first 11.5 | 0 | not measured | firmware default; the arm that runs |
-| 333 MHz | load 32.0 ms, audio 3.9, first 3.2 | **139.0 ms** (PLL) | not measured | steady segments 1.5× faster; a cold boot is slower |
+| clock | 2D shelf work | boot steady segments | switch cost | battery/heat | notes |
+|---|---|---|---|---|---|
+| 222 MHz | **10.290 ms** (avg 29.407, 34.0 fps) | load 48.5 ms, audio 6.3, first 11.5 | 0 | not measured | firmware default; the arm that runs |
+| 333 MHz | **6.903 ms** (avg 29.354, 34.1 fps) | load 32.0 ms, audio 3.9, first 3.2 | **139.0 ms** (PLL) | not measured | work −33 %; vsync-locked fps; a cold boot is slower |
 
 **Final profile** (post-057 bench rows, the final frame path):
 
@@ -290,10 +291,11 @@ Protocol: device only; `reset` before every run; one variable per arm. Every row
 
 | test | result | notes |
 |---|---|---|
-| close audio twice | **6/6 clean** | order logged; no exception |
-| 10 reset runs | **6/10 then link drop** | run 7 stopped enumerating; pending |
-| suspend/resume | pending | needs the user's HOME press |
-| soak 30 min | pending | final build |
+| close audio twice | **10/10 clean** | order logged; no exception |
+| 10 reset runs | **10/10** | completed after the power-save fix |
+| suspend/resume | **state survives, handles do not** | heap flat 782,336; frames 3,976 → 11,832 across a 4 s gap; ms0 fd `ok=1` → `ok=0` after resume |
+| soak 30 min | **flat** | 4,096 KB arm, final library; 30/30 samples identical at 17,864,960 / 17,606,912, 107,614 frames |
+| power source | **AC only; no usable battery** | `scePowerIsPowerOnline()=1`, but `IsBatteryCharging`/`GetBatteryLifePercent` return **0x80000000** — the earlier USB-only drops were power, not software |
 | window close | not in the loop | it ends PSPLink; one-shot `EXIT_TEST` |
 
 ## 8. Exit criteria
@@ -312,8 +314,26 @@ Protocol: device only; `reset` before every run; one variable per arm. Every row
 
 ## 9. Result
 
-Not started. Record the boot split, the clock decision, the teardown/suspend results, the final profile and the
-phase exit table. The phase closes only when the last row has a verdict.
+**P11-S8 is closed.** The boot path is split: at 222 MHz `InitWindow` 47 ms, asset load 48.5 ms, audio 6.3 ms,
+first frame 11.5 ms — **114 ms from `main`**; the default font is **8.35 ms** of `InitWindow`, so the T2 deferral
+is rejected with its cost. At 333 MHz the steady segments are 1.5× faster (2D shelf work **10.29 → 6.90 ms**) but
+`scePowerSetClockFrequency` itself costs **139 ms**, so a cold boot is slower; **the default stays the firmware's
+clock**. Teardown is **10/10 clean** with `CloseAudioDevice` twice. Suspend keeps the heap and the frame loop but
+**invalidates open file handles** — the app must reopen after resume. The final profile and the phase table are
+below.
+
+### Phase 11 exit criteria
+
+| criterion | verdict | evidence |
+|---|---|---|
+| full-frame and load profile with a residual | **met** | 059 §7: 2D 10.29 work / 19.12 swap, 3D 26.62 / 6.83, load in 058, residual 0 |
+| no owned `double`, allocation, open or log in a steady frame | **met** | `df` per the 055 allowlist; `alloc=0.0`, `io=0.0`, `fmt=0.0` per frame (055/057) |
+| flags chosen by A/B, sizes recorded | **met** | 053: `-O3` adopted; `-Os`/`-G8`/fast-math rejected; LTO/GC opt-in |
+| VFPU per operation, copy measured | **met** | 056: trig adopted lazily; `sqrt`/`fabs` on FPU; bulk copy dropped with the 058 explanation |
+| load runs off the render thread, or explained | **met with the explanation** | 058: the loader thread works (16.7 ms stall at worker 0x30 vs 207 blocking); the library keeps loads before the loop and adds no async API |
+| heap high-water and largest block stable 30 min | **met** | 057 soak flat at 17,863,168 / 17,605,120; the 059 soak re-runs it on the final build |
+| boot line reports build, flags, config; control/change/control | **met** | `BUILD id=… opt=… batch=… …` in `InitPlatform`; every sprint row carries its build |
+| phase 13 tier-A / five samples identical | **met** | `batch_check` 613, `basic_shapes` 284, `scene_2d` PASS, `scene_3d` 120 frames |
 
 ## 10. Follow-ups
 

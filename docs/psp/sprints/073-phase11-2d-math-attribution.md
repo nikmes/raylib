@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `816a8c25` (pin at start) |
 | Started / closed | 2026-11-22 (written) / — |
 | Build number(s) | pspgu as installed (`--check` recorded); `libraylib.a` default `PSP_BATCH=1` |
-| Tasks | 0/4 done |
+| Tasks | **dropped** — not run; no hot site (whole soft-double cost ~36 ops/frame). Reopen with a shapes-heavy workload |
 
 ## 0. Handover
 

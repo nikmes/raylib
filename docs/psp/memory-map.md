@@ -399,7 +399,9 @@ the least upstream help: miniaudio has **no PSP backend**, so something has to b
 - Channel budget: 8 hardware channels exist; a mixer that sums sounds in software into one or two
   channels leaves the rest free for streaming music.
 - Music: decode on the audio thread into a ring buffer, never open a file from the callback. Memory
-  stick opens cost ~17 ms each, so few long-lived handles and large reads.
+  stick opens cost **~9 ms** on a PSP-1000 under ARK (measured 2026-12: 8.8–9.1 ms warm, 100 opens); other
+  sticks/consoles have reported ~17 ms, so measure the unit in hand. Few long-lived handles and large reads
+  still follow `[measured: PSP-1000, raylib-psp; practice]`.
 - Pitch (`SetSoundPitch`) has no hardware path: it is resampling, and its cost belongs in the profile.
 - Optional later: the Media Engine can run codec work while the main CPU draws; treat as an
   optimisation, not a design assumption.
@@ -568,6 +570,20 @@ the techniques clean-room if they are to enter this tree. `3D-PSP-Tutorials` has
   it is done with them. Per-list arenas with explicit lifetimes, or a sync. `[measured: other projects]`
 - **Data cache.** After writing vertex/texture memory the CPU wrote, `sceKernelDcacheWritebackRange()`
   over exactly that range, then publish the pointer.
+- **A PSP on USB with no usable battery cuts off under load.** On this PSP-1000 `scePowerIsPowerOnline()` read
+  1 while `scePowerIsBatteryCharging()` and `scePowerGetBatteryLifePercent()` returned **0x80000000** (no
+  battery); USB-only measurement sessions died every few minutes, and the same runs on the AC adapter were
+  stable. Log the three power calls at boot and measure on AC `[measured: PSP-1000, ARK, 2026-12]`.
+- **Open file handles do not survive suspend.** On a PSP-1000 under ARK, an open `ms0` fd read `ok=1` before a
+  4 s switch suspend and `ok=0` for every sample after resume, while the heap stayed flat at 782,336 B and the
+  frame loop continued. Pools and pointers survive; the handle does not — close/reopen on
+  `PSP_POWER_CB_RESUME_COMPLETE`, or a game gets silent read failures after sleep
+  `[measured: PSP-1000, raylib-psp, 2026-12]`.
+- **The heap declaration has three traps.** A negative `PSP_HEAP_SIZE_KB(-N)` is **auto**, not “all minus N”:
+  `-1`, `-256` and `-4096` measured identically on a PSP-1000. `PSP_HEAP_SIZE_KB(0)` crashed before `main`.
+  And a declared heap must cover the GU driver's arenas: 1 MB crashed in `InitWindow`, 1280 KB ran only by
+  falling back to a full sync every draw, while 2048/3072/4096 KB were clean
+  `[measured: PSP-1000, raylib-psp, 2026-12]`.
 - **`sceGuGetMemory` cannot fail.** It has no capacity check; the NULL checks people write are dead
   code and overflow walks off the end of the list. Size the list from a real bound and assert.
 - **TEXCOORD is unsigned 16-bit.** Zero-centring UVs puts half the vertices across the wrap seam.

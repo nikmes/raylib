@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `816a8c25` (pin at start) |
 | Started / closed | 2026-11-22 (written) / — |
 | Build number(s) | pspgu as installed (`--check` recorded); `libraylib.a` with `PSP_VFPU_HELPERS=0|1` |
-| Tasks | 0/5 done |
+| Tasks | **delivered by the existing layer** — `src/rlpsp_math.h`/`rlpsp_math.c` ship, trig adopted lazily (056 T4), T1 consumed by 056 |
 
 ## 0. Handover
 

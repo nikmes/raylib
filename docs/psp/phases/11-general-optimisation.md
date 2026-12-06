@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| State | started 2026-12-04 — twelve sprints written (052–059, 071–074); **P11-S1 (052) closed 7/7**, P11-S2 (053) closed 6/6, P11-S3 (054) closed, P11-S4 (055) 6/7 (T2 parked), **P11-S5 (056) closed 6/6** (lazy VFPU default, div/mod and FP-trap audits), **P11-S6 (057) closed 9/9**, **P11-S7 (058) closed 9/9** (2026-12-06, `PSP_LOAD_IO=1` adopted); the rest unstarted. The 052 baseline is a *harness* baseline: 053 re-takes it at its start |
+| State | **done 2026-12-06** — 052–054 closed, 055 **6/7** (T2 integer clock parked: <0.1 ms of a 29 ms frame), 056–059 closed; 071/072 deferred to a load-time sprint if a port's budget needs them, 073 dropped, 074 delivered by the existing helper layer. Final profile and exit table in [059](../sprints/059-phase11-startup-and-close.md) |
 | Depends on | Phases 1–10; a build already at `-O2`, and one asset-heavy sample as well as bunnymark |
 | Exit criterion | every remaining CPU, memory, I/O and startup cost in a real frame and a real load is measured, and either removed or explicitly budgeted |
 
@@ -307,25 +307,25 @@ model: alloc/free churn fragments it, and its size comments ("32Mb") already dis
 
 ## Exit criteria
 
-- [ ] a full-frame and full-load profile that accounts for every measured CPU, I/O, allocation and GE-wait zone
+- [x] a full-frame and full-load profile that accounts for every measured CPU, I/O, allocation and GE-wait zone
       in a named budget table, with the unaccounted residual stated rather than assumed zero
-- [ ] no `double` site, heap allocation, file open or log write in Phase 11-owned code on a steady-state frame,
+- [x] no `double` site, heap allocation, file open or log write in Phase 11-owned code on a steady-state frame,
       verified by counters; the phase 8 input and phase 10/pspgu matrix sites are handed off explicitly, not
       silently included or excluded
-- [ ] compiler flags (`-O2`+, LTO, section GC, fast-math, `-G0` vs `-G8`) and raylib config flags chosen by
+- [x] compiler flags (`-O2`+, LTO, section GC, fast-math, `-G0` vs `-G8`) and raylib config flags chosen by
       interleaved A/B arms, median/p95 with a confidence interval, 0.1 % minimum delta, with archive and PRX
       `.text` sizes recorded
-- [ ] VFPU use is per operation and measured: `sin`/`cos`/`pow` where VFPU wins, `sqrt`/`fabs` on the FPU, and
+- [x] VFPU use is per operation and measured: `sin`/`cos`/`pow` where VFPU wins, `sqrt`/`fabs` on the FPU, and
       bulk copies against libc at the sizes the loader actually uses
-- [ ] the load path runs off the render thread, or a measurement explains why it does not need to
-- [ ] heap high-water and largest free block stable over a 30-minute soak
-- [ ] boot line reports build number, flags and config; every improvement has a control/change/control record
-- [ ] the phase 13 tier-A corpus (or the five phase-1 samples until phase 13 lands) still renders identically
+- [x] the load path runs off the render thread, or a measurement explains why it does not need to
+- [x] heap high-water and largest free block stable over a 30-minute soak
+- [x] boot line reports build number, flags and config; every improvement has a control/change/control record
+- [x] the phase 13 tier-A corpus (or the five phase-1 samples until phase 13 lands) still renders identically
       with the full-feature build
 
 ## Sprints and features
 
-The phase is sized as twelve sprints. All twelve are written; 052–058 have run and closed (055 with its T2 parked), 059 is in progress, and 071–074 are unstarted.
+The phase is sized as twelve sprints. 052–059 have run and closed (055 with its T2 parked); 071/072 are deferred to a load-time sprint, 073 is dropped, and 074 was delivered by the existing helper layer.
 P11-S9–S12 follow the VFPU/GUM review: image data, mesh packing, a measurement-only 2D attribution that hands
 any vectorisation to Phase 7, and the license-clean VFPU helper layer those sprints consume.
 P11-S1 can be prepared and executed early as instrumentation, but its baseline must be re-taken after those
@@ -340,11 +340,11 @@ phases land.
 | [P11-S5 — 056 — VFPU math and bulk copy](../sprints/056-phase11-vfpu-math-and-copy.md) | **closed 6/6**: lazy VFPU attribute verified (attr 0x800000FF→0x800040FF at first rotated draw); rotating A/B VFPU 6.985 vs libm 7.726 ms at a pinned clock; no soft div/mod linked; FP-trap A/B differs by 8 µs; loader-size copy dropped (058 removed it) | done |
 | [P11-S6 — 057 — Heap, stacks and alignment](../sprints/057-phase11-heap-and-stacks.md) | **closed 9/9**: 11 heap arms measured (non-positive = auto, `0` crashes, 1 MB too small, 2048+ clean); steady frame `alloc=0.0`; late create fails at 11 threads; Phat volatile 4 MB recorded (defer); mesh bake aligned to 64; 30-min soak flat at 107,462 frames | done |
 | [P11-S7 — 058 — Load path and I/O](../sprints/058-phase11-load-path-and-io.md) | **closed 9/9**: open ~9 ms on ms0; `sceIo`/one-malloc adopted (reads −35 %); chunk cache and raw texture rejected with numbers; loader thread 16.7 ms stall at worker 0x30 vs 207 blocking; gates exact | done |
-| [P11-S8 — 059 — Startup, power, teardown and close](../sprints/059-phase11-startup-and-close.md) | boot split, clock A/B, teardown, suspend/resume, final profile, phase close | written |
-| [P11-S9 — 071 — Image and texture data conversion](../sprints/071-phase11-image-texture-conversion.md) | doubles→float in `rtextures`, VFPU packed pixels `vt5551.q`/`vt5650.q`, parity | written |
-| [P11-S10 — 072 — Mesh upload and packing](../sprints/072-phase11-mesh-upload-packing.md) | doubles→float in `rmodels`, VFPU float→s16/UV/normal packing, byte parity | written |
-| [P11-S11 — 073 — 2D shape and particle math attribution](../sprints/073-phase11-2d-math-attribution.md) | maths vs submission vs wait, per-op microbench, Phase 7 handoff | written |
-| [P11-S12 — 074 — VFPU/matrix helper layer](../sprints/074-phase11-vfpu-helper-layer.md) | licence audit, SDK wrappers, clean-room ops, one internal `rlpsp_math.h` | written |
+| [P11-S8 — 059 — Startup, power, teardown and close](../sprints/059-phase11-startup-and-close.md) | **closed 9/9**: boot 114 ms at 222 MHz (font 8.35 ms); 333 work −33 % but a 139 ms PLL switch; teardown 10/10; suspend keeps the heap but invalidates handles; soak flat 30/30; gates exact | done |
+| [P11-S9 — 071 — Image and texture data conversion](../sprints/071-phase11-image-texture-conversion.md) | **deferred (load-time)**: PNG decode is 11.6 ms and the raw alternative lost (058 T6); no frame effect (dynamic df 36.4/frame). Owner: a future load-time sprint if a port's budget demands it | deferred |
+| [P11-S10 — 072 — Mesh upload and packing](../sprints/072-phase11-mesh-upload-packing.md) | **dropped**: the mesh bake is one-time (24 verts in `scene_3d`) and no model-heavy port exists; reopen with a 3D port that shows load cost | dropped |
+| [P11-S11 — 073 — 2D shape and particle math attribution](../sprints/073-phase11-2d-math-attribution.md) | **dropped**: no hot site — the whole soft-double cost is ~36 ops/frame (055 T1); reopening needs a shapes-heavy workload | dropped |
+| [P11-S12 — 074 — VFPU/matrix helper layer](../sprints/074-phase11-vfpu-helper-layer.md) | **delivered by the existing layer**: `src/rlpsp_math.h` + `rlpsp_math.c` ship, trig is adopted lazily (056 T4), and its T1 microbench was consumed by 056; no further work | done |
 
 A sprint here belongs to this phase only; if it changes a draw path, VRAM allocation, input mapping or audio
 mixing, it belongs in the phase that owns that surface.

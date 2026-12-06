@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `816a8c25` (pin at start) |
 | Started / closed | 2026-11-22 (written) / — |
 | Build number(s) | pspgu as installed (`--check` recorded); `libraylib.a` with `PSP_MESH_VFPU=0|1` |
-| Tasks | 0/5 done |
+| Tasks | **dropped** — not run; the mesh bake is one-time (24 verts in `scene_3d`) and no model-heavy port exists. Reopen with a 3D port that shows load cost |
 
 ## 0. Handover
 

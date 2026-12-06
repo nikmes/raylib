@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `816a8c25` (pin at start) |
 | Started / closed | 2026-11-22 (written) / — |
 | Build number(s) | pspgu as installed (`--check` content hash recorded); `libraylib.a` with `PSP_IMAGE_VFPU=0|1` |
-| Tasks | 0/5 done |
+| Tasks | **deferred (load-time)** — not run; PNG decode 11.6 ms and the raw alternative lost (058 T6), no frame effect. Reopen if a port's load budget demands it |
 
 ## 0. Handover
 
