@@ -125,8 +125,8 @@ this repo's library unless a separate task justifies it.
 
 | ID | task | status | verification | evidence |
 |---|---|---|---|---|
-| T0 | **Build and EBOOT form**: record the four patches; test the `BUILD_PRX=0`/FW401 EBOOT on the 1000; if it does not boot, switch to `BUILD_PRX=1`, `PSP_FW_VERSION=660` and keep `PSP_LARGE_MEMORY=0` for the 1000 | `todo` | the game reaches its title from the card; the chosen form is written | — |
-| T1 | **raylib presentation**: replace `vi_sdl.c`'s video with `InitWindow(480,272)`, one 512×320 RGBA texture, a 256-entry palette LUT, `UpdateTexture` + `DrawTexturePro` scaled to the screen (letterbox vs stretch decided), `VW_UpdateScreen` | `todo` | the game renders through raylib; a palette change recolours the frame; no SDL video is initialised | — |
+| T0 | **Build and EBOOT form**: record the four patches; test the `BUILD_PRX=0`/FW401 EBOOT on the 1000; if it does not boot, switch to `BUILD_PRX=1`, `PSP_FW_VERSION=660` and keep `PSP_LARGE_MEMORY=0` for the 1000 | `done` | the game reaches its title from the card; the chosen form is written | **The ELF/FW401 form fails to load: `0x80020148` (unsupported PRX type) from PSPLink on 6.60/ARK.** Switching to `BUILD_PRX=1`, `PSP_FW_VERSION=660`, `PSP_LARGE_MEMORY=0` builds `wolf3d.prx` (879 KB SDL / 1.49 MB raylib) and loads; the game reaches its drawing loop |
+| T1 | **raylib presentation**: replace `vi_sdl.c`'s video with `InitWindow(480,272)`, one 512×320 RGBA texture, a 256-entry palette LUT, `UpdateTexture` + `DrawTexturePro` scaled to the screen (letterbox vs stretch decided), `VW_UpdateScreen` | `doing` | the game renders through raylib; a palette change recolours the frame; no SDL video is initialised | `Src/vi_raylib.c` + `Src/sd_null.c` + `RAYLIB=1` build path exist; the game loads (module `wolf3d`), finds its data, and calls `VW_UpdateScreen` (frame 0 with 141 distinct palette indices). **Two blockers found:** the 512×320 RGBA texture is 640 KB and the driver logs `VRAM failures=1` (the screen shows a flat uninitialised white); and the game's palette arrives **all zeros** (first 8 `VL_SetPalette` calls, `max=0`), so a fixed texture would be black — the palette chunk (`TITLEPALETTE`) or the shareware data version is the next suspect. The SDL control, separately, **hangs inside SDL startup** (our `main` is never reached), so it cannot be the control until that is explained |
 | T2 | **Timing**: `VW_WaitVBL`/`Get_TimeCount` on raylib `WaitTime`/`GetTime`; frame pacing at 60 | `todo` | the game's speed matches the SDL control; no busy-wait | — |
 | T3 | **Input**: pad → Wolf keys (`sc_UpArrow`… `sc_Control` fire, `sc_Alt` strafe, `sc_Escape`, `sc_Enter`), edge vs held semantics preserved | `todo` | every control works in play; the menu accepts select/back | — |
 | T4 | **Audio decision**: keep SDL audio (control) or feed `fmopl` into a raylib `AudioStream`; one measured arm, not a rewrite | `todo` | music/sfx play; the chosen arm is recorded with its cost | — |
@@ -208,6 +208,8 @@ Protocol: device only; reset before every arm; one variable per arm; the clock a
 
 Not started. Record the EBOOT form, the conversion cost, the frame table, the input/audio results and the
 licence decision.
+
+- 2026-12-06 — sprint started: T0 done (PRX/660 form), T1 partial (raylib video + silent sound; texture VRAM failure and zero palette recorded). Port at `/home/psp/wolf3d-psp`, `RAYLIB=1` build path.
 
 ## 9. Follow-ups
 
