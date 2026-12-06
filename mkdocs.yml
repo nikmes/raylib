@@ -154,6 +154,7 @@ nav:
               - P10-S30 — The 2D quad fast path: psp/sprints/100-phase10-2d-quad-fast-path.md
               - P10-S31 — The pinned 2D batch: psp/sprints/101-phase10-pinned-2d-batch.md
               - P10-S32 — 16-bit texture formats: psp/sprints/103-phase10-16bit-texture-formats.md
+              - P10-S33 — Texture update through VRAM: psp/sprints/107-phase10-texture-update-vram.md
           - 11 — General optimisation outside the renderer:
               - psp/phases/11-general-optimisation.md
               - P11-S1 — Measurement harness and re-baseline: psp/sprints/052-phase11-measurement-harness.md
