@@ -1,0 +1,188 @@
+# Sprint 112 (P10-S38) — Relocating static geometry and textures into spare VRAM
+
+| | |
+|---|---|
+| Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
+| Sprint | P10-S38 |
+| Branch / base commit | `master` @ `ae481762`; driver pspgu `b42` |
+| Started / closed | 2026-12-06 (written) / — |
+| Tasks | 0/6 |
+
+## 0. Handover
+
+**What the reference does.** OpenStrike places a whole cooked map's static data in memory the caller owns —
+on PSP, the composition's unused VRAM — once, at load, with a bounded fallback:
+
+- `ports/pocket3d/domain/crates/pocket3d-gu/src/world.rs:97` — `World::new_cached(map, storage)`:
+  - `pocket3d_bsp::cooked::texture_cache::relocate(&mut map, storage)` copies **complete mip chains** into the
+    arena and returns the used bytes and the aligned tail; oversized textures keep their original storage and
+    no residency changes happen per frame.
+  - the remainder takes **static geometry**: `map.verts` is copied to the 16-byte-aligned tail if it fits
+    whole, else left in main RAM — "never replace only part of a buffer".
+  - then the **index cache** (`cache.indices`, u16) is copied the same way.
+  - **one** `sceKernelDcacheWritebackRange(base, used + geometry)` covers the whole relocation.
+- `draw()` then renders the relocated vertices and indices by pointer; `cached_indices` is preferred over the
+  main-RAM copy.
+- The culling is separate and is not adopted here: PVS + frustum (`pocket3d_bsp::vis`), facing tests per group.
+
+**What we do.** Textures already live in EDRAM: the 512-byte block allocator (`tools/pspgu/pspgu_internal.h:309-313`,
+4,096 blocks over 2 MiB), a RAM shadow per texture, and residency/eviction driven by the draw. But **geometry
+never goes to VRAM**: a baked mesh is `memalign(64)`'d in main RAM (`src/platforms/rlpsp_mesh.c:781`), the
+merged-run slots are main-RAM caller buffers (P10-S28), the 2D batch slots are main RAM (P10-S31), and the arena
+is a 512 KiB main-RAM block (`pspgu_internal.h:152`).
+
+**Why it matters.** VRAM is 2 MiB and, on a 320×200 scene with a handful of textures, mostly empty: two
+framebuffers and a depth buffer are ~816 KiB at 512 stride, leaving ~1.2 MiB. Main RAM is the tight resource
+on a 32 MB PSP-1000, where the heap and the user partition fight (P10-S12's ledger). Moving static, never-
+rewritten geometry into that idle VRAM frees main RAM and puts the vertex stream on the memory the GE reads
+directly — the same reason the reference does it. The cost is known: P10-S33 measured VRAM CPU writes at
+~35 MB/s write-through, so a 512 KiB relocation is ~15 ms **once at load**, not per frame.
+
+**Read before acting**, in this order:
+
+1. `tools/pspgu/egl.c` — the block allocator, `pspguVramAlloc/Free`, the fixed reservations (framebuffers,
+   depth), and how eviction picks a victim.
+2. `tools/pspgu/pspgu_internal.h:300-340` — the allocator contract, `pspguVramFree` ignoring fixed
+   reservations, and the residency struct.
+3. `src/platforms/rlpsp_mesh.c` — `pspGeBake` (:750-830), the `pspGe` table, and where a keyed mesh is
+   released (`UpdateMeshBuffer`, mesh unload).
+4. `tools/pspgu/gl_draw.c:1680-1860` — the merged and baked draw entries; what a "pinned" pointer means today.
+5. `docs/psp/sprints/088-phase10-submission-models.md` and `098-phase10-merged-copy-removal.md` — the two
+   cached-slot mechanisms and the rotation hazard.
+6. `/home/psp/ref/openstrike/ports/pocket3d/domain/crates/pocket3d-gu/src/world.rs:95-160`.
+
+**Hard rules.**
+
+- **Relocation is a one-time copy with one writeback.** Never a per-frame copy, never a per-draw writeback. If
+  a buffer changes, it stops being a relocation candidate.
+- **Whole buffers only.** A mesh either moves entirely or stays; a half-relocated buffer is two code paths and
+  a lifetime bug.
+- **The GE reads it by pointer; the CPU must not touch it.** A relocated mesh is immutable for its lifetime.
+  `UpdateMeshBuffer` must drop the relocation and rebuild (the bake already drops and rebuilds).
+- **The allocator is shared with the framebuffers.** A relocation must never evict a framebuffer or the depth
+  buffer; `pspguVramFree`'s fixed-reservation rule must be enforced at allocation, not trusted.
+- **Bounded with fallback.** If the block does not fit, the mesh stays in main RAM and the log says so; no
+  partial placement.
+- **The load cost is measured.** A relocation that saves RAM but adds 15 ms to loading is fine; one that adds
+  it to a level transition needs its own number.
+
+**Commands.**
+
+```sh
+export PSPDEV=/home/psp/pspdev
+export PATH=$PSPDEV/bin:$PATH
+export PSP_LANE_OWNER=raylib
+cd /home/psp/raylib-psp
+./tools/psp-lane.sh --lane a lock --purpose "P10-S38 VRAM relocation"
+./tools/psp-lane.sh --lane a up
+
+./tools/pspgu-build.sh && ./tools/pspgu-build.sh --check
+( cd src && make clean >/dev/null && make -j4 >/tmp/raylib-build.log 2>&1 )
+( cd psp-tests/vram_reloc && find . -name '*.o' -delete && make >/tmp/vr.log 2>&1 )
+```
+
+**Do not touch.** The 2D batcher, the texture *residency policy*, the framebuffer placement, the depth clear,
+the submission model. This sprint adds a placement option for immutable geometry and measures it.
+
+**Done means** §8: a static mesh's vertices resident in VRAM, the main-RAM ledger reduced by the same bytes, the
+GE fetch measured against a main-RAM control, no eviction of a fixed reservation, and the gates exact.
+
+## 1. Objective
+
+Let a baked, immutable mesh (and, where it fits, a packed index buffer) be relocated once into spare VRAM, so
+static world geometry stops consuming main RAM and is fetched from the memory the GE reads natively.
+
+## 2. Scope
+
+- In: an allocator request for an aligned, main-RAM-optional block; relocation at bake time with one writeback;
+  a `pinned` flag on the baked-mesh entry that the draw path uses without a copy; unload; a fallback; the fetch
+  and RAM measurements; a residency log line.
+- Out: moving textures (already in VRAM), a PVS/cluster system, per-frame geometry updates, mip relocation
+  (that is 109), and any change to the two-list submission or the arena.
+
+## 3. Preconditions
+
+- Clean worktree at `ae481762`; driver `--check` passes.
+- The 3D benchmark's baked meshes are stable between frames (the bake cache key proves it) and `UpdateMeshBuffer`
+  drops the bake.
+- A VRAM ledger readout exists (`pspguVram*` + `pspguResidencyStats`) and reports used/reserved/coalesced.
+- Lane-a console on AC; the 32 MB model is the one whose RAM ledger matters, and lane a is that model.
+
+## 4. Tasks
+
+| ID | Task | Status | Verification | Evidence |
+|---|---|---|---|---|
+| T0 | Baseline: VRAM used/reserved, main-RAM ledger, 3D work, gates | todo | ledger + 37.3 ms ± + 284/613 | §6 row 0 |
+| T1 | Allocator: a relocation request that can never take a fixed block | todo | a forced full arena refuses rather than evicting a framebuffer | §4.1 |
+| T2 | Bake: relocate the vertex buffer with one writeback; fallback logged | todo | `vram=1/0` in the bake log; mesh renders identically | §4.2 |
+| T3 | Draw: the pinned entry uses the VRAM pointer with no copy | todo | no arena use for that draw; capture equal | §4.3 |
+| T4 | Lifetime: unload, `UpdateMeshBuffer`, cache eviction | todo | a rebuild after the relocation renders correctly, no stale pointer | §4.4 |
+| T5 | A/B: main RAM vs VRAM placement, work time and RAM | todo | one build, one variable; both gate counts | §6 |
+| T6 | Close: adopt, record the driver hash and the ledger | todo | decision in §8 | §8 |
+
+### 4.1 Allocator
+
+The framebuffers and the depth buffer are reserved at init. Today `pspguVramFree` ignores fixed reservations
+when *freeing*; the relocation path needs the matching *allocation* rule: a block that overlaps a reservation
+is never handed out. Add `pspguVramAllocStatic(bytes, align)` that (a) refuses when it would have to evict a
+fixed block, and (b) records the block as non-evictable for its lifetime, so the texture path's eviction cannot
+take it. The existing eviction picks by last use; a static block has no last use.
+
+### 4.2 Relocation at bake
+
+After the existing `memalign(64)` bake and its writeback, request VRAM. If it fits, copy the vertex bytes into
+the VRAM block **through the cached alias and write back once** (the P10-S33 lesson: writeback is the mechanism;
+the uncached alias is write-through and slower), record `verts` as the VRAM address, and free the main-RAM
+buffer. If it does not fit, keep the main-RAM buffer and log `vram=0`. The bake cache key must include the
+placement so a re-bake cannot hand back a stale VRAM pointer after an unload.
+
+### 4.3 Draw
+
+`pspguDrawBakedMesh` already consumes an interleaved pointer and a stride. A VRAM-resident buffer is the same
+contract; the only change is that the pointer lives above `0x04000000`. The merged path's `pspguWriteback`
+skips addresses in that range for a reason (T6a in `pspgu_internal.h:336`): a buffer in VRAM must never be
+written back. Assert that, so a regression shows as a log line rather than a hang.
+
+### 4.4 Lifetime
+
+Unload frees the VRAM block; `UpdateMeshBuffer` drops the bake (it already does for the RAM case) and the next
+bake re-relocates; eviction never sees a static block. A test that frees and re-locates 100 times must end with
+the ledger where it started.
+
+## 5. Budgets
+
+- Main RAM: **−N bytes** exactly, where N is the relocated mesh size; the ledger is the proof.
+- Load cost: ≤ **20 ms per 512 KiB** relocated (P10-S33 measured ~35 MB/s); logged per bake.
+- Frame cost: VRAM-resident vertices must not be slower than main RAM. A regression over 0.5 ms rejects the
+  placement for that mesh class.
+- VRAM: the relocation must leave the texture arena ≥ 512 KiB or it is not worth taking; the log reports the
+  remainder.
+- Gates exact; no new sync.
+
+## 6. Measurements
+
+| # | Placement | Mesh B | VRAM used | Main RAM | 3D work ms | Load ms | basic_shapes | batch_check |
+|---|---|---|---|---|---|---|---|---|
+| 0 | main RAM | | | | | — | 284 | 613 |
+| 1 | VRAM | | | | | | 284 | 613 |
+| 2 | VRAM, full arena (refuse) | | | | | | 284 | 613 |
+
+## 7. Exit criteria
+
+- One arm adopted or the measurement recorded; the ledger shows the expected delta and the texture arena keeps
+  its floor.
+- The full-arena arm refuses with a log line, not an evicted framebuffer.
+- 100 relocate/free cycles return the ledger to its start.
+- Driver hash recorded; docs strict; commit and push.
+
+## 8. Result
+
+Not started. Written 2026-12-06.
+
+## 9. Follow-ups
+
+- If VRAM-resident vertices win, the merged path (P10-S28's two slots) is the next candidate; it is written per
+  frame, so it is *not* static and would need rotation across three VRAM slots — a separate sprint.
+- Index buffers are the cheapest follow-up (2 B per index, read-only) if the vertex arm lands.
+- A PVS/cluster system is the reference's other half and is deliberately out of scope; it is a phase 11+
+  question.

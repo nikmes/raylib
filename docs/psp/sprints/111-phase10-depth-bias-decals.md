@@ -1,0 +1,179 @@
+# Sprint 111 (P10-S37) — Depth bias in depth units for decals and overlays
+
+| | |
+|---|---|
+| Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
+| Sprint | P10-S37 |
+| Branch / base commit | `master` @ `ae481762`; driver pspgu `b42` |
+| Started / closed | 2026-12-06 (written) / — |
+| Build number(s) | driver bumped by this sprint |
+| Tasks | 0/6 |
+
+## 0. Handover
+
+**What the reference does.** Portal64 does not push decals a little closer in world space with a magic epsilon.
+It converts a physical offset in metres into **depth units at that distance** and gives them to the GE as a
+depth offset:
+
+- `src/graphics/psp/psp_model_render.c:100` — `pspDepthUnitsFor(at, metres, minUnits, maxUnits)` projects the
+  object's position onto the camera forward axis, then converts metres to units with the derivative
+  `d(depth)/d(distance) = slice * near * far / ((far - near) * distance²)`, clamped to `[minUnits, maxUnits]`.
+- `psp_model_render.c:80` — the bias reaches the GE as `sceGuDepthOffset(sDepthBias)` inside the state setter.
+- `src/graphics/psp/render_scene_generate.c:96` — an animated level decal is biased by
+  `-pspDepthUnitsFor(&at, ANIMATED_LEVEL_DEPTH_METRES, ...)`.
+- `src/scene/psp/render_plan_execute.c:36/46` — portal rims and portal-face decals add
+  `PSP_DECAL_DEPTH_OFFSET` on top, with per-kind min/max clamps.
+- The display is set up with a reversed range, `sceGuDepthRange(65535, 0)` and `GU_GEQUAL`
+  (`src/system/psp/display_psp.c`), which is why the sign of the offset is not obvious.
+
+**What we do.** Nothing. `grep -i "polygonoffset\|depthoffset"` over `tools/pspgu` and `src/rlgl.h` returns no
+hits: the driver has no depth-offset call, so a raylib app that draws coplanar decals (a shadow blob on a
+floor, a poster on a wall, a damage mark, a HUD quad at the near plane) can only fight it with a world-space
+nudge it has to tune per scene. Our depth range is also reversed
+(`tools/pspgu/gl_state.c:55-61` explains the `sceGuDepthRange(65535, 0)` and the clear conversion), so a sign
+error would move the decal the wrong way and z-fight harder.
+
+**Why it matters.** Z-fighting is a per-scene, per-distance bug that a world-space epsilon cannot fix: an
+epsilon small enough at 1 m is invisible at 100 m, and one large enough at 100 m pushes the decal through
+geometry at 1 m. The distance-scaled depth-unit bias is the fixed-function way to say "this surface is in front
+by 2 cm" and have it hold at every distance. It is also the enabling piece for portal-style rendering
+(render_plan_execute draws stages back to front and masks with depth, no stencil).
+
+**Read before acting**, in this order:
+
+1. `tools/pspgu/gl_state.c` — the depth state block, the reversed range and the clear conversion (:40-65).
+2. `tools/pspgu/egl.c` — where the depth buffer is allocated, `sceGuDepthRange`, `sceGuDepthFunc`, `GU_GEQUAL`.
+3. `tools/pspgu/pspgu_internal.h` — the state struct, and whether `sceGuDepthOffset` belongs in the per-draw
+   state block or the frame preamble.
+4. `src/rlgl.h` / `src/rlgl.c` — how a raylib draw reaches the driver; whether `rlDrawRenderBatch` exposes any
+   per-draw depth state, and what the least invasive hook is.
+5. `/home/psp/ref/portal64-still-alive-psp/src/graphics/psp/psp_model_render.c:70-120` — the setter, the
+   conversion, the clamps.
+
+**Hard rules.**
+
+- **Compute in units, not metres.** The application names a distance in metres; the driver converts with the
+  current near/far and the depth buffer's 16 bits. A fixed unit count at every distance is the bug this fixes.
+- **The sign is determined by measurement**, not by reasoning about the reversed range. Draw a coplanar pair,
+  sweep the sign, look.
+- **Bias is per draw, not per frame.** Two draws in one batch can need different offsets; the state must be
+  emitted with the draw, and reset to 0 before the next one.
+- **No new sync and no new list.** The offset is a state word; it costs one command.
+- **The gates stay exact**; a decal change must not move anything that has no decal.
+
+**Commands.**
+
+```sh
+export PSPDEV=/home/psp/pspdev
+export PATH=$PSPDEV/bin:$PATH
+export PSP_LANE_OWNER=raylib
+cd /home/psp/raylib-psp
+./tools/psp-lane.sh --lane a lock --purpose "P10-S37 depth bias"
+./tools/psp-lane.sh --lane a up
+
+./tools/pspgu-build.sh && ./tools/pspgu-build.sh --check
+( cd src && make clean >/dev/null && make -j4 >/tmp/raylib-build.log 2>&1 )
+( cd psp-tests/decal_probe && find . -name '*.o' -delete && make >/tmp/decal.log 2>&1 )
+```
+
+**Do not touch.** The depth buffer format and allocation, the clear path, the reversed range itself, the vertex
+formats, the culling. This sprint adds a per-draw depth offset and a helper that converts metres to units.
+
+**Done means** §8: a decal test scene that z-fights today is clean after the bias at near and far, the sign is
+recorded, and the gates are exact.
+
+## 1. Objective
+
+Add a per-draw depth bias expressed in centimetres at the object's distance, converted to GE depth units, so
+coplanar overlays render cleanly from 0.5 m to the far plane without per-scene epsilon tuning.
+
+## 2. Scope
+
+- In: `sceGuDepthOffset` in the driver's per-draw state, a `PSP_SetDepthBias(metres)`-shaped public entry, the
+  metres→units helper (near/far aware), a decal probe scene, the sign determination, the gate.
+- Out: a GL `glPolygonOffset` implementation (the fixed pipeline has no slope factor; a units-only bias is what
+  the GE offers), stencil, a full portal renderer, and any change to depth resolution.
+
+## 3. Preconditions
+
+- Clean worktree at `ae481762`; driver `--check` passes; the depth buffer is 16-bit and known to be in VRAM at
+  the 512-stride layout.
+- A decal probe exists or is created: a floor quad plus a second quad at the same depth (a shadow blob), a
+  camera path from 0.5 m to the far plane, and a log of the biased draw count.
+- The gates (`basic_shapes` 284, `batch_check` 613) are the acceptance counts.
+
+## 4. Tasks
+
+| ID | Task | Status | Verification | Evidence |
+|---|---|---|---|---|
+| T0 | Baseline: the probe z-fights; record the frame and the distance | todo | the flicker is captured and reproducible | §6 row 0 |
+| T1 | Determine the GE's depth-offset sign under our reversed range | todo | ± sweep; exactly one sign removes the fight at both distances | §4.1 |
+| T2 | Driver: `sceGuDepthOffset(units)` in the per-draw state, reset after | todo | the probe logs the offset per draw; an unbias draw is unchanged | §4.2 |
+| T3 | Helper: metres → units from near/far and the object's distance | todo | one unit table for 0.5 m / 5 m / 50 m; clamped | §4.3 |
+| T4 | Public entry and lifetime: how an app names the bias | todo | one sample uses it; a raylib-only app is unaffected | §4.2 |
+| T5 | Capture near and far + gates | todo | clean at both distances; 284 / 613 exact | §6 |
+| T6 | Close: adopt, record the sign and the driver hash | todo | decision in §8 | §8 |
+
+### 4.1 The sign
+
+Our range is reversed: `sceGuDepthRange(65535, 0)` with `GU_GEQUAL`, so a *larger* stored value is *nearer*.
+`sceGuDepthOffset` adds to the fragment's depth before the test. The probe draws the decal with offsets of
+−64, −16, −1, 0, +1, +16, +64 units at 0.5 m and at 50 m and records which combination is clean at both. The
+conversion in §4.3 is then given the sign that wins; do not encode an assumption.
+
+### 4.2 Driver and API
+
+`pspgu.depthOffsetUnits` is a per-draw field. `pspguSetDepthOffset(int units)` emits
+`sceGuDepthOffset(units)` and stores 0 after the draw that requested it, so the next draw in the same list
+starts unbiased. On the public side the smallest honest entry is `PSP_SetDepthBias(float metres)` called
+between `rlgl` draws; raylib's batch has a per-draw hook only at a flush, so T4 documents that the bias applies
+to the next `DrawTexturePro`/`DrawMesh` only and that a batched app must flush. If the hook turns out to
+require a core raylib change, the sprint prefers a `psp-tests` sample over a core edit.
+
+### 4.3 Metres → units
+
+```
+unitsPerMetre(distance) = slice * near * far / ((far - near) * distance^2)
+units(metres)           = clamp(round(unitsPerMetre(distance) * metres), minUnits, maxUnits)
+```
+
+with `slice` = 65535 (the depth range's span) and `distance` clamped to `[near, far]`. The clamps exist so a
+decal at 0.5 m with a 2 cm bias does not wrap and one at 50 m does not vanish. Copy the shape from
+`psp_model_render.c:110-120`, which is MIT code — re-implement from the formula, keep the licence comment.
+
+## 5. Budgets
+
+- One command word per biased draw; no measurable frame cost (measure anyway: the probe's work time before and
+  after).
+- The bias must remove the fight with ≤ 4 units at 0.5 m and ≤ 2 units at 50 m, or the conversion is wrong.
+- No new list, no new sync, no new VRAM.
+
+## 6. Measurements
+
+| # | Distance | Units | Frame clean? | 3D work ms | basic_shapes | batch_check |
+|---|---|---|---|---|---|---|
+| 0 | 0.5 m | 0 | no | | | |
+| 1 | 0.5 m | adopted | yes | | 284 | 613 |
+| 2 | 50 m | 0 | no | | | |
+| 3 | 50 m | adopted | yes | | 284 | 613 |
+| 4 | 50 m | adopted | no | | | |
+
+## 7. Exit criteria
+
+- The probe is clean at 0.5 m and 50 m on the adopted sign, and the unbias arm still z-fights (the test is
+  proven to be able to fail).
+- Gates exact; no measurable work-time change outside the run spread.
+- The sign and the conversion are recorded in the doc and in a code comment at the call site.
+- Driver hash recorded; docs strict; commit and push.
+
+## 8. Result
+
+Not started. Written 2026-12-06.
+
+## 9. Follow-ups
+
+- If the batched hook forces a flush, the real fix is a per-draw field in the batcher (P10-S30's seam), which is
+  a separate sprint.
+- Slope-scaled bias is not available in the fixed pipeline; if a grazing-angle decal still fights, the fix is
+  geometric (offset the vertices) and should be documented as such.
+- This is a precondition for any portal/stencil-free masking work; note it when a phase 10 portal sprint opens.

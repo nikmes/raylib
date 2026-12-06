@@ -155,6 +155,12 @@ nav:
               - P10-S31 — The pinned 2D batch: psp/sprints/101-phase10-pinned-2d-batch.md
               - P10-S32 — 16-bit texture formats: psp/sprints/103-phase10-16bit-texture-formats.md
               - P10-S33 — Texture update through VRAM: psp/sprints/107-phase10-texture-update-vram.md
+              - P10-S34 — 20-byte vertices with 8-bit normals: psp/sprints/108-phase10-eight-bit-normals.md
+              - P10-S35 — CLUT8/CLUT4, mip chains and an offline cooker: psp/sprints/109-phase10-clut8-mipmaps.md
+              - P10-S36 — Media Engine audio mixing: psp/sprints/110-phase10-media-engine-audio.md
+              - P10-S37 — Depth bias in depth units for decals: psp/sprints/111-phase10-depth-bias-decals.md
+              - P10-S38 — Static geometry relocated into spare VRAM: psp/sprints/112-phase10-static-vram-relocation.md
+              - P10-S39 — Sky gradient and depth-cleared viewmodel: psp/sprints/113-phase10-sky-viewmodel-recipes.md
           - 11 — General optimisation outside the renderer:
               - psp/phases/11-general-optimisation.md
               - P11-S1 — Measurement harness and re-baseline: psp/sprints/052-phase11-measurement-harness.md
