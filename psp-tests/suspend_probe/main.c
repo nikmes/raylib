@@ -29,6 +29,9 @@ int main(void)
 
     SceUID fd = sceIoOpen("host0:/loadpath/logo.png", PSP_O_RDONLY, 0777);
     TraceLog(LOG_INFO, "SUSPEND boot fd=%d heap=%d", fd, sceKernelTotalFreeMemSize());
+    TraceLog(LOG_INFO, "POWER online=%d charging=%d battery=%d%% exist=%d",
+             scePowerIsPowerOnline(), scePowerIsBatteryCharging(),
+             scePowerGetBatteryLifePercent(), scePowerIsBatteryExist());
 
     unsigned long long start = Now();
     unsigned long long nextLog = 2000000ULL;   // 2 s

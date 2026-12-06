@@ -262,6 +262,8 @@ int main(void)
             if (elapsed >= nextLog)
             {
                 HeapMap("soak");
+                TraceLog(LOG_INFO, "POWER online=%d charging=%d battery=%d%%",
+                         scePowerIsPowerOnline(), scePowerIsBatteryCharging(), scePowerGetBatteryLifePercent());
                 nextLog += 60000000ULL;
             }
             if (frames == 300) HeapMap("frame300");

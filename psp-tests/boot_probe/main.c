@@ -68,6 +68,9 @@ int main(void)
              CLOCK_MHZ, scePowerGetCpuClockFrequencyInt(),
              tMain, clockUs, tWindow - tAfterClock, tLoad - tWindow, tAudio - tLoad,
              tFirstFrame - tAudio, tFirstFrame - tMain);
+    TraceLog(LOG_INFO, "POWER online=%d charging=%d battery=%d%% exist=%d",
+             scePowerIsPowerOnline(), scePowerIsBatteryCharging(),
+             scePowerGetBatteryLifePercent(), scePowerIsBatteryExist());
     TraceLog(LOG_INFO, "BOOT DONE");
     sceKernelSleepThread();
     return 0;
