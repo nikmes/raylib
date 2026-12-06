@@ -148,6 +148,31 @@ decal at 0.5 m with a 2 cm bias does not wrap and one at 50 m does not vanish. C
 - The bias must remove the fight with ≤ 4 units at 0.5 m and ≤ 2 units at 50 m, or the conversion is wrong.
 - No new list, no new sync, no new VRAM.
 
+## 5b. Profiler plan (PSP Performance Studio)
+
+See [profiling with Studio](../profiling-with-studio.md). This sprint adds one
+GE command word per biased draw; the profiler is how that claim is checked
+instead of assumed.
+
+- **GE lists:** per biased draw the list grows by exactly the depth-offset word;
+  no new list, no extra sync. Compare `gelists` word counts against the unbias
+  arm and attribute every added word.
+- **Counters:** draws and vertices identical; only the state word changes.
+- **Work time:** plain build; the probe's work time before/after must sit inside
+  the run spread. A measurable cost means the call is being re-emitted per
+  vertex instead of per draw.
+- **Pixel evidence:** the decal probe's clean/fighting captures are the gate;
+  the profiler does not replace them.
+
+**Trap found while reviewing:** `pspgu.depthOffset` is the **depth buffer base
+pointer**, not a bias (`egl.c:354`, `gl_fbo.c:136`). A grep for "depthoffset"
+returns those hits and hides the real question. The driver has no
+`sceGuDepthOffset` call; the command word is new work.
+
+**Implementability note.** `gl_state.c:49-61` holds the reversed range
+(`sceGuDepthRange(65535, 0)`, `GU_GEQUAL`); the conversion must match that sign,
+and the unbias arm must still z-fight so the test can fail.
+
 ## 6. Measurements
 
 | # | Distance | Units | Frame clean? | 3D work ms | basic_shapes | batch_check |
@@ -165,6 +190,7 @@ decal at 0.5 m with a 2 cm bias does not wrap and one at 50 m does not vanish. C
 - Gates exact; no measurable work-time change outside the run spread.
 - The sign and the conversion are recorded in the doc and in a code comment at the call site.
 - Driver hash recorded; docs strict; commit and push.
+- Profiler pass recorded (§5b): plain arm for timing, structure arm for counts/lists, separated and named in §8.
 
 ## 8. Result
 

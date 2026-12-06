@@ -161,6 +161,31 @@ the ledger where it started.
   remainder.
 - Gates exact; no new sync.
 
+## 5b. Profiler plan (PSP Performance Studio)
+
+See [profiling with Studio](../profiling-with-studio.md). Two exact numbers and
+one honest timing question.
+
+- **Main RAM delta:** the ledger, before/after, must equal the relocated mesh
+  bytes. Record both, plus the VRAM arena remainder from the log (floor 512 KiB).
+- **Work time A/B:** plain builds, VRAM-resident vertices against the same mesh
+  in main RAM. This is the only claim that needs timing, and it may legitimately
+  come out neutral: then §8 says "no slower", not "faster".
+- **Load cost:** the one-time relocation is measured once (≤ 20 ms per 512 KiB
+  at ~35 MB/s) and logged per bake; it must never appear in a frame.
+- **GE structure:** draws, vertices and list words identical — the pointer
+  changes, the commands do not. A word-count difference means the draw path
+  changed and must be explained.
+- **`hotpaths`:** the bake and dcache writeback appear once at load; nothing new
+  in the frame loop. Reuse of a relocated buffer is a pointer read, not code.
+
+**Not visible:** whether the GE fetches VRAM faster than main RAM. Infer from
+work time and say it is an inference.
+
+**Implementability note.** Baked meshes are `memalign(64)`'d in main RAM
+(`rlpsp_mesh.c:781`), and the VRAM block allocator is 4,096 × 512 B
+(`pspgu_internal.h:313`) — both cited entry points exist.
+
 ## 6. Measurements
 
 | # | Placement | Mesh B | VRAM used | Main RAM | 3D work ms | Load ms | basic_shapes | batch_check |
@@ -176,6 +201,7 @@ the ledger where it started.
 - The full-arena arm refuses with a log line, not an evicted framebuffer.
 - 100 relocate/free cycles return the ledger to its start.
 - Driver hash recorded; docs strict; commit and push.
+- Profiler pass recorded (§5b): plain arm for timing, structure arm for counts/lists, separated and named in §8.
 
 ## 8. Result
 

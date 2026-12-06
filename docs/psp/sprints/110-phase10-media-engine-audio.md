@@ -166,6 +166,33 @@ audio must not glitch across a suspend beyond one block, and the log must show t
 - Memory: the shared block is a few KiB, 64-byte aligned; the job array and accumulator are owned by the audio
   worker.
 
+## 5b. Profiler plan (PSP Performance Studio)
+
+See [profiling with Studio](../profiling-with-studio.md). The instrument here is
+mostly the app's own probes; the profiler explains **where the CPU time went**,
+which is the sprint's actual claim (removing a preemption source).
+
+- **Primary:** `raudioPspMixUs` / `raudioPspMixCpuUs` / `raudioPspMixFnUs` per
+  callback (plain build), the underrun count over 300 s, and the frame
+  distribution from `capture --frame-times` (p50/p95). A mean gain under 0.3 ms
+  is not a win, per §5.
+- **`hotpaths` before/after:** the mix function and its callees should leave the
+  frame thread's samples. If samples land on the audio worker, check the thread
+  split before claiming a frame win; if the ME does the work, there is nothing
+  to sample on the second CPU.
+- **GE counts:** unchanged by design (audio does not touch the GE). A difference
+  means the build changed something else.
+- **Boot and suspend:** record the ME boot (≤ 250 ms, once) and the fallback
+  switch as events with timestamps; they are not frame costs and must not be
+  averaged into one.
+
+**Not visible:** ME internal time. The ME handshake wait is CPU-side wall clock;
+measure it in the app, not in the profiler.
+
+**Implementability note.** The three mix probes exist in
+`src/platforms/raudio_psp.c`; the reference implementation is
+`/home/psp/ref/portal64-still-alive-psp/src/system/psp/audio_me.c`.
+
 ## 6. Measurements
 
 | # | Arm | Build | CPU mix µs | ME mix µs | Frame ms | p95 | Underruns / 300 s | By ear |
@@ -183,6 +210,7 @@ audio must not glitch across a suspend beyond one block, and the log must show t
 - The suspend/resume path is demonstrated on hardware, not reasoned about.
 - PPSSPP is skipped and that skip is in the log.
 - Exit order still logs audio first; the docs build strict; commit and push.
+- Profiler pass recorded (§5b): plain arm for timing, structure arm for counts/lists, separated and named in §8.
 
 ## 8. Result
 

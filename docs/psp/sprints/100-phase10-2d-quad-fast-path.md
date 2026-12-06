@@ -283,3 +283,12 @@ the batcher work.
   `sceGuGetMemory`); a local checkout, not a doc link
 - `src/platforms/rlpsp_batch.h` — the seam; `src/rlgl.h:636` — where it is included
 - `src/rtextures.c:4880` — `DrawTexturePro`, the exact call sequence
+
+## Profiler note (retro, PSP Performance Studio)
+
+Closed before Studio ran on this build. The applicable instrument is `hotpaths`
+on `psp_2d_showcase`: 4,881 samples (2026-12-06) put libm trig at ~62 % of user
+samples, so an API cost of 1.7 µs/sprite would not have been visible there; GE
+counts would have shown the same single batched draw. The 3.5 → 1.8 µs number is
+the sprint's own and is not a profiler claim. A Studio pass now would be a
+re-measurement, not evidence for this close.

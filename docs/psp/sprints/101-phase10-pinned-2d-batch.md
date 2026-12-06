@@ -174,3 +174,11 @@ Adopted: driver `b39`, library `79fa5ce3…`, `RLPSP_FAST_QUAD=1` unchanged, zer
 - 099 §2 — the arm table at 7,000; 100 §8.4 — the batch entry and the crash that gdb resolved
 - `/home/psp/ref/PSPRuntime/optimal-rendering-path.md` — the reference path (16.97 ms at 7,000)
 - [Benchmarking recipe](../recipes/benchmarking.md) — ceilings, lanes, the lock
+
+## Profiler note (retro, PSP Performance Studio)
+
+The structure this sprint adopted is visible in the profiler: one GE draw per
+frame and a static list that is submitted once (216 words, as B10 showed) with
+small lists after it. `trace-analyzer frames` would report `total_draws` near
+the frame count, not per-sprite. Not run at close; the 60 fps ceiling is the
+sprint's own measurement.

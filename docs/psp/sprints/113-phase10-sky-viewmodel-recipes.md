@@ -153,6 +153,27 @@ Both recipes are candidates for "sample only" — the sprint's job is to find ou
 - Work time: no measurable change (measure anyway; the clear is the only new command).
 - Gates exact; captures at 480×272.
 
+## 5b. Profiler plan (PSP Performance Studio)
+
+See [profiling with Studio](../profiling-with-studio.md). The claims are "one
+quad, one scissored clear, no measurable cost"; the profiler makes "no
+measurable cost" checkable.
+
+- **GE lists:** the sky adds one draw (and its clear); the viewmodel adds one
+  depth-only clear. Attribute every added word; a second clear or a re-issued
+  state block is the likely mistake.
+- **Counters:** draws +1 for the sky, 0 for the viewmodel; texture images 0 —
+  a sky that uploads a texture has taken the wrong route.
+- **Work time:** plain build; unmoved inside the run spread. The clear is the
+  only new command.
+- **Pixel evidence:** the captures at 480×272 are the gate (gradient present,
+  weapon no longer clipped). The profiler cannot see "looks right".
+
+**Implementability note.** rlgl's `ClearBackground` clears colour **and** depth
+(`rlgl.h:2361`), and the driver's clear is scissor-aware (`egl.c:439`). The
+viewmodel recipe therefore needs a named way to clear depth only — that is the
+platform entry §4 is looking for.
+
 ## 6. Measurements
 
 | # | Arm | Build | Sky | Weapon clips? | 3D work ms | basic_shapes | batch_check |
@@ -168,6 +189,7 @@ Both recipes are candidates for "sample only" — the sprint's job is to find ou
 - The gates are exact and the work time is unmoved.
 - Any platform entry added is named, documented and listed as the only core-adjacent change.
 - Library hash recorded; docs strict; commit and push.
+- Profiler pass recorded (§5b): plain arm for timing, structure arm for counts/lists, separated and named in §8.
 
 ## 8. Result
 

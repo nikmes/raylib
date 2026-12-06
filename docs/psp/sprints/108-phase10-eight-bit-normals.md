@@ -193,6 +193,47 @@ matrix composition does not change: `pgModel` still carries `Scale(32768/K) * Tr
 - RAM: the bake shrinks by 8 B × vertexCount; the ledger records it.
 - Device time: two arms × three runs, one console, one session.
 
+## 5b. Profiler plan (PSP Performance Studio)
+
+See [profiling with Studio](../profiling-with-studio.md). The sprint has one
+structural question (does the GE read the 20-byte layout?) and one timing
+question (is the smaller stream worth anything?); the profiler answers the first
+and cross-checks the second.
+
+- **Plain arm decides timing.** Two plain builds (`PSP_BAKE_NORMAL8=1/0`), work
+  time from the app clock, three runs each, interleaved. Counters are not
+  needed for the A/B and their +7–15 % draw cost would contaminate it.
+- **Instrumented arm checks structure.** Draws, vertices and texture images must
+  be *identical* across the two arms — the counters cannot see bytes, so a
+  difference would mean the draw path changed, which is a reject.
+- **GE lists show the format word.** Word count per list identical; the
+  `GU_NORMAL_8BIT` bit appears in the format word where `GU_NORMAL_32BITF` was.
+  Anything else (new list, extra sync) is a regression.
+- **Memory is exact.** The bake shrinks by `8 × vertexCount`; read it from the
+  ledger, not from a profiler estimate.
+- **`hotpaths` should not move.** If the s8 encode shows up in CPU samples, the
+  encode is too expensive (it is 3 converts per vertex, once per bake).
+
+**Signal:** stride 20, counters equal, list words equal, bake bytes down by the
+exact amount, work inside the run spread. A work gain of −2..−6 % is plausible;
+**0 % is acceptable** because P10-S15 measured this scene as CPU-bound — the
+adoption then rests on the memory and stream bytes, and §8 must say so.
+
+**Not visible here:** vertex bytes fetched, cache hit rate. Do not claim either.
+
+**Implementability note (2026-12-06).** T0/T1 are recorded in §8: baseline
+work 26.99 ms at stride 28, and driver `b43` accepting `GL_BYTE`/`GU_NORMAL_8BIT`
+(`nbyte`, `packVertex`, `fetchClipVertex`, `clipFormat()`). The task rows above
+still read todo for T0/T1; §8 is the record. Remaining: the bake
+(`rlpsp_mesh.c:776`, stride 28) and the pointer (`rmodels.c:1588`, `GL_FLOAT`).
+
+**A counter already earned its place.** The first `b43` build tested the normal
+width with `fmt & GU_NORMAL_8BIT`, which is also true for `GU_NORMAL_32BITF`
+(`3<<5` contains `1<<5`): every normal became 4 bytes, the 32-byte merge contract
+was missed, and 4 draws became 379. That is a structure-arm symptom — keep the
+instrumented build in the loop through T3, and read the draw count before the
+work time.
+
 ## 6. Measurements
 
 | # | Arm | Build | Stride | 3D work ms | Vertex B | basic_shapes | batch_check | Capture |
@@ -222,6 +263,7 @@ wrong, not that the gate is strict.
 - `arraysSupported()`'s skip is proven not to fire: the mesh count in the log matches the baseline.
 - The stale inverse-transpose comment is corrected to the measured rule.
 - Driver hash and source sha256 recorded; docs build strict; commit and push.
+- Profiler pass recorded (§5b): plain arm for timing, structure arm for counts/lists, separated and named in §8.
 
 ## 8. Result
 

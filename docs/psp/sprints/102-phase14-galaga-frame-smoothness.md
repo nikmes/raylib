@@ -445,3 +445,11 @@ atlas plus the 16-bit format written up as sprint 103.
   [055](../sprints/055-phase11-frame-cpu.md) §9.4–9.6 (double census and guard), [074](../sprints/074-phase11-vfpu-helper-layer.md)
   §9 (VFPU times and error), [101](../sprints/101-phase10-pinned-2d-batch.md) (what the batcher can already do).
 - Port source: `/home/psp/galaga-psp` (outside this repository; assets and EBOOT stay local).
+
+## Profiler note (retro, PSP Performance Studio)
+
+The applicable instruments are `capture --frame-times` + `trace-analyzer frames`
+(p50/p95, burst count) and, for the audio half, underrun events. The sprint used
+its own histogram and is closed on it; a Studio capture would re-measure, not
+re-decide. Note that the profiler cannot see the `advance` split the sprint
+reports per call — that is app instrumentation.

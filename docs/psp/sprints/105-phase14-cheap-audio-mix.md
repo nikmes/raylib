@@ -106,3 +106,10 @@ and ran a generic dispatch per frame. Measure the split before choosing the leve
   `ma_channel_converter_process_pcm_frames__mono_in` (mono duplicated into every output channel) —
   `src/external/miniaudio.h`, MIT.
 - `ma_resampler` linear interpolation (`MA_RESAMPLE_ALGORITHM_LINEAR`, the default) — same file.
+
+## Profiler note (retro, PSP Performance Studio)
+
+`hotpaths` is the applicable instrument — the mix function against the card
+write — and the sprint instead used in-code counters (`raudioPspMixUs` and
+friends), which is the finer instrument here. Studio would add frame-thread
+attribution only. Not run at close.

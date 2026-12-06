@@ -193,3 +193,10 @@ now uses 5650. Partial updates are dropped because raylib's public API is full-t
 - If 16-byte uncached stores still dominate after T1, a 128-bit VFPU store helper in the driver is the next
   lever (the library's `RLPSP_VFPU_COPY` is separate and was rejected at other sizes).
 - Sprint 106 consumes the result: Wolf3D presentation (conversion + upload) becomes the acceptance workload.
+
+## Profiler note (retro, PSP Performance Studio)
+
+The adopted path is CPU-side copying, so `hotpaths` is the natural instrument;
+the GE lists would show one texture image per update and nothing else. The
+28 → 12 / 5.9 ms figures are the sprint's own harness with a control arm. Not
+run under Studio; a profiler pass would add attribution, not the decision.

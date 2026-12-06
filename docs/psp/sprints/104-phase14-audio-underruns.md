@@ -106,3 +106,10 @@ defect.**
   trades 2 inaudible events per 5 minutes for 1.4 fps. The user accepted the audible result in play. The next
   attempt, if it is ever worth it, is to make the mixer cheaper or move it off the preempting path — not to enlarge
   the buffer or raise the priority for free.
+
+## Profiler note (retro, PSP Performance Studio)
+
+Underruns are events with a timestamp; Studio does not import them into a trace
+yet, so the sprint's classification by hand is the record. The applicable check
+would be placing each event on the frame timeline to separate starvation from a
+boundary artefact. No profiler number supports this close.

@@ -173,6 +173,31 @@ this repo's library unless a separate task justifies it.
 | input | every control works; no lost press | | |
 | audio | plays on the chosen arm | | |
 
+## 5b. Profiler plan (PSP Performance Studio)
+
+See [profiling with Studio](../profiling-with-studio.md). The port lives outside
+this repo (`/home/psp/wolf3d-psp`); build a symbols file from its ELF and feed
+`hotpaths` with it.
+
+- **Primary:** the shim's own conversion timer per frame (512×320 → RGBA LUT),
+  p50/p95, against the 2 ms budget. That number is measured by the code that
+  does the work, not inferred.
+- **`hotpaths`:** on a level, the port module's samples should show the
+  raycaster and the conversion pass, and the SDL presentation should be gone.
+  This is how "SDL video is fully replaced" is proven rather than asserted.
+- **GE counts:** one texture image and one draw per frame — the palette
+  framebuffer uploaded as one texture. More means the upload path is splitting.
+- **Timeline:** frame boundaries for the conversion pass, to show it sits inside
+  the frame and not in a worker.
+- **Audio:** SDL stays the control arm; if the raylib `AudioStream` arm is
+  measured, its underruns are events, not profiler numbers.
+
+**Not visible:** the raycaster's own internals; they are the control and must
+not change.
+
+**Implementability note.** `/home/psp/wolf3d-psp/Src/vi_sdl.c` exists, and the
+port's `PSP_HEAP_SIZE_KB(-256)` / clock call are recorded in §0.
+
 ## 6. Measurements
 
 Protocol: device only; reset before every arm; one variable per arm; the clock and build in every row.
@@ -203,6 +228,7 @@ Protocol: device only; reset before every arm; one variable per arm; the clock a
 - [ ] the A/B is control/change/control on one console and clock
 - [ ] the licence note is written and the port stays outside this repo
 - [ ] the archive has `SHA256SUMS`
+- Profiler pass recorded (§5b): plain arm for timing, structure arm for counts/lists, separated and named in §8.
 
 ## 8. Result
 

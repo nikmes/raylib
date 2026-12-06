@@ -275,3 +275,10 @@ evictions disappear. That is now an app-side change with a measured format behin
   switch count falls from 8–15 to 1–2.
 - If 4444 shows banding on the background gradients, try 5551 for those textures and 4444 for flat sprites.
 - Any change to `chooseFormat`'s heuristic needs the same gate; do not let it drift with a driver rebuild.
+
+## Profiler note (retro, PSP Performance Studio)
+
+The VRAM claim (≥ 40 % on the Galaga set) came from `pspguVramStats`, which the
+profiler's memory view reads rather than recomputes; `teximages` counts would
+confirm no per-frame re-upload. Neither was run under Studio. The colour bounds
+stay with the sprint's captures; the profiler has no pixel gate.

@@ -176,6 +176,33 @@ than 512 until measured otherwise.
   run-to-run spread.
 - Cook time: offline, unconstrained; the tool must be deterministic (byte-identical output for one input).
 
+## 5b. Profiler plan (PSP Performance Studio)
+
+See [profiling with Studio](../profiling-with-studio.md). The sprint's claim is
+about **residency**, so the driver's own counters are primary; the profiler
+supplies the structure that proves nothing else moved.
+
+- **Primary (not the profiler):** VRAM bytes from `pspguVramStats`, and the
+  `evict`/`reload`/`fail` counts per arm, from the driver log. The profiler's
+  memory view reads the same log; it is a convenience, not a second opinion.
+- **Texture images:** `teximages` per frame must be the count of first-use
+  uploads only (the 8888 baseline already reads 1 on frame 0, 0 after). Per-frame
+  uploads would mean the cooker was bypassed.
+- **GE lists:** a CLUT draw adds the palette load and the `TexMode`/`ClutMode`
+  words; the draw count must not change. Compare word counts per list against
+  the 5650 arm and explain each delta.
+- **Work time:** plain build only; a regression over 0.5 ms at the 3D benchmark
+  rejects the format regardless of residency.
+- **CPU attribution:** `hotpaths` should show no new per-frame palettisation;
+  the upload path may show the one-time swizzle/copy.
+
+**Not visible:** GE fetch speed and cache locality — the two things this sprint
+argues for. The evidence is residency and work time, not a fetch counter.
+
+**Implementability note.** `gl_texture.c:660` drops mips
+(`if (level != 0) return;`), `applyTexture()` always passes level count 0, and
+`grep -i clut tools/pspgu/*.c` is empty. The cooker has no counterpart yet.
+
 ## 6. Measurements
 
 | # | Format | Levels | VRAM B | Evict | Reload | Fail | 3D work ms | Capture |
@@ -195,6 +222,7 @@ the gate only if the reference itself is quantised identically by the 5650 arm.
 - The cooker is deterministic and checked in with one test asset.
 - CLUT palette reloads after an eviction reproduce the image exactly (no stale palette).
 - Driver hash and source sha256 recorded; docs strict; commit and push.
+- Profiler pass recorded (§5b): plain arm for timing, structure arm for counts/lists, separated and named in §8.
 
 ## 8. Result
 
