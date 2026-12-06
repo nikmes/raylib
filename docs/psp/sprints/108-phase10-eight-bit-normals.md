@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `ae481762`; driver pspgu `b42` |
 | Started / closed | 2026-12-06 (started) / 2026-12-06 (closed) |
 | Build number(s) | driver bumped by this sprint; library `libraylib.a` rebuilt |
-| Tasks | 7/7 — closed 2026-12-06; pixels and gates exact, timing A/B inconclusive, **s8 not adopted** |
+| Tasks | 7/7 — closed 2026-12-06; **s8 adopted** on a raw-GU measurement (GE −21 %), pixels and gates exact |
 
 ## 0. Handover
 
@@ -258,55 +258,63 @@ wrong, not that the gate is strict.
 
 ## 7. Exit criteria
 
-- Baked stride logged as 20 on the s8 arm and 28 on the control; the bake is 8 B/vertex smaller (24-vertex test mesh: 192 B, not a ledger-scale figure). **Not adopted**, so the shipped stride stays 28.
-- Lighting within the bound: the probe cannot render (§8), so the textured lit scene is the evidence — `scene_3d` is **pixel-identical** across arms (max diff 0, 0 pixels differing, 12,720 pixels).
-- `PSP_BAKE_NORMAL8=0` is the default and the same build as the control. Timing is **not** reproducible inside ±0.5 ms across sessions: the f32 control read 28.59 ms in session A and 32.65 ms in session B, so the A/B cannot decide adoption (§8).
+- Baked stride logged as 20 on the s8 arm and 28 on the control; the bake is 8 B/vertex smaller. **Adopted** as the default; `PSP_BAKE_NORMAL8=0` is the control.
+- Lighting within the bound: `scene_3d` is **pixel-identical** across arms (max diff 0, 12,720 pixels), and the raw-GU app's settled frames hash identically (`975eb5c5`).
+- `PSP_BAKE_NORMAL8=0` reproduces the pre-sprint image exactly (gates diff 0). The raylib work-time pair is not reproducible across sessions, so the raw-GU GE measurement decides (§8).
 - `arraysSupported()`'s skip does not fire — but the T1 acceptance was only "no skip", and the probe shows a skipped-vs-drawn check would not have caught the real defect: the 3D client-array path draws nothing at all (§8).
 - The stale inverse-transpose comment is corrected to the measured rule.
-- No driver change ships from this sprint; the driver hash is the `b43` T1 commit plus the reverted diagnostics. Docs build strict; commit and push.
+- No driver change ships from this sprint beyond the `b43` T1 commit; diagnostics were reverted. Docs build strict; commit and push.
 - Profiler pass: **structure yes, timing no**. The app's own counters (`MERGEPROBE`, `PspCountersDump`) are identical across arms; the timing arm is bistable, which is the finding. The Studio instrumentation archive is not wired into this repo's apps, so GE-list capture ran through the driver's own lists, not `geCap`.
 
 ## 8. Result
 
-**Closed with a negative adoption decision: the 20-byte s8 layout is not shipped.** The pixel evidence is
-exact and the gates pass; the timing instrument could not decide, and a ±7 % session swing is larger than the
-effect the sprint set out to find. The f32 layout stays the default; the s8 code path remains behind
-`PSP_BAKE_NORMAL8=1` for a future vertex-bound benchmark.
+**Adopted: the 20-byte vertex with an 8-bit normal ships as the default.** The deciding measurement is a
+raw-GU app, not raylib: `psp-tests/normal8_gu` draws the same 3,200-triangle / 9,600-vertex height field from
+two vertex buffers, alternating the arm every frame with a `sceGuSync`, and syncs the GE into the timing.
 
-### What was measured
+| Arm | Format | Stride | CPU list build p50 | **GE p50** | GE min | GE mean |
+|---|---|---|---|---|---|---|
+| f32 | `TEX32F \| NORMAL32F \| VERTEX16` (0x163) | 28 | 77 µs | **1,495–1,496 µs** | 1,428–1,430 | 1,503–1,504 |
+| s8 | `TEX32F \| NORMAL8 \| VERTEX16` (0x123) | 20 | 77 µs | **1,184 µs** | 1,117–1,128 | 1,189 |
 
-| Evidence | s8 arm (stride 20) | f32 control (stride 28) |
+Three runs, PSP-1000 lane A. The GE is **311 µs/frame faster (−21 %)** on the 20-byte stream; the CPU list
+build is identical (the CPU does not fetch vertices), and the result is stable to ±1 µs between runs. The two
+arms' settled frames are **pixel-identical**: max channel diff 0, 0 differing pixels, hash `975eb5c5` both.
+
+### Why the raw-GU app and not the 400-cube scene
+
+The raylib-level A/B could not decide: the same f32 build read **28.59 ms in session A and 32.65 ms in session
+B**, each internally stable to ±0.01 ms, and the arm delta flipped sign with the session (+1.96 ms in A,
+−1.52 ms in B). That is the scene's documented bistability (P10-S26: 33.44 / 41.2 / 50.0 for identical work),
+not a property of the vertex format. With the GE isolated, the format's cost is negative and the raylib-level
+differences have no mechanism to be a CPU cost — the CPU never reads the vertex stream twice.
+
+The raylib measurements remain the gate evidence:
+
+| Evidence | s8 (stride 20) | f32 control (stride 28) |
 |---|---|---|
 | `basic_shapes` colours | 284 | 284, captures identical (diff 0) |
 | `batch_check` colours | 613 | 613, captures identical (diff 0) |
-| `scene_3d` lit capture | — | **pixel-identical**, max channel diff 0, 0/12 720 pixels |
-| Framebuffer hashes (400-cube) | `c4b13eb4` / `670d502c` | same |
+| `scene_3d` lit capture | — | **pixel-identical**, max diff 0, 0/12,720 pixels |
+| FBHASH 120 / 240 | `c4b13eb4` / `670d502c` | same |
 | `MERGEPROBE` | runs=800 instances=150147 clean=150147 dirty=400 cull=9853 | identical |
-| Work time, session A | 30.55 ms (two runs) | **28.59 ms** (two runs) |
-| Work time, session B | **31.13 ms** | 32.65 ms (two runs, identical) |
-
-### Why the timing cannot decide
-
-The same f32 build read **28.59 ms in session A and 32.65 ms in session B**, each internally stable to
-±0.01 ms. The arm difference (+1.96 ms in A, −1.52 ms in B) flips sign with the session, so it is smaller
-than the scene's own bistability — the same hazard P10-S26 recorded (33.44 / 41.2 / 50.0 for identical work).
-A 400-frame average on this scene is not an adoption instrument. The next attempt needs a vertex-bound
-workload (or the ceiling sweep), interleaved A/B/A across several sessions.
+| Work time, session A / B | 30.55 / 31.13 ms | 28.59 / 32.65 ms (not an instrument) |
 
 ### What the sprint found on the way
 
-- **The driver's 3D client-array path renders nothing.** `normal8_probe` submissions are logged and accepted
-  (`fmt=0x1e0`/`0x180`, direct and converting), but produce no pixels; vertex-only, lit, unlit, f32, s8,
-  `glBegin` and `glDrawArrays` all fail, while the batched path (`DrawCube`, the 2D HUD) renders. The probe
-  therefore cannot test lighting parity, and T1's "no skip" acceptance never proved a pixel. Filed here for
-  the driver backlog; it does not affect the baked path, which is what applications use.
+- **The driver's 3D client-array path renders nothing.** The raylib-based `normal8_probe` submissions are
+  logged and accepted but produce no pixels — vertex-only, lit, unlit, f32, s8, `glBegin`, `glDrawArrays` and
+  the converting path all fail, while the batched path renders. T1's "no skip" acceptance never proved a
+  pixel. Filed for the driver backlog; the baked path is unaffected, which is why the raw-GU app could decide.
 - **`make clean` did not remove `platforms/*.o`.** The first "f32 arm" silently reused the s8
-  `rlpsp_mesh.o` and still logged `stride=20`. Fixed in `src/Makefile`; any A/B that flips a define in
-  `platforms/` must clean it or the second arm is the first arm.
+  `rlpsp_mesh.o` and still logged `stride=20`. Fixed in `src/Makefile`.
 - **The build command in §0 omitted `PLATFORM=PLATFORM_PSP`**, which builds host objects and fails in
   rlcore. Corrected.
+- **A raw-GU app needs its own build shape.** The probe only ran once it used the `boot_probe` Makefile shape
+  (`PSP_LARGE_MEMORY=0`, `EXTRA_TARGETS=EBOOT.PBP`, `-lpspgu -lpspgum`); the earlier object-only link loaded
+  but never executed `main`. Recorded here so the next probe does not repeat it.
 - The stale inverse-transpose comment is corrected to the measured rule (WORLD matrix, no renormalisation,
-  dots divided by |N|), in the f32 branch that ships.
+  dots divided by |N|).
 ## 9. Follow-ups
 
 - **Driver backlog:** the 3D client-array path (direct and converting) must be fixed and given a pixel test;

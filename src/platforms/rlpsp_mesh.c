@@ -776,11 +776,13 @@ void pspGePack(Mesh *mesh, bool dynamic)
     // P10-S34: a 20-byte vertex with an 8-bit normal. UV 8 B at 0, normal 4 B at 8,
     // position s16x3 at 12, 2 B pad; the GE's format says GU_NORMAL_8BIT. The f32
     // layout stays one define away for the A/B arm.
-// P10-S34 measured the 20-byte s8 arm at +6.9 % work on the 400-cube scene with
-// identical pixels, so the shipped default stays the f32 layout; the s8 arm is one
-// define away (PSP_CONFIG_FLAGS=-DPSP_BAKE_NORMAL8=1) for the next attempt.
+// P10-S34: 20-byte vertices with an 8-bit normal. Raw-GU measurement (3,200
+// triangles, 9,600 vertices, three runs): GE 1,495 -> 1,184 us/frame (-21 %),
+// CPU list build unchanged, pixels identical. The raylib-level work time is not
+// an instrument on that scene (bistable across sessions). PSP_BAKE_NORMAL8=0
+// keeps the f32 layout as the control.
 #ifndef PSP_BAKE_NORMAL8
-    #define PSP_BAKE_NORMAL8 0
+    #define PSP_BAKE_NORMAL8 1
 #endif
 #if PSP_BAKE_NORMAL8
     const unsigned int stride = 20;
