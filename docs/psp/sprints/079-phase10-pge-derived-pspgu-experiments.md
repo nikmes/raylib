@@ -355,6 +355,10 @@ Protocol: device only; two runs per point; reset between; captures after `DONE`;
 | final | b35 | bunnymark 1,600 | median frame | **16.683 ms** | 60 fps; work 4.70 ms |
 | gate | b35 | batch normal/fastclear/VFPU-clip/sincos; basic_shapes normal/sincos | pixel diff | **0 / 0** | affected gates; full release suite not re-run |
 
+> **Update 2026-12-06 ([114 T5](114-phase10-raw-gu-revalidation.md)):** the 6-vertex triangle path was
+> measured against indexed quads without the driver: **1,238 vs 3,923 µs GE**, same pixels. Keeping the
+> expanded path was right.
+
 ## 8. Exit criteria
 
 - [x] T1: all five arms measured; **dropped**. VFPU projection 2.464 ms and VFPU lerp 2.748 ms vs 2.045 ms

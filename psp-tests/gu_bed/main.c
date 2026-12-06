@@ -34,7 +34,7 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 
 #define SAMPLES     40
 #define BLOCKS      2
-#define LIST_WORDS  16384
+#define LIST_WORDS  65536
 #define MAX_ARMS    10
 
 static unsigned int sendList[LIST_WORDS] __attribute__((aligned(16)));
@@ -62,6 +62,7 @@ typedef struct
     int indexed;        /* 1 = draw with an index buffer */
     const unsigned short *idx;
     int index_count;
+    int list_local;     /* 1 = copy the vertices into sceGuGetMemory inside the list */
     float scale;
     float cam_z;
 } Arm;
@@ -72,18 +73,24 @@ static const float S16_SCALE = 32768.0f / K;
 static Arm arms[MAX_ARMS];
 static int arm_count;
 
+static void add_list_local_arm(const char *name, unsigned int fmt, const unsigned char *buf,
+                               int vertices, int vstride, float scale, float cam_z)
+{
+    arms[arm_count++] = (Arm){ name, fmt, buf, vertices, 1, vstride, 0, NULL, 0, 1, scale, cam_z };
+}
+
 static void add_arm(const char *name, unsigned int fmt, const unsigned char *buf,
                     int draw_count, int vstride, float scale, float cam_z)
 {
     arms[arm_count++] = (Arm){ name, fmt, buf, VERTS / draw_count, draw_count, vstride,
-                               0, NULL, 0, scale, cam_z };
+                               0, NULL, 0, 0, scale, cam_z };
 }
 
 static void add_indexed_arm(const char *name, unsigned int fmt, const unsigned char *buf,
                             int vstride, const unsigned short *idx, int index_count,
                             float scale, float cam_z)
 {
-    arms[arm_count++] = (Arm){ name, fmt, buf, 0, 1, vstride, 1, idx, index_count, scale, cam_z };
+    arms[arm_count++] = (Arm){ name, fmt, buf, 0, 1, vstride, 1, idx, index_count, 0, scale, cam_z };
 }
 
 static unsigned int arm_indices[3];
@@ -94,12 +101,10 @@ static void build_arm_table(void)
 
     arm_indices[0] = arm_count;
     add_arm("draws_1", f16, mesh20, 1, 20, S16_SCALE, 10.0f);
-    arm_indices[1] = arm_count;
-    add_arm("draws_100", f16, mesh20, 100, 20, S16_SCALE, 10.0f);
     arm_indices[2] = arm_count;
-    add_arm("draws_3200", f16, mesh20, 3200, 20, S16_SCALE, 10.0f);
     add_indexed_arm("indexed_shared", f16 | GU_INDEX_16BIT, mesh_shared, 20,
                     mesh_index, VERTS, S16_SCALE, 10.0f);
+    add_list_local_arm("list_local", f16, mesh20, VERTS, 20, S16_SCALE, 10.0f);
     add_arm("control_last", f16, mesh20, 1, 20, S16_SCALE, 10.0f);
 }
 
@@ -266,6 +271,14 @@ static unsigned int build_arm(int a)
     {
         sceGuDrawArray(GU_TRIANGLES, arm->fmt, arm->index_count, arm->idx, arm->buf);
     }
+    else if (arm->list_local)
+    {
+        // The list's own memory: no cache writeback, the GE reads it directly.
+        unsigned bytes = (unsigned)arm->vertices * (unsigned)arm->vstride;
+        void *v = sceGuGetMemory(bytes);
+        memcpy(v, arm->buf, bytes);
+        sceGuDrawArray(GU_TRIANGLES, arm->fmt, arm->vertices, NULL, v);
+    }
     else
     {
         for (int d = 0; d < arm->draw_count; d++)
@@ -412,18 +425,16 @@ int main(void)
         read_back(a);
     }
 
-    int d_100 = pixel_diff(arm_indices[0], arm_indices[1]);
-    int d_3200 = pixel_diff(arm_indices[0], arm_indices[2]);
-    int d_shared = pixel_diff(arm_indices[0], arm_indices[2] + 1);
+    int d_shared = pixel_diff(arm_indices[0], arm_indices[2]);
+    int d_list = pixel_diff(arm_indices[0], arm_indices[2] + 1);
 
-    printf("diff draws_100=%d draws_3200=%d indexed_shared=%d\n", d_100, d_3200, d_shared);
+    printf("diff indexed_shared=%d list_local=%d\n", d_shared, d_list);
 
     for (int a = 0; a < arm_count; a++)
     {
         int d = 0;
-        if (a == arm_indices[1]) d = d_100;
-        else if (a == arm_indices[2]) d = d_3200;
-        else if (a == arm_indices[2] + 1) d = d_shared;
+        if (a == arm_indices[2]) d = d_shared;
+        else if (a == arm_indices[2] + 1) d = d_list;
         report(a, d);
     }
 
