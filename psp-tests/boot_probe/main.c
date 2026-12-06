@@ -33,12 +33,16 @@ static unsigned long long Now(void)
 int main(void)
 {
     unsigned long long tMain = Now();
+    unsigned long long clockUs = 0;
 
 #if CLOCK_MHZ > 0
+    unsigned long long clockStart = Now();
     int clockResult = scePowerSetClockFrequency(CLOCK_MHZ, CLOCK_MHZ, CLOCK_MHZ/2);
-    TraceLog(LOG_INFO, "BOOT clock_set mhz=%d result=%d", CLOCK_MHZ, clockResult);
+    clockUs = Now() - clockStart;
+    TraceLog(LOG_INFO, "BOOT clock_set mhz=%d result=%d clock_us=%llu", CLOCK_MHZ, clockResult, clockUs);
 #endif
 
+    unsigned long long tAfterClock = Now();
     InitWindow(480, 272, "boot probe");
     unsigned long long tWindow = Now();
 
@@ -60,9 +64,9 @@ int main(void)
     EndDrawing();
     unsigned long long tFirstFrame = Now();
 
-    TraceLog(LOG_INFO, "BOOT mhz=%d cpu=%d tmain_us=%llu init_us=%llu load_us=%llu audio_us=%llu first_us=%llu total_us=%llu",
+    TraceLog(LOG_INFO, "BOOT mhz=%d cpu=%d tmain_us=%llu clock_us=%llu init_us=%llu load_us=%llu audio_us=%llu first_us=%llu total_us=%llu",
              CLOCK_MHZ, scePowerGetCpuClockFrequencyInt(),
-             tMain, tWindow - tMain, tLoad - tWindow, tAudio - tLoad,
+             tMain, clockUs, tWindow - tAfterClock, tLoad - tWindow, tAudio - tLoad,
              tFirstFrame - tAudio, tFirstFrame - tMain);
     TraceLog(LOG_INFO, "BOOT DONE");
     sceKernelSleepThread();

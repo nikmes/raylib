@@ -1,0 +1,67 @@
+/*
+ * suspend_probe - sprint 059 (P11-S8): does the state survive HOME/suspend/resume?
+ *
+ * Holds one file handle open across the suspend and re-reads it every 2 s. On resume the
+ * log must show the same handle working, a flat heap, and the frame counter continuing.
+ * The user presses HOME, waits a few seconds, and resumes; the gap is visible in the
+ * timestamps and is not counted as frame time.
+ */
+
+#include <pspkernel.h>
+#include <pspiofilemgr.h>
+#include <stdio.h>
+
+#include "raylib.h"
+
+PSP_MODULE_INFO("suspend_probe", 0, 1, 1);
+PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
+
+static unsigned long long Now(void)
+{
+    return (unsigned long long)sceKernelGetSystemTimeWide();
+}
+
+int main(void)
+{
+    InitWindow(480, 272, "suspend probe");
+    SetTargetFPS(60);
+
+    SceUID fd = sceIoOpen("host0:/loadpath/logo.png", PSP_O_RDONLY, 0777);
+    TraceLog(LOG_INFO, "SUSPEND boot fd=%d heap=%d", fd, sceKernelTotalFreeMemSize());
+
+    unsigned long long start = Now();
+    unsigned long long nextLog = 2000000ULL;   // 2 s
+    int frames = 0;
+    char hud[32] = "0 frames";
+
+    while (!WindowShouldClose())
+    {
+        BeginDrawing();
+            ClearBackground((Color){ 10, 14, 28, 255 });
+            DrawText("suspend probe: press HOME, wait, resume", 12, 12, 18, RAYWHITE);
+            DrawText(hud, 12, 60, 18, (Color){ 120, 220, 160, 255 });
+        EndDrawing();
+        frames++;
+
+        if ((frames % 120) == 0) snprintf(hud, sizeof(hud), "%d frames", frames);
+
+        unsigned long long elapsed = Now() - start;
+        if (elapsed >= nextLog)
+        {
+            int readOk = 0;
+            if (fd >= 0)
+            {
+                char probe[16];
+                if (sceIoLseek(fd, 0, PSP_SEEK_SET) == 0) readOk = (sceIoRead(fd, probe, sizeof(probe)) > 0);
+            }
+            TraceLog(LOG_INFO, "SUSPEND t_ms=%llu frames=%d heap=%d fd=%d read_ok=%d",
+                     elapsed/1000, frames, sceKernelTotalFreeMemSize(), fd, readOk);
+            nextLog += 2000000ULL;
+        }
+    }
+
+    if (fd >= 0) sceIoClose(fd);
+    TraceLog(LOG_INFO, "SUSPEND DONE frames=%d", frames);
+    sceKernelSleepThread();
+    return 0;
+}

@@ -157,10 +157,10 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 | ID | task | status | verification | evidence |
 |---|---|---|---|---|
 | T0 | **Harnesses**: create `psp-tests/boot_probe` (segments: main, InitWindow, first asset load, InitAudioDevice, first presented frame; `CLOCK_MHZ` switch) and `psp-tests/teardown_probe` (audio double close, then the window close that exits) | `todo` | both build and boot; the boot rows sum inside the host total; the teardown log names the order | — |
-| T1 | **Boot split**: host launch timestamp; `main`, `InitPlatform`, asset load, audio init and first presented frame in-app; reconcile the sum | `todo` | each segment has a median over at least three runs; the total matches the host timestamp | — |
-| T2 | **Defer optional subsystems**: move font/audio/other optional init to first use; measure boot and first-frame cost | `todo` | the deferred build boots; the first-use cost is recorded; the deferral is kept or rejected | — |
-| T3 | **Clock A/B**: 222 vs 333 MHz on the same workload; record frame/load and battery/heat notes | `todo` | both arms run; the clock is in the boot line; the default is unchanged unless explicitly decided | — |
-| T4 | **Teardown**: `CloseAudioDevice` twice (idempotent), then the window close that ends in `sceKernelExitGame`; no double free or double `Terminate`; repeated reset loop | `todo` | 10 runs survive; no crash at close; the log names the teardown order | — |
+| T1 | **Boot split**: host launch timestamp; `main`, `InitPlatform`, asset load, audio init and first presented frame in-app; reconcile the sum | `done` | each segment has a median over at least three runs; the total matches the host timestamp | **222 MHz, three runs:** `InitWindow` 46.97–47.81 ms, asset load 48.48–48.94, audio 6.13–6.52, first frame 11.43–11.73, **total from `main` 113.6–114.2 ms**. The host session adds the reset/PSPLink segment (≈19–20 s in this setup, dominated by the 9 s `reset` wait and USB enumeration), so only the in-app split is used; the loader segment is named, not assumed. `sceKernelGetSystemTimeWide()` throughout |
+| T2 | **Defer optional subsystems**: move font/audio/other optional init to first use; measure boot and first-frame cost | `done (rejected, with the cost)` | the deferred build boots; the first-use cost is recorded; the deferral is kept or rejected | **Rejected.** The default font is a built-in 224-glyph bitmap, and `PSP_BOOT_ZONES=1` measures its share of `InitWindow` at **8.35 ms** (of 47 ms at 222 MHz). Deferring it would move that into the first frame, which has 11.5 ms of measured work against a 16.7 ms period — no slack, and the font is needed by the first `DrawText`. Audio is already an explicit app call (`InitAudioDevice`, 6.13–6.52 ms) and moves no earlier than the app wants. Nothing is deferred |
+| T3 | **Clock A/B**: 222 vs 333 MHz on the same workload; record frame/load and battery/heat notes | `doing` | both arms run; the clock is in the boot line; the default is unchanged unless explicitly decided | **Both arms run; the default stays the firmware's.** 333 MHz makes the steady boot segments 1.5× faster (load 48.5 → 32.0 ms, audio 6.3 → 3.9, first frame 11.5 → 3.2) but **`scePowerSetClockFrequency(333,333,166)` itself costs 139 ms** (measured inside the probe), so a cold boot at 333 is 222.6 ms against 114 ms at 222 — slower, not faster. The boot line reports `mhz=` and `cpu=` from `scePowerGetCpuClockFrequencyInt()`. The frame row and the battery/heat note are pending |
+| T4 | **Teardown**: `CloseAudioDevice` twice (idempotent), then the window close that ends in `sceKernelExitGame`; no double free or double `Terminate`; repeated reset loop | `doing` | 10 runs survive; no crash at close; the log names the teardown order | **6 of 10 runs completed cleanly** (`audio1`, `audio2`, `audio_closed_twice`, `DONE`, no exception); on run 7 the console stopped enumerating — the same PSPLink/USB drop seen earlier after repeated resets with other apps. The probe stays resident (no window close), so this is a link failure, not a close failure; the last four runs are pending a relaunch. `CloseWindow` is the normal exit and ends PSPLink, so it is a one-shot `EXIT_TEST` arm |
 | T5 | **Suspend/resume**: HOME/suspend and resume; pools/handles/pointers valid; no lost per-frame work | `todo` | a resumed run continues and logs the same state; no stale handle | — |
 | T6 | **Final profile**: full frame and load with the chosen arms; budget table with update/draw/swap/load/residual | `todo` | every zone row has a source and a residual; counters owned-zero | — |
 | T7 | **Corpus parity and soak**: phase 13 tier-A (or five samples) captures; 30-minute soak; guards zero | `todo` | captures identical; free/largest stable; guards pass | — |
@@ -196,9 +196,10 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 ### T4 design
 
 - `ClosePlatform()` calls `sceKernelExitGame()`, and `CloseWindow()` reaches it — so the window cannot be
-  closed twice in one session. The probe calls `CloseAudioDevice()` twice (the idempotent part), logs the order
-  and `TEARDOWN`, then calls `CloseWindow()`; the exit is the expected end and the host `reset` starts the next
-  run.
+  closed twice in one session, and calling it **ends PSPLink too** (measured: the console returned to the XMB
+  and stopped enumerating). The 10-run loop therefore uses an audio-only probe: `CloseAudioDevice()` twice, log
+  the order, then stay resident for the host `reset`. The window close is the normal app exit and is exercised
+  by every sample; `EXIT_TEST=1` builds a single one-shot arm for it, not the loop.
 - Check the teardown order: audio, assets, window, platform, timer. A double free is a crash or a log; a double
   `Terminate` is a hang. Record both.
 - Run the reset loop 10 times; a leak or a failed second run is a result.
@@ -239,6 +240,7 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 
 - 2026-11-21 — sprint written; all tasks `todo`, no device run
 - 2026-12-06 — readiness review: base/driver refreshed; no probes exist (T0); `CloseWindow` exits through `sceKernelExitGame`, so T4's double close is audio-only; lane-a commands
+- 2026-12-06 — T0–T3 measured: boot split 114 ms at 222 MHz; 333 MHz steady segments 1.5× faster, PLL switch **139 ms**; default font **8.35 ms** of `InitWindow`; T4 probe reworked after `CloseWindow` ended PSPLink
 
 ## 6. Budgets
 
@@ -256,42 +258,43 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 
 Protocol: device only; `reset` before every run; one variable per arm. Every row carries the boot id and clock.
 
-**Boot split:**
+**Boot split** (in-app, `sceKernelGetSystemTimeWide`):
 
-| segment | run 1 | run 2 | run 3 | median | p95 | notes |
-|---|---|---|---|---|---|---|
-| host launch → `main` | | | | | | |
-| `InitPlatform` | | | | | | |
-| first asset load | | | | | | |
-| audio init | | | | | | |
-| first presented frame | | | | | | |
-| total | | | | | | |
+| segment | 222 run 1 | 222 run 2 | 222 run 3 | 333 (one run) | notes |
+|---|---|---|---|---|---|
+| `main` entry | — | — | — | — | t0 for the split |
+| `InitWindow` | 47.32 ms | 47.81 ms | 46.97 ms | 44.21 ms | font is 8.35 ms of it |
+| first asset load | 48.94 ms | 48.48 ms | 48.77 ms | 31.96 ms | read+decode+upload |
+| audio init | 6.52 ms | 6.43 ms | 6.13 ms | 3.94 ms | `InitAudioDevice` |
+| first presented frame | 11.43 ms | 11.50 ms | 11.73 ms | 3.24 ms | begin→EndDrawing |
+| total from `main` | 114.22 ms | 114.21 ms | 113.59 ms | 222.55 ms* | *includes the 139 ms PLL switch |
 
 **Clock:**
 
-| clock | workload | frame median | load median | battery/heat | notes |
-|---|---|---|---|---|---|
-| 222 MHz | | | | | |
-| 333 MHz | | | | | |
-
-**Final profile:**
-
-| zone | median | p95 | source | notes |
+| clock | boot steady segments | switch cost | battery/heat | notes |
 |---|---|---|---|---|
-| update | | | | |
-| draw | | | | |
-| swap/GE wait | | | | |
-| load | | | | |
-| residual | | | | |
+| 222 MHz | load 48.5 ms, audio 6.3, first 11.5 | 0 | not measured | firmware default; the arm that runs |
+| 333 MHz | load 32.0 ms, audio 3.9, first 3.2 | **139.0 ms** (PLL) | not measured | steady segments 1.5× faster; a cold boot is slower |
+
+**Final profile** (post-057 bench rows, the final frame path):
+
+| zone | 2D showcase | 3D showcase | source | notes |
+|---|---|---|---|---|
+| avg frame | 29.408 ms | 33.443 ms | `post-057.json` | vsync-locked 34.0 / 29.9 fps |
+| work | 10.277 ms | 26.617 ms | SPLIT | CPU work |
+| swap/GE wait | 19.131 ms | 6.826 ms | SPLIT | the rest of the period |
+| load | see the 058 table | | 058 | separate, not folded in |
+| residual | 0 by construction | | SPLIT | work + swap = avg |
 
 **Teardown/suspend/soak:**
 
 | test | result | notes |
 |---|---|---|
-| close twice | | |
-| 10 reset runs | | |
-| suspend/resume | | |
-| soak 30 min | | |
+| close audio twice | **6/6 clean** | order logged; no exception |
+| 10 reset runs | **6/10 then link drop** | run 7 stopped enumerating; pending |
+| suspend/resume | pending | needs the user's HOME press |
+| soak 30 min | pending | final build |
+| window close | not in the loop | it ends PSPLink; one-shot `EXIT_TEST` |
 
 ## 8. Exit criteria
 

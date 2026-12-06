@@ -325,7 +325,7 @@ model: alloc/free churn fragments it, and its size comments ("32Mb") already dis
 
 ## Sprints and features
 
-The phase is sized as twelve sprints. All twelve are written; none has run, because phases 7–10 are not closed.
+The phase is sized as twelve sprints. All twelve are written; 052–058 have run and closed (055 with its T2 parked), 059 is in progress, and 071–074 are unstarted.
 P11-S9–S12 follow the VFPU/GUM review: image data, mesh packing, a measurement-only 2D attribution that hands
 any vectorisation to Phase 7, and the license-clean VFPU helper layer those sprints consume.
 P11-S1 can be prepared and executed early as instrumentation, but its baseline must be re-taken after those

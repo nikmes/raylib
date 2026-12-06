@@ -25,10 +25,15 @@ int main(void)
     CloseAudioDevice();
     TraceLog(LOG_INFO, "TEARDOWN audio_closed_twice");
 
+#if EXIT_TEST
+    // The window close is the normal exit: ClosePlatform -> sceKernelExitGame, which also
+    // ends PSPLink. Run this once, not in the 10-run loop.
     TraceLog(LOG_INFO, "TEARDOWN order window");
     CloseWindow();
     TraceLog(LOG_INFO, "TEARDOWN after_window_close (unexpected)");
+#endif
 
+    TraceLog(LOG_INFO, "TEARDOWN DONE (resident for the reset loop)");
     sceKernelSleepThread();
     return 0;
 }
