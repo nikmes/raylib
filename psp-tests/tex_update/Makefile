@@ -1,0 +1,16 @@
+# tex_update - P10-S33. Full-texture UpdateTexture cost.
+BUILD_PRX = 1
+TARGET = tex_update
+OBJS = main.o
+W ?= 320
+H ?= 200
+FMT ?= 3
+ITER ?= 200
+PACKED ?= 0
+CFLAGS = -Wall -O2 -DPLATFORM_PSP -DGRAPHICS_API_OPENGL_11 -DW=$(W) -DH=$(H) -DFMT=$(FMT) -DITER=$(ITER) -DPACKED=$(PACKED)
+LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu -lpspaudio -lpthread -latomic
+EXTRA_TARGETS = EBOOT.PBP
+PSP_EBOOT_TITLE = tex update (P10-S33)
+PSP_LARGE_MEMORY = 0
+PSPSDK = $(shell psp-config --pspsdk-path)
+include $(PSPSDK)/lib/build.mak

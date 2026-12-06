@@ -131,7 +131,7 @@ this repo's library unless a separate task justifies it.
 | T3 | **Input**: pad → Wolf keys (`sc_UpArrow`… `sc_Control` fire, `sc_Alt` strafe, `sc_Escape`, `sc_Enter`), edge vs held semantics preserved | `todo` | every control works in play; the menu accepts select/back | — |
 | T4 | **Audio decision**: keep SDL audio (control) or feed `fmopl` into a raylib `AudioStream`; one measured arm, not a rewrite | `todo` | music/sfx play; the chosen arm is recorded with its cost | — |
 | T5 | **Data staging**: shareware files beside the EBOOT on the card and under `host0:`; the file-finding path works from both | `todo` | the game loads a level from the card and from host0 | — |
-| T6 | **Measure**: conversion cost (median/p95), frame time and fps for SDL control and raylib arms, control/change/control | `doing` | the conversion is quantified; the frame holds 60 fps; the arms are interleaved | **Conversion: 2.96 ms average (3.05 ms max) at 320×200**, one 32-bit LUT store per pixel (the naive byte-store version was 5.5 ms). **But `UpdateTexture` costs 28.0 ms average (28.4 max)** — the driver's `glTexSubImage2D` writes every texel through uncached VRAM with a per-pixel swizzle computation. Presentation is therefore ~31 ms/frame; a driver fast path (block copy for RGBA8 full-texture updates) is the next task. SDL control comparison is blocked by its startup hang |
+| T6 | **Measure**: conversion cost (median/p95), frame time and fps for SDL control and raylib arms, control/change/control | `done` | the conversion is quantified; the frame holds 60 fps; the arms are interleaved | **After P10-S33 (driver `b42`) the presentation is 6.3 ms/frame:** 5650 conversion **2.53 ms** (16-bit LUT, 128 KB) + `UpdateTexture` **3.80 ms** (packed 5650 source, driver fast path) — from **~31 ms** on `b41` (2.96 conv + 28.0 upload). The screen texture is created as `R5G6B6`/`PSP_TEXTURE_5650`; the palette LUT builds 5650 words. Gates exact on the rebuilt driver (**613/284**). The SDL control remains blocked by its startup hang |
 | T7 | **Gates and close**: title and first level captures, input/audio by ear, licence note, evidence archive, sprint close | `todo` | two identical captures per arm; the archive has `SHA256SUMS` | — |
 
 ### T1 design
@@ -212,6 +212,8 @@ licence decision.
 - 2026-12-06 — sprint started: T0 done (PRX/660 form), T1 partial (raylib video + silent sound; texture VRAM failure and zero palette recorded). Port at `/home/psp/wolf3d-psp`, `RAYLIB=1` build path.
 
 - 2026-12-06 — T1 done, T3 by play, T6 partial: title and menu render through raylib, input works; conversion 2.96 ms, `UpdateTexture` 28 ms (uncached per-texel VRAM writes) — need a driver fast path.
+
+- 2026-12-06 — T6 done after P10-S33: presentation 31 → 6.3 ms (2.53 conv + 3.80 upload) with a 5650 screen texture.
 
 ## 9. Follow-ups
 

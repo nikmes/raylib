@@ -237,14 +237,21 @@ static void uploadShadowToVram(PspGuTexture *t)
     unsigned int texelsPerBlock = 16u/(unsigned int)bpp;
     unsigned int bandRow = widthBytes;
     unsigned int total = bandRow*(unsigned int)t->padH;
-    unsigned char *base = (unsigned char *)sceGeEdramGetAddr() + t->offset;
+    // P10-S33: only the logical area is sampled; the padding stays zero. Copying the
+    // padded 512x256 image instead of 320x200 doubled the uncached EDRAM writes.
+    unsigned int copyW = ((unsigned int)t->width + (texelsPerBlock - 1)) & ~(texelsPerBlock - 1);
+    unsigned int copyH = (unsigned int)t->height;
+    unsigned char *base = (unsigned char *)0x44000000 + t->offset;
 
     if (!t->shadow || (t->shadowBytes < total)) return;
+    if (copyW > (unsigned int)t->tbw) copyW = (unsigned int)t->tbw;
+    if (copyH > (unsigned int)t->padH) copyH = (unsigned int)t->padH;
 
     if (!t->swizzled)
     {
-        memcpy(base, t->shadow, total);
-        pspguWriteback(base, total);
+        for (unsigned int y = 0; y < copyH; y++)
+            memcpy(base + (size_t)y*widthBytes, t->shadow + (size_t)y*bandRow, (size_t)copyW*bpp);
+        sceKernelDcacheWritebackRange(base, (unsigned int)(copyH*widthBytes));
         return;
     }
 
@@ -257,23 +264,26 @@ static void uploadShadowToVram(PspGuTexture *t)
 
     unsigned char band[8*512*4];       // 8 rows x 512 px x 8888 = 16 KiB
 
-    for (unsigned int by = 0; by < (unsigned int)t->padH; by += 8)
+    for (unsigned int by = 0; by < copyH; by += 8)
     {
-        for (unsigned int cx = 0; cx < (unsigned int)t->tbw; cx += 512)
+        unsigned int rows = copyH - by;
+        if (rows > 8) rows = 8;
+
+        for (unsigned int cx = 0; cx < copyW; cx += 512)
         {
-            unsigned int chunk = (unsigned int)t->tbw - cx;
+            unsigned int chunk = copyW - cx;
             if (chunk > 512) chunk = 512;
 
             unsigned int chunkRow = chunk*(unsigned int)bpp;
 
-            for (unsigned int row = 0; row < 8; row++)
+            for (unsigned int row = 0; row < rows; row++)
                 memcpy(band + row*chunkRow, t->shadow + (size_t)(by + row)*bandRow + cx*(unsigned int)bpp, chunkRow);
 
             for (unsigned int bx = 0; bx < chunk; bx += texelsPerBlock)
             {
                 unsigned int block = (by/8)*(widthBytes/16) + (cx + bx)/texelsPerBlock;
 
-                for (unsigned int row = 0; row < 8; row++)
+                for (unsigned int row = 0; row < rows; row++)
                 {
                     memcpy(base + (size_t)block*128 + row*16,
                            band + row*chunkRow + bx*(unsigned int)bpp, 16);
@@ -282,7 +292,7 @@ static void uploadShadowToVram(PspGuTexture *t)
         }
     }
 
-    pspguWriteback(base, total);
+    sceKernelDcacheWritebackRange(base, (unsigned int)(copyH*widthBytes));
 }
 
 // Decode the source into the packed linear shadow, then write it to VRAM. The shadow is
@@ -771,6 +781,65 @@ void glTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint yoffset, G
     bpp = bytesPerTexel(t->guFormat);
     bytes = sourceBytesPerPixel(format, type);
     resident = (t->resident && (t->offset != 0));
+
+    // P10-S33: a full-texture update in the texture's own layout does not need the
+    // per-pixel pack. Fill the shadow row by row (it is the reload source), then reuse
+    // the band/block uploader the creation path already uses: 16-byte swizzled block
+    // copies and one exact writeback, instead of 64,000 uncached per-texel stores.
+    int srcRGBA8 = (bytes == 4) && (format == GL_RGBA) && (type == GL_UNSIGNED_BYTE);
+    int srcPacked = (bytes == 2) && (
+        ((t->guFormat == GU_PSM_5650) && (type == GL_UNSIGNED_SHORT_5_6_5)) ||
+        ((t->guFormat == GU_PSM_5551) && (type == GL_UNSIGNED_SHORT_5_5_5_1)) ||
+        ((t->guFormat == GU_PSM_4444) && (type == GL_UNSIGNED_SHORT_4_4_4_4)));
+
+    if ((xoffset == 0) && (yoffset == 0) && (width == t->width) && (height == t->height) &&
+        (srcRGBA8 || srcPacked))
+    {
+        if ((bpp == 4) || srcPacked)
+        {
+            // The source already has the destination layout: a plain row copy.
+            unsigned int srcRow = (unsigned int)width*(unsigned int)bpp;
+            for (int y = 0; y < height; y++)
+                memcpy(t->shadow + (size_t)y*t->tbw*bpp,
+                       (const unsigned char *)pixels + (size_t)y*srcRow, srcRow);
+        }
+        else
+        {
+            // RGBA8 source into a 16-bit destination: one tight loop per format (the
+            // branch is hoisted out of the 64,000-pixel body), still row by row.
+            unsigned short *dst16 = (unsigned short *)t->shadow;
+
+            for (int y = 0; y < height; y++)
+            {
+                const unsigned char *src = (const unsigned char *)pixels + (size_t)y*width*4;
+                unsigned short *row = dst16 + (size_t)y*t->tbw;
+
+                if (t->guFormat == GU_PSM_5650)
+                {
+                    for (int x = 0; x < width; x++)
+                        row[x] = (unsigned short)(((src[x*4 + 0] >> 3) << 11) | ((src[x*4 + 1] >> 2) << 5) | (src[x*4 + 2] >> 3));
+                }
+                else if (t->guFormat == GU_PSM_5551)
+                {
+                    for (int x = 0; x < width; x++)
+                        row[x] = (unsigned short)(((src[x*4 + 0] >> 3) << 11) | ((src[x*4 + 1] >> 3) << 6) | ((src[x*4 + 2] >> 3) << 1) | (src[x*4 + 3] >> 7));
+                }
+                else
+                {
+                    for (int x = 0; x < width; x++)
+                        row[x] = (unsigned short)(((src[x*4 + 3] >> 4) << 12) | ((src[x*4 + 0] >> 4) << 8) | ((src[x*4 + 1] >> 4) << 4) | (src[x*4 + 2] >> 4));
+                }
+            }
+        }
+
+        if (resident)
+        {
+            uploadShadowToVram(t);
+            pspguBeginFrame();
+            sceGuTexFlush();
+        }
+        return;
+    }
     dst = resident? ((unsigned char *)sceGeEdramGetAddr() + t->offset) : NULL;
 
     // A sub-rectangle updates the shadow always and VRAM only when resident. A

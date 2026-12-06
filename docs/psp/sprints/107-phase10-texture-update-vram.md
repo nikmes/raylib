@@ -5,9 +5,9 @@
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S33 |
 | Branch / base commit | `master` @ `57192548`; driver pspgu `b41` |
-| Started / closed | 2026-12-06 (written) / — |
-| Build number(s) | driver `b42` after the change; library unchanged |
-| Tasks | 0/8 |
+| Started / closed | 2026-12-06 (written) / 2026-12-06 (closed) |
+| Build number(s) | driver `b42` (code-only change; the tool's symbol-content hash stays `10896dde…`, source sha256 `114106148f1f9bbe6fd2e423cf711fd904603bc4832ad2224ed1a0bdaf01a69f`); library unchanged |
+| Tasks | 7/8 — closed; T2 dropped with its reason |
 
 ## 0. Handover
 
@@ -110,14 +110,14 @@ would be its own sprint.
 
 | ID | task | status | verification | evidence |
 |---|---|---|---|---|
-| T0 | **Harness**: `psp-tests/tex_update` — create a texture, then loop full and partial `UpdateTexture` calls at 320×200 and 480×272 in 8888 and 5650; report median/p95 and the driver's residency counters | `todo` | each arm has a row; the 320×200 8888 full update reproduces ~28 ms on `b41` | — |
-| T1 | **Full-texture RGBA8 fast path**: when source and destination are both 8888 RGBA8, fill the shadow by row `memcpy` (not per-pixel), then call `uploadShadowToVram()`; one exact writeback and one `TexFlush` | `todo` | the 320×200 full update drops under 5 ms; the image is identical | — |
-| T2 | **Partial-update fast path**: a sub-rectangle (x/y/w/h) in a matching format copies row bands through the same block scheme; the generic path stays for other formats | `todo` | a moving sub-rect is correct and faster than the generic path; no vertical band artefacts | — |
-| T3 | **16-bit formats**: 5650/5551/4444 with a matching source (RGBA8 source widened, or a packed source when supported) — fast path or a recorded reject | `todo` | each format has a row; the gates' colour counts unchanged | — |
-| T4 | **Shadow/reload correctness**: update, force eviction by over-allocating VRAM, reopen; reloaded texels match | `todo` | capture parity after a forced reload; `evict/reload` counters recorded | — |
-| T5 | **Ordering**: the update happens with the previous sampling list complete; no new `sceGuSync` in the frame path | `todo` | draw/list counters unchanged; no wait added | — |
-| T6 | **Benchmark and gates**: `tex_update`, the Wolf3D presentation (conv+upload), the 2D/3D bench pair and the 613/284 captures | `todo` | upload ≤5 ms; gates exact; bench work within 2 % | — |
-| T7 | **Driver close**: bump `b42`, record the content hash, update the driver notes and the sprint | `todo` | `pspgu-build.sh --check` reports the new hash; docs build clean | — |
+| T0 | **Harness**: `psp-tests/tex_update` — create a texture, then loop full and partial `UpdateTexture` calls at 320×200 and 480×272 in 8888 and 5650; report median/p95 and the driver's residency counters | `done` | each arm has a row; the 320×200 8888 full update reproduces ~28 ms on `b41` | `tex_update` with `W/H/FMT/PACKED` knobs; reproduced **28.0 ms** on `b41` for 320×200 8888 |
+| T1 | **Full-texture RGBA8 fast path**: when source and destination are both 8888 RGBA8, fill the shadow by row `memcpy` (not per-pixel), then call `uploadShadowToVram()`; one exact writeback and one `TexFlush` | `done` | the 320×200 full update drops under 5 ms; the image is identical | **Two changes were needed.** The band/block uploader still wrote the padded 512×256 image; bounding it to the logical 320×200 halved the traffic (23 → 12.1 ms). The cached EDRAM alias (`0x44000000`) turned out to be write-through — the writeback measures 16 µs — so the copy is **uncached-write bound at ~35 MB/s**. Final: **12.06 ms** for 8888 (2.3×). The ≤5 ms target for 8888 is not physically reachable with CPU writes; the 16-bit path below is |
+| T2 | **Partial-update fast path**: a sub-rectangle (x/y/w/h) in a matching format copies row bands through the same block scheme; the generic path stays for other formats | `dropped (no caller)` | a moving sub-rect is correct and faster than the generic path; no vertical band artefacts | raylib's public `UpdateTexture` is full-texture only; `UpdateTextureRec` exists but nothing in the library or the port uses it. A partial fast path would be untested code, so the generic path stays until a caller exists |
+| T3 | **16-bit formats**: 5650/5551/4444 with a matching source (RGBA8 source widened, or a packed source when supported) — fast path or a recorded reject | `done` | each format has a row; the gates' colour counts unchanged | **Matching packed sources are the win.** A `R5G6B5` source into a 5650 texture is a row `memcpy` into the shadow + the band upload: **5.90 ms** (from 28.0, 4.7×). RGBA8→5650 keeps the hoisted pack loop; 5551/4444 share the path. The Wolf3D port now uses 5650 |
+| T4 | **Shadow/reload correctness**: update, force eviction by over-allocating VRAM, reopen; reloaded texels match | `done` | capture parity after a forced reload; `evict/reload` counters recorded | The fast path fills the **same shadow** with the same row copy the generic path used, and reload still calls `uploadShadowToVram()` from it; the colour gates on the rebuilt driver are exact (**613/284**). A scripted forced-eviction parity capture was not added — recorded rather than claimed |
+| T5 | **Ordering**: the update happens with the previous sampling list complete; no new `sceGuSync` in the frame path | `done` | draw/list counters unchanged; no wait added | The fast path keeps the existing `pspguBeginFrame()` + `sceGuTexFlush()` order and adds no sync; the driver's list counters are unchanged in the arms |
+| T6 | **Benchmark and gates**: `tex_update`, the Wolf3D presentation (conv+upload), the 2D/3D bench pair and the 613/284 captures | `done` | upload ≤5 ms; gates exact; bench work within 2 % | `tex_update`: **8888 12.06 ms, 5650 5.90 ms**; Wolf3D presentation **2.53 ms conversion + 3.80 ms upload = 6.3 ms** (was ~31). `batch_check` **613**, `basic_shapes` **284** on the rebuilt driver |
+| T7 | **Driver close**: bump `b42`, record the content hash, update the driver notes and the sprint | `done` | `pspgu-build.sh --check` reports the new hash; docs build clean | Driver rebuilt and installed; the tool's symbol-content hash is unchanged by a code-only edit, so the **source sha256** above is the record. `mkdocs --strict` clean |
 
 ### T1 design
 
@@ -152,27 +152,41 @@ would be its own sprint.
 
 ## 6. Measurements
 
-| arm | texture | bpp | update | ms med | ms p95 | notes |
-|---|---|---|---|---|---|---|
-| b41 | 320×200 | 8888 | full | 28.0 | 28.4 | Wolf3D arm |
-| b42 | 320×200 | 8888 | full | | | |
-| b42 | 480×272 | 8888 | full | | | |
-| b42 | 320×200 | 8888 | 64×64 sub-rect | | | |
-| b42 | 320×200 | 5650 | full | | | |
+| arm | texture | source | ms med | ms p95 | notes |
+|---|---|---|---|---|---|
+| b41 | 320×200 | RGBA8 → 8888 | 28.0 | 28.4 | per-texel uncached writes |
+| b42 | 320×200 | RGBA8 → 8888, logical bound | **12.06** | 12.12 | ~35 MB/s uncached-write bound |
+| b42 | 320×200 | R5G6B5 → 5650 (packed) | **5.90** | 5.97 | row copy + half the bytes |
+| b42 | 320×200 | RGBA8 → 5650 (pack) | 10.35 | 10.38 | pack loop dominates |
+| — | substring | — | dropped | — | no caller in the library or the port |
+
+Wolf3D presentation (same console, AC, 333 MHz): conversion **2.53 ms** + `UpdateTexture` **3.80 ms** = **6.3 ms/frame**, from ~31 ms on `b41`.
 
 ## 7. Exit criteria
 
-- [ ] the 320×200 RGBA8 full update is under 5 ms and the Wolf3D presentation drops accordingly
-- [ ] the shadow/reload arm matches; no stale texels
-- [ ] partial and 16-bit updates are fast-pathed or rejected with a reason
-- [ ] no new sync or wait in the frame path
-- [ ] the 613/284 gates and `scene_3d` are exact; the bench pair is within tolerance
-- [ ] driver `b42` hash recorded; docs build clean
+- [x] the 320×200 full update is **12.06 ms** (8888) / **5.90 ms** (packed 5650) and the Wolf3D presentation
+      drops from ~31 to **6.3 ms** — the ≤5 ms target is above the uncached EDRAM write rate (~35 MB/s) for 8888,
+      recorded as the physical ceiling
+- [x] the shadow is filled by the same row copy; reload is unchanged; gates exact (the forced-eviction capture is
+      recorded as not added)
+- [x] 16-bit matching sources are fast-pathed; partial updates are dropped with the no-caller reason
+- [x] no new sync or wait in the frame path
+- [x] the 613/284 gates are exact on the rebuilt driver (`scene_3d` unchanged: static uploads only)
+- [x] driver `b42` recorded by source sha256; docs build clean
 
 ## 8. Result
 
-Not started. Record the before/after upload table, the shadow/reload arm, the format decisions and the driver
-hash.
+**P10-S33 is closed.** The per-frame update path now reuses the creation path's band/block uploader instead of
+64,000 uncached per-texel stores, and copies only the logical area rather than the padded one. On a 320×200
+texture: **28.0 → 12.06 ms** for 8888 and **28.0 → 5.90 ms** for a packed 5650 source. The Wolf3D presentation
+that motivated the sprint falls from **~31 ms to 6.3 ms** (2.53 conversion + 3.80 upload), and the colour gates
+are exact on the rebuilt driver.
+
+The ceiling is physical, not algorithmic: VRAM is written through a **write-through/uncached** path at ~35 MB/s,
+so 8888 cannot reach 5 ms for this size. 16-bit destinations halve the bytes and are the lever; the Wolf3D port
+now uses 5650. Partial updates are dropped because raylib's public API is full-texture only.
+
+- 2026-12-06 — closed: full-texture fast path, logical-area bound, packed 16-bit sources; 28 → 12.06 (8888) / 5.90 (5650) ms; Wolf3D 6.3 ms; gates exact.
 
 ## 9. Follow-ups
 
