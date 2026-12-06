@@ -4,7 +4,7 @@
 |---|---|
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S37 |
-| Branch / base commit | `master` @ `ae481762`; driver pspgu `b42` |
+| Branch / base commit | `master` @ `062b3ccd`; driver pspgu `b43` |
 | Started / closed | 2026-12-06 (written) / — |
 | Build number(s) | driver bumped by this sprint |
 | Tasks | 0/7 |
@@ -72,8 +72,11 @@ cd /home/psp/raylib-psp
 ./tools/psp-lane.sh --lane a up
 
 ./tools/pspgu-build.sh && ./tools/pspgu-build.sh --check
-( cd src && make clean >/dev/null && make -j4 >/tmp/raylib-build.log 2>&1 )
+( cd src && make clean >/dev/null && make -j4 PLATFORM=PLATFORM_PSP >/tmp/raylib-build.log 2>&1 )
 ( cd psp-tests/decal_probe && find . -name '*.o' -delete && make >/tmp/decal.log 2>&1 )
+
+# the lane's install rebuilds the driver from tools/pspgu; if a driver A/B is run,
+# pspgu-build.sh must come AFTER install or install overwrites it (115's note).
 ```
 
 **Do not touch.** The depth buffer format and allocation, the clear path, the reversed range itself, the vertex
@@ -96,11 +99,32 @@ coplanar overlays render cleanly from 0.5 m to the far plane without per-scene e
 
 ## 3. Preconditions
 
-- Clean worktree at `ae481762`; driver `--check` passes; the depth buffer is 16-bit and known to be in VRAM at
+- Clean worktree at `062b3ccd`; driver `--check` passes; the depth buffer is 16-bit and known to be in VRAM at
   the 512-stride layout.
-- A decal probe exists or is created: a floor quad plus a second quad at the same depth (a shadow blob), a
-  camera path from 0.5 m to the far plane, and a log of the biased draw count.
-- The gates (`basic_shapes` 284, `batch_check` 613) are the acceptance counts.
+- **The probe does not exist yet** (`psp-tests/decal_probe` is empty). T0 creates it in the `boot_probe` build
+  shape (`BUILD_PRX=1`, `PSP_LARGE_MEMORY=0`, `EXTRA_TARGETS=EBOOT.PBP`): a floor quad and a coplanar decal
+  quad in a distinct colour, a camera that moves 0.5 m → 50 m, and a per-frame count of decal pixels.
+- The gates (`basic_shapes` 284, `batch_check` 613) are the acceptance counts, plus the `scene_3d` capture
+  (unchanged: no app requests a bias) and its work time inside the run spread.
+- **`rlgl` batches**, so a bias set between `Draw*` calls would not take effect until the batch flushes.
+  `rlDrawRenderBatchActive()` is the public flush (`src/rlgl.h:772`); the raylib entry must call it before the
+  bias is set, or the offset lands on the previous draw.
+
+## 3b. Review findings (2026-12-06, before implementing)
+
+1. **The probe named in the commands did not exist**; T0 now creates it, and the commands build it from
+   `psp-tests/decal_probe`.
+2. **The `src` build line was missing `PLATFORM=PLATFORM_PSP`** (a bare `make` builds host objects and fails in
+   rlcore). Corrected below.
+3. **`PSP_SetDepthBias(metres)` alone cannot convert.** Units depend on the object's distance *and* the
+   camera's near/far. The entry takes both: `PSP_SetDepthBias(float metres, float distance)`, and the driver
+   extracts near/far from its own projection matrix (`near = m14/(m10-1)`, `far = m14/(m10+1)` for a GL
+   perspective), clamped to `[near, far]`.
+4. **`sceGuDepthOffset` is unsigned** (`pspgu.h:448`): a sign sweep must pass the two's-complement value, and
+   the driver's entry takes an `int`.
+5. **A single capture cannot prove "clean".** Coplanar geometry is deterministic per frame; the probe records
+   decal-pixel counts over a 10-step sub-pixel camera nudge at each distance and reports the variance. Clean =
+   the decal colour is present and stable across all steps; z-fighting = it flickers or disappears.
 
 ## 4. Tasks
 
@@ -117,18 +141,26 @@ coplanar overlays render cleanly from 0.5 m to the far plane without per-scene e
 ### 4.1 The sign
 
 Our range is reversed: `sceGuDepthRange(65535, 0)` with `GU_GEQUAL`, so a *larger* stored value is *nearer*.
-`sceGuDepthOffset` adds to the fragment's depth before the test. The probe draws the decal with offsets of
+`sceGuDepthOffset` adds to the fragment's depth before the test and takes an **unsigned** word, so a negative
+sweep point is passed as its two's-complement value. The probe draws the decal with offsets of
 −64, −16, −1, 0, +1, +16, +64 units at 0.5 m and at 50 m and records which combination is clean at both. The
 conversion in §4.3 is then given the sign that wins; do not encode an assumption.
 
 ### 4.2 Driver and API
 
-`pspgu.depthOffsetUnits` is a per-draw field. `pspguSetDepthOffset(int units)` emits
-`sceGuDepthOffset(units)` and stores 0 after the draw that requested it, so the next draw in the same list
-starts unbiased. On the public side the smallest honest entry is `PSP_SetDepthBias(float metres)` called
-between `rlgl` draws; raylib's batch has a per-draw hook only at a flush, so T4 documents that the bias applies
-to the next `DrawTexturePro`/`DrawMesh` only and that a batched app must flush. If the hook turns out to
-require a core raylib change, the sprint prefers a `psp-tests` sample over a core edit.
+`pspgu.pendingDepthUnits` is a per-draw field. `pspguSetDepthOffset(int units)` stores it; the next
+`sceGuDrawArray` in `gl_draw.c` emits `sceGuDepthOffset((unsigned)units)` before the draw and clears the field,
+so the following draw in the same list starts unbiased. The word count delta per biased draw is exactly one.
+
+Public entry (raylib side, `src/platforms/rcore_psp.c`, next to `PSP_SetTextureFormat`):
+
+```c
+void PSP_SetDepthBias(float metres, float distance);   /* 0 metres clears */
+```
+
+It calls `rlDrawRenderBatchActive()` first (the batch flush), then `pspguSetDepthOffset(units)`. The helper
+does the metres→units conversion in the driver, because only the driver holds the current projection matrix.
+A raylib-only app that never calls it is byte-identical: the field is 0 and nothing is emitted.
 
 ### 4.3 Metres → units
 
@@ -175,13 +207,13 @@ and the unbias arm must still z-fight so the test can fail.
 
 ## 6. Measurements
 
-| # | Distance | Units | Frame clean? | 3D work ms | basic_shapes | batch_check |
+| # | Distance | Units | Decal px, mean/σ over 10 steps | scene_3d work ms | basic_shapes | batch_check |
 |---|---|---|---|---|---|---|
-| 0 | 0.5 m | 0 | no | | | |
-| 1 | 0.5 m | adopted | yes | | 284 | 613 |
-| 2 | 50 m | 0 | no | | | |
-| 3 | 50 m | adopted | yes | | 284 | 613 |
-| 4 | 50 m | adopted | no | | | |
+| 0 | 0.5 m | 0 | | | | |
+| 1 | 0.5 m | adopted | | | 284 | 613 |
+| 2 | 50 m | 0 | | | | |
+| 3 | 50 m | adopted | | | 284 | 613 |
+| 4 | 50 m | adopted, wrong sign | | | | |
 
 ## 7. Exit criteria
 
