@@ -129,5 +129,6 @@ becomes `psp-tests/gu_bed` in T0.
 
 - Any adopted lever is a raylib change with its own gates; this sprint only decides whether the question is
   still open.
-- The `GL_BYTE` converting-path defect (108 follow-up) is **not** in scope; the bed uses interleaved buffers
-  deliberately, so a driver defect in the client-array path cannot contaminate the GE numbers.
+- The `GL_BYTE` converting-path question from 108 is **closed before this sprint starts**:
+  `psp-tests/gu_array_probe` (pspgu-native, no raylib) renders the f32 and `GL_BYTE` client-array arms
+  pixel-identically, so the bed can use client arrays where convenient instead of only interleaved buffers.

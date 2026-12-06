@@ -305,11 +305,19 @@ The raylib measurements remain the gate evidence:
 - **The probe's quads were back-face culled.** With raylib's default culling the CCW quads render nothing;
   `rlDisableBackfaceCulling()` makes the f32 arm render. My first conclusion — "the whole 3D client-array path
   is dead" — was wrong; corrected here.
-- **But the s8 arm still renders nothing.** The draw is accepted (`fmt=0x1a0`, stride 16), the converting path
-  packs the right bytes (logged: normal `00 00 7f 00`, position `9a 99 39 c0 …`), and the *same* format and
-  stride from a raw-GU buffer renders. So the defect is inside the driver's GL path for `GL_BYTE` normals
-  between packing and submission, not in the GE. Filed with `normal8_probe` as the reproduction; the baked
-  path (direct interleaved buffers) is unaffected, which is why the raw-GU app could decide the sprint.
+- **The s8 arm in that probe still rendered nothing — and the probe, not the driver, was at fault.** A
+  pspgu-native app (`psp-tests/gu_array_probe`, EGL + GL directly, no raylib) draws the same six vertices
+  through the driver's converting path with f32 and `GL_BYTE` normals:
+
+  ```text
+  [PSPGU] draw mode=4 count=6 fmt=0x1e0 stride=24 ...   control
+  [PSPGU] draw mode=4 count=6 fmt=0x1a0 stride=16 ...   GL_BYTE
+  gu-array control(f32 n) nonblack=1936  test(s8 n) nonblack=1936  maxdiff=0 differing=0
+  ```
+
+  Both arms render and are **pixel-identical**. The driver's client-array path handles 8-bit normals correctly;
+  the raylib probe's failure is a probe-state artifact (its f32 arm also stopped rendering in later sessions).
+  No driver defect, no fix needed; the raylib probe stays a raylib-side test only.
 - **`make clean` did not remove `platforms/*.o`.** The first "f32 arm" silently reused the s8
   `rlpsp_mesh.o` and still logged `stride=20`. Fixed in `src/Makefile`.
 - **The build command in §0 omitted `PLATFORM=PLATFORM_PSP`**, which builds host objects and fails in
@@ -321,16 +329,12 @@ The raylib measurements remain the gate evidence:
   dots divided by |N|).
 ## 9. Follow-ups
 
-- **Driver backlog — fix attempted, blocked on the harness.** `glNormalPointer(GL_BYTE)` through the converting
-  path renders nothing. Two candidate causes were tested on 2026-12-06:
-  1. *The GE rejecting `GU_NORMAL_8BIT` with f32 positions.* The driver was changed to expand a byte normal to
-     f32 when the vertex array is not 16-bit. The probe's s8 arm then emitted `fmt=0x1e0 stride=24` — the same
-     format and layout as the working f32 arm — and still drew nothing. Reverted; the rule is unproven.
-  2. *The probe's own dcache flush of read-only arrays.* Removed; no change.
-  The harness then stopped certifying anything: the f32 arm that had rendered in one session rendered nothing
-  later with unchanged code. A fix cannot be judged through it. **Next step:** a pspgu-native client-array
-  reproducer (no raylib), which is exactly the `gu_bed` T0 in
-  [sprint 114](114-phase10-raw-gu-revalidation.md); the defect stays filed until that bed exists.
+- **The `GL_BYTE` client-array item is closed — not a driver defect.** `psp-tests/gu_array_probe` (pspgu-native,
+  no raylib) renders both arms pixel-identically (`fmt=0x1e0` control, `fmt=0x1a0` with `GL_BYTE`, 0 differing
+  pixels). Two earlier candidate causes were tested and reverted before this: expanding byte normals to f32 for
+  non-16-bit vertices, and removing the probe's dcache flush. The raylib-based probe was the problem: its own
+  f32 arm stopped rendering between sessions, so it could never certify a driver fix. It remains as a
+  raylib-side test, not a driver test.
 - **Next 108 attempt:** a vertex-bound benchmark (or the 400-cube ceiling sweep) with interleaved A/B/A across
   sessions; if the 20-byte stride is the cost, test a padded 16-byte-multiple stride, which needs driver
   support for a layout wider than the format implies.
