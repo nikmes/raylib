@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `ae481762`; driver pspgu `b42` |
 | Started / closed | 2026-12-06 (written) / — |
 | Build number(s) | library `libraylib.a` rebuilt; two new samples |
-| Tasks | 0/6 |
+| Tasks | 0/7 |
 
 ## 0. Handover
 
@@ -77,8 +77,8 @@ cd /home/psp/raylib-psp
 ./tools/psp-lane.sh --lane a up
 
 ( cd src && make clean >/dev/null && make -j4 >/tmp/raylib-build.log 2>&1 )
-( cd examples/core/sky_demo && find . -name '*.o' -delete && make >/tmp/sky.log 2>&1 )
-( cd psp-tests/viewmodel  && find . -name '*.o' -delete && make >/tmp/vm.log 2>&1 )
+# both samples are created by this sprint: the sky demo in T1, the viewmodel in T3
+( cd psp-tests/sky_viewmodel && find . -name '*.o' -delete && make >/tmp/sky.log 2>&1 )
 ```
 
 **Do not touch.** The depth buffer allocation, the range itself, the 2D batcher's fast path, the submission

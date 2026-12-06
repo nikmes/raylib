@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `ae481762`; driver pspgu `b42` |
 | Started / closed | 2026-12-06 (written) / — |
 | Build number(s) | driver bumped by this sprint |
-| Tasks | 0/6 |
+| Tasks | 0/7 |
 
 ## 0. Handover
 

@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `ae481762`; driver pspgu `b42` |
 | Started / closed | 2026-12-06 (written) / — |
 | Build number(s) | driver bumped by this sprint; library `libraylib.a` rebuilt |
-| Tasks | 0/7 |
+| Tasks | 0/8 |
 
 ## 0. Handover
 
@@ -82,8 +82,9 @@ cd /home/psp/raylib-psp
 ( cd src && make clean >/dev/null && make -j4 >/tmp/raylib-build.log 2>&1 )
 
 # the residency probe and the 3D benchmark
-( cd psp-tests/tex_residency && find . -name '*.o' -delete && make >/tmp/texres.log 2>&1 )
-( cd psp-tests/scene3d      && find . -name '*.o' -delete && make >/tmp/s3d.log 2>&1 )
+# the residency probe (T0 creates it if absent) and the 3D benchmark
+( cd psp-tests/texture_residency && find . -name '*.o' -delete && make >/tmp/texres.log 2>&1 )
+( cd psp-tests/scene_3d         && find . -name '*.o' -delete && make >/tmp/s3d.log 2>&1 )
 ```
 
 **Do not touch.** The vertex path, the submission model, the audio backend, the framebuffer format. This sprint

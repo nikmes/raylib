@@ -6,7 +6,7 @@
 | Sprint | P10-S38 |
 | Branch / base commit | `master` @ `ae481762`; driver pspgu `b42` |
 | Started / closed | 2026-12-06 (written) / — |
-| Tasks | 0/6 |
+| Tasks | 0/7 |
 
 ## 0. Handover
 
@@ -78,7 +78,9 @@ cd /home/psp/raylib-psp
 
 ./tools/pspgu-build.sh && ./tools/pspgu-build.sh --check
 ( cd src && make clean >/dev/null && make -j4 >/tmp/raylib-build.log 2>&1 )
-( cd psp-tests/vram_reloc && find . -name '*.o' -delete && make >/tmp/vr.log 2>&1 )
+# the relocation probe is created in T0; the 3D benchmark is the existing scene
+( cd psp-tests/vram_reloc && find . -name '*.o' -delete && make >/tmp/vr.log 2>&1 )   # T0
+( cd psp-tests/scene_3d  && find . -name '*.o' -delete && make >/tmp/s3d.log 2>&1 )
 ```
 
 **Do not touch.** The 2D batcher, the texture *residency policy*, the framebuffer placement, the depth clear,

@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `ae481762`; driver pspgu `b42` |
 | Started / closed | 2026-12-06 (written) / — |
 | Build number(s) | library `libraylib.a` rebuilt; EBOOTs rebuilt for the audio samples |
-| Tasks | 0/7 |
+| Tasks | 0/8 |
 
 ## 0. Handover
 
