@@ -1,0 +1,133 @@
+# Sprint 114 (P10-S40) — Raw-GU re-validation of the rejected rendering levers
+
+| | |
+|---|---|
+| Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
+| Sprint | P10-S40 |
+| Branch / base commit | `master` @ `86ad82cb` |
+| Started / closed | 2026-12-06 (written) / — |
+| Build number(s) | driver unchanged unless a task finds a driver defect |
+| Tasks | 0/7 |
+
+## 0. Handover
+
+**Why this sprint.** Sprint 108 showed the cost of a levers decision made on the wrong instrument: the 20-byte
+s8 vertex looked like a +6.9 % regression when timed through a raylib scene, and a raw-GU A/B then showed
+**−21 % GE time** with identical pixels. The same shape of question was left open in several earlier sprints:
+a lever rejected because a raylib-level number (work time, frame average, per-call cost, driver CPU time) could
+not see the GE-side effect, or because the scene never exercised the mechanism the lever targets.
+
+This sprint builds **one measurement bed without raylib** and re-tests those levers. It does not re-open
+decisions that are already deterministic (pixel gates, byte counts, API cost) or that live above the GE
+(compiler flags, I/O, audio).
+
+**The method is 108's.** `psp-tests/normal8_gu` is the seed: one app, raw `sceGu`, fixed camera, arms
+alternating every frame, GE time taken with a sync inside the timing, settled frames compared pixel by pixel.
+Three additions here:
+
+1. **Serial-replay GE timing** from [085 T1](085-phase10-hardware-optimisation-sweep.md): build the list with
+   `GU_SEND`, `sceGuSendList`, then `sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE)`, so CPU submission and GE
+   execution are separate numbers.
+2. **An arm table**, so one binary runs every candidate (arm = index, CSV out).
+3. **A session-stability probe**: the first and last arm are the same control; a drift over the run invalidates
+   the block. 108 measured the same f32 build at 28.59 and 32.65 ms in two sessions, so a session is a unit.
+
+**Review record.** Sprints 052–113 were read for rejections that depended on a non-GE instrument. Excluded and
+why:
+
+| Excluded | Sprint | Reason |
+|---|---|---|
+| Compiler and linker flags | 053 | CPU-side by nature; `-Os`/`-G8`/fast-math measured on host work |
+| I/O cache, manifest, asset format | 058 | File-system cost, not the GE |
+| Audio arms | 104, 105 | Card/mixer cost; no GE question |
+| 2D API cost (fast quad) | 100 | Explicitly an API-call cost, zero raylib-core diff |
+| Merge-first decision | 096 | Per-call CPU cost (~55 µs vs ~95 µs) is exact and CPU-side |
+| Strips and index cache | 085 T3 | **Adopted** with 0 px diff; nothing left open |
+| Colour gates (4444/5650/5551, CLUT quantisation) | 103 | Deterministic pixel/format facts |
+| Baked mesh, s8 normals | 092, 108 | Adopted; 108 is the method this sprint generalises |
+
+The candidates below are the surviving cases, ordered by how much a raw measurement could change.
+
+## 1. Objective
+
+For each candidate in §4, produce one raw-GU row (GE time, CPU list time, pixel diff) that either confirms the
+original rejection or overturns it, and record the verdict next to the original sprint's number.
+
+## 2. Scope
+
+**In:** `psp-tests/gu_bed/` (the bed), one measurement per candidate, the pixel captures, the records in this
+file and a one-line pointer added to each original sprint.
+
+**Out:** raylib library changes (a confirmed win is a *finding* first; adopting it is a later sprint); driver
+changes except a defect the bed proves (the `GL_BYTE` converting-path defect from 108 stays its own item);
+audio and I/O.
+
+## 3. Preconditions
+
+- Lane A (PSP-1000, AC) free; lane B (Street) used only to confirm a session effect.
+- The driver installed is `b43` or later; `tools/pspgu-build.sh --check` reports a pspgu build.
+- `psp-tests/normal8_gu` reproduces 108's numbers on the day: f32 1,495 µs, s8 1,184 µs GE p50 (±2 %).
+- Pixel readback uses the same VRAM alias and stride rule as `normal8_gu` (5650, 512 stride, BGR BMP).
+
+## 4. Tasks
+
+| ID | Task | Status | Verification | Evidence |
+|---|---|---|---|---|
+| T0 | **The bed.** Generalise `normal8_gu`: arm table, serial-replay GE timing, per-arm pixel hash and max-diff, CSV, control repeated first and last. Reproduce 108's s8-normal arm as its self-test | todo | the self-test lands within 2 % of 1,495/1,184 µs and 0 px diff; control-first vs control-last agree | §6 row 0 |
+| T1 | **R1 — s8 positions, swept extent.** [085 T2](085-phase10-hardware-optimisation-sweep.md) rejected s8 positions on 59,538/130,560 differing pixels, with the GE gain measured through raylib on a screen-wide mesh. Re-test at local extents: quantise about each mesh's own centre at 1×, 4×, 16× the mesh extent; measure GE time and pixels against s16 | todo | GE rows and pixel diff per extent; adopt only where diff is 0 and GE is lower | §6 rows 1–3 |
+| T2 | **R2 — texture format fetch.** [085 T4](085-phase10-hardware-optimisation-sweep.md) found "no GE gain" for CLUT8 on one small textured scene. Build a **texture-fetch-bound** scene (full-screen textured quads, 1 vs 8 textures resident) and compare 8888 / 5650 / T8+CLUT / T4+CLUT: GE time, VRAM bytes, pixel diff | todo | GE time and VRAM per format; a gain only counts beyond run spread | §6 rows 4–7 |
+| T3 | **R3 — submission and dedup.** [085 T6](085-phase10-hardware-optimisation-sweep.md) derived "CALL lists ≤0.27 ms" and [077 T1](077-phase10-pspgu-optimisation.md) "dedup costs 1.2 ms" from raylib-driver numbers. Measure raw: (a) N draws over the same vertices, N = 1/100/1,000; (b) one indexed draw from a shared buffer vs an expanded buffer with an identical triangle list, CPU copy removed | todo | GE and CPU per arm; the GE fetch difference of shared vertices isolated | §6 rows 8–10 |
+| T4 | **R4 — compact vertex formats on a vertex-bound scene.** [077 T5](077-phase10-pspgu-optimisation.md) rejected compact 2D/s8 formats with "no device experiment spent", because the raylib scene is per-call bound. Draw a vertex-bound scene (≥10k vertices, few calls) with f32, s16 and s8-normal vertex layouts and compare GE time and pixels | todo | GE time per layout; pixels within the 103 bound or 0 | §6 rows 11–13 |
+| T5 | **R5 — 6-vertex triangles and list-local vertices.** [079 T5](079-phase10-pge-derived-pspgu-experiments.md) never ran the 6-vertex triangle path; [085 T6a](085-phase10-hardware-optimisation-sweep.md) inferred "GE-bound" from an unchanged average. Measure both raw: 6-vertex `GU_TRIANGLES` vs indexed quads, and `sceGuGetMemory` list-local vertices vs a cached arena copy with the same layout | todo | GE time, CPU time, pixel diff; list-local must show its writeback saving on the CPU side | §6 rows 14–16 |
+| T6 | **Close.** Verdict per candidate; a one-line pointer in each original sprint; the bed left in `psp-tests/gu_bed` with a README stating its rules; docs strict; commit | todo | every candidate has a row and a verdict; no open question left ambiguous | §8 |
+
+## 5. Budgets
+
+- Bed overhead: CPU list build under 0.1 ms per arm frame; the measurement must not dominate the measured work.
+- Frames: ≥ 280 per arm after warm-up, as in 108; control-first and control-last within 1 %.
+- Pixel rule: 0 diff for a parity claim; the 103 bound (max channel Δ8, < 1 % of pixels) only where the
+  mechanism is quantisation and the sprint says so.
+- Sessions: a reproduced sign across two sessions before any **adoption**; a single-session rejection is
+  reported as such.
+
+## 6. Measurements
+
+| # | Arm | Build | GE p50 µs | CPU p50 µs | Pixel diff | Verdict |
+|---|---|---|---|---|---|---|
+| 0 | self-test: s8 normals vs f32 (108) | b43 | | | | control |
+| 1 | s8 positions, extent 1× | | | | | |
+| 2 | s8 positions, extent 4× | | | | | |
+| 3 | s8 positions, extent 16× | | | | | |
+| 4 | texture 8888 | | | | | reference |
+| 5 | texture 5650 | | | | | |
+| 6 | texture T8 + CLUT | | | | | |
+| 7 | texture T4 + CLUT | | | | | |
+| 8 | 1 draw / 100 draws / 1,000 draws | | | | | |
+| 9 | indexed, shared vertices | | | | | |
+| 10 | expanded vertices, same triangles | | | | | |
+| 11 | vertex layout f32 | | | | | |
+| 12 | vertex layout s16 | | | | | |
+| 13 | vertex layout s8 normal | | | | | |
+| 14 | indexed quads | | | | | |
+| 15 | 6-vertex triangles | | | | | |
+| 16 | list-local vs arena copy | | | | | |
+
+## 7. Exit criteria
+
+- Every candidate has a raw-GU row and a verdict; the original sprint carries a pointer to it.
+- A confirmed win states the mechanism and the magnitude; a confirmed rejection states the row that decided it.
+- The bed is reproducible: one command builds it, one runs an arm set, the CSV and BMPs land in the evidence
+  directory.
+- Docs strict; commit and push.
+
+## 8. Result
+
+Not started. Written 2026-12-06 after the 108 raw-GU result; the bed exists as `psp-tests/normal8_gu` and
+becomes `psp-tests/gu_bed` in T0.
+
+## 9. Follow-ups
+
+- Any adopted lever is a raylib change with its own gates; this sprint only decides whether the question is
+  still open.
+- The `GL_BYTE` converting-path defect (108 follow-up) is **not** in scope; the bed uses interleaved buffers
+  deliberately, so a driver defect in the client-array path cannot contaminate the GE numbers.

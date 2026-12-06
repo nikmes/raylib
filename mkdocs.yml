@@ -162,6 +162,7 @@ nav:
               - P10-S37 — Depth bias in depth units for decals: psp/sprints/111-phase10-depth-bias-decals.md
               - P10-S38 — Static geometry relocated into spare VRAM: psp/sprints/112-phase10-static-vram-relocation.md
               - P10-S39 — Sky gradient and depth-cleared viewmodel: psp/sprints/113-phase10-sky-viewmodel-recipes.md
+              - P10-S40 — Raw-GU re-validation of rejected levers: psp/sprints/114-phase10-raw-gu-revalidation.md
           - 11 — General optimisation outside the renderer:
               - psp/phases/11-general-optimisation.md
               - P11-S1 — Measurement harness and re-baseline: psp/sprints/052-phase11-measurement-harness.md
