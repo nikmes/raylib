@@ -321,9 +321,16 @@ The raylib measurements remain the gate evidence:
   dots divided by |N|).
 ## 9. Follow-ups
 
-- **Driver backlog:** `glNormalPointer(GL_BYTE)` through the converting path renders nothing (`normal8_probe`
-  s8 arm is the reproduction; f32 renders after the cull fix; packed bytes and format verified correct; a raw
-  GU draw with the same format renders). Give it a pixel test, not a "draw not skipped" check.
+- **Driver backlog — fix attempted, blocked on the harness.** `glNormalPointer(GL_BYTE)` through the converting
+  path renders nothing. Two candidate causes were tested on 2026-12-06:
+  1. *The GE rejecting `GU_NORMAL_8BIT` with f32 positions.* The driver was changed to expand a byte normal to
+     f32 when the vertex array is not 16-bit. The probe's s8 arm then emitted `fmt=0x1e0 stride=24` — the same
+     format and layout as the working f32 arm — and still drew nothing. Reverted; the rule is unproven.
+  2. *The probe's own dcache flush of read-only arrays.* Removed; no change.
+  The harness then stopped certifying anything: the f32 arm that had rendered in one session rendered nothing
+  later with unchanged code. A fix cannot be judged through it. **Next step:** a pspgu-native client-array
+  reproducer (no raylib), which is exactly the `gu_bed` T0 in
+  [sprint 114](114-phase10-raw-gu-revalidation.md); the defect stays filed until that bed exists.
 - **Next 108 attempt:** a vertex-bound benchmark (or the 400-cube ceiling sweep) with interleaved A/B/A across
   sessions; if the 20-byte stride is the cost, test a padded 16-byte-multiple stride, which needs driver
   support for a layout wider than the format implies.

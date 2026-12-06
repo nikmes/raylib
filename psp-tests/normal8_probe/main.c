@@ -88,13 +88,6 @@ static void quad(const float *pos, const void *nrm)
     glEnableClientState(GL_NORMAL_ARRAY);
     glNormalPointer(NRM_TYPE, 0, nrm);
 #endif
-    // The driver hands a direct-layout client array to the GE without copying it, and the
-    // GE reads RAM, not the CPU cache. Flush before the draw or the quads rasterise from
-    // stale lines (a probe-only cost; a real app flushes its baked buffers once).
-    sceKernelDcacheWritebackRange(pos, 6*3*sizeof(float));
-#ifndef PROBE_VERTEX_ONLY
-    sceKernelDcacheWritebackRange(nrm, (NRM_TYPE == GL_BYTE)? 6*3 : 6*3*sizeof(float));
-#endif
     glDrawArrays(GL_TRIANGLES, 0, 6);
 #ifndef PROBE_VERTEX_ONLY
     glDisableClientState(GL_NORMAL_ARRAY);
