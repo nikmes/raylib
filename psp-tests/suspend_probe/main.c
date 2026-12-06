@@ -9,6 +9,7 @@
 
 #include <pspkernel.h>
 #include <pspiofilemgr.h>
+#include <psppower.h>
 #include <stdio.h>
 
 #include "raylib.h"
@@ -42,6 +43,8 @@ int main(void)
             DrawText(hud, 12, 60, 18, (Color){ 120, 220, 160, 255 });
         EndDrawing();
         frames++;
+
+        if ((frames % 60) == 0) scePowerTick(PSP_POWER_TICK_ALL);
 
         if ((frames % 120) == 0) snprintf(hud, sizeof(hud), "%d frames", frames);
 

@@ -16,6 +16,7 @@
 
 #include <pspkernel.h>
 #include <pspthreadman.h>
+#include <psppower.h>
 #include <pspsuspend.h>
 #include <string.h>
 #include <stdlib.h>
@@ -251,6 +252,9 @@ int main(void)
 #endif
         EndDrawing();
         frames++;
+
+        // Keep the idle timers from turning the display off mid-soak.
+        if ((frames % 60) == 0) scePowerTick(PSP_POWER_TICK_ALL);
 
         if (SOAK_SECONDS > 0)
         {

@@ -48,7 +48,7 @@ ifeq ($(WRAP),1)
                -Wl,--wrap=vsnprintf
 endif
 
-LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
+LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu -lpsppower
 
 EXTRA_TARGETS = EBOOT.PBP
 PSP_EBOOT_TITLE = heap probe (P11-S6)
