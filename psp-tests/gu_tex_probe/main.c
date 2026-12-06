@@ -81,7 +81,6 @@ static void fill_source(void)
     }
 }
 
-/* Swizzle from src_rgba (4 B/px) to dst for the target format. */
 static unsigned cook(int arm, unsigned char *dst)
 {
     unsigned pixsize = (arm == 0)? 4 : (arm == 1)? 2 : 1;
@@ -91,49 +90,28 @@ static unsigned cook(int arm, unsigned char *dst)
 
     memset(dst, 0, bytes);
 
-    if (arm == 0)
+    for (unsigned y = 0; y < TEX_H; y++)
     {
-        unsigned off = 0;
-        for (unsigned y = 0; y < TEX_H; y++)
+        for (unsigned xb = 0; xb < bytewidth; xb += 16)
         {
-            for (unsigned xb = 0; xb < bytewidth; xb += 16, off += 16)
+            unsigned char chunk[16];
+            unsigned texels = 16 / pixsize;
+
+            for (unsigned i = 0; i < texels; i++)
             {
-                memcpy(dst + swizzle_off(off, log2_w), &src_rgba[y*TEX_W*4 + xb], 16);
-            }
-        }
-    }
-    else if (arm == 1)
-    {
-        unsigned off = 0;
-        for (unsigned y = 0; y < TEX_H; y++)
-        {
-            for (unsigned xb = 0; xb < bytewidth; xb += 16, off += 16)
-            {
-                unsigned short tmp[8];
-                for (unsigned i = 0; i < 8; i++)
+                unsigned tx = xb / pixsize + i;
+                const unsigned char *p = &src_rgba[(y*TEX_W + tx) * 4];
+
+                if (arm == 0) { chunk[i*4+0]=p[0]; chunk[i*4+1]=p[1]; chunk[i*4+2]=p[2]; chunk[i*4+3]=p[3]; }
+                else if (arm == 1)
                 {
-                    unsigned char *p = &src_rgba[((y*TEX_W + xb/2 + i) * 4)];
-                    tmp[i] = (unsigned short)(((p[0] >> 3) << 11) | ((p[1] >> 2) << 5) | (p[2] >> 3));
+                    unsigned short v = (unsigned short)(((p[0] >> 3) << 11) | ((p[1] >> 2) << 5) | (p[2] >> 3));
+                    chunk[i*2] = (unsigned char)(v & 0xFF); chunk[i*2+1] = (unsigned char)(v >> 8);
                 }
-                memcpy(dst + swizzle_off(off, log2_w), tmp, 16);
+                else chunk[i] = (unsigned char)(((p[0] >> 5) << 5) | ((p[1] >> 5) << 2) | (p[2] >> 6));
             }
-        }
-    }
-    else
-    {
-        unsigned off = 0;
-        for (unsigned y = 0; y < TEX_H; y++)
-        {
-            for (unsigned xb = 0; xb < bytewidth; xb += 16, off += 16)
-            {
-                unsigned char tmp[16];
-                for (unsigned i = 0; i < 16; i++)
-                {
-                    unsigned char *p = &src_rgba[((y*TEX_W + xb + i) * 4)];
-                    tmp[i] = (unsigned char)(((p[0] >> 5) << 5) | ((p[1] >> 5) << 2) | (p[2] >> 6));
-                }
-                memcpy(dst + swizzle_off(off, log2_w), tmp, 16);
-            }
+
+            memcpy(dst + swizzle_off(y*bytewidth + xb, log2_w), chunk, 16);
         }
     }
 
@@ -153,17 +131,10 @@ static void cook_palette(void)
 
 static void make_quad(void)
 {
-    const float xs[6] = { 0, SCR_W, SCR_W, 0, SCR_W, 0 };
-    const float ys[6] = { 0, 0, SCR_H, 0, SCR_H, SCR_H };
-    const float us[6] = { 0, 3, 3, 0, 3, 0 };
-    const float vs[6] = { 0, 0, 3, 0, 3, 3 };
-
-    for (int v = 0; v < 6; v++)
-    {
-        quad[v].u = us[v]; quad[v].v = vs[v];
-        quad[v].color = 0xFFFFFFFFu;
-        quad[v].x = xs[v]; quad[v].y = ys[v]; quad[v].z = 0.0f;
-    }
+    /* ge_probe's sprite form: two vertices, UV in texels, absolute corners. */
+    quad[0] = (TexV2){ 0.0f, 0.0f, 0xFFFFFFFFu, 0.0f, 0.0f, 0.0f };
+    quad[1] = (TexV2){ (float)(TEX_W * 3), (float)(TEX_H * 3), 0xFFFFFFFFu,
+                       (float)SCR_W, (float)SCR_H, 0.0f };
     sceKernelDcacheWritebackRange(quad, sizeof(quad));
     sceKernelDcacheWritebackRange(clut, sizeof(clut));
 }
