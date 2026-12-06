@@ -57,8 +57,16 @@
 
 // P10-S32: the shipped default upload format (GU_PSM_8888). A gate arm builds the driver
 // with PSP_GU_TEXFMT_DEFAULT=2 (4444) or 1 (5551) so the samples need no source change.
+// 115: PSP_GU_TEXFMT=auto makes per-texture AUTO (-1) the default instead.
+#ifndef PSPGU_TEXFMT_AUTO
+    #define PSPGU_TEXFMT_AUTO 0
+#endif
 #ifndef PSPGU_TEXFMT_DEFAULT
-    #define PSPGU_TEXFMT_DEFAULT 3
+    #if PSPGU_TEXFMT_AUTO
+        #define PSPGU_TEXFMT_DEFAULT (-1)
+    #else
+        #define PSPGU_TEXFMT_DEFAULT 3
+    #endif
 #endif
 
 // P10-S32 T3: diagnostic cap on usable VRAM. 0 = off; a value reserves that many KiB at
@@ -75,11 +83,10 @@
     #define PSPGU_CLIP_STATS 0
 #endif
 
-// Sprint 015 T2: per-texture PSM. 8888 is the default and preserves pixel parity;
-// `auto` (make PSP_GU_TEXFMT=auto) picks 16-bit formats where the source permits it.
-#ifndef PSPGU_TEXFMT_AUTO
-    #define PSPGU_TEXFMT_AUTO 0
-#endif
+// Sprint 015 T2, revisited by 115: per-texture PSM. 8888 stays the default
+// (pixel parity; 103's correctness rule). The heuristic is always compiled, so
+// PSP_SetTextureFormat(PSP_TEXTURE_AUTO) from an app (-1) picks 16-bit formats per
+// texture; PSP_GU_TEXFMT=auto only changes the default.
 #define PSPGU_TEXFMT_NAME (PSPGU_TEXFMT_AUTO? "auto" : "8888")
 
 // Guide: keep GU_CLIP_PLANES on in transform mode. pspsdk's sceGuInit sends

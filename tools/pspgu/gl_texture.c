@@ -196,27 +196,39 @@ static unsigned int chooseFormat(GLenum format, GLenum type, const unsigned char
     // and the gate records the result.
     if (pspgu.textureFormat >= 0) return (unsigned int)pspgu.textureFormat;
 
-#if PSPGU_TEXFMT_AUTO
-    if (pixels != NULL)
+    // 115: AUTO (-1) is an explicit per-app request or the build default, never an
+    // implicit one. The heuristic is always compiled so the app switch works at runtime.
+    if ((pspgu.textureFormat < 0) && (pixels != NULL))
     {
         if ((type == GL_UNSIGNED_BYTE) && (format == GL_RGB)) return GU_PSM_5650;
 
         if ((type == GL_UNSIGNED_BYTE) && (format == GL_RGBA))
         {
+            // 4444 only when the source survives it: binary alpha AND a colour error of
+            // at most 8 per channel after 4-bit quantisation (103's gate). 114's T2
+            // showed the format matters to fetch; this keeps the pixel promise.
             int bytes = sourceBytesPerPixel(format, type);
-            int binary = 1;
+            int ok = 1;
+            unsigned char expand[16];
+
+            for (int q = 0; q < 16; q++) expand[q] = (unsigned char)((q << 4) | q);
 
             for (int i = 0; i < width*height; i++)
             {
-                unsigned char a = pixels[(size_t)i*bytes + 3];
-                if ((a != 0) && (a != 255)) { binary = 0; break; }
+                const unsigned char *p = pixels + (size_t)i*bytes;
+                if ((p[3] != 0) && (p[3] != 255)) { ok = 0; break; }
+
+                for (int c = 0; c < 3; c++)
+                {
+                    int e = p[c] - expand[p[c] >> 4];
+                    if (e < 0) e = -e;
+                    if (e > 8) { ok = 0; break; }
+                }
+                if (!ok) break;
             }
-            if (binary) return GU_PSM_4444;
+            if (ok) return GU_PSM_4444;
         }
     }
-#else
-    (void)format; (void)type; (void)pixels; (void)width; (void)height;
-#endif
 
     return GU_PSM_8888;
 }

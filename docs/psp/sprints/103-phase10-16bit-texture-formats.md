@@ -271,6 +271,12 @@ evictions disappear. That is now an app-side change with a measured format behin
 
 ## 10. Follow-ups
 
+> **Update 2026-12-06 ([115](115-phase10-texture-format-fetch-policy.md)):** 8888 remains the default, as this
+> sprint decided. `PSP_TEXTURE_AUTO` was inert in every shipped driver (the heuristic was behind a build
+> flag); it now works at runtime and only picks 4444 when the source's error is within this sprint's Δ8 bound,
+> 5650 only for RGB. The fetch evidence (114 T2: 8888 15.8 ms → 5650 8.2 ms → T8 0.97 ms on a fetch-bound
+> scene) is the reason AUTO exists; it is still an app choice, not a default.
+
 - **Phase 14** builds the sprite atlas at the chosen 16-bit format; with `_4444` a 512×256 atlas is 262 KB and the
   switch count falls from 8–15 to 1–2.
 - If 4444 shows banding on the background gradients, try 5551 for those textures and 4444 for flat sprites.
