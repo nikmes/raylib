@@ -163,6 +163,7 @@ nav:
               - P10-S38 — Static geometry relocated into spare VRAM: psp/sprints/112-phase10-static-vram-relocation.md
               - P10-S39 — Sky gradient and depth-cleared viewmodel: psp/sprints/113-phase10-sky-viewmodel-recipes.md
               - P10-S40 — Raw-GU re-validation of rejected levers: psp/sprints/114-phase10-raw-gu-revalidation.md
+              - P10-S41 — Texture format policy from the fetch evidence: psp/sprints/115-phase10-texture-format-fetch-policy.md
           - 11 — General optimisation outside the renderer:
               - psp/phases/11-general-optimisation.md
               - P11-S1 — Measurement harness and re-baseline: psp/sprints/052-phase11-measurement-harness.md
