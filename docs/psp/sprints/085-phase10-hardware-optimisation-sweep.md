@@ -137,6 +137,10 @@ guard and workloads are specified above.
 **Order.** T1 first; T2/T3/T6a next; T4/T5b/T6/T7; T8. T2b/T5 are dropped and are not on the path. The gate table
 and the adoption threshold are unchanged.
 
+> **Update 2026-12-06 ([114 T3](114-phase10-raw-gu-revalidation.md)):** the draw-count and index questions were
+> re-measured without the driver. Per-draw GE cost is ~0.5 µs, and an indexed/shared buffer is 3.2× slower on
+> the GE than the expanded list; the batching win is CPU-side (43 → 1,099 µs at 3,200 draws).
+
 ## 5. Tasks
 
 | ID | task | status | verification | evidence |

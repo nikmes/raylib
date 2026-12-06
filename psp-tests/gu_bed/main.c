@@ -39,14 +39,11 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 
 static unsigned int sendList[LIST_WORDS] __attribute__((aligned(16)));
 
-/* uv 8 + normal 12 + s16 pos 6, pad 2: 108's control */
-static unsigned char mesh28[VERTS * 28] __attribute__((aligned(64)));
-/* uv 8 + normal 4 + s16 pos 6, pad 2: 108's adopted arm */
+/* uv 8 + normal 4 + s16 pos 6, pad 2: the adopted 20-byte vertex */
 static unsigned char mesh20[VERTS * 20] __attribute__((aligned(64)));
-/* uv 8 + normal 4 + s8 pos 3, pad 1: the T1 candidate */
-static unsigned char mesh16[VERTS * 16] __attribute__((aligned(64)));
-/* uv 8 + normal 12 + s8 pos 3, pad 1: same positions, 32-bit normals */
-static unsigned char mesh24[VERTS * 24] __attribute__((aligned(64)));
+/* indexed twin: 41x41 shared vertices + VERTS indices */
+static unsigned char mesh_shared[1681 * 20] __attribute__((aligned(64)));
+static unsigned short mesh_index[VERTS] __attribute__((aligned(64)));
 
 static unsigned short shot[MAX_ARMS][SCR_WIDTH * SCR_HEIGHT] __attribute__((aligned(64)));
 
@@ -59,40 +56,51 @@ typedef struct
     const char *name;
     unsigned int fmt;
     const unsigned char *buf;
-    int vertices;
-    float scale;        /* model scale: 32768/K for s16, 128*4/127.5 for s8 */
+    int vertices;       /* per draw */
+    int draw_count;     /* 1 unless the arm splits the mesh */
+    int vstride;        /* bytes per vertex, for the draw pointer walk */
+    int indexed;        /* 1 = draw with an index buffer */
+    const unsigned short *idx;
+    int index_count;
+    float scale;
     float cam_z;
 } Arm;
 
 static const float K = 32767.0f / 4.0f;               /* s16 quantisation about 4.0 */
 static const float S16_SCALE = 32768.0f / K;
-static const float K8 = 127.0f / 4.0f;                /* s8 quantisation about 4.0 */
-static const float S8_SCALE = 128.0f / K8;      /* the GE normalises s8 positions by 128 */
 
 static Arm arms[MAX_ARMS];
 static int arm_count;
 
-static void add_arm(const char *name, unsigned int fmt, const unsigned char *buf, float scale, float cam_z)
+static void add_arm(const char *name, unsigned int fmt, const unsigned char *buf,
+                    int draw_count, int vstride, float scale, float cam_z)
 {
-    arms[arm_count++] = (Arm){ name, fmt, buf, VERTS, scale, cam_z };
+    arms[arm_count++] = (Arm){ name, fmt, buf, VERTS / draw_count, draw_count, vstride,
+                               0, NULL, 0, scale, cam_z };
 }
+
+static void add_indexed_arm(const char *name, unsigned int fmt, const unsigned char *buf,
+                            int vstride, const unsigned short *idx, int index_count,
+                            float scale, float cam_z)
+{
+    arms[arm_count++] = (Arm){ name, fmt, buf, 0, 1, vstride, 1, idx, index_count, scale, cam_z };
+}
+
+static unsigned int arm_indices[3];
 
 static void build_arm_table(void)
 {
-    const unsigned int f32n = GU_TEXTURE_32BITF | GU_NORMAL_32BITF | GU_VERTEX_16BIT;
-    const unsigned int f16  = GU_TEXTURE_32BITF | GU_NORMAL_8BIT | GU_VERTEX_16BIT;
-    const unsigned int f8   = GU_TEXTURE_32BITF | GU_NORMAL_8BIT | GU_VERTEX_8BIT;
-    const unsigned int f8b  = GU_TEXTURE_32BITF | GU_NORMAL_32BITF | GU_VERTEX_8BIT;
+    const unsigned int f16 = GU_TEXTURE_32BITF | GU_NORMAL_8BIT | GU_VERTEX_16BIT;
 
-    add_arm("f32n_28B_z10", f32n, mesh28, S16_SCALE, 10.0f);  /* 108 control */
-    add_arm("s8n_20B_z10", f16, mesh20, S16_SCALE, 10.0f);    /* 108 adopted arm */
-    add_arm("s16_20B_z20", f16, mesh20, S16_SCALE, 20.0f);
-    add_arm("s8p_16B_z20", f8,  mesh16, S8_SCALE,  20.0f);
-    add_arm("s16_20B_z40", f16, mesh20, S16_SCALE, 40.0f);
-    add_arm("s8p_16B_z40", f8,  mesh16, S8_SCALE,  40.0f);
-    add_arm("s8p_24B_z20", f8b, mesh24, S8_SCALE,  20.0f);
-    add_arm("s8p_24B_z40", f8b, mesh24, S8_SCALE,  40.0f);
-    add_arm("control_last", f16, mesh20, S16_SCALE, 10.0f);
+    arm_indices[0] = arm_count;
+    add_arm("draws_1", f16, mesh20, 1, 20, S16_SCALE, 10.0f);
+    arm_indices[1] = arm_count;
+    add_arm("draws_100", f16, mesh20, 100, 20, S16_SCALE, 10.0f);
+    arm_indices[2] = arm_count;
+    add_arm("draws_3200", f16, mesh20, 3200, 20, S16_SCALE, 10.0f);
+    add_indexed_arm("indexed_shared", f16 | GU_INDEX_16BIT, mesh_shared, 20,
+                    mesh_index, VERTS, S16_SCALE, 10.0f);
+    add_arm("control_last", f16, mesh20, 1, 20, S16_SCALE, 10.0f);
 }
 
 static float height(float x, float y)
@@ -112,55 +120,80 @@ static void emit_vertex(int v, float x, float y)
 
     nx /= len; ny /= len; nz /= len;
 
-    short px = (short)lrintf(x * K);
-    short py = (short)lrintf(y * K);
-    short pz = (short)lrintf(z * K);
-    float fx = lrintf(x * K8), fy = lrintf(y * K8), fz = lrintf(z * K8);
-    if (fx > 127.0f) fx = 127.0f;
-    if (fx < -127.0f) fx = -127.0f;
-    if (fy > 127.0f) fy = 127.0f;
-    if (fy < -127.0f) fy = -127.0f;
-    if (fz > 127.0f) fz = 127.0f;
-    if (fz < -127.0f) fz = -127.0f;
-    signed char qx = (signed char)fx, qy = (signed char)fy, qz = (signed char)fz;
-
-    unsigned char *o = mesh28 + (size_t)v * 28;
+    unsigned char *o = mesh20 + (size_t)v * 20;
     float *uv = (float *)(o + 0);
-    float *n = (float *)(o + 8);
-    short *p = (short *)(o + 20);
-    uv[0] = u; uv[1] = w;
-    n[0] = nx; n[1] = ny; n[2] = nz;
-    p[0] = px; p[1] = py; p[2] = pz;
-
-    o = mesh20 + (size_t)v * 20;
-    uv = (float *)(o + 0);
     signed char *n8 = (signed char *)(o + 8);
-    p = (short *)(o + 12);
+    short *p = (short *)(o + 12);
+
     uv[0] = u; uv[1] = w;
     n8[0] = (signed char)lrintf(nx * 127.0f);
     n8[1] = (signed char)lrintf(ny * 127.0f);
     n8[2] = (signed char)lrintf(nz * 127.0f);
-    p[0] = px; p[1] = py; p[2] = pz;
+    p[0] = (short)lrintf(x * K);
+    p[1] = (short)lrintf(y * K);
+    p[2] = (short)lrintf(z * K);
+}
 
-    o = mesh16 + (size_t)v * 16;
-    uv = (float *)(o + 0);
-    n8 = (signed char *)(o + 8);
-    signed char *p8 = (signed char *)(o + 12);
+/* Same vertex, written into a caller's 20-byte slot (the shared indexed mesh). */
+static void emit_shared(int v, float x, float y)
+{
+    float z = height(x, y);
+    float dzdx = 0.35f * 1.3f * cosf(x * 1.3f) * cosf(y * 1.1f);
+    float dzdy = -0.35f * 1.1f * sinf(x * 1.3f) * sinf(y * 1.1f);
+    float nx = -dzdx, ny = -dzdy, nz = 1.0f;
+    float len = sqrtf(nx*nx + ny*ny + nz*nz);
+    float u = (x + 4.0f) / 8.0f;
+    float w = (y + 2.5f) / 5.0f;
+
+    nx /= len; ny /= len; nz /= len;
+
+    unsigned char *o = mesh_shared + (size_t)v * 20;
+    float *uv = (float *)(o + 0);
+    signed char *n8 = (signed char *)(o + 8);
+    short *p = (short *)(o + 12);
+
     uv[0] = u; uv[1] = w;
     n8[0] = (signed char)lrintf(nx * 127.0f);
     n8[1] = (signed char)lrintf(ny * 127.0f);
     n8[2] = (signed char)lrintf(nz * 127.0f);
-    p8[0] = qx; p8[1] = qy; p8[2] = qz;
-    o[15] = 0;
+    p[0] = (short)lrintf(x * K);
+    p[1] = (short)lrintf(y * K);
+    p[2] = (short)lrintf(z * K);
+}
 
-    o = mesh24 + (size_t)v * 24;
-    uv = (float *)(o + 0);
-    n = (float *)(o + 8);
-    p8 = (signed char *)(o + 20);
-    uv[0] = u; uv[1] = w;
-    n[0] = nx; n[1] = ny; n[2] = nz;
-    p8[0] = qx; p8[1] = qy; p8[2] = qz;
-    o[23] = 0;
+/* Indexed twin of the height field: (GRID+1)^2 shared vertices, VERTS indices. */
+static void make_shared_mesh(void)
+{
+    int v = 0;
+
+    for (int j = 0; j <= GRID; j++)
+    {
+        for (int i = 0; i <= GRID; i++)
+        {
+            float x = -4.0f + 8.0f * (float)i / GRID;
+            float y = -2.5f + 5.0f * (float)j / GRID;
+            emit_shared(v, x, y);
+            v++;
+        }
+    }
+
+    v = 0;
+    for (int j = 0; j < GRID; j++)
+    {
+        for (int i = 0; i < GRID; i++)
+        {
+            unsigned short a = (unsigned short)(j*(GRID+1) + i);
+            unsigned short b = (unsigned short)(a + 1);
+            unsigned short c = (unsigned short)(a + GRID + 1);
+            unsigned short d = (unsigned short)(c + 1);
+
+            mesh_index[v++] = a; mesh_index[v++] = b; mesh_index[v++] = d;
+            mesh_index[v++] = a; mesh_index[v++] = d; mesh_index[v++] = c;
+        }
+    }
+
+    sceKernelDcacheWritebackRange(mesh_shared, sizeof(mesh_shared));
+    sceKernelDcacheWritebackRange(mesh_index, sizeof(mesh_index));
 }
 
 static void make_buffers(void)
@@ -185,10 +218,7 @@ static void make_buffers(void)
         }
     }
 
-    sceKernelDcacheWritebackRange(mesh28, sizeof(mesh28));
     sceKernelDcacheWritebackRange(mesh20, sizeof(mesh20));
-    sceKernelDcacheWritebackRange(mesh16, sizeof(mesh16));
-    sceKernelDcacheWritebackRange(mesh24, sizeof(mesh24));
 }
 
 static void apply_common(float scale, float cam_z)
@@ -225,11 +255,26 @@ static void apply_common(float scale, float cam_z)
 
 static unsigned int build_arm(int a)
 {
+    const Arm *arm = &arms[a];
+
     sceGuStart(GU_SEND, sendList);
     sceGuClearColor(0xFF102030);
     sceGuClear(GU_COLOR_BUFFER_BIT);
-    apply_common(arms[a].scale, arms[a].cam_z);
-    sceGuDrawArray(GU_TRIANGLES, arms[a].fmt, arms[a].vertices, NULL, arms[a].buf);
+    apply_common(arm->scale, arm->cam_z);
+
+    if (arm->indexed)
+    {
+        sceGuDrawArray(GU_TRIANGLES, arm->fmt, arm->index_count, arm->idx, arm->buf);
+    }
+    else
+    {
+        for (int d = 0; d < arm->draw_count; d++)
+        {
+            const unsigned char *p = arm->buf + (size_t)d * arm->vertices * arm->vstride;
+            sceGuDrawArray(GU_TRIANGLES, arm->fmt, arm->vertices, NULL, p);
+        }
+    }
+
     return (unsigned int)sceGuFinish();
 }
 
@@ -333,6 +378,7 @@ int main(void)
 
     build_arm_table();
     make_buffers();
+    make_shared_mesh();
 
     sceGuInit();
     sceGuStart(GU_DIRECT, sendList);
@@ -366,23 +412,18 @@ int main(void)
         read_back(a);
     }
 
-    int d_self = pixel_diff(0, 1);      /* s8 normals, same positions */
-    int d_20 = pixel_diff(2, 3);        /* s8 positions at z20 */
-    int d_40 = pixel_diff(4, 5);        /* s8 positions at z40 */
-    int d_24_20 = pixel_diff(2, 6);     /* s8 positions + 32f normals at z20 */
-    int d_24_40 = pixel_diff(4, 7);     /* ... at z40 */
+    int d_100 = pixel_diff(arm_indices[0], arm_indices[1]);
+    int d_3200 = pixel_diff(arm_indices[0], arm_indices[2]);
+    int d_shared = pixel_diff(arm_indices[0], arm_indices[2] + 1);
 
-    printf("diff s8n_20B_z10=%d s8p_16B_z20=%d s8p_16B_z40=%d s8p_24B_z20=%d s8p_24B_z40=%d\n",
-           d_self, d_20, d_40, d_24_20, d_24_40);
+    printf("diff draws_100=%d draws_3200=%d indexed_shared=%d\n", d_100, d_3200, d_shared);
 
     for (int a = 0; a < arm_count; a++)
     {
         int d = 0;
-        if (a == 1) d = d_self;
-        else if (a == 3) d = d_20;
-        else if (a == 5) d = d_40;
-        else if (a == 6) d = d_24_20;
-        else if (a == 7) d = d_24_40;
+        if (a == arm_indices[1]) d = d_100;
+        else if (a == arm_indices[2]) d = d_3200;
+        else if (a == arm_indices[2] + 1) d = d_shared;
         report(a, d);
     }
 

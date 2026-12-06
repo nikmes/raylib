@@ -135,6 +135,10 @@ skinning, ME.
 - [ ] The audit numbers in §7 reproduce within repeatability
 - [ ] The user has authorised the first PSPLink run
 
+> **Update 2026-12-06 ([114 T3](114-phase10-raw-gu-revalidation.md)):** with the driver removed, an indexed
+> draw from shared vertices is 3.2× **slower** on the GE than the expanded list (3,922 vs 1,239 µs, 0 px), so
+> the dedup cost was real and the expansion was the right call.
+
 ## 5. Tasks
 
 Status vocabulary — `todo` · `doing` · `done` · `blocked` · `dropped`.

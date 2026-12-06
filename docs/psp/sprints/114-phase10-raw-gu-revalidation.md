@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `86ad82cb` |
 | Started / closed | 2026-12-06 (written) / — |
 | Build number(s) | driver unchanged unless a task finds a driver defect |
-| Tasks | 3/7 — T0, T1, T2 done |
+| Tasks | 4/7 — T0, T1, T2, T3 done |
 
 ## 0. Handover
 
@@ -76,7 +76,7 @@ audio and I/O.
 | T0 | **The bed.** Generalise `normal8_gu`: arm table, serial-replay GE timing, per-arm pixel hash and max-diff, CSV, control repeated first and last. Reproduce 108's s8-normal arm as its self-test | done | self-test renders a real mesh (non-background pixels), s8/f32 GE ratio within 1 % of 108's 0.792, 0 px diff, control-first vs control-last within 0.2 % | §6 row 0 — 1,552 vs 1,240 µs, ratio 0.799, hash `e14adaa5`, non-bg 34,052, 0 px, control 1,240 both ends |
 | T1 | **R1 — s8 positions, swept extent.** [085 T2](085-phase10-hardware-optimisation-sweep.md) rejected s8 positions on 59,538/130,560 differing pixels, with the GE gain measured through raylib on a screen-wide mesh. Re-test at local extents: quantise about each mesh's own centre at 1×, 4×, 16× the mesh extent; measure GE time and pixels against s16 | done — **rejected, with the mechanism** | GE rows and pixel diff per extent; adopt only where diff is 0 and GE is lower | §6 rows 1–3 — s8+n8 (16 B) renders **nothing**; s8+n32f (24 B) renders and is **slower** than the 20-byte s16 layout |
 | T2 | **R2 — texture format fetch.** [085 T4](085-phase10-hardware-optimisation-sweep.md) found "no GE gain" for CLUT8 on one small textured scene. Build a **texture-fetch-bound** scene (full-screen textured quads, 1 vs 8 textures resident) and compare 8888 / 5650 / T8+CLUT / T4+CLUT: GE time, VRAM bytes, pixel diff | done — **overturns 085: fetch time is format-bound** | GE time and VRAM per format; a gain only counts beyond run spread | §6 rows 4–6 — 15,760 / 8,237 / 973 µs for 8888 / 5650 / T8+CLUT, reproducible to the µs |
-| T3 | **R3 — submission and dedup.** [085 T6](085-phase10-hardware-optimisation-sweep.md) derived "CALL lists ≤0.27 ms" and [077 T1](077-phase10-pspgu-optimisation.md) "dedup costs 1.2 ms" from raylib-driver numbers. Measure raw: (a) N draws over the same vertices, N = 1/100/1,000; (b) one indexed draw from a shared buffer vs an expanded buffer with an identical triangle list, CPU copy removed | todo | GE and CPU per arm; the GE fetch difference of shared vertices isolated | §6 rows 8–10 |
+| T3 | **R3 — submission and dedup.** [085 T6](085-phase10-hardware-optimisation-sweep.md) derived "CALL lists ≤0.27 ms" and [077 T1](077-phase10-pspgu-optimisation.md) "dedup costs 1.2 ms" from raylib-driver numbers. Measure raw: (a) N draws over the same vertices, N = 1/100/1,000; (b) one indexed draw from a shared buffer vs an expanded buffer with an identical triangle list, CPU copy removed | done — **both numbers replaced** | GE and CPU per arm; the GE fetch difference of shared vertices isolated | §6 rows 8–10 — per-draw GE ≈ 0.5 µs; indexed/shared is **3.2× slower** than expanded (1,239 → 3,922 µs), 0 px |
 | T4 | **R4 — compact vertex formats on a vertex-bound scene.** [077 T5](077-phase10-pspgu-optimisation.md) rejected compact 2D/s8 formats with "no device experiment spent", because the raylib scene is per-call bound. Draw a vertex-bound scene (≥10k vertices, few calls) with f32, s16 and s8-normal vertex layouts and compare GE time and pixels | todo | GE time per layout; pixels within the 103 bound or 0 | §6 rows 11–13 |
 | T5 | **R5 — 6-vertex triangles and list-local vertices.** [079 T5](079-phase10-pge-derived-pspgu-experiments.md) never ran the 6-vertex triangle path; [085 T6a](085-phase10-hardware-optimisation-sweep.md) inferred "GE-bound" from an unchanged average. Measure both raw: 6-vertex `GU_TRIANGLES` vs indexed quads, and `sceGuGetMemory` list-local vertices vs a cached arena copy with the same layout | todo | GE time, CPU time, pixel diff; list-local must show its writeback saving on the CPU side | §6 rows 14–16 |
 | T6 | **Close.** Verdict per candidate; a one-line pointer in each original sprint; the bed left in `psp-tests/gu_bed` with a README stating its rules; docs strict; commit | todo | every candidate has a row and a verdict; no open question left ambiguous | §8 |
@@ -102,9 +102,9 @@ audio and I/O.
 | 5 | texture 5650 | b43 | 8,237 | 46 | 130,500 non-bg, diff 248 | **−47.7 %** |
 | 6 | texture T8 + CLUT (palette load inside the arm) | b43 | 973 | 46 | 128,520 non-bg, diff 252 | **−93.8 %** |
 | 7 | texture T4 + CLUT | — | — | — | — | not run (palette/TBW risk) |
-| 8 | 1 draw / 100 draws / 1,000 draws | | | | | |
-| 9 | indexed, shared vertices | | | | | |
-| 10 | expanded vertices, same triangles | | | | | |
+| 8 | 1 draw / 100 draws / 3,200 draws, same 9,600 verts | b43 | 1,239 / 1,296 / 2,875 | 43 / 75 / 1,099 | 34,052 non-bg, 0 px | per-draw GE ≈ 0.5 µs |
+| 9 | indexed, 1,681 shared verts + 9,600 indices | b43 | **3,922** | 43 | 34,052 non-bg, 0 px | **3.2× slower than expanded** |
+| 10 | expanded vertices, same triangles | b43 | 1,239 | 43 | reference | — |
 | 11 | vertex layout f32 | | | | | |
 | 12 | vertex layout s16 | | | | | |
 | 13 | vertex layout s8 normal | | | | | |
@@ -183,7 +183,26 @@ separately.
 that scene and does not generalise. [109](../sprints/109-phase10-clut8-mipmaps.md) now has a fetch target as
 well as a residency one.
 
-T3–T5 are not started.
+**T3 result — the driver's merge/expand choice is confirmed on the GPU side.** Same 9,600 vertices, split into
+1 / 100 / 3,200 draws, plus an indexed twin (1,681 shared vertices, 9,600 indices):
+
+| Arm | GE p50 | CPU p50 | Pixels |
+|---|---|---|---|
+| 1 draw | 1,239 µs | 43 µs | reference |
+| 100 draws (96 verts) | 1,296 µs | 75 µs | 0 px |
+| 3,200 draws (3 verts) | 2,875 µs | 1,099 µs | 0 px |
+| indexed, shared vertices | **3,922 µs** | 43 µs | 0 px |
+| control, last block | 1,239 µs | 44 µs | — |
+
+- **Per-draw GE cost ≈ 0.5 µs** (0.58 at 100 draws, 0.51 at 3,200): 1,000 draws costs ~0.5 ms of GE time, so
+  085's "CALL lists could save ≤0.27 ms on 1,000 draws" understates the GE side and, more importantly, the
+  batching win is **CPU-side** (43 → 1,099 µs), where 085 was right in kind and wrong in scale.
+- **Indexed/shared vertices are 3.2× slower than the expanded list on the GE** with pixel-identical output.
+  The GE has no vertex post-transform cache worth sharing through, and the index stream is extra traffic. The
+  driver's decision to expand merged runs and bake meshes — and 077 T1's "dedup costs" — are consistent with
+  this; the raw number is now on record.
+
+T4 is folded into T0/T1 (see above). T5 is not started.
 
 ## 9. Follow-ups
 
