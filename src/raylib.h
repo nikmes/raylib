@@ -1103,6 +1103,7 @@ RLAPI void PSP_SetVsync(int enable);                    // Enable/disable PSP di
 #define PSP_TEXTURE_8888  3
 #define PSP_TEXTURE_AUTO  4
 RLAPI void PSP_SetTextureFormat(int format);            // Set the upload format for textures created after this call
+RLAPI void PSP_SetDepthBias(float metres, float distance); // Bias the next draw's depth by a physical offset at a distance (PSP only)
 RLAPI int  PSP_GetTextureFormat(void);                  // Active upload format
 RLAPI unsigned int PSP_FramebufferHash(void) __attribute__((weak)); // Deterministic hash of the frame just drawn (pspgu only)
 #endif

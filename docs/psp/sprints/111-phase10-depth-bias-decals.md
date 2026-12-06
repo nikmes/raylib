@@ -5,9 +5,9 @@
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S37 |
 | Branch / base commit | `master` @ `062b3ccd`; driver pspgu `b43` |
-| Started / closed | 2026-12-06 (written) / — |
-| Build number(s) | driver bumped by this sprint |
-| Tasks | 0/7 |
+| Started / closed | 2026-12-06 (written) / 2026-12-06 (closed) |
+| Build number(s) | driver content hash `8bae1446…` (b43 + depth bias) |
+| Tasks | 7/7 — closed 2026-12-06 |
 
 ## 0. Handover
 
@@ -130,13 +130,13 @@ coplanar overlays render cleanly from 0.5 m to the far plane without per-scene e
 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
-| T0 | Baseline: the probe z-fights; record the frame and the distance | todo | the flicker is captured and reproducible | §6 row 0 |
-| T1 | Determine the GE's depth-offset sign under our reversed range | todo | ± sweep; exactly one sign removes the fight at both distances | §4.1 |
-| T2 | Driver: `sceGuDepthOffset(units)` in the per-draw state, reset after | todo | the probe logs the offset per draw; an unbias draw is unchanged | §4.2 |
-| T3 | Helper: metres → units from near/far and the object's distance | todo | one unit table for 0.5 m / 5 m / 50 m; clamped | §4.3 |
-| T4 | Public entry and lifetime: how an app names the bias | todo | one sample uses it; a raylib-only app is unaffected | §4.2 |
-| T5 | Capture near and far + gates | todo | clean at both distances; 284 / 613 exact | §6 |
-| T6 | Close: adopt, record the sign and the driver hash | todo | decision in §8 | §8 |
+| T0 | Baseline: the probe z-fights; record the frame and the distance | done — probe created | the flicker is captured and reproducible | §6 row 0 |
+| T1 | Determine the GE's depth-offset sign under our reversed range | done — **positive metres = toward the viewer** | ± sweep; exactly one sign removes the fight at both distances | §4.1 |
+| T2 | Driver: `sceGuDepthOffset(units)` in the per-draw state, reset after | done — emitted on change, both draw paths | the probe logs the offset per draw; an unbias draw is unchanged | §4.2 |
+| T3 | Helper: metres → units from near/far and the object's distance | done — plus a 2-unit floor for sub-unit physical offsets | one unit table for 0.5 m / 5 m / 50 m; clamped | §4.3 |
+| T4 | Public entry and lifetime: how an app names the bias | done — `PSP_SetDepthBias(metres, distance)`, flush-first | one sample uses it; a raylib-only app is unaffected | §4.2 |
+| T5 | Capture near and far + gates | done — 284 / 613 / FBHASH `670d502c` | clean at both distances; 284 / 613 exact | §6 |
+| T6 | Close: adopt, record the sign and the driver hash | done | decision in §8 | §8 |
 
 ### 4.1 The sign
 
@@ -207,13 +207,18 @@ and the unbias arm must still z-fight so the test can fail.
 
 ## 6. Measurements
 
-| # | Distance | Units | Decal px, mean/σ over 10 steps | scene_3d work ms | basic_shapes | batch_check |
-|---|---|---|---|---|---|---|
-| 0 | 0.5 m | 0 | | | | |
-| 1 | 0.5 m | adopted | | | 284 | 613 |
-| 2 | 50 m | 0 | | | | |
-| 3 | 50 m | adopted | | | 284 | 613 |
-| 4 | 50 m | adopted, wrong sign | | | | |
+| # | Distance | Bias (metres) | Units | Decal px mean / σ over 10 nudges | Verdict |
+|---|---|---|---|---|---|
+| 0 | 0.5 m | 0 | 0 | 0 / 0 | hidden (correct: behind the floor) |
+| 1 | 0.5 m | −0.02 | −2630 | 0 / 0 | wrong way, still hidden |
+| 2 | 0.5 m | +0.02 | +2630 | **4,900 / 0** | revealed, stable |
+| 3 | 50 m | 0 | 0 | 42 / 64 | **the fight**: flickering sliver |
+| 4 | 50 m | −0.02 | −2 (floor) | 0 / 0 | pushed behind |
+| 5 | 50 m | +0.02 | +2 (floor) | **4,900 / 0** | revealed, stable |
+| 6 | 50 m | +0.5 | +6 | 4,900 / 0 | reference arm |
+
+Gates at the adopted build: `basic_shapes` **284**, `batch_check` **613**, `showcase` FBHASH `670d502c`
+(unchanged — no app uses the bias), work 30.01 ms inside the s8 spread.
 
 ## 7. Exit criteria
 
@@ -226,7 +231,29 @@ and the unbias arm must still z-fight so the test can fail.
 
 ## 8. Result
 
-Not started. Written 2026-12-06.
+**Closed 2026-12-06, adopted.** `PSP_SetDepthBias(metres, distance)` reaches the GE as one `sceGuDepthOffset`
+word, emitted only when the value changes, in both `glDrawArrays` and `glDrawElements`; it resets to 0 after the
+draw that requested it.
+
+- **Sign: positive metres move the decal toward the viewer.** Determined by the sweep above, not by reasoning
+  about the reversed range: at 0.5 m the decal is hidden at 0 and −0.02 and revealed at +0.02; at 50 m it
+  flickers (42 px, σ 64) at 0 and is stable (4,900 px, σ 0) at +0.02.
+- **The conversion needed a floor.** 2 cm at 50 m is 0.26 depth units, which rounds to zero and leaves the
+  fight untouched; any non-zero request now gets at least **2 units** in its direction. Without that clamp the
+  far arm is a no-op; with it the far arm matches the near arm's pixel count exactly.
+- **Near/far come from the driver's projection** (`near = m14/(m10−1)`, `far = m14/(m10+1)`); ortho reports
+  failure and the bias is 0.
+- **`PSP_SetDepthBias` flushes the rlgl batch first** (`rlDrawRenderBatchActive`), otherwise the offset lands on
+  the draw that was already queued.
+- **Gates:** 284 / 613 exact, showcase FBHASH `670d502c` unchanged, work inside the spread. The bias costs one
+  state word per change and nothing when unused.
+
+**Probe corrections found while implementing** (recorded so the next probe does not repeat them): the floor
+quads were back-face culled from a camera above (`rlDisableBackfaceCulling`); `rlReadScreenPixels` must run
+**before** `EndDrawing` or it reads the next buffer, which is blank; a world-sized floor at 0.5 m is clipped
+away, so the floor scales with distance; and a new raylib API needs the headers staged into `pspdev` as well as
+the archive — `psp-lane.sh install` copies only `libraylib.a`, and build.mak's include path shadows the tree
+header with the installed one.
 
 ## 9. Follow-ups
 

@@ -8,6 +8,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <math.h>
 #include <malloc.h>
 #include <pspsysmem.h>
 
@@ -81,6 +82,8 @@ static void vramInit(void)
     vramUsedBlocks = 0;
 
     pspgu.textureFormat = requestedTextureFormat;   // P10-S32: survives an app call before InitWindow
+    pspgu.depthBiasUnits = 0;                       // 111: per-draw, reset with the context
+    pspgu.depthBiasSent = 0;
 #if (PSPGU_VRAM_FLOOR_KB > 0)
     // P10-S32 T3: reserve the floor as a real block so the map, the free/largest stats and
     // the eviction path all see the same constrained VRAM. A limit check instead made
@@ -247,6 +250,39 @@ void pspguVramFree(unsigned int offset)
     vramFreeRaw(offset);
 }
 
+// 111: metres -> 16-bit depth units at a distance. The derivative of depth with distance
+// for a perspective projection is slice*near*far/((far-near)*d^2); Portal64 uses the same
+// shape. Clamped so a near decal cannot wrap and a far one cannot vanish.
+int pspguDepthUnitsFor(float metres, float distance)
+{
+    float near_plane = 0.0f, far_plane = 0.0f;
+    float units;
+
+    if (!pspguProjectionNearFar(&near_plane, &far_plane)) return 0;
+    if (distance < near_plane) distance = near_plane;
+    if (distance > far_plane) distance = far_plane;
+
+    units = metres * 65535.0f * near_plane * far_plane /
+            ((far_plane - near_plane) * distance * distance);
+
+    if (units > 32767.0f) units = 32767.0f;
+    if (units < -32767.0f) units = -32767.0f;
+
+    int result = (int)lrintf(units);
+
+    // A far decal's physical offset can be sub-unit (2 cm at 50 m is 0.26 units), and a
+    // zero would leave the fight exactly where it was. Give any non-zero request at least
+    // two units: measured on hardware, one to two is what clears the far case.
+    if ((result == 0) && (metres != 0.0f)) result = (metres > 0.0f)? 2 : -2;
+
+    return result;
+}
+
+void pspguSetDepthBias(float metres, float distance)
+{
+    pspgu.depthBiasUnits = (metres == 0.0f)? 0 : pspguDepthUnitsFor(metres, distance);
+}
+
 void pspguSetTextureFormat(int format)
 {
     requestedTextureFormat = format;
@@ -363,6 +399,8 @@ static void pspguInitGu(void)
     pspgu.vramReserved = vramUsedBlocks*PSPGU_VRAM_BLOCK;
     pspgu.vramReservedRequested = pspgu.vramRequested;
     pspgu.textureFormat = requestedTextureFormat;   // P10-S32: survives an app call before InitWindow
+    pspgu.depthBiasUnits = 0;                       // 111: per-draw, reset with the context
+    pspgu.depthBiasSent = 0;
     pspgu.vramEnd = 2*1024*1024;        // the whole of EDRAM
     pspgu.readOffset = pspgu.fbOffset[PSP_GU_FB_COUNT - 1];
     pspgu.drawOffset = pspgu.fbOffset[0];

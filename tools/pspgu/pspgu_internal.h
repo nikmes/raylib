@@ -275,6 +275,8 @@ typedef struct {
     // GL state that GU needs on every draw because GU has no query for it
     unsigned int clearColor;                // 0xAABBGGRR
     float clearDepth;
+    int depthBiasUnits;                     // 111: requested per-draw depth offset (GE units)
+    int depthBiasSent;                      // last value emitted into the list
     unsigned int enableBits;                // GL_* enable bits, mirrored for the draw path
     unsigned int clientBits;                // GL_*_ARRAY bits from glEnableClientState
     unsigned char cr, cg, cb, ca;           // Current colour: what GL11 uses when GL_COLOR_ARRAY is off
@@ -440,6 +442,10 @@ void pspguInitTextures(void);
 // Matrices (gl_matrix.c): the draw path pushes both before it emits vertices
 void pspguResetMatrices(void);
 void pspguUploadMatrices(void);
+
+// 111: per-draw depth bias. The offset is emitted once per change, before the next draw.
+void pspguSetDepthBias(float metres, float distance);
+int pspguProjectionNearFar(float *near_plane, float *far_plane);
 void glGetFloatvMatrices(GLenum pname, GLfloat *params);
 void pspguGetMVP(float out[16]);      // projection * modelview, column-major
 int  pspguMat4MulVfpu(float *out, const float *a, const float *b);  // 0 = no VFPU, use scalar

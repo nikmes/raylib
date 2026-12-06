@@ -1363,6 +1363,16 @@ static int isBatchedLayout(void)
     return 1;
 }
 
+// 111: one command word when the per-draw depth bias changes, none otherwise.
+static void emitDepthBias(void)
+{
+    if (pspgu.depthBiasUnits != pspgu.depthBiasSent)
+    {
+        sceGuDepthOffset((unsigned int)pspgu.depthBiasUnits);
+        pspgu.depthBiasSent = pspgu.depthBiasUnits;
+    }
+}
+
 void glVertexPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *ptr)
 {
     arrVertex.ptr = ptr; arrVertex.size = size; arrVertex.type = type;
@@ -1406,6 +1416,8 @@ void glDrawArrays(GLenum mode, GLint first, GLsizei count)
     vertexLayout(fmt, &layout);
 
     if (!arraysSupported()) return;
+
+    emitDepthBias();
 
     {
         static int traced = 0;
@@ -1550,6 +1562,8 @@ void glDrawElements(GLenum mode, GLsizei count, GLenum type, const GLvoid *indic
     pspguUploadMatrices();
     fmt = guVertexFormat();
     vertexLayout(fmt, &layout);
+
+    emitDepthBias();
 
     // The index width is part of the GE vertex format. Without it the GE reads the index
     // buffer at the wrong stride and draws a fraction of the triangles.

@@ -87,6 +87,24 @@ static PspGuMatrix *currentModelview(void)  { return &stackModelview[depthModelv
 
 // m[11] of the current projection: 0 for ortho, -1 for a frustum. The cheapest way to tell
 // which projection a draw is actually using, which is the whole question in sprint 013 T1.
+// 111: near/far from the current projection, GL perspective convention. Ortho (m[11] == 0)
+// has a linear depth mapping and no metres->units slope, so it reports failure.
+int pspguProjectionNearFar(float *near_plane, float *far_plane)
+{
+    const float *m = currentProjection()->m;
+
+    if (m[11] == 0.0f) return 0;
+
+    float n = m[14] / (m[10] - 1.0f);
+    float f = m[14] / (m[10] + 1.0f);
+
+    if (!(n > 0.0f) || !(f > n)) return 0;
+
+    *near_plane = n;
+    *far_plane = f;
+    return 1;
+}
+
 float pspguProjectionW(void)
 {
     return stackProjection[depthProjection].m[11];

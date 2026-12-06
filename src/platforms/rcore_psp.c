@@ -387,6 +387,7 @@ void SwapScreenBuffer(void)
 // includes a driver header. Mapping is explicit so the public numbers do not depend on
 // GU_PSM_* happening to line up.
 extern void pspguSetTextureFormat(int format);
+extern void pspguSetDepthBias(float metres, float distance);
 extern int pspguGetTextureFormat(void);
 
 static int pspToGuFormat(int format)
@@ -416,6 +417,14 @@ static const char *pspFormatName(int format)
 void PSP_SetTextureFormat(int format)
 {
     pspguSetTextureFormat(pspToGuFormat(format));
+}
+
+// P10-S37: bias the next draw in depth units derived from a physical offset. rlgl batches,
+// so the pending vertices must be flushed first or the bias lands on the wrong draw.
+void PSP_SetDepthBias(float metres, float distance)
+{
+    rlDrawRenderBatchActive();
+    pspguSetDepthBias(metres, distance);
 }
 
 int PSP_GetTextureFormat(void)
