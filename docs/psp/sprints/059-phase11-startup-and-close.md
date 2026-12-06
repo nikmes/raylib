@@ -4,18 +4,21 @@
 |---|---|
 | Roadmap phase | [Phase 11 — General optimisation outside the renderer](../phases/11-general-optimisation.md) |
 | Sprint | P11-S8 |
-| Branch / base commit | `master` @ `e307fe05` (docs; no Phase 11 code yet) |
+| Branch / base commit | `master` @ `b6243926`; driver pspgu `b41`; reviewed 2026-12-06 |
 | Started / closed | 2026-11-21 (written) / — |
-| Build number(s) | pspgu `b24`; the phase's chosen library flags/config; numbers assigned when the sprint opens |
-| Tasks | 0/8 done |
+| Build number(s) | pspgu `b41`; default library (`PSP_LOAD_IO=1`, `PSP_VFPU_SINCOS=1`, no heap declaration) |
+| Tasks | 0/9 done |
 
 ## 0. Handover
 
 **Situation.** Sprints 052–058 measure and change the steady frame, the load path, the heap and the VFPU. What
-is left is the boot path, the clock, teardown, suspend/resume and the phase close. The boot line now identifies
-the build, but the time from module load to the first presented frame is not split, and no sprint owns the
-`scePowerSetClockFrequency`/teardown/suspend checks. This sprint measures the remaining startup and power costs,
-then produces the phase's final profile and exit table.
+is left is the boot path, the clock, teardown, suspend/resume and the phase close. The boot line identifies the
+build, but the time from module load to the first presented frame is not split. There are **no `boot_probe` or
+`teardown_probe`** harnesses yet (T0 creates them), and **`CloseWindow()` ends in `ClosePlatform()` →
+`sceKernelExitGame()` (`rcore_psp.c:1326`)**, so a "close twice" test is only meaningful for `CloseAudioDevice`;
+the window close is the exit itself. `scePowerSetClockFrequency(pll,cpu,bus)` exists in `psppower.h:228`; the
+library sets no clock, so the default arm is the firmware's. This sprint measures the remaining startup and power
+costs, then produces the phase's final profile and exit table.
 
 **Read before acting**, in this order:
 
@@ -24,9 +27,9 @@ then produces the phase's final profile and exit table.
 2. `../phases/11-general-optimisation.md` §0 and §Exit criteria — the full list this sprint closes.
 3. `../sprints/052-phase11-measurement-harness.md` §5 — the boot line and zones; `057` §5 — the heap/stacks;
    `058` §5 — the load path.
-4. `src/rcore.c:4250-4400` — `InitWindow`, `CloseWindow` and the platform init/finalize order;
-   `src/platforms/rcore_psp.c:586-765` — `InitPlatform`; `:765-800` — `ClosePlatform` and the
-   `sceKernelExitGame` call.
+4. `src/rcore.c` — `InitWindow` (`:591`), `CloseWindow` (`:737`) and the platform init/finalize order;
+   `src/platforms/rcore_psp.c` — `InitPlatform` (`:1088`), `ClosePlatform` (`:1323`, `sceKernelExitGame` at
+   `:1326`). Cite symbols, not line numbers.
 5. `src/rcore.c` — `InitAudioDevice`/`CloseAudioDevice` (phase 9 state), `LoadFontDefault`, the default
    texture; `src/raudio.c` — the audio init path.
 6. `$PSPDEV/psp/sdk/include/psppower.h` — `scePowerSetClockFrequency`; the PSP default clock and the 333 MHz
@@ -56,30 +59,49 @@ frame. Run it once with the current build; the split decides which deferral is w
 ```sh
 export PSPDEV=/home/psp/pspdev
 export PATH=$PSPDEV/bin:$PATH
-set -e
-
+export PSP_LANE_OWNER=raylib
 cd /home/psp/raylib-psp
+./tools/psp-lane.sh --lane a lock --purpose "P11-S8 boot/teardown"
+./tools/psp-lane.sh --lane a up
 mkdir -p /home/psp/evidence/sprint059
 
-# Boot split: host timestamp around the launch; in-app zones for main/init/load/audio/first frame.
-( cd psp-tests/boot_probe && make clean && make PSP_LARGE_MEMORY=0 \
-    && cp boot_probe.prx /tmp/p11s9/app.prx )
-date +%s.%N > /tmp/p11s9/host-start
-( cd /tmp/p11s9
-  timeout 20 pspsh -e "reset"; sleep 6
-  ( printf './app.prx\n'; sleep 60 ) | timeout 80 pspsh
-  date +%s.%N > /tmp/p11s9/host-end )
+HOSTFS=/home/psp/psp-lanes/p1000
+PORT=11000
 
-# Clock arms: 222 (default) and 333; same workload, same build otherwise.
-( cd psp-tests/boot_probe && make clean && make PSP_LARGE_MEMORY=0 CLOCK_MHZ=222 \
-    && cp boot_probe.prx /tmp/p11s9/app.prx )
-# run; then CLOCK_MHZ=333, run; record battery/heat notes
+# Boot split: three runs per clock arm, in-app segments printed by the probe.
+boot_arm() {                                     # $1 tag, $2 CLOCK_MHZ (empty = firmware default)
+    ( cd psp-tests/boot_probe && find . -name '*.o' -delete \
+        && make PSP_LARGE_MEMORY=0 CLOCK_MHZ="$2" >/tmp/boot-$1-build.log 2>&1 ) \
+        || { tail -20 /tmp/boot-$1-build.log; return 1; }
+    cp psp-tests/boot_probe/boot_probe.prx "$HOSTFS/s9-boot.prx"
+    echo reset | timeout 10 pspsh -p $PORT >/dev/null 2>&1
+    sleep 9
+    ( printf './s9-boot.prx\n'; sleep 20 ) | timeout 40 pspsh -p $PORT 2>&1 \
+        | tr '\r' '\n' | tee "/home/psp/evidence/sprint059/boot-$1.log"
+}
 
-# Teardown: a separate probe that closes twice and exits; reset from the host afterwards.
-( cd psp-tests/teardown_probe && make clean && make PSP_LARGE_MEMORY=0 \
-    && cp teardown_probe.prx /tmp/p11s9/app.prx )
-# run; the host `reset` ends the session; never send `exit`
+boot_arm default-1 ""
+boot_arm default-2 ""
+boot_arm default-3 ""
+boot_arm clock333-1 "333"
+boot_arm clock333-2 "333"
+boot_arm clock333-3 "333"
+
+# Teardown: a separate PRX; the window close is the exit, so the host resets afterwards.
+( cd psp-tests/teardown_probe && find . -name '*.o' -delete \
+    && make PSP_LARGE_MEMORY=0 >/tmp/teardown-build.log 2>&1 )
+cp psp-tests/teardown_probe/teardown_probe.prx "$HOSTFS/s9-teardown.prx"
+for i in $(seq 1 10); do
+    echo reset | timeout 10 pspsh -p $PORT >/dev/null 2>&1
+    sleep 9
+    ( printf './s9-teardown.prx\n'; sleep 12 ) | timeout 30 pspsh -p $PORT 2>&1 \
+        | tr '\r' '\n' | grep -E "TEARDOWN|Exception" | tee -a /home/psp/evidence/sprint059/teardown-10.log
+done
+
+./tools/psp-lane.sh --lane a unlock
 ```
+
+`make clean` is not trusted in this tree — always `find . -name '*.o' -delete` before an arm.
 
 **Do not touch.** The steady-frame optimisations from 053–058, the renderer, pspgu, the audio backend's mixing
 or the input mapping. This sprint adds startup/power/teardown instrumentation and closes the phase.
@@ -120,8 +142,8 @@ finds a regression, it is a follow-up to the owning sprint, not a new optimisati
 
 ## 4. Preconditions
 
-- [ ] Sprints 052–058 are closed or their remaining items are explicitly carried
-- [ ] The chosen flags, config and heap declaration are the build default and reported at boot
+- [x] Sprints 052–058 are closed (056–058 closed 2026-12-06; 052–055 closed/parked with reasons)
+- [x] The default is the chosen one: `PSP_LOAD_IO=1`, `PSP_VFPU_SINCOS=1`, no heap declaration, `-O3`
 - [ ] The boot line and zones are in place; the capture gate is archived
 - [ ] A 30-minute soak harness exists (057)
 - [ ] The phase 13 tier-A corpus (or the five phase 1 samples) is available for parity
@@ -134,10 +156,11 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 
 | ID | task | status | verification | evidence |
 |---|---|---|---|---|
+| T0 | **Harnesses**: create `psp-tests/boot_probe` (segments: main, InitWindow, first asset load, InitAudioDevice, first presented frame; `CLOCK_MHZ` switch) and `psp-tests/teardown_probe` (audio double close, then the window close that exits) | `todo` | both build and boot; the boot rows sum inside the host total; the teardown log names the order | — |
 | T1 | **Boot split**: host launch timestamp; `main`, `InitPlatform`, asset load, audio init and first presented frame in-app; reconcile the sum | `todo` | each segment has a median over at least three runs; the total matches the host timestamp | — |
 | T2 | **Defer optional subsystems**: move font/audio/other optional init to first use; measure boot and first-frame cost | `todo` | the deferred build boots; the first-use cost is recorded; the deferral is kept or rejected | — |
 | T3 | **Clock A/B**: 222 vs 333 MHz on the same workload; record frame/load and battery/heat notes | `todo` | both arms run; the clock is in the boot line; the default is unchanged unless explicitly decided | — |
-| T4 | **Teardown**: close window/audio twice; no double free or double `Terminate`; repeated reset loop | `todo` | 10 runs survive; no crash at close; the log names the teardown order | — |
+| T4 | **Teardown**: `CloseAudioDevice` twice (idempotent), then the window close that ends in `sceKernelExitGame`; no double free or double `Terminate`; repeated reset loop | `todo` | 10 runs survive; no crash at close; the log names the teardown order | — |
 | T5 | **Suspend/resume**: HOME/suspend and resume; pools/handles/pointers valid; no lost per-frame work | `todo` | a resumed run continues and logs the same state; no stale handle | — |
 | T6 | **Final profile**: full frame and load with the chosen arms; budget table with update/draw/swap/load/residual | `todo` | every zone row has a source and a residual; counters owned-zero | — |
 | T7 | **Corpus parity and soak**: phase 13 tier-A (or five samples) captures; 30-minute soak; guards zero | `todo` | captures identical; free/largest stable; guards pass | — |
@@ -172,9 +195,10 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 
 ### T4 design
 
-- `ClosePlatform()` calls `sceKernelExitGame()`; that is why the measurement samples stay resident. The
-  teardown probe is a separate PRX that calls `CloseWindow()` and, if audio is enabled, `CloseAudioDevice()`
-  twice, then logs `DONE` and sleeps; the host `reset` ends the session.
+- `ClosePlatform()` calls `sceKernelExitGame()`, and `CloseWindow()` reaches it — so the window cannot be
+  closed twice in one session. The probe calls `CloseAudioDevice()` twice (the idempotent part), logs the order
+  and `TEARDOWN`, then calls `CloseWindow()`; the exit is the expected end and the host `reset` starts the next
+  run.
 - Check the teardown order: audio, assets, window, platform, timer. A double free is a crash or a log; a double
   `Terminate` is a hang. Record both.
 - Run the reset loop 10 times; a leak or a failed second run is a result.
@@ -214,6 +238,7 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 ### Task log (append-only)
 
 - 2026-11-21 — sprint written; all tasks `todo`, no device run
+- 2026-12-06 — readiness review: base/driver refreshed; no probes exist (T0); `CloseWindow` exits through `sceKernelExitGame`, so T4's double close is audio-only; lane-a commands
 
 ## 6. Budgets
 

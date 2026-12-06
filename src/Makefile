@@ -568,6 +568,9 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     CUSTOM_CFLAGS += -DMA_ENABLE_CUSTOM
     CUSTOM_CFLAGS += -DAUDIO_DEVICE_PERIOD_SIZE_IN_FRAMES=1024
     # P14-S5: per-underrun log, and a deliberate stall to prove it fires.
+    # P11-S8: one-shot boot-zone log (default font share of InitWindow); measurement only.
+    PSP_BOOT_ZONES ?= 0
+    CUSTOM_CFLAGS += -DPSP_BOOT_ZONES=$(PSP_BOOT_ZONES)
     # P11-S7: LoadFileData arm - 1 = sceIo/one malloc (default since the ms0 gain),
     # 0 = stdio/calloc (control; also the escape hatch if a filesystem misbehaves).
     PSP_LOAD_IO ?= 1

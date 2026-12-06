@@ -694,7 +694,15 @@ void InitWindow(int width, int height, const char *title)
 #if SUPPORT_MODULE_RTEXT
     // Load default font
     // WARNING: External function: Module required: rtext
+#if defined(PLATFORM_PSP) && (PSP_BOOT_ZONES == 1)
+    {
+        unsigned long long fontStart = (unsigned long long)sceKernelGetSystemTimeWide();
+        LoadFontDefault();
+        TRACELOG(LOG_INFO, "BOOT zone font_us=%llu", (unsigned long long)sceKernelGetSystemTimeWide() - fontStart);
+    }
+#else
     LoadFontDefault();
+#endif
     #if SUPPORT_MODULE_RSHAPES
     // Set font white rectangle for shapes drawing, so shapes and text can be batched together
     // WARNING: rshapes module is required, if not available, default internal white rectangle is used
