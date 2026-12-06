@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `86ad82cb` |
 | Started / closed | 2026-12-06 (written) / — |
 | Build number(s) | driver unchanged unless a task finds a driver defect |
-| Tasks | 2/7 — T0, T1 done |
+| Tasks | 2/7 — T0, T1 done; T2 harness blocked |
 
 ## 0. Handover
 
@@ -75,7 +75,7 @@ audio and I/O.
 |---|---|---|---|---|
 | T0 | **The bed.** Generalise `normal8_gu`: arm table, serial-replay GE timing, per-arm pixel hash and max-diff, CSV, control repeated first and last. Reproduce 108's s8-normal arm as its self-test | done | self-test renders a real mesh (non-background pixels), s8/f32 GE ratio within 1 % of 108's 0.792, 0 px diff, control-first vs control-last within 0.2 % | §6 row 0 — 1,552 vs 1,240 µs, ratio 0.799, hash `e14adaa5`, non-bg 34,052, 0 px, control 1,240 both ends |
 | T1 | **R1 — s8 positions, swept extent.** [085 T2](085-phase10-hardware-optimisation-sweep.md) rejected s8 positions on 59,538/130,560 differing pixels, with the GE gain measured through raylib on a screen-wide mesh. Re-test at local extents: quantise about each mesh's own centre at 1×, 4×, 16× the mesh extent; measure GE time and pixels against s16 | done — **rejected, with the mechanism** | GE rows and pixel diff per extent; adopt only where diff is 0 and GE is lower | §6 rows 1–3 — s8+n8 (16 B) renders **nothing**; s8+n32f (24 B) renders and is **slower** than the 20-byte s16 layout |
-| T2 | **R2 — texture format fetch.** [085 T4](085-phase10-hardware-optimisation-sweep.md) found "no GE gain" for CLUT8 on one small textured scene. Build a **texture-fetch-bound** scene (full-screen textured quads, 1 vs 8 textures resident) and compare 8888 / 5650 / T8+CLUT / T4+CLUT: GE time, VRAM bytes, pixel diff | todo | GE time and VRAM per format; a gain only counts beyond run spread | §6 rows 4–7 |
+| T2 | **R2 — texture format fetch.** [085 T4](085-phase10-hardware-optimisation-sweep.md) found "no GE gain" for CLUT8 on one small textured scene. Build a **texture-fetch-bound** scene (full-screen textured quads, 1 vs 8 textures resident) and compare 8888 / 5650 / T8+CLUT / T4+CLUT: GE time, VRAM bytes, pixel diff | blocked — the 2D textured draw renders ~970 px, not a full screen | GE time and VRAM per format; a gain only counts beyond run spread | `psp-tests/gu_tex_probe` reaches all four arms but the quad covers a fraction of the screen, so the times are not a fetch measurement yet |
 | T3 | **R3 — submission and dedup.** [085 T6](085-phase10-hardware-optimisation-sweep.md) derived "CALL lists ≤0.27 ms" and [077 T1](077-phase10-pspgu-optimisation.md) "dedup costs 1.2 ms" from raylib-driver numbers. Measure raw: (a) N draws over the same vertices, N = 1/100/1,000; (b) one indexed draw from a shared buffer vs an expanded buffer with an identical triangle list, CPU copy removed | todo | GE and CPU per arm; the GE fetch difference of shared vertices isolated | §6 rows 8–10 |
 | T4 | **R4 — compact vertex formats on a vertex-bound scene.** [077 T5](077-phase10-pspgu-optimisation.md) rejected compact 2D/s8 formats with "no device experiment spent", because the raylib scene is per-call bound. Draw a vertex-bound scene (≥10k vertices, few calls) with f32, s16 and s8-normal vertex layouts and compare GE time and pixels | todo | GE time per layout; pixels within the 103 bound or 0 | §6 rows 11–13 |
 | T5 | **R5 — 6-vertex triangles and list-local vertices.** [079 T5](079-phase10-pge-derived-pspgu-experiments.md) never ran the 6-vertex triangle path; [085 T6a](085-phase10-hardware-optimisation-sweep.md) inferred "GE-bound" from an unchanged average. Measure both raw: 6-vertex `GU_TRIANGLES` vs indexed quads, and `sceGuGetMemory` list-local vertices vs a cached arena copy with the same layout | todo | GE time, CPU time, pixel diff; list-local must show its writeback saving on the CPU side | §6 rows 14–16 |
@@ -157,7 +157,13 @@ The only s8-position pairing that renders is 24 bytes per vertex — 4 more than
 candidate has no byte saving to trade the quantisation error for. 085's pixel rejection is confirmed and
 replaced by the mechanism: the 16-byte format is not a GE format the hardware draws.
 
-T2–T5 are not started.
+**T2 status — harness blocked (2026-12-06).** `psp-tests/gu_tex_probe` implements the three formats with CPU swizzle
+(pspGL's 16-byte block formula), a 256×256 source cooked per format, T8+CLUT upload, and serial-replay timing.
+The draws execute (GE 68–75 µs, solid control 34 µs) but every arm covers only **970 of 130,560 pixels**, so the
+numbers are not texture-fetch cost. The 2D textured quad is the problem, not the formats: ge_probe's
+`GU_SPRITES` 32×32 path is the known-good reference, and the next attempt should generate its sprite vertices
+verbatim (two corners, 64×64 texture) and scale from there rather than build the quad from scratch.
+T3–T5 are not started.
 
 ## 9. Follow-ups
 
