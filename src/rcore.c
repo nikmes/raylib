@@ -1984,6 +1984,10 @@ unsigned char *LoadFileData(const char *fileName, int *dataSize)
     {
         if (loadFileData != NULL) return loadFileData(fileName, dataSize);
 
+#if defined(PLATFORM_PSP) && (PSP_LOAD_IO == 1)
+        return pspLoadFileDataIo(fileName, dataSize);
+#endif
+
         FILE *file = fopen(fileName, "rb");
 
         if (file != NULL)

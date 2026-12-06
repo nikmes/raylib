@@ -25,7 +25,10 @@ psp_profile.o: ../profile/psp_profile.c ../profile/psp_profile.h
 	$(CC) $(CFLAGS) -I../profile -c $< -o $@
 
 VSYNC ?= 1
-CFLAGS += -DLOAD_FRAMES=$(FRAMES) -DPSP_PROFILE=$(PROFILE) -DLOAD_VSYNC=$(VSYNC) -I../profile
+THREAD ?= 0
+RAW ?= 0
+THREAD_PRIO ?= 0x20
+CFLAGS += -DLOAD_FRAMES=$(FRAMES) -DPSP_PROFILE=$(PROFILE) -DLOAD_VSYNC=$(VSYNC) -DLOAD_THREAD=$(THREAD) -DRAW_ASSET=$(RAW) -DTHREAD_PRIO=$(THREAD_PRIO) -I../profile
 ifdef DIR
 CFLAGS += -DLOAD_DIR="\"$(DIR)\""
 endif

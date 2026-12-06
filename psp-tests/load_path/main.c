@@ -14,7 +14,9 @@
 ********************************************************************************************/
 
 #include <pspkernel.h>
+#include <pspthreadman.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "raylib.h"
 #include "psp_profile.h"
@@ -31,6 +33,42 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 #ifndef LOAD_DIR
     #define LOAD_DIR "host0:/loadpath"
 #endif
+#ifndef LOAD_THREAD
+    #define LOAD_THREAD 0
+#endif
+#ifndef RAW_ASSET
+    #define RAW_ASSET 0
+#endif
+#ifndef THREAD_PRIO
+    #define THREAD_PRIO 0x20
+#endif
+
+#if LOAD_THREAD
+// T5: read and decode on a worker with a reserved stack; the render thread only uploads.
+// Ownership: the worker writes png/ttf/img/font and sets done; the main thread touches
+// them only after sceKernelWaitThreadEnd. No GL call leaves the main thread.
+typedef struct LoadJob {
+    unsigned char *png; int pngSize;
+    Image img;
+    unsigned char *ttf; int ttfSize;
+    Font font;
+    volatile int done;
+} LoadJob;
+
+static int LoaderThread(SceSize args, void *argp)
+{
+    (void)args;
+    // StartThread copies the argument block; argp points at the copy, which holds &job.
+    LoadJob *job = *(LoadJob **)argp;
+
+    job->png = LoadFileData(LOAD_DIR "/logo.png", &job->pngSize);
+    if (job->png != NULL) job->img = LoadImageFromMemory(".png", job->png, job->pngSize);
+    job->ttf = LoadFileData(LOAD_DIR "/pixantiqua.ttf", &job->ttfSize);
+    if (job->ttf != NULL) job->font = LoadFontFromMemory(".ttf", job->ttf, job->ttfSize, 32, NULL, 0);
+    job->done = 1;
+    return 0;
+}
+#endif
 
 int main(void)
 {
@@ -42,6 +80,60 @@ int main(void)
     unsigned long long t0;
 
     int pngSize = 0;
+    int ttfSize = 0;
+    Texture2D tex = { 0 };
+    Font font = { 0 };
+
+#if LOAD_THREAD
+    static LoadJob job;
+    unsigned long long start = (unsigned long long)sceKernelGetSystemTimeWide();
+    SceUID thid = sceKernelCreateThread("loader", LoaderThread, THREAD_PRIO, 0x10000, PSP_THREAD_ATTR_USER, NULL);
+    SceKernelThreadInfo self;
+    memset(&self, 0, sizeof(self));
+    self.size = sizeof(self);
+    sceKernelReferThreadStatus(sceKernelGetThreadId(), &self);
+    TraceLog(LOG_INFO, "LOAD thread create=%d prio=%d mainprio=%d", thid, THREAD_PRIO, self.currentPriority);
+    LoadJob *jobp = &job;
+    if (thid >= 0) sceKernelStartThread(thid, sizeof(jobp), &jobp);
+
+    unsigned long long worstGap = 0;
+    int over20ms = 0;
+    int spin = 0;
+    while ((thid >= 0) && !job.done && (spin < 600))
+    {
+        unsigned long long f0 = (unsigned long long)sceKernelGetSystemTimeWide();
+        BeginDrawing();
+            ClearBackground((Color){ 10, 14, 28, 255 });
+            DrawText("loading", 14, 14, 20, RAYWHITE);
+        EndDrawing();
+        unsigned long long gap = (unsigned long long)sceKernelGetSystemTimeWide() - f0;
+        if (gap > worstGap) worstGap = gap;
+        if (gap > 20000) over20ms++;
+        spin++;
+    }
+    if (thid >= 0) sceKernelWaitThreadEnd(thid, NULL);
+    unsigned long long loadUs = (unsigned long long)sceKernelGetSystemTimeWide() - start;
+
+    pngSize = job.pngSize; ttfSize = job.ttfSize;
+    Image img = job.img; font = job.font;
+
+    t0 = PSP_PROF_T0();
+    tex = LoadTextureFromImage(img);
+    us = PSP_PROF_SINCE(t0);
+    PSP_PROF_LOAD("upload_png", us);
+
+    TraceLog(LOG_INFO, "LOAD thread frames=%d worst_gap_us=%llu over20ms=%d total_us=%llu",
+             spin, worstGap, over20ms, loadUs);
+    if (thid >= 0) sceKernelDeleteThread(thid);
+#else
+    unsigned long long blockStart = (unsigned long long)sceKernelGetSystemTimeWide();
+#if RAW_ASSET
+    t0 = PSP_PROF_T0();
+    Image img = LoadImageRaw(LOAD_DIR "/logo.raw", 256, 256, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 0);
+    us = PSP_PROF_SINCE(t0);
+    PSP_PROF_LOAD("read_raw", us);
+    unsigned char *png = NULL;
+#else
     t0 = PSP_PROF_T0();
     unsigned char *png = LoadFileData(LOAD_DIR "/logo.png", &pngSize);
     us = PSP_PROF_SINCE(t0);
@@ -51,27 +143,31 @@ int main(void)
     Image img = LoadImageFromMemory(".png", png, pngSize);
     us = PSP_PROF_SINCE(t0);
     PSP_PROF_LOAD("decode_png", us);
+#endif
 
     t0 = PSP_PROF_T0();
-    Texture2D tex = LoadTextureFromImage(img);
+    tex = LoadTextureFromImage(img);
     us = PSP_PROF_SINCE(t0);
     PSP_PROF_LOAD("upload_png", us);
 
     UnloadImage(img);
     UnloadFileData(png);
 
-    int ttfSize = 0;
     t0 = PSP_PROF_T0();
     unsigned char *ttf = LoadFileData(LOAD_DIR "/pixantiqua.ttf", &ttfSize);
     us = PSP_PROF_SINCE(t0);
     PSP_PROF_LOAD("read_ttf", us);
 
     t0 = PSP_PROF_T0();
-    Font font = LoadFontFromMemory(".ttf", ttf, ttfSize, 32, NULL, 0);
+    font = LoadFontFromMemory(".ttf", ttf, ttfSize, 32, NULL, 0);
     us = PSP_PROF_SINCE(t0);
     PSP_PROF_LOAD("font_atlas", us);
 
     UnloadFileData(ttf);
+    TraceLog(LOG_INFO, "LOAD blocking main_stall_us=%llu",
+             (unsigned long long)sceKernelGetSystemTimeWide() - blockStart);
+#endif
+
     TraceLog(LOG_INFO, "LOADED png=%dx%d ttf=%d bytes glyphs=%d",
              tex.width, tex.height, ttfSize, font.glyphCount);
 

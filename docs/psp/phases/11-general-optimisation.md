@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| State | started 2026-12-04 — twelve sprints written (052–059, 071–074); **P11-S1 (052) closed 7/7**, P11-S2 (053) closed 6/6, P11-S3 (054) closed, P11-S4 (055) 6/7 (T2 parked), **P11-S6 (057) closed 9/9** (2026-12-06); the rest unstarted. The 052 baseline is a *harness* baseline: 053 re-takes it at its start |
+| State | started 2026-12-04 — twelve sprints written (052–059, 071–074); **P11-S1 (052) closed 7/7**, P11-S2 (053) closed 6/6, P11-S3 (054) closed, P11-S4 (055) 6/7 (T2 parked), **P11-S6 (057) closed 9/9**, **P11-S7 (058) closed 9/9** (2026-12-06, `PSP_LOAD_IO=1` adopted); the rest unstarted. The 052 baseline is a *harness* baseline: 053 re-takes it at its start |
 | Depends on | Phases 1–10; a build already at `-O2`, and one asset-heavy sample as well as bunnymark |
 | Exit criterion | every remaining CPU, memory, I/O and startup cost in a real frame and a real load is measured, and either removed or explicitly budgeted |
 
@@ -339,7 +339,7 @@ phases land.
 | [P11-S4 — 055 — Frame CPU: doubles, formatting and logging](../sprints/055-phase11-frame-cpu.md) | **6/7**: census **2,240 sites / 181 functions, all owned** (`tools/psp-dfcensus.py --check`), per-frame log (0.33 ms), formatting (2.1 → 0.1 fmt/frame, no frame-time change), guards mutation-proved; integer clock parked with its 57 sites listed | doing |
 | [P11-S5 — 056 — VFPU math and bulk copy](../sprints/056-phase11-vfpu-math-and-copy.md) | **1/6, reviewed and re-scoped**: T1 already measured by 074 (trig adopt, copy rejected at 64 B/1 MiB); open are the loader-size copy, the ~1 ms/frame attribute tax, div/mod and FP exceptions | doing |
 | [P11-S6 — 057 — Heap, stacks and alignment](../sprints/057-phase11-heap-and-stacks.md) | **closed 9/9**: 11 heap arms measured (non-positive = auto, `0` crashes, 1 MB too small, 2048+ clean); steady frame `alloc=0.0`; late create fails at 11 threads; Phat volatile 4 MB recorded (defer); mesh bake aligned to 64; 30-min soak flat at 107,462 frames | done |
-| [P11-S7 — 058 — Load path and I/O](../sprints/058-phase11-load-path-and-io.md) | `sceIo` vs stdio, `calloc` vs `malloc`, chunk cache, loader thread, manifests | written |
+| [P11-S7 — 058 — Load path and I/O](../sprints/058-phase11-load-path-and-io.md) | **closed 9/9**: open ~9 ms on ms0; `sceIo`/one-malloc adopted (reads −35 %); chunk cache and raw texture rejected with numbers; loader thread 16.7 ms stall at worker 0x30 vs 207 blocking; gates exact | done |
 | [P11-S8 — 059 — Startup, power, teardown and close](../sprints/059-phase11-startup-and-close.md) | boot split, clock A/B, teardown, suspend/resume, final profile, phase close | written |
 | [P11-S9 — 071 — Image and texture data conversion](../sprints/071-phase11-image-texture-conversion.md) | doubles→float in `rtextures`, VFPU packed pixels `vt5551.q`/`vt5650.q`, parity | written |
 | [P11-S10 — 072 — Mesh upload and packing](../sprints/072-phase11-mesh-upload-packing.md) | doubles→float in `rmodels`, VFPU float→s16/UV/normal packing, byte parity | written |

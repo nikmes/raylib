@@ -44,6 +44,7 @@
 *
 **********************************************************************************************/
 #include <pspkernel.h>
+#include <pspiofilemgr.h>
 #include "rlpsp_2d.h"
 #include <pspdisplay.h>
 #include <pspdebug.h>
@@ -54,6 +55,50 @@
 #include <string.h>
 #include <GLES/egl.h>
 #include <GLES/gl.h>
+
+
+// P11-S7: the direct sceIo arm of LoadFileData. One stat for the size, one allocation, one
+// read loop, no zero-fill and no second buffer. A short read is a failure, not a partial file:
+// the decoders must never see uninitialised bytes. Kept in the platform file, not in rcore.c.
+#if (PSP_LOAD_IO == 1)
+static unsigned char *pspLoadFileDataIo(const char *fileName, int *dataSize)
+{
+    *dataSize = 0;
+
+    SceIoStat stat;
+    if (sceIoGetstat(fileName, &stat) < 0) return NULL;
+    if ((stat.st_size <= 0) || (stat.st_size > 0x7FFFFFFF)) return NULL;
+
+    unsigned char *data = (unsigned char *)RL_MALLOC((size_t)stat.st_size);
+    if (data == NULL) return NULL;
+
+    SceUID fd = sceIoOpen(fileName, PSP_O_RDONLY, 0777);
+    if (fd < 0)
+    {
+        RL_FREE(data);
+        return NULL;
+    }
+
+    int total = 0;
+    while (total < (int)stat.st_size)
+    {
+        int n = sceIoRead(fd, data + total, (int)stat.st_size - total);
+        if (n <= 0) break;
+        total += n;
+    }
+    sceIoClose(fd);
+
+    if (total != (int)stat.st_size)
+    {
+        RL_FREE(data);
+        return NULL;
+    }
+
+    *dataSize = total;
+    return data;
+}
+#endif
+
 
 //----------------------------------------------------------------------------------
 // Types and Structures Definition
