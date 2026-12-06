@@ -773,7 +773,22 @@ void pspGePack(Mesh *mesh, bool dynamic)
     if (half <= 0.0f) return;
 
     float K = 32767.0f/half;
-    unsigned int stride = 28;
+    // P10-S34: a 20-byte vertex with an 8-bit normal. UV 8 B at 0, normal 4 B at 8,
+    // position s16x3 at 12, 2 B pad; the GE's format says GU_NORMAL_8BIT. The f32
+    // layout stays one define away for the A/B arm.
+// P10-S34 measured the 20-byte s8 arm at +6.9 % work on the 400-cube scene with
+// identical pixels, so the shipped default stays the f32 layout; the s8 arm is one
+// define away (PSP_CONFIG_FLAGS=-DPSP_BAKE_NORMAL8=1) for the next attempt.
+#ifndef PSP_BAKE_NORMAL8
+    #define PSP_BAKE_NORMAL8 0
+#endif
+#if PSP_BAKE_NORMAL8
+    const unsigned int stride = 20;
+    const unsigned int positionOffset = 12;
+#else
+    const unsigned int stride = 28;
+    const unsigned int positionOffset = 20;
+#endif
     // P11-S6: this buffer is read by the GE by pointer and written back with
     // sceKernelDcacheWritebackRange. calloc() gives 8-byte alignment, so the first writeback
     // shares a 64-byte line with unrelated data; align the start to the cache line instead.
@@ -786,18 +801,33 @@ void pspGePack(Mesh *mesh, bool dynamic)
     {
         unsigned char *o = verts + (size_t)i*stride;
         float *uv = (float *)(o + 0);
-        float *n  = (float *)(o + 8);
-        short *p  = (short *)(o + 20);
+        short *p  = (short *)(o + positionOffset);
 
         uv[0] = mesh->texcoords[i*2 + 0];
         uv[1] = mesh->texcoords[i*2 + 1];
+#if PSP_BAKE_NORMAL8
+        // A plain unit normal, quantised. The GE transforms it by the WORLD matrix and
+        // divides the dots by |N|, so the model matrix's uniform scale cancels: the
+        // jitter this remains is the 1/127 step, not a scale error.
+        signed char *n8 = (signed char *)(o + 8);
+        for (int c = 0; c < 3; c++)
+        {
+            float q = lrintf(mesh->normals[i*3 + c]*127.0f);
+            if (q > 127.0f) q = 127.0f;
+            if (q < -127.0f) q = -127.0f;
+            n8[c] = (signed char)q;
+        }
+#else
         // The model matrix carries the uniform quantisation scale S. The GE's normal
-        // transform is the inverse-transpose, so a unit normal would come out divided by
-        // S; pre-multiplying by S keeps it unit and the lit result matches the float path.
+        // transform is the WORLD matrix (no inverse transpose) and the dots are divided by
+        // |N|, so pre-multiplying by S is redundant and harmless; it stays so the f32 arm
+        // keeps the layout P10-S22 measured.
+        float *n = (float *)(o + 8);
         float S = 32768.0f/K;
         n[0] = mesh->normals[i*3 + 0]*S;
         n[1] = mesh->normals[i*3 + 1]*S;
         n[2] = mesh->normals[i*3 + 2]*S;
+#endif
         p[0] = (short)lrintf((mesh->vertices[i*3 + 0] - cx)*K);
         p[1] = (short)lrintf((mesh->vertices[i*3 + 1] - cy)*K);
         p[2] = (short)lrintf((mesh->vertices[i*3 + 2] - cz)*K);

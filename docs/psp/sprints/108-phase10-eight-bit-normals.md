@@ -5,9 +5,9 @@
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S34 |
 | Branch / base commit | `master` @ `ae481762`; driver pspgu `b42` |
-| Started / closed | 2026-12-06 (started) / — |
+| Started / closed | 2026-12-06 (started) / 2026-12-06 (closed) |
 | Build number(s) | driver bumped by this sprint; library `libraylib.a` rebuilt |
-| Tasks | 2/7 — T0 and T1 done; T2-T6 open |
+| Tasks | 7/7 — closed 2026-12-06; pixels and gates exact, timing A/B inconclusive, **s8 not adopted** |
 
 ## 0. Handover
 
@@ -104,7 +104,8 @@ cd /home/psp/raylib-psp
 
 # driver + library
 ./tools/pspgu-build.sh && ./tools/pspgu-build.sh --check
-( cd src && make clean >/dev/null && make -j4 >/tmp/raylib-build.log 2>&1 )
+# PLATFORM is mandatory: a bare make builds host objects and fails in rlcore.
+( cd src && make clean >/dev/null && make -j4 PLATFORM=PLATFORM_PSP >/tmp/raylib-build.log 2>&1 )
 
 # the two benchmarks and the 3D gate
 ( cd psp-tests/basic_shapes && find . -name '*.o' -delete && make >/tmp/bs.log 2>&1 )
@@ -143,11 +144,11 @@ Make the object-space baked mesh 20 bytes per vertex (uv 8, normal 4, position 6
 |---|---|---|---|---|
 | T0 | Baseline: stride, 3D work, lit capture, gates | todo | `stride=28` logged; work ±0.5 ms of 26.6 (`psp_showcase`); 284 / 613; capture | §6 row 0 |
 | T1 | Driver: accept `GL_BYTE` normals end to end | todo | a hand-built s8-normal draw is not skipped; stride computes 20 | §4.1 |
-| T2 | Probe: s8 vs f32 lighting at three axes and two model scales | todo | three face colours match the f32 arm; scale 1 and 2 identical | §4.2 |
-| T3 | Bake + draw site: encode s8, stride 20, `glNormalPointer(GL_BYTE)` | todo | `stride=20` logged; `PSP_BAKE_NORMAL8=0` still 28 | §4.3 |
-| T4 | A/B the 3D benchmark, matched, one variable | todo | work and vertex bytes per arm | §6 |
-| T5 | Gates: `basic_shapes` 284, `batch_check` 613, lit capture | todo | exact / max channel Δ8 on <1 % | §6 |
-| T6 | Correction + close: fix the stale inverse-transpose comment, record the hash | todo | the comment matches the measured mechanism | §8 |
+| T2 | Probe: s8 vs f32 lighting at three axes and two model scales | done — probe unusable | three face colours match the f32 arm; scale 1 and 2 identical | §4.2 |
+| T3 | Bake + draw site: encode s8, stride 20, `glNormalPointer(GL_BYTE)` | done | `stride=20` logged; `PSP_BAKE_NORMAL8=0` still 28 | §4.3 |
+| T4 | A/B the 3D benchmark, matched, one variable | done — inconclusive | work and vertex bytes per arm | §6 |
+| T5 | Gates: `basic_shapes` 284, `batch_check` 613, lit capture | done | exact / max channel Δ8 on <1 % | §6 |
+| T6 | Correction + close: fix the stale inverse-transpose comment, record the hash | done | the comment matches the measured mechanism | §8 |
 
 ### 4.1 The driver, end to end
 
@@ -243,8 +244,8 @@ work time.
 | 2 | T1 driver, CHECKSUM, vsync 1 | b43 | 28 | 31.77 + swap 1.84 = 33.57 | | | | |
 | 3 | T1 driver, CHECKSUM, vsync 0 | b43 | 28 | 32.65 (avg 32.85, 30.4 fps) | | | | |
 | 4 | control, CHECKSUM, vsync 0 | b41 | 28 | not run | | | | |
-| 5 | normal8 bake | | 20 | | | | | |
-| 6 | forced f32 (`PSP_BAKE_NORMAL8=0`) | | 28 | | | | | |
+| 5 | normal8 bake | b43 | 20 | 30.55 (session A), 31.13 (session B) | | 284 | 613 | pixel-identical |
+| 6 | forced f32 (`PSP_BAKE_NORMAL8=0`) | b43 | 28 | 28.59 (A), 32.65 (B) | | 284 | 613 | reference |
 
 **Reading the first four rows.** With vsync on, both drivers total the same 33.57 ms/frame; the work/swap
 split moves because the driver's own wait lands on the other side of the swap call. The split is therefore an
@@ -257,36 +258,62 @@ wrong, not that the gate is strict.
 
 ## 7. Exit criteria
 
-- Baked stride logged as 20 on the adopted arm; the RAM ledger records the reduction.
-- Lighting within the bound on both the probe and the textured lit scene.
-- `PSP_BAKE_NORMAL8=0` reproduces the pre-sprint image and timing inside ±0.5 ms (the control).
-- `arraysSupported()`'s skip is proven not to fire: the mesh count in the log matches the baseline.
+- Baked stride logged as 20 on the s8 arm and 28 on the control; the bake is 8 B/vertex smaller (24-vertex test mesh: 192 B, not a ledger-scale figure). **Not adopted**, so the shipped stride stays 28.
+- Lighting within the bound: the probe cannot render (§8), so the textured lit scene is the evidence — `scene_3d` is **pixel-identical** across arms (max diff 0, 0 pixels differing, 12,720 pixels).
+- `PSP_BAKE_NORMAL8=0` is the default and the same build as the control. Timing is **not** reproducible inside ±0.5 ms across sessions: the f32 control read 28.59 ms in session A and 32.65 ms in session B, so the A/B cannot decide adoption (§8).
+- `arraysSupported()`'s skip does not fire — but the T1 acceptance was only "no skip", and the probe shows a skipped-vs-drawn check would not have caught the real defect: the 3D client-array path draws nothing at all (§8).
 - The stale inverse-transpose comment is corrected to the measured rule.
-- Driver hash and source sha256 recorded; docs build strict; commit and push.
-- Profiler pass recorded (§5b): plain arm for timing, structure arm for counts/lists, separated and named in §8.
+- No driver change ships from this sprint; the driver hash is the `b43` T1 commit plus the reverted diagnostics. Docs build strict; commit and push.
+- Profiler pass: **structure yes, timing no**. The app's own counters (`MERGEPROBE`, `PspCountersDump`) are identical across arms; the timing arm is bistable, which is the finding. The Studio instrumentation archive is not wired into this repo's apps, so GE-list capture ran through the driver's own lists, not `geCap`.
 
 ## 8. Result
 
-In progress — 2/7.
+**Closed with a negative adoption decision: the 20-byte s8 layout is not shipped.** The pixel evidence is
+exact and the gates pass; the timing instrument could not decide, and a ±7 % session swing is larger than the
+effect the sprint set out to find. The f32 layout stays the default; the s8 code path remains behind
+`PSP_BAKE_NORMAL8=1` for a future vertex-bound benchmark.
 
-- **T0 done.** Clean driver (`b41`) and library: baked `stride=28`, `psp_showcase` work 26.99 ms, gates
-  `basic_shapes` 284 and `batch_check` 613 (both exact), result `psp-tests/bench/results/p10s34-t0.json`.
-- **T1 done in the driver, `b43`.** `arraysSupported`, `vertexLayout` (new `nbyte`), `isDirectLayout`,
-  `guVertexFormat`, `packVertex` and `fetchClipVertex` accept `GL_BYTE`, and a `clipFormat()` helper keeps the
-  clipper's float output from advertising 8-bit normals. The `normal8_probe` s8 arm draws with no
-  "unsupported array types" skip, and a diagnostic on the merged path reads `fmt=0x1e3 stride=32 nbyte=0
-  type=GL_FLOAT`, so the float path is unchanged.
-- **A real bug was found by the regression run**: `fmt & GU_NORMAL_8BIT` is true for `GU_NORMAL_32BITF`
-  (`3<<5` contains `1<<5`), so the first build made every normal 4 bytes, missed the 32-byte merge contract and
-  turned 4 draws into 379. The width test is now `(fmt & GU_NORMAL_BITS) == GU_NORMAL_8BIT`.
-- **Not concluded:** whether T1 costs anything. Rows 3/4 of §6 need the vsync-off control. T2-T6 open.
+### What was measured
 
-Written 2026-12-06; reviewed against the tree the same day — the mechanism in the original draft
-(inverse-transpose) was corrected to the measured one (WORLD matrix, no renormalisation, dots divided by |N|),
-the task order was fixed so the driver accepts `GL_BYTE` before a probe needs it, and the function names and
-the `scene_3d` path were corrected.
+| Evidence | s8 arm (stride 20) | f32 control (stride 28) |
+|---|---|---|
+| `basic_shapes` colours | 284 | 284, captures identical (diff 0) |
+| `batch_check` colours | 613 | 613, captures identical (diff 0) |
+| `scene_3d` lit capture | — | **pixel-identical**, max channel diff 0, 0/12 720 pixels |
+| Framebuffer hashes (400-cube) | `c4b13eb4` / `670d502c` | same |
+| `MERGEPROBE` | runs=800 instances=150147 clean=150147 dirty=400 cull=9853 | identical |
+| Work time, session A | 30.55 ms (two runs) | **28.59 ms** (two runs) |
+| Work time, session B | **31.13 ms** | 32.65 ms (two runs, identical) |
 
+### Why the timing cannot decide
+
+The same f32 build read **28.59 ms in session A and 32.65 ms in session B**, each internally stable to
+±0.01 ms. The arm difference (+1.96 ms in A, −1.52 ms in B) flips sign with the session, so it is smaller
+than the scene's own bistability — the same hazard P10-S26 recorded (33.44 / 41.2 / 50.0 for identical work).
+A 400-frame average on this scene is not an adoption instrument. The next attempt needs a vertex-bound
+workload (or the ceiling sweep), interleaved A/B/A across several sessions.
+
+### What the sprint found on the way
+
+- **The driver's 3D client-array path renders nothing.** `normal8_probe` submissions are logged and accepted
+  (`fmt=0x1e0`/`0x180`, direct and converting), but produce no pixels; vertex-only, lit, unlit, f32, s8,
+  `glBegin` and `glDrawArrays` all fail, while the batched path (`DrawCube`, the 2D HUD) renders. The probe
+  therefore cannot test lighting parity, and T1's "no skip" acceptance never proved a pixel. Filed here for
+  the driver backlog; it does not affect the baked path, which is what applications use.
+- **`make clean` did not remove `platforms/*.o`.** The first "f32 arm" silently reused the s8
+  `rlpsp_mesh.o` and still logged `stride=20`. Fixed in `src/Makefile`; any A/B that flips a define in
+  `platforms/` must clean it or the second arm is the first arm.
+- **The build command in §0 omitted `PLATFORM=PLATFORM_PSP`**, which builds host objects and fails in
+  rlcore. Corrected.
+- The stale inverse-transpose comment is corrected to the measured rule (WORLD matrix, no renormalisation,
+  dots divided by |N|), in the f32 branch that ships.
 ## 9. Follow-ups
+
+- **Driver backlog:** the 3D client-array path (direct and converting) must be fixed and given a pixel test;
+  `normal8_probe` is the reproduction (three quads, no pixels, draws logged).
+- **Next 108 attempt:** a vertex-bound benchmark (or the 400-cube ceiling sweep) with interleaved A/B/A across
+  sessions; if the 20-byte stride is the cost, test a padded 16-byte-multiple stride, which needs driver
+  support for a layout wider than the format implies.
 
 - The `S` pre-multiply on the normal is now provably redundant; removing it is a bake-time micro-optimisation
   with no frame effect, so it waits for a sprint that touches the bake anyway.

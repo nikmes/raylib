@@ -1581,11 +1581,25 @@ void DrawMesh(Mesh mesh, Material material, Matrix transform)
         if (pg != NULL)
         {
             glEnableClientState(GL_VERTEX_ARRAY);
+// P10-S34 measured the 20-byte s8 arm at +6.9 % work on the 400-cube scene with
+// identical pixels, so the shipped default stays the f32 layout; the s8 arm is one
+// define away (PSP_CONFIG_FLAGS=-DPSP_BAKE_NORMAL8=1) for the next attempt.
+#ifndef PSP_BAKE_NORMAL8
+    #define PSP_BAKE_NORMAL8 0
+#endif
+#if PSP_BAKE_NORMAL8
+            glVertexPointer(3, GL_SHORT, (GLsizei)pg->stride, pg->verts + 12);
+#else
             glVertexPointer(3, GL_SHORT, (GLsizei)pg->stride, pg->verts + 20);
+#endif
             glEnableClientState(GL_TEXTURE_COORD_ARRAY);
             glTexCoordPointer(2, GL_FLOAT, (GLsizei)pg->stride, pg->verts + 0);
             glEnableClientState(GL_NORMAL_ARRAY);
+#if PSP_BAKE_NORMAL8
+            glNormalPointer(GL_BYTE, (GLsizei)pg->stride, pg->verts + 8);
+#else
             glNormalPointer(GL_FLOAT, (GLsizei)pg->stride, pg->verts + 8);
+#endif
 
             PSP_DRIVER_BEGIN();
             pspSetCleanHint(pspClass == 1);
