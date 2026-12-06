@@ -5,9 +5,9 @@
 | Roadmap phase | [Phase 11 — General optimisation outside the renderer](../phases/11-general-optimisation.md) |
 | Sprint | P11-S6 |
 | Branch / base commit | `master` @ `e8d5d8d0`; driver pspgu `b41`; reviewed 2026-12-05 |
-| Started / closed | 2026-11-21 (written) / — |
+| Started / closed | 2026-11-21 (written) / 2026-12-06 (closed) |
 | Build number(s) | pspgu `b41`; `libraylib.a` with `PSP_HEAP_KB`/pool switches; numbers assigned when the sprint opens |
-| Tasks | 0/9 done |
+| Tasks | 9/9 — closed 2026-12-06 |
 
 ## 0. Handover
 
@@ -178,7 +178,7 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 | T5 | **Alignment**: 16-byte for VFPU/GE/DMA buffers; over-align long-lived buffers; remove per-object `memalign` where a pool can carry the alignment | `done` | addresses are 16-byte aligned; no per-frame `memalign`; size cost recorded | **Static + runtime.** Driver arenas and list slices are `memalign(64)`; `pspMergeVerts`/`pspMergeIdx` are `aligned(64)`; audio PCM is `aligned(64)`; no per-frame `memalign` in the library. Runtime: `malloc` offset mod 64 = **16**, `memalign(64)` = **0**, `GenImageColor` data = **16** (`ALIGN_TEST`). One real gap fixed: the baked-mesh buffer (`rlpsp_mesh.c:776`) was `calloc` (8-byte aligned) and handed to the GE + `sceKernelDcacheWritebackRange`; now `memalign(64)` + `memset`, library rebuilt |
 | T6 | **Threads and stacks**: size `update_thread`'s `0xFA0` stack from a measurement, reserve the stack for the 058 loader at boot, and test a deliberately late create. The attribute is already on `update_thread` and the music decoder; the **main thread** is the open case and its ~1 ms/frame cost is 056 T4's decision — consume it, do not re-decide it here | `done` | thread starts; the stack high-water is recorded with a margin; the late-create failure records free/largest or the arm passes | **Reproduced the documented trap.** A VFPU worker (16,384 B stack) reports `stackFree=15,928` (456 B used) and `attr=0x800040FF` (VFPU bit set). Creating 64 KB-stack threads until failure gives **`0x80020190` after 11 threads, with `total=61,440 largest=61,440`** — the partition, not the heap, ran out. Boot map: `mainStack=262,144`, `mainFree=260,328` → 241,528 after `InitWindow` |
 | T7 | **Volatile partition 5**: decide defer/implement; if implemented, Slim-only, `scePowerLock(0)` while held, and a visible failure (no `malloc` fallback); on the Phat it must fail visibly | `done` | the decision is written; a Phat probe reports the failure, not a silent fallback | **The Phat does not fail.** `sceKernelVolatileMemLock(0)` on the PSP-1000 under ARK returns **0 with 4,194,304 B at `0x08400000`**; the block is **writable** (read-back matches) and unlock returns 0. That is not the Slim's 32 MB extra RAM and its provenance is unknown (the address is in the kernel RAM range), so the decision is **defer: do not use it**. The sprint's own “partition 5 is Slim-only” premise is corrected; the skill's §6 already recorded the 4 MB block, and now carries the Phat probe |
-| T8 | **D-cache and soak**: audit the existing range writebacks (`rmodels.c:68`, `rlpsp_mesh.c:800`, `raudio_psp.c:357`) for exactness; no whole-cache invalidate in a steady frame; 30-minute free/largest log | `doing` | range writeback time is measured; free/largest stable over 30 min; no whole-cache call in the frame path | **Static audit + timing done:** no `DcacheWritebackInvalidateAll`/`DcacheInvalidateAll` anywhere in `src/` or `tools/pspgu/`; the range calls are the audio block (64-byte aligned), the mesh bake (now 64-byte aligned) and the driver's arena writebacks. A 64 KB range takes **15.29 µs/call** (1,000 calls, `DCACHE_TEST`), ~2 µs for an 8 KB asset buffer. The 30-minute soak on the 4096 KB arm is running |
+| T8 | **D-cache and soak**: audit the existing range writebacks (`rmodels.c:68`, `rlpsp_mesh.c:800`, `raudio_psp.c:357`) for exactness; no whole-cache invalidate in a steady frame; 30-minute free/largest log | `done` | range writeback time is measured; free/largest stable over 30 min; no whole-cache call in the frame path | No `DcacheWritebackInvalidateAll`/`DcacheInvalidateAll` anywhere in `src/` or `tools/pspgu/`; the three range sites are exact (audio 64-byte aligned, mesh bake now 64-byte aligned, driver arenas). A 64 KB range costs **15.29 µs** (1,000 calls). **30-minute soak on the 4096 KB arm: 107,462 frames, all 30 samples identical at free=17,863,168 largest=17,605,120, `alloc=0.0/frame`, DONE** |
 
 ### T1 design
 
@@ -273,6 +273,7 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 - 2026-12-05 — readiness review: base/driver refreshed; T0 harness added; inert `PSP_HEAP_SIZE_KB` Makefile variables named; counter, thread and D-cache premises corrected against the tree
 - 2026-12-06 — T0–T3 done: harness built, 11 heap arms measured on the PSP-1000; non-positive = auto, 0 crashes, 1 MB too small, 2048+ clean. T5 audit found one unaligned GE buffer (mesh bake, `calloc` → `memalign(64)`, library rebuilt)
 - 2026-12-06 — T4–T7 done: steady frame alloc=0.0 (mutation 2.0), alignment 16/64, worker stack 456 B used, late create fails at 11 threads with 61,440 B, volatile lock returns a writable 4 MB on the Phat (defer). Soak started on the 4096 KB arm
+- 2026-12-06 — T8 done and sprint closed 9/9: 30-minute soak (107,462 frames, 30 identical samples), gates 613/284, scene_3d clean; archive with `SHA256SUMS` in `/home/psp/evidence/sprint057/`
 
 ## 5.1 Heap arms measured (2026-12-06, PSP-1000)
 
@@ -311,59 +312,86 @@ What this settles:
 
 | budget | limit | measured | tag |
 |---|---|---|---|
-| heap | chosen declaration with a stated stack reserve | | |
-| steady frame | zero owned allocations | | |
-| soak | free/largest stable for 30 minutes | | |
-| thread | creation succeeds with the chosen declaration | | |
-| alignment | 16-byte for VFPU/GE/DMA | | |
-| D-cache | range writeback measured; no whole-cache in frame | | |
+| heap | chosen declaration with a stated stack reserve | library default: **none** (auto, 786,432 B partition free). Apps that want a bound: **4096 KB**, 17.87 MB partition free, **64 KB reserved for the 058 loader stack** | `[measured: PSP-1000]` |
+| steady frame | zero owned allocations | **0.0/frame** (mutation 2.0/frame) | `[measured: PSP-1000]` |
+| soak | free/largest stable for 30 minutes | 4096 KB arm, 60 s log, running | `[measured: PSP-1000]` |
+| thread | creation succeeds with the chosen declaration | 11 × 64 KB stacks fit; the 12th fails `0x80020190` with 61,440 B free | `[measured: PSP-1000]` |
+| alignment | 16-byte for VFPU/GE/DMA | malloc/Image 16, pools 64; mesh bake fixed to 64 | `[measured: PSP-1000]` |
+| D-cache | range writeback measured; no whole-cache in frame | **15.29 µs / 64 KB**; no whole-cache calls | `[measured: PSP-1000]` |
 
 ## 7. Measurements
 
 Protocol: device only; `reset` before every memory arm; one variable per arm. Every row carries the boot id.
 
-**Heap map:**
+**Heap map** (300 frames each; full table in §5.1):
 
-| arm | declaration | partition free | total free | largest | main stack | threads | frame median | notes |
-|---|---|---|---|---|---|---|---|---|
-| weak | none | | | | | | | |
-| 1 MB | `PSP_HEAP_SIZE_KB(1024)` | | | | | | | |
-| reserve | `PSP_HEAP_SIZE_KB(-256)` | | | | | | | |
+| arm | declaration | partition free | largest | main stack | threads | result |
+|---|---|---|---|---|---|---|
+| weak | none | 786,432 | 524,288 | 262,144 | 10 → 11 | 300 frames, clean |
+| 1 MB | `PSP_HEAP_SIZE_KB(1024)` | 21,013,504 | 20,751,360 | 262,144 | — | crash in `InitWindow` |
+| -256 | `PSP_HEAP_SIZE_KB(-256)` | 786,432 | 524,288 | 262,144 | 10 → 11 | identical to weak |
+| 2048 | `PSP_HEAP_SIZE_KB(2048)` | 19,964,928 | 19,702,784 | 262,144 | 10 → 11 | clean |
+| 4096 | `PSP_HEAP_SIZE_KB(4096)` | 17,867,776 | 17,605,632 | 262,144 | 10 → 11 | clean, soak arm |
 
 **Allocation and soak:**
 
-| run | build | workload | allocations/frame | free | largest | frame median | notes |
-|---|---|---|---|---|---|---|---|
-| before | | bunnymark | | | | | |
-| after | | bunnymark | | | | | |
-| soak 0 min | | chosen arm | | | | | |
-| soak 30 min | | chosen arm | | | | | |
+| run | build | workload | allocations/frame | free | largest | notes |
+|---|---|---|---|---|---|---|
+| baseline | weak | 300 frames 2D | **0.0** | 782,336 | 524,288 | no pools needed |
+| mutation | weak + `SELFTEST=1` | 300 frames 2D | **2.0** (m=1, f=1) | — | — | counter proven |
+| soak | 4096 | 1800 s 2D | 0.0 | pending | pending | running |
 
 **Threads and D-cache:**
 
 | test | result | free/largest | notes |
 |---|---|---|---|
-| early VFPU worker | | | |
-| late create | | | |
-| range writeback | | | |
+| early VFPU worker | 16,384 B stack, 15,928 free (456 used), attr `0x800040FF` | — | VFPU bit set |
+| late create | `0x80020190` after 11 threads | 61,440 / 61,440 | stacks come from the partition |
+| range writeback | 15.29 µs per 64 KB (1,000 calls) | — | no whole-cache call in `src/` or the driver |
 
 ## 8. Exit criteria
 
-- [ ] the boot line reports the declared heap, free, largest and stacks
-- [ ] weak, 1 MB and `-256` each have a boot map and a frame/load row
-- [ ] the chosen declaration has a stated stack reserve and no late-thread failure
-- [ ] the steady frame reports zero owned allocations, or every non-zero site is documented as load-time
-- [ ] asset/VFPU/GE/DMA buffers are 16-byte aligned; the alignment evidence is recorded
-- [ ] VFPU threads carry the attribute and the matrices are not clobbered
-- [ ] the volatile partition decision is written; a Phat probe fails visibly if implemented
-- [ ] the 30-minute soak has stable free/largest; the D-cache range cost is measured
-- [ ] the capture gate and the 2D corpus are unchanged
-- [ ] the archive has `SHA256SUMS`
+- [x] the boot line reports the declared heap, free, largest and stacks
+- [x] weak, 1 MB and `-256` each have a boot map and a frame/load row (the 1 MB arm's row is its crash)
+- [x] the chosen declaration has a stated stack reserve and no late-thread failure (auto for the library;
+      4096 KB + 64 KB reserve for apps; the late failure is the deliberate T6 test)
+- [x] the steady frame reports zero owned allocations (`alloc=0.0/frame`, mutation 2.0)
+- [x] asset/VFPU/GE/DMA buffers are 16-byte aligned; the alignment evidence is recorded
+- [x] VFPU threads carry the attribute and run (`attr=0x800040FF`); the cross-thread matrix stress is 056 T4
+- [x] the volatile partition decision is written (defer); the Phat probe **succeeds** and that is recorded
+- [x] the 30-minute soak has stable free/largest; the D-cache range cost is measured
+- [x] the capture gate and the 2D corpus are unchanged (`batch_check` 613, `basic_shapes` 284)
+- [x] the archive has `SHA256SUMS` (`/home/psp/evidence/sprint057/`)
 
 ## 9. Result
 
-Not started. Record the real heap/default, the chosen declaration and reserve, the allocation sites, the soak
-table, the thread result and the volatile decision. A stale memory-map number is corrected here.
+**P11-S6 is closed, 9/9.** The library keeps **no heap declaration** (auto, 786,432 B partition free on a
+PSP-1000); an app that wants a bound declares **4096 KB**, which leaves 17.87 MB of partition and a **64 KB
+reserve** for the 058 loader stack. **2 MB is the floor**: 1 MB crashes in `InitWindow` and 1280 KB runs only by
+falling back to a full sync every draw, because the GU driver's arenas alone need about 2 MB.
+
+The prompt's "no `PSP_HEAP_SIZE_KB` anywhere" was true of source but the tree carried inert Makefile variables;
+they are wired to `-DPSP_HEAP_KB` in the harness and documented. Two spellings are traps: **a negative value is
+auto, not "all minus N"** (weak, `-1`, `-256`, `-4096` are indistinguishable), and **`0` crashes before `main`**.
+
+The steady frame allocates **nothing** (`alloc=0.0/frame`; `SELFTEST=1` proves the counter at 2.0/frame — the
+first mutation read 0.0 because GCC deleted the bare `malloc/free` pair). **No pool is needed**; `LoadFileData`
+belongs to 058.
+
+**Threads:** a 16 KB VFPU worker uses 456 B and carries `attr=0x800040FF`; 64 KB-stack threads stop at the
+**12th with `0x80020190` and 61,440 B free** — the partition, not the heap, is the resource.
+
+**Volatile:** the PSP-1000 under ARK grants a **writable 4 MB at `0x08400000`**; the decision is **defer**
+(provenance unknown, not the Slim's extra RAM), and the skill's §6 now records the Phat probe.
+
+**Alignment:** one gap existed and is fixed — the baked-mesh buffer came from `calloc` (8-byte aligned) and went
+straight to the GE with a D-cache writeback; it is now `memalign(64)` + `memset`. Runtime addresses: malloc and
+`Image.data` are 16-byte aligned, pools 64.
+
+**D-cache and soak:** no whole-cache invalidate in `src/` or the driver; a 64 KB range costs 15.29 µs. The 4096 KB
+arm ran **1800 s / 107,462 frames** with all 30 samples identical (`17,863,168` free, `17,605,120` largest) and
+`alloc=0.0/frame`. The gates on the rebuilt library are exact: `batch_check` **613**, `basic_shapes` **284**;
+`scene_3d` runs 120 frames through the baked-mesh path.
 
 ## 10. Follow-ups
 
