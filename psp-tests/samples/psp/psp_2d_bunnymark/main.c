@@ -34,6 +34,7 @@
 #include <math.h>
 
 #include <pspkernel.h>
+#include <pspfpu.h>
 #include <GL/gl.h>
 
 #if defined(WRAP_COUNTERS)
@@ -131,6 +132,9 @@ static int cmpFloat(const void *a, const void *b)
 
 int main(void)
 {
+#if defined(FPU_OFF) && (FPU_OFF == 1)
+    pspFpuSetEnable(0);     // P11-S5 T6: disable FP exception traps for the A/B
+#endif
     static unsigned char bc[COUNT][3];
     float times[FRAMES];
     double sum = 0.0;

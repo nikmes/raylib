@@ -9,7 +9,8 @@ OBJS = main.o psp_counters.o
 include ../../Makefile.inc
 
 # The shared file assigns CFLAGS and LDFLAGS, so the demo's own switches come after it.
-CFLAGS += -DSHOWCASE_FRAMES=$(FRAMES) -DVSYNC=$(VSYNC) -DCOUNT=$(COUNT) -DMODE=$(MODE) \
+FPU_OFF ?= 0
+CFLAGS += -DFPU_OFF=$(FPU_OFF) -DSHOWCASE_FRAMES=$(FRAMES) -DVSYNC=$(VSYNC) -DCOUNT=$(COUNT) -DMODE=$(MODE) \
           -DSCALE=$(SCALE).0f -I../../../bunnymark -I$(CURDIR)/../../../../src -I$(CURDIR)/../../../../src/platforms
 CFLAGS += -DWRAP_COUNTERS
 ifdef QB_ARM
@@ -20,3 +21,5 @@ LDFLAGS += -Wl,--wrap=glBegin -Wl,--wrap=glEnd \
            -Wl,--wrap=glBindTexture \
            -Wl,--wrap=glDrawArrays -Wl,--wrap=glDrawElements \
            -Wl,--wrap=eglSwapBuffers
+
+LIBS += -lpspfpu
