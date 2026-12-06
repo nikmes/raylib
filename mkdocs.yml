@@ -195,6 +195,7 @@ nav:
               - P14-S4 — Galaga frame smoothness: psp/sprints/102-phase14-galaga-frame-smoothness.md
               - P14-S5 — Audio underruns: psp/sprints/104-phase14-audio-underruns.md
               - P14-S6 — Cheap audio mix: psp/sprints/105-phase14-cheap-audio-mix.md
+              - P14-S7 — Wolfenstein 3D through raylib: psp/sprints/106-phase14-wolf3d-raylib-presentation.md
       - Templates:
           - psp/templates/sprint.md
           - psp/templates/feature.md
