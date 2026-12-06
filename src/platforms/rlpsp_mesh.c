@@ -19,6 +19,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <malloc.h>
 #include <pspkernel.h>
 #include <GL/gl.h>
 
@@ -773,8 +774,13 @@ void pspGePack(Mesh *mesh, bool dynamic)
 
     float K = 32767.0f/half;
     unsigned int stride = 28;
-    unsigned char *verts = (unsigned char *)calloc((size_t)mesh->vertexCount, stride);
+    // P11-S6: this buffer is read by the GE by pointer and written back with
+    // sceKernelDcacheWritebackRange. calloc() gives 8-byte alignment, so the first writeback
+    // shares a 64-byte line with unrelated data; align the start to the cache line instead.
+    size_t vertsBytes = (size_t)mesh->vertexCount*stride;
+    unsigned char *verts = (unsigned char *)memalign(64, vertsBytes);
     if (verts == NULL) return;
+    memset(verts, 0, vertsBytes);
 
     for (int i = 0; i < mesh->vertexCount; i++)
     {

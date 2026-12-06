@@ -170,15 +170,15 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 
 | ID | task | status | verification | evidence |
 |---|---|---|---|---|
-| T0 | **Harness**: create `psp-tests/heap_probe` — PRX boilerplate with the `PSP_HEAP_KB` compile switch, a `SOAK_SECONDS` mode, and the heap-map line from T1; wire `CFLAGS += -DPSP_HEAP_KB=$(PSP_HEAP_KB)` and delete or wire the inert `PSP_HEAP_SIZE_KB` Makefile variables | `todo` | the harness builds with `PSP_HEAP_KB` empty, `1024` and `-256`; `psp-nm` shows `sce_newlib_heap_kb_size` for the declared arms and `U`/weak for the empty one | — |
-| T1 | **Boot heap map**: declared size, partition free, `sceKernelTotalFreeMemSize()`, `sceKernelMaxFreeMemSize()`, main stack and known thread stacks; log one line | `todo` | values change with the declaration and agree with the memory map's arithmetic | — |
-| T2 | **Declaration switch**: `PSP_HEAP_KB` in the harness boilerplate; arms for weak default, 1 MB and `-256`; document that the symbol is in the executable and that the existing `PSP_HEAP_SIZE_KB = ...` Makefile variables are inert | `todo` | `psp-nm` shows `sce_newlib_heap_kb_size` with the expected value; no declaration means weak; no inert variable is left looking like a declaration | — |
-| T3 | **Heap-size A/B**: weak vs 1 MB vs `-256`; frame/load zones, free/largest, thread creation | `todo` | each arm boots; the largest free and the reserve are recorded; no late-thread failure in the chosen arm | — |
-| T4 | **Allocation audit and pools**: use the 052 `psp_regress` `alloc=` counter (`SELFTEST=1` proves it); classify per-frame vs load-time; replace owned per-frame sites with fixed pools sized from the high-water; record rejected sites | `todo` | steady frame reports zero allocations in owned code; a known allocation is still counted | — |
-| T5 | **Alignment**: 16-byte for VFPU/GE/DMA buffers; over-align long-lived buffers; remove per-object `memalign` where a pool can carry the alignment | `todo` | addresses are 16-byte aligned; no per-frame `memalign`; size cost recorded | — |
-| T6 | **Threads and stacks**: size `update_thread`'s `0xFA0` stack from a measurement, reserve the stack for the 058 loader at boot, and test a deliberately late create. The attribute itself is already on `update_thread` and the music decoder; the **main thread** is the open case and its ~1 ms/frame cost is 056 T4's decision — consume it, do not re-decide it here | `todo` | thread starts; the stack high-water is recorded with a margin; the late-create failure records free/largest or the arm passes | — |
-| T7 | **Volatile partition 5**: decide defer/implement; if implemented, Slim-only, `scePowerLock(0)` while held, and a visible failure (no `malloc` fallback); on the Phat it must fail visibly | `todo` | the decision is written; a Phat probe reports the failure, not a silent fallback | — |
-| T8 | **D-cache and soak**: audit the existing range writebacks (`rmodels.c:68`, `rlpsp_mesh.c:800`, `raudio_psp.c:357`) for exactness; no whole-cache invalidate in a steady frame; 30-minute free/largest log | `todo` | range writeback time is measured; free/largest stable over 30 min; no whole-cache call in the frame path | — |
+| T0 | **Harness**: create `psp-tests/heap_probe` — PRX boilerplate with the `PSP_HEAP_KB` compile switch, a `SOAK_SECONDS` mode, and the heap-map line from T1; wire `CFLAGS += -DPSP_HEAP_KB=$(PSP_HEAP_KB)` and delete or wire the inert `PSP_HEAP_SIZE_KB` Makefile variables | `done` | the harness builds with `PSP_HEAP_KB` empty, `1024` and `-256`; `psp-nm` shows `sce_newlib_heap_kb_size` for the declared arms and `U`/weak for the empty one | `psp-tests/heap_probe` with `SOAK_SECONDS`, `THREAD_TEST`, `VOLATILE_TEST`, `ALIGN_TEST`, `SELFTEST`, `WRAP` modes and the `psp_regress` link; `psp-nm`: empty arm `w sce_newlib_heap_kb_size`, `-DPSP_HEAP_KB=1024/-256` `V` (definition). The weak declaration in the probe must carry `__attribute__((weak))` or the reference becomes strong and `_sbrk`'s own weak reference fails to link |
+| T1 | **Boot heap map**: declared size, partition free, `sceKernelTotalFreeMemSize()`, `sceKernelMaxFreeMemSize()`, main stack and known thread stacks; log one line | `done` | values change with the declaration and agree with the memory map's arithmetic | `HEAP boot declared=weak|n total=<partition free> largest=<largest block> mainStack=262144 mainFree=<stack free> threads=<n>`, then `HEAP window` after `InitWindow` (`threads` 10 → 11). The boot line is **partition** free, not heap free: a declared heap shows the partition bytes it did not take. See §5.1 |
+| T2 | **Declaration switch**: `PSP_HEAP_KB` in the harness boilerplate; arms for weak default, 1 MB and `-256`; document that the symbol is in the executable and that the existing `PSP_HEAP_SIZE_KB = ...` Makefile variables are inert | `done` | `psp-nm` shows `sce_newlib_heap_kb_size` with the expected value; no declaration means weak; no inert variable is left looking like a declaration | **The negative form is not “all minus N” in this libcglue.** weak, `-1`, `-256` and `-4096` all report the same **786,432 B free / 524,288 largest**, i.e. the auto heap; the Daedalus `-256` note does not apply here. `0` is different again: `PSP_HEAP_SIZE_KB(0)` crashed before `main` (one run), so “symbol defined with 0” ≠ “no symbol”. Positive values behave linearly (each MB taken off the partition). See §5.1 |
+| T3 | **Heap-size A/B**: weak vs 1 MB vs `-256`; frame/load zones, free/largest, thread creation | `done` | each arm boots; the largest free and the reserve are recorded; no late-thread failure in the chosen arm | **A 1 MB declared heap is too small for this stack**: it crashes in `InitWindow` (bus error, `sh` to a bogus pointer), and 1280 KB boots but floods `vertex arena exhausted` (67,292 fallbacks in 22 s). 1536 KB crashed in the clean run. **2048, 3072 and 4096 KB all complete 300 frames**; the driver's arenas need ~2 MB. Weak/default is safe (auto heap). §5.1 |
+| T4 | **Allocation audit and pools**: use the 052 `psp_regress` `alloc=` counter (`SELFTEST=1` proves it); classify per-frame vs load-time; replace owned per-frame sites with fixed pools sized from the high-water; record rejected sites | `done` | steady frame reports zero allocations in owned code; a known allocation is still counted | **The steady frame already allocates nothing:** `alloc=0.0/frame` in every arm with the 300-frame workload (rectangle, circle, text). The counter is honest: `SELFTEST=1` reads **`alloc=2.0/frame` (m=1.0 f=1.0)**. The first mutation read 0.0 because GCC deleted the bare `malloc(64); free(p);` pair — touching the block through a volatile pointer fixed it. No pool is needed; `LoadFileData` is load-time and belongs to 058 |
+| T5 | **Alignment**: 16-byte for VFPU/GE/DMA buffers; over-align long-lived buffers; remove per-object `memalign` where a pool can carry the alignment | `done` | addresses are 16-byte aligned; no per-frame `memalign`; size cost recorded | **Static + runtime.** Driver arenas and list slices are `memalign(64)`; `pspMergeVerts`/`pspMergeIdx` are `aligned(64)`; audio PCM is `aligned(64)`; no per-frame `memalign` in the library. Runtime: `malloc` offset mod 64 = **16**, `memalign(64)` = **0**, `GenImageColor` data = **16** (`ALIGN_TEST`). One real gap fixed: the baked-mesh buffer (`rlpsp_mesh.c:776`) was `calloc` (8-byte aligned) and handed to the GE + `sceKernelDcacheWritebackRange`; now `memalign(64)` + `memset`, library rebuilt |
+| T6 | **Threads and stacks**: size `update_thread`'s `0xFA0` stack from a measurement, reserve the stack for the 058 loader at boot, and test a deliberately late create. The attribute is already on `update_thread` and the music decoder; the **main thread** is the open case and its ~1 ms/frame cost is 056 T4's decision — consume it, do not re-decide it here | `done` | thread starts; the stack high-water is recorded with a margin; the late-create failure records free/largest or the arm passes | **Reproduced the documented trap.** A VFPU worker (16,384 B stack) reports `stackFree=15,928` (456 B used) and `attr=0x800040FF` (VFPU bit set). Creating 64 KB-stack threads until failure gives **`0x80020190` after 11 threads, with `total=61,440 largest=61,440`** — the partition, not the heap, ran out. Boot map: `mainStack=262,144`, `mainFree=260,328` → 241,528 after `InitWindow` |
+| T7 | **Volatile partition 5**: decide defer/implement; if implemented, Slim-only, `scePowerLock(0)` while held, and a visible failure (no `malloc` fallback); on the Phat it must fail visibly | `done` | the decision is written; a Phat probe reports the failure, not a silent fallback | **The Phat does not fail.** `sceKernelVolatileMemLock(0)` on the PSP-1000 under ARK returns **0 with 4,194,304 B at `0x08400000`**; the block is **writable** (read-back matches) and unlock returns 0. That is not the Slim's 32 MB extra RAM and its provenance is unknown (the address is in the kernel RAM range), so the decision is **defer: do not use it**. The sprint's own “partition 5 is Slim-only” premise is corrected; the skill's §6 already recorded the 4 MB block, and now carries the Phat probe |
+| T8 | **D-cache and soak**: audit the existing range writebacks (`rmodels.c:68`, `rlpsp_mesh.c:800`, `raudio_psp.c:357`) for exactness; no whole-cache invalidate in a steady frame; 30-minute free/largest log | `doing` | range writeback time is measured; free/largest stable over 30 min; no whole-cache call in the frame path | **Static audit + timing done:** no `DcacheWritebackInvalidateAll`/`DcacheInvalidateAll` anywhere in `src/` or `tools/pspgu/`; the range calls are the audio block (64-byte aligned), the mesh bake (now 64-byte aligned) and the driver's arena writebacks. A 64 KB range takes **15.29 µs/call** (1,000 calls, `DCACHE_TEST`), ~2 µs for an 8 KB asset buffer. The 30-minute soak on the 4096 KB arm is running |
 
 ### T1 design
 
@@ -271,6 +271,41 @@ Status vocabulary: `todo` · `doing` · `done` · `blocked` · `dropped`.
 
 - 2026-11-21 — sprint written; all tasks `todo`, no device run
 - 2026-12-05 — readiness review: base/driver refreshed; T0 harness added; inert `PSP_HEAP_SIZE_KB` Makefile variables named; counter, thread and D-cache premises corrected against the tree
+- 2026-12-06 — T0–T3 done: harness built, 11 heap arms measured on the PSP-1000; non-positive = auto, 0 crashes, 1 MB too small, 2048+ clean. T5 audit found one unaligned GE buffer (mesh bake, `calloc` → `memalign(64)`, library rebuilt)
+- 2026-12-06 — T4–T7 done: steady frame alloc=0.0 (mutation 2.0), alignment 16/64, worker stack 456 B used, late create fails at 11 threads with 61,440 B, volatile lock returns a writable 4 MB on the Phat (defer). Soak started on the 4096 KB arm
+
+## 5.1 Heap arms measured (2026-12-06, PSP-1000)
+
+Every arm is the same PRX and the same 300-frame workload; `reset` between runs; the boot map is the first
+`HEAP` line. `total`/`largest` are the **user partition's** free bytes — a declared heap shows the bytes it did
+not take, so the heap size itself is the difference from the auto row.
+
+| arm | declared | partition free | largest | result |
+|---|---|---|---|---|
+| weak | none | 786,432 | 524,288 | 300 frames, clean |
+| `0` | 0 | — | — | **crashed before `main`** (one run; confirm) |
+| `-1` | -1 | 786,432 | 524,288 | clean — identical to weak |
+| `-256` | -256 | 786,432 | 524,288 | clean — identical to weak |
+| `-4096` | -4096 | 786,432 | 524,288 | clean — identical to weak |
+| 1024 | 1024 | 21,013,504 | 20,751,360 | **crash in `InitWindow`** (bus error) |
+| 1280 | 1280 | 20,751,360 | 20,489,216 | boots, but **67,292 `vertex arena exhausted`** fallbacks in 22 s |
+| 1536 | 1536 | 20,489,216 | 20,227,072 | **crash in `InitWindow`** |
+| 2048 | 2048 | 19,964,928 | 19,702,784 | 300 frames, clean |
+| 3072 | 3072 | 18,916,352 | 18,654,208 | 300 frames, clean |
+| 4096 | 4096 | 17,867,776 | 17,605,632 | 300 frames, clean |
+
+What this settles:
+
+- **Non-positive means auto.** The `-256` form is *not* “all remaining minus 256 KB” in this libcglue; the
+  measurable result is the same as no declaration. Record the SDK/library version with any future claim.
+- **Zero is not “no declaration”.** A defined symbol with value 0 appears to make a zero-size heap; the run
+  died before printing the boot line. Do not use `PSP_HEAP_SIZE_KB(0)` as an “auto” spelling.
+- **The declared heap must cover the driver's arenas, not just the app.** Below 2 MB the pspgu arenas cannot
+  be allocated: 1 MB crashes, 1280 KB runs only by falling back to a full sync on every draw. 2048 KB is the
+  first clean arm measured; **4096 KB** leaves 17.8 MB of partition for stacks and other modules and is the
+  recommendation for apps that want a bound rather than the auto heap.
+- **Stacks are outside the heap either way.** `mainStack=262,144` with `mainFree=260,328` at boot and 241,672
+  after `InitWindow`; `threads` goes 10 → 11 when `update_thread` is created.
 
 ## 6. Budgets
 
