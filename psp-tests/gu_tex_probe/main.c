@@ -1,10 +1,10 @@
 /*
- * gu_tex_probe - P10-S40 T2 (WORK IN PROGRESS): texture fetch cost by format, raw GU.
+ * gu_tex_probe - P10-S40 T2: texture fetch cost by format, raw GU.
  *
- * State 2026-12-06: all four arms draw (GE 68-75 us, solid control 34 us) but the
- * 2D quad covers ~970 of 130,560 pixels, so the numbers are not fetch cost yet.
- * The 2D textured vertex layout is the open problem; ge_probe's 32x32 GU_SPRITES
- * path is the known-good reference to copy verbatim.
+ * One full-screen 2D sprite (two vertices, UV in texels) from a 256x256 texture
+ * cooked per format, swizzled on the CPU with pspGL's 16-byte block formula.
+ * Measured 2026-12-06: 8888 15,760 us, 5650 8,237 us, T8+CLUT 973 us, no-texture
+ * floor 41 us. A solid arm catches a broken draw (non-background pixel count).
  *
  * One 256x256 texture filled with the same gradient, quantised to 8888, 5650
  * and T8+CLUT, swizzled on the CPU with pspGL's block formula, uploaded to
