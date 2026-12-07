@@ -407,6 +407,8 @@ static void applyTexture(PspGuTexture *t)
         sceGuClutLoad(clut_blocks, t->paletteRam? (const void *)t->paletteRam : (const void *)base);
         sceGuTexMode(t->guFormat, t->levels - 1, 0, GU_TRUE);
 
+        // Per-level binding (T3). A single-base bind was tried on 2026-12-07 and crashed
+        // the console; until that is understood, each level keeps its own TexImage.
         int lw = t->padW, lh = t->padH;
         for (int lv = 0; lv < t->levels; lv++)
         {

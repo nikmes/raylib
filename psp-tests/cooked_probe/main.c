@@ -9,6 +9,7 @@
 #include <pspkernel.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "raylib.h"
 #include "rlgl.h"
@@ -18,6 +19,8 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 
 #define SCR_W 480
 #define SCR_H 272
+
+static unsigned char shot_a[SCR_W * SCR_H * 4] __attribute__((aligned(64)));
 
 int main(void)
 {
@@ -58,6 +61,29 @@ int main(void)
                 if (px[i*4] || px[i*4+1] || px[i*4+2]) nonblack++;
             }
             printf("arm=%s hash=%08x nonblack=%d\n", names[a], hsh, nonblack);
+
+            if (a == 0) memcpy(shot_a, px, sizeof(shot_a));
+            else
+            {
+                /* region split: the 16x16 minified quad, the 256x256 magnified one, rest */
+                int d_mini = 0, d_mag = 0, d_other = 0, maxd = 0;
+                for (int y = 0; y < SCR_H; y++)
+                {
+                    for (int x = 0; x < SCR_W; x++)
+                    {
+                        int i = (y*SCR_W + x) * 4;
+                        int d = abs(px[i] - shot_a[i]);
+                        if (abs(px[i+1] - shot_a[i+1]) > d) d = abs(px[i+1] - shot_a[i+1]);
+                        if (abs(px[i+2] - shot_a[i+2]) > d) d = abs(px[i+2] - shot_a[i+2]);
+                        if (d > maxd) maxd = d;
+                        if (!d) continue;
+                        if ((x >= 20) && (x < 36) && (y >= 20) && (y < 36)) d_mini++;
+                        else if ((x >= 100) && (x < 356) && (y >= 60) && (y < 316)) d_mag++;
+                        else d_other++;
+                    }
+                }
+                printf("diff mini=%d mag=%d other=%d max=%d\n", d_mini, d_mag, d_other, maxd);
+            }
             free(px);
         EndDrawing();
     }
