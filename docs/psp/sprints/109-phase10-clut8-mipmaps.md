@@ -265,35 +265,43 @@ the gate only if the reference itself is quantised identically by the 5650 arm.
 - Driver hash and source sha256 recorded; docs strict; commit and push.
 - Profiler pass recorded (§5b): plain arm for timing, structure arm for counts/lists, separated and named in §8.
 
-## 8. Result (in progress)
+## 8. Result (T1-T3 done; T4-T7 open)
 
-**T1 done 2026-12-07.** `tools/psp-texcook.py` cooks a PNG into the §4.1 blob: level-0 median-cut palette
-(256 entries), a box-filtered chain quantised against that palette, per-level swizzle with the driver's
-16-byte block formula, `--verify` re-reads the blob. The 64×64 test asset (`psp-tests/textures/cook_test.png`)
-cooks at 1 and 7 levels: 5,170 B / 6,562 B, both verified.
+**T1 — cooker, done.** `tools/psp-texcook.py` cooks a PNG into the §4.1 blob: level-0 median-cut palette,
+box-filtered chain quantised against that palette, per-level swizzle, `--verify`. The 64×64 test asset produces
+5,170 B at one level and 6,562 B at seven, both verified.
 
-**T2 in progress.** `PSP_LoadTextureCooked` reads the blob and `pspguLoadCookedTexture` parses it, allocates
-palette + levels as one VRAM run, keeps the blob as the reload shadow, sets `used/cooked/levels/paletteBytes`
-and returns the id; `applyTexture` emits `ClutMode`/`ClutLoad` and the level chain. Verified on the device:
-`cooked texture 3: 64x64 T8 levels=1 palette=1024B total=5120B` and `COOKED id=3 64x64 mipmaps=1`.
-
-**T2 closed 2026-12-07.** On the device:
+**T2 — loader and first draw, done.** `PSP_LoadTextureCooked` → `pspguLoadCookedTexture` parses the blob,
+allocates palette + levels as one VRAM run, keeps the blob as the reload shadow, and `applyTexture` emits
+`ClutMode`/`ClutLoad` plus the level chain. On device:
 
 ```text
 [PSPGU] cooked texture 3: 64x64 T8 levels=1 palette=1024B total=5120B
 [PSPGU] apply cooked id=3 off=1180160 tbw=64 levels=1 clut=1024B scale=1.00
-frame0 red=0 nonblack=110829        (textured quad covers the 64x64 control rectangle)
+frame0 red=0 nonblack=110829
 ```
 
-The "no fragments" symptom was the probe, not the driver: `rlReadScreenPixels` was reading **before the batch
-flush**, so the textured vertices were still queued. `rlDrawRenderBatchActive()` before the read shows the
-draw. (The post-sleep screenshot is black for the separate reason that it reads the next back buffer.)
+The earlier "no fragments" was the probe reading before the batch flush. Defects fixed: the header needs
+`__attribute__((packed))`, a created texture must set `used`, and the CLUT loads from a RAM copy.
 
-Defects found and fixed on the way: the blob header must be `__attribute__((packed))` (52 vs 50 bytes from
-alignment); a created texture must set `used`, or `lookup()`/`glBindTexture()` ignore it; and the CLUT is
-loaded from a RAM copy (`paletteRam`), not the EDRAM range, matching what the raw probe proved. This sprint re-opens P10-S15 T4's "CLUT8 no gain" and the phase 6 mip drop;
-its §6 table must show whose measurement holds under the residency question, which T4 did not ask.
+**T3 — filters and policy, done; mip chain parked.** Min filters 0x2700–0x2703 map to `GU_*_MIPMAP_*` with a
+non-mip fallback; cooked textures refuse `glTexSubImage2D` (one log) because there is no RGBA shadow to
+re-cook from; creation rejects >512.
 
+The mip chain itself is **parked as a decision**, closed with evidence:
+
+- the two chain-addressing models (per-level `TexImage` vs one base) sample identically in the raw-GU bed
+  (`mini=f800 mag=001f` both ways) and neither crashes there, so addressing is a dead end;
+- the driver's level-0 corruption under a mip filter is a state difference that has not been captured; the
+  driver keeps the per-level binding that runs;
+- the bed's 2D sprite mode does not predict sampled levels reliably (colour-coded levels came out inverted
+  against the naive LOD), so it cannot yet be a per-level parity reference.
+
+Re-open conditions: a 3D bed arm that reproduces the expected LOD, a captured state diff between driver and
+bed for the same draw, and a per-level parity capture. Until then **T5 runs with mips off**, and the CLUT
+decision stands on residency and colour alone.
+
+**T4–T7 are not started.** The residency probe and the per-level parity capture are their first steps.
 ## 9. Follow-ups
 
 - If CLUT8 wins, a per-asset default in the sample set and a cook step in `psp-tests/*/Makefile`.
