@@ -1441,6 +1441,15 @@ void glDrawArrays(GLenum mode, GLint first, GLsizei count)
         if (pspgu.texEnabled &&
             pspguBoundTextureInfo(&tw, &th, &tpw, &tph, &tbw, &bpp, &swz, &toff))
         {
+            {
+                static int dbg = 0;
+                if (!dbg)
+                {
+                    pspguLog("batched tex id=%u %dx%d pad=%dx%d tbw=%d bpp=%d swz=%d off=%u",
+                             pspgu.boundTexture, tw, th, tpw, tph, tbw, bpp, swz, toff);
+                    dbg = 1;
+                }
+            }
             splitTex.width = tw;
             splitTex.height = th;
             splitTex.tbw = tbw;

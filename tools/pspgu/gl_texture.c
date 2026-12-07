@@ -42,6 +42,7 @@ typedef struct {
     int cooked;                 // 109: palette + pre-swizzled levels from a blob
     int levels;                 // mip levels (1 for a cooked flat texture)
     int paletteBytes;           // 109: CLUT size in bytes
+    unsigned char *paletteRam;  // 109: RAM copy for sceGuClutLoad
     unsigned int levelOffset[8];// 109: offsets relative to t->offset, palette first
     int levelBytes[8];
     int filter;                 // GU_NEAREST / GU_LINEAR
@@ -391,9 +392,18 @@ static void applyTexture(PspGuTexture *t)
         // 109: palette first, then every level; the GE picks the mip by its own filter.
         unsigned char *base = (unsigned char *)sceGeEdramGetAddr() + t->offset;
         int clut_blocks = t->paletteBytes / 32;   // 8 blocks x 32 entries = 256 colours
+        static unsigned int lastLogged = 0;
+
+        if ((unsigned int)(t - textures) != lastLogged)
+        {
+            pspguLog("apply cooked id=%u off=%u tbw=%d levels=%d clut=%dB scale=%.2f",
+                     (unsigned int)(t - textures), t->offset, t->tbw, t->levels,
+                     t->paletteBytes, t->scaleU);
+            lastLogged = (unsigned int)(t - textures);
+        }
 
         sceGuClutMode(GU_PSM_8888, 0, 0xFF, 0);
-        sceGuClutLoad(clut_blocks, base);
+        sceGuClutLoad(clut_blocks, t->paletteRam? (const void *)t->paletteRam : (const void *)base);
         sceGuTexMode(t->guFormat, t->levels - 1, 0, GU_TRUE);
 
         int lw = t->padW, lh = t->padH;
@@ -620,6 +630,7 @@ void glGenTextures(GLsizei n, GLuint *ids)
             else pspgu.shadowBytes = 0;
             free(t->shadow);
         }
+        if (t->paletteRam != NULL) { free(t->paletteRam); t->paletteRam = NULL; }
 
         memset(t, 0, sizeof(*t));
         t->used = 2;                // reserved; dimensions unknown until glTexImage2D
@@ -1089,6 +1100,8 @@ GLuint pspguLoadCookedTexture(const void *blob, unsigned int bytes)
     pspgu.shadowBytes += need;
 
     memcpy(shadow, p + sizeof(PspCookedHeader), need);
+    t->paletteRam = (unsigned char *)malloc(paletteBytes);
+    if (t->paletteRam != NULL) memcpy(t->paletteRam, shadow, paletteBytes);
     {
         unsigned int at = paletteBytes;
         for (int i = 0; i < h.levels; i++)
@@ -1102,6 +1115,7 @@ GLuint pspguLoadCookedTexture(const void *blob, unsigned int bytes)
     if (!residencyAlloc(t, need))
     {
         free(shadow);
+        if (t->paletteRam != NULL) { free(t->paletteRam); t->paletteRam = NULL; }
         t->shadow = NULL;
         pspgu.shadowBytes -= need;
         memset(t, 0, sizeof(*t));

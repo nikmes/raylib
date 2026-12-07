@@ -41,6 +41,7 @@ int main(void)
             }
         if (frame == 0)
         {
+            rlDrawRenderBatchActive();    /* flush before reading: the probe reads mid-frame */
             unsigned char *px = rlReadScreenPixels(SCR_W, SCR_H);
             int red = 0, nonblack = 0;
             for (int i = 0; i < SCR_W * SCR_H; i++)
