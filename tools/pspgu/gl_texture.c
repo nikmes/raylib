@@ -45,7 +45,8 @@ typedef struct {
     unsigned char *paletteRam;  // 109: RAM copy for sceGuClutLoad
     unsigned int levelOffset[8];// 109: offsets relative to t->offset, palette first
     int levelBytes[8];
-    int filter;                 // GU_NEAREST / GU_LINEAR
+    int filter;                 // mag filter: GU_NEAREST / GU_LINEAR
+    int minFilter;              // min filter, may be a GU_*_MIPMAP_* value
     int wrap;                   // GU_REPEAT / GU_CLAMP for both axes
 } PspGuTexture;
 
@@ -432,7 +433,7 @@ static void applyTexture(PspGuTexture *t)
     sceGuTexFunc(pspgu.texEnvMode, t->renderTarget? GU_TCC_RGB : GU_TCC_RGBA);
     sceGuTexEnvColor(pspgu.texEnvColor);
     // Render targets are sampled 1:1; point sampling avoids half-texel blending at edges.
-    sceGuTexFilter(t->renderTarget? GU_NEAREST : t->filter,
+    sceGuTexFilter(t->renderTarget? GU_NEAREST : t->minFilter,
                    t->renderTarget? GU_NEAREST : t->filter);
     sceGuTexWrap(t->wrap, t->wrap);
     // GU's texture coordinate transform is not identity by default, and every reference
@@ -844,6 +845,20 @@ void glTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint yoffset, G
     t = lookup(currentTexture);
     if ((t == NULL) || (t->shadow == NULL)) return;
 
+    if (t->cooked)
+    {
+        // 109: a cooked texture has no RGBA shadow to re-quantise from; a partial index
+        // write against a fixed palette would be a silent correctness bug. Refuse once.
+        static int warned = 0;
+        if (!warned)
+        {
+            pspguLog("glTexSubImage2D: cooked texture %u is immutable; update ignored",
+                     (unsigned int)currentTexture);
+            warned = 1;
+        }
+        return;
+    }
+
     bpp = bytesPerTexel(t->guFormat);
     bytes = sourceBytesPerPixel(format, type);
     resident = (t->resident && (t->offset != 0));
@@ -958,6 +973,24 @@ void glTexParameteri(GLenum target, GLenum pname, GLint param)
     switch (pname)
     {
         case GL_TEXTURE_MIN_FILTER:
+        {
+            // 109: mip filters select a level from the chain; a texture without levels
+            // falls back to the non-mip equivalent so sampling stays defined.
+            int f;
+            switch (param)
+            {
+                case 0x2700: f = GU_NEAREST_MIPMAP_NEAREST; break;   // GL_NEAREST_MIPMAP_NEAREST
+                case 0x2701: f = GU_LINEAR_MIPMAP_NEAREST;  break;   // GL_LINEAR_MIPMAP_NEAREST
+                case 0x2702: f = GU_NEAREST_MIPMAP_LINEAR;  break;   // GL_NEAREST_MIPMAP_LINEAR
+                case 0x2703: f = GU_LINEAR_MIPMAP_LINEAR;   break;   // GL_LINEAR_MIPMAP_LINEAR
+                case GL_NEAREST: f = GU_NEAREST; break;
+                default: f = GU_LINEAR; break;
+            }
+            if ((t->levels <= 1) && (f >= GU_NEAREST_MIPMAP_NEAREST))
+                f = (f == GU_NEAREST_MIPMAP_NEAREST || f == GU_NEAREST_MIPMAP_LINEAR)? GU_NEAREST : GU_LINEAR;
+            t->minFilter = f;
+            break;
+        }
         case GL_TEXTURE_MAG_FILTER:
             t->filter = (param == GL_NEAREST)? GU_NEAREST : GU_LINEAR;
             break;
@@ -1061,6 +1094,7 @@ GLuint pspguLoadCookedTexture(const void *blob, unsigned int bytes)
     if ((h.format != GU_PSM_T8) && (h.format != GU_PSM_T4)) return 0;
     if ((h.levels < 1) || (h.levels > 8)) return 0;
     if ((h.entries != 256) && (h.entries != 16)) return 0;
+    if ((h.width == 0) || (h.height == 0) || (h.width > 512) || (h.height > 512)) return 0;
 
     off = sizeof(PspCookedHeader) + (unsigned int)h.entries * 4;
     for (int i = 0; i < h.levels; i++) total += h.levelBytes[i];
@@ -1092,6 +1126,7 @@ GLuint pspguLoadCookedTexture(const void *blob, unsigned int bytes)
     t->scaleV = 1.0f;
     t->swizzled = 1;
     t->filter = GU_LINEAR;
+    t->minFilter = GU_LINEAR;
     t->wrap = GU_REPEAT;
     t->priority = 1.0f;
     t->lastUsed = pspgu.frames;

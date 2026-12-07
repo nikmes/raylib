@@ -29,29 +29,37 @@ int main(void)
     Texture2D tex = PSP_LoadTextureCooked("host0:/cook7.psptck");
     printf("COOKED id=%u %dx%d mipmaps=%d\n", tex.id, tex.width, tex.height, tex.mipmaps);
 
-    for (int frame = 0; frame < 3; frame++)
+    const int filters[2] = { TEXTURE_FILTER_BILINEAR, TEXTURE_FILTER_TRILINEAR };
+    const char *names[2] = { "bilinear", "trilinear" };
+
+    for (int a = 0; a < 2; a++)
     {
+        if (tex.id != 0) SetTextureFilter(tex, filters[a]);
+
         BeginDrawing();
             ClearBackground((Color){ 0, 0, 0, 255 });
-            DrawRectangle(0, 0, 64, 64, (Color){ 255, 0, 0, 255 });   /* 2D path control */
             if (tex.id != 0)
             {
+                /* 4x4 minification: the GE must choose a level, not sample level 0. */
                 DrawTexturePro(tex, (Rectangle){ 0, 0, (float)tex.width, (float)tex.height },
-                               (Rectangle){ 0, 0, SCR_W, SCR_H }, (Vector2){ 0, 0 }, 0.0f, WHITE);
+                               (Rectangle){ 20, 20, 16, 16 }, (Vector2){ 0, 0 }, 0.0f, WHITE);
+                /* and a magnified copy as the level-0 control */
+                DrawTexturePro(tex, (Rectangle){ 0, 0, (float)tex.width, (float)tex.height },
+                               (Rectangle){ 100, 60, 256, 256 }, (Vector2){ 0, 0 }, 0.0f, WHITE);
             }
-        if (frame == 0)
-        {
-            rlDrawRenderBatchActive();    /* flush before reading: the probe reads mid-frame */
+            rlDrawRenderBatchActive();
+
             unsigned char *px = rlReadScreenPixels(SCR_W, SCR_H);
-            int red = 0, nonblack = 0;
+            unsigned int hsh = 2166136261u;
+            int nonblack = 0;
             for (int i = 0; i < SCR_W * SCR_H; i++)
             {
-                if (px[i*4+0] > 200 && px[i*4+1] < 60 && px[i*4+2] < 60) red++;
-                if (px[i*4+0] || px[i*4+1] || px[i*4+2]) nonblack++;
+                for (int c = 0; c < 3; c++) { hsh ^= px[i*4 + c]; hsh *= 16777619u; }
+                if (px[i*4] || px[i*4+1] || px[i*4+2]) nonblack++;
             }
-            printf("frame0 red=%d nonblack=%d\n", red, nonblack);
+            printf("arm=%s hash=%08x nonblack=%d\n", names[a], hsh, nonblack);
             free(px);
-        }
+        EndDrawing();
     }
 
     printf("DONE\n");

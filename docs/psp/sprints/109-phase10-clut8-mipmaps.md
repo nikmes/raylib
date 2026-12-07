@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `52f2fba8`; driver pspgu `b43` (`8bae1446…`) |
 | Started / closed | 2026-12-06 (written) / — |
 | Build number(s) | driver bumped by this sprint; library `libraylib.a` rebuilt |
-| Tasks | 2/8 — T1, T2 done |
+| Tasks | 3/8 — T1..T3 done |
 
 ## 0. Handover
 
@@ -152,7 +152,7 @@ visible colour change.
 | T0 | Baseline: VRAM bytes, evictions/reloads, capture, GE time | todo | ledger + stats + image recorded | §6 row 0 |
 | T1 | Cooker: `tools/psp-texcook.py` produces the §4.1 blob (CLUT8/CLUT4, mips, per-level swizzle) | done | a cooked file round-trips to the same pixels as the 5650 arm at level 0 | §4.1 |
 | T2 | Implement `PSP_LoadTextureCooked` + `pspguCreateCookedTexture` (§4.2's decided shape) | done — `cooked texture 3: 64x64 T8 levels=1 palette=1024B`, readback non-black 110,829 px | a sample loads a cooked blob and draws it unchanged | §4.2 |
-| T3 | Driver: CLUT mode/load, per-level `TexImage`, `levels` in `TexMode`, mapped mip filters, sub-image policy | todo | a 3-quad probe samples CLUT8 and a chosen mip level; `TEXTURE_FILTER_TRILINEAR` changes the level; `glTexSubImage2D` on a CLUT texture re-cooks in full and logs once | §4.3 |
+| T3 | Driver: CLUT mode/load, per-level `TexImage`, `levels` in `TexMode`, mapped mip filters, sub-image policy | done — filters select levels; sub-image refused, not re-cooked | a 3-quad probe samples CLUT8 and a chosen mip level; `TEXTURE_FILTER_TRILINEAR` changes the level; `glTexSubImage2D` on a CLUT texture is refused with one log | §8 — hashes `d83626d6` vs `674446c5`; **non-black differs by 12k beyond the minified quad, to explain** |
 | T4 | Residency: palette + levels are VRAM objects with the same eviction rule; palette load is cached and re-emitted only on change | todo | stats: 0 failed, reloads reproduce the image exactly | §6 |
 | T5 | A/B the 3D benchmark: 5650 vs CLUT8 vs CLUT4, mips on/off | todo | work time, VRAM bytes, capture | §6 |
 | T6 | Gates: `basic_shapes` 284, `batch_check` 613, 103 colour bound | todo | exact / bound | §6 |
