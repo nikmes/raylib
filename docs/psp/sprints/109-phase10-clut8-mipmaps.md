@@ -4,7 +4,7 @@
 |---|---|
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S35 |
-| Branch / base commit | `master` @ `ae481762`; driver pspgu `b42` |
+| Branch / base commit | `master` @ `52f2fba8`; driver pspgu `b43` (`8bae1446…`) |
 | Started / closed | 2026-12-06 (written) / — |
 | Build number(s) | driver bumped by this sprint; library `libraylib.a` rebuilt |
 | Tasks | 0/8 |
@@ -67,6 +67,28 @@ fastest.
   the meaning of the existing ones.
 - **Every arm is captured**; the 103 colour bound is the acceptance gate.
 
+**Review findings (2026-12-07, before implementing).** Five gaps made the sprint not implementation-ready as
+written; the decisions below close them.
+
+1. **There is no path from a cooked asset to the driver.** raylib's `LoadTextureFromImage` uploads RGBA level 0
+   through `glTexImage2D`; a palette + mip blob has no entry. The API is now decided (§4.2):
+   `Texture2D PSP_LoadTextureCooked(const char *path)` plus the driver entry
+   `unsigned int pspguCreateCookedTexture(const PspCookedHeader*, const void *palette, const void *const *levels)`.
+2. **Mip filters are not mapped.** `glTexParameteri` maps only `GL_NEAREST`/`GL_LINEAR`; raylib's
+   `TEXTURE_FILTER_TRILINEAR` arrives as `RL_TEXTURE_FILTER_MIP_LINEAR` (0x2703) and is silently treated as
+   linear. T3 must map the four `GU_*_MIPMAP_*` filters (pspgu.h:187-190).
+3. **`applyTexture()` hardcodes level 0** (`sceGuTexMode(fmt, 0, 0, …)`, one `TexImage`). Mips need the level
+   count and one `sceGuTexImage(level, …)` per level.
+4. **`glTexSubImage2D` (107's fast path) is format-blind.** For a CLUT texture it must re-cook from the shadow
+   and re-upload in full, or refuse with a named log; the sprint takes the full re-upload, because a partial
+   index update with a stale palette is a correctness bug.
+5. **Palette residency is unspecified.** `sceGuClutLoad` costs 1 KB of state per emit; the driver must cache the
+   bound palette and re-emit only on change or residency reload, and the palette needs its own 512-byte block
+   allocation with the same eviction rule as texels.
+
+Two unknowns are resolved, so T3 is not guessing: 114 T2 ran a **T8 256×256 with `tbw = 256`** through the real
+GE and it sampled correctly, and the cost of the CLUT load is inside the measured 973 µs full-screen arm.
+
 **Commands.**
 
 ```sh
@@ -79,7 +101,12 @@ cd /home/psp/raylib-psp
 
 # driver, library
 ./tools/pspgu-build.sh && ./tools/pspgu-build.sh --check
-( cd src && make clean >/dev/null && make -j4 >/tmp/raylib-build.log 2>&1 )
+( cd src && make clean >/dev/null && make -j4 PLATFORM=PLATFORM_PSP >/tmp/raylib-build.log 2>&1 )
+./tools/psp-lane.sh --lane a install
+# the lane's install rebuilds the driver from the tree; if a driver A/B is run afterwards,
+# pspgu-build.sh must come AFTER install or install overwrites it (115's note).
+# headers: a new raylib API needs src/raylib.h and src/rlgl.h staged into $PSPDEV/psp/include,
+# because build.mak's include order shadows the tree header with the installed one.
 
 # the residency probe and the 3D benchmark
 # the residency probe (T0 creates it if absent) and the 3D benchmark
@@ -109,10 +136,13 @@ visible colour change.
 
 ## 3. Preconditions
 
-- Clean worktree at `ae481762`; driver `--check` passes; P10-S32's `PSP_SetTextureFormat` is in the library.
-- A texture-residency probe exists or is created: it loads N textures until eviction occurs and reports
-  `pspguResidencyStats` (resident, evictions, reloads, failed).
-- The 3D benchmark's textured scene is captured at the 103 bound as the reference image.
+- Clean worktree at `52f2fba8`; driver `--check` passes; P10-S32's `PSP_SetTextureFormat` and 115's AUTO are in
+  the library.
+- **No residency probe exists yet** (`psp-tests/texture_residency` is absent); T0 creates it: loads N textures
+  until eviction occurs and reports `pspguResidencyStats` (resident, evictions, reloads, failed), plus the
+  `pspguVramStats` ledger.
+- The 3D benchmark's textured scene is captured at the 103 bound as the reference image; the `showcase`
+  FBHASH `670d502c` is the unchanged-pixels control for the non-CLUT paths.
 - Lane-a console on AC, quiet, under the lane lock.
 
 ## 4. Tasks
@@ -120,10 +150,10 @@ visible colour change.
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
 | T0 | Baseline: VRAM bytes, evictions/reloads, capture, GE time | todo | ledger + stats + image recorded | §6 row 0 |
-| T1 | Cooker: `tools/psp-texcook` produces CLUT8/CLUT4 + mips + swizzle | todo | a cooked file round-trips to the same pixels as the 5650 arm at level 0 | §4.1 |
-| T2 | Decide the public API shape for a palettised texture | todo | the criterion in §4.2 is met by the chosen option | §4.2 |
-| T3 | Driver: CLUT mode/load + per-level `sceGuTexMode`/`TexImage` | todo | a 3-quad probe samples a CLUT8 texture and a mip level correctly | §4.3 |
-| T4 | Residency: palette + levels are VRAM objects that evict/reload | todo | stats: 0 failed, reloads reproduce the image exactly | §6 |
+| T1 | Cooker: `tools/psp-texcook.py` produces the §4.1 blob (CLUT8/CLUT4, mips, per-level swizzle) | todo | a cooked file round-trips to the same pixels as the 5650 arm at level 0 | §4.1 |
+| T2 | Implement `PSP_LoadTextureCooked` + `pspguCreateCookedTexture` (§4.2's decided shape) | todo | a sample loads a cooked blob and draws it unchanged | §4.2 |
+| T3 | Driver: CLUT mode/load, per-level `TexImage`, `levels` in `TexMode`, mapped mip filters, sub-image policy | todo | a 3-quad probe samples CLUT8 and a chosen mip level; `TEXTURE_FILTER_TRILINEAR` changes the level; `glTexSubImage2D` on a CLUT texture re-cooks in full and logs once | §4.3 |
+| T4 | Residency: palette + levels are VRAM objects with the same eviction rule; palette load is cached and re-emitted only on change | todo | stats: 0 failed, reloads reproduce the image exactly | §6 |
 | T5 | A/B the 3D benchmark: 5650 vs CLUT8 vs CLUT4, mips on/off | todo | work time, VRAM bytes, capture | §6 |
 | T6 | Gates: `basic_shapes` 284, `batch_check` 613, 103 colour bound | todo | exact / bound | §6 |
 | T7 | Close: adopt, record the re-opened phase 6 decision and the driver hash | todo | decision in §8 | §8 |
@@ -135,25 +165,36 @@ followed by the palette (256 or 16 × RGBA8888) and the swizzled levels. The swi
 `PSPGU_SWIZZLE` and must be shared, not reimplemented: either export it from `tools/pspgu` as a small header
 usable by a host program, or generate the cooker body from the same constants and test one image both ways.
 
+**Blob (the cooker's output, consumed by §4.2's loader).** `PspCookedHeader`: magic `PSPTCK1`, `u8` guFormat
+(5 = T8, 8 = T4), `u8` levels, `u16` palette entries, `u16` width, `u16` height, `u16` tbw, `u32`
+bytes-per-level[8]; then the palette (RGBA8888) and each level's already-swizzled bytes. Host tool:
+`tools/psp-texcook.py <png> <fmt> <out>`, Python like the other host tools.
+
 Quantisation: median-cut to the palette, then the level's texels to indices. Report the max channel error of
 the quantiser per image; reject any asset above Δ16 so the gate is not fighting the cooker.
 
 Mips: box-filter each level down, swizzle each with its own `tbw`. Levels stop at 1×1 or at 8, matching
 OpenStrike.
 
-### 4.2 Public API decision
+### 4.2 Public API — decided in review
 
-Options, with the criterion **"an app can opt in per texture without changing a line of existing raylib
-code"**:
+Criterion: **an app can opt in per texture without changing a line of existing raylib code.** Option (a) wins:
 
-- **(a)** `PSP_LoadTextureCLUT8(const char *path)` returning a normal `Texture2D`; the palette travels in a
-  sidecar file next to the image. Smallest blast radius, no core change.
-- **(b)** `PSP_SetTextureFormat(PSP_TEX_CLUT8)` applied to a texture uploaded from a palettised source buffer;
-  needs raylib to accept a 1-byte-per-texel `PIXELFORMAT` that does not exist.
-- **(c)** a manifest the app registers at init, mapping path → format + palette.
+```c
+Texture2D PSP_LoadTextureCooked(const char *path);   /* PSP only */
+```
 
-T2 chooses and writes the reason. (a) is expected to win: it is the shape P10-S32 already proved and needs no
-new raylib pixel format. The sprint does not pick it in advance; the task records the decision.
+It reads the §4.1 blob and calls the driver entry
+
+```c
+GLuint pspguCreateCookedTexture(const PspCookedHeader *h, const void *palette, const void *const *levels);
+```
+
+which allocates the palette and every level in the 512-byte arena, fills `PspGuTexture` (`guFormat`,
+`levels`, `paletteOffset`/`clutBytes`, `shadow` holding the indices for reloads) and returns the GL id. The
+raylib side wraps the id into a `Texture2D` (id, width, height, mipmaps = levels). The app then draws it with
+`DrawTexture`/`DrawMesh` unchanged, and `SetTextureFilter(tex, TEXTURE_FILTER_TRILINEAR)` selects mips once T3
+maps the mip filters. No raylib pixel format, no sidecar manifest, no change to `LoadTextureFromImage`.
 
 ### 4.3 Driver
 
