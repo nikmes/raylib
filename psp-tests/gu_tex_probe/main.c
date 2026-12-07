@@ -317,6 +317,120 @@ int main(void)
                (unsigned long long)(sum/counts[a]), nonbg, (a == 0)? 0 : pixel_diff(0, a));
     }
 
+    /* T3 chain addressing: 64x64 T8, 7 levels, each level a distinct palette colour.
+       Minified 4x -> which level is sampled; magnified 4x -> level 0 must be red.
+       Arm A: per-level TexImage. Arm B: one base TexImage like the references. */
+    {
+        static unsigned char chain[7][4096] __attribute__((aligned(64)));
+        unsigned int offs[7];
+        unsigned char *vram2 = (unsigned char *)sceGeEdramGetAddr();
+        unsigned int base = TEX_VRAM_OFF;
+        unsigned int at = 0;
+
+        /* palette: index 0 black, 1 red, 2 green, 3 blue, 4 yellow, 5 cyan, 6 magenta, 7 white */
+        unsigned int pal8[8] = { 0xFF000000u, 0xFF0000FFu, 0xFF00FF00u, 0xFFFF0000u,
+                                 0xFF00FFFFu, 0xFFFFFF00u, 0xFFFF00FFu, 0xFFFFFFFFu };
+        memcpy(clut, pal8, sizeof(pal8));
+
+        for (int lv = 0; lv < 7; lv++)
+        {
+            int w = 64 >> lv; if (w < 1) w = 1;
+            unsigned char *q = chain[lv];
+            memset(q, (unsigned char)(lv + 1), 4096);
+            for (int y = 0; y < 64; y += w)
+            {
+                for (int x = 0; x < 64; x += w)
+                {
+                    if (w < 16)
+                    {
+                        /* linear, as the cooker stores small levels */
+                        for (int yy = 0; yy < w; yy++)
+                            for (int xx = 0; xx < w; xx++)
+                                q[(y+yy)*64 + x+xx] = (unsigned char)(lv + 1);
+                    }
+                }
+            }
+            if (w >= 16)
+            {
+                unsigned char tmp[4096];
+                memcpy(tmp, chain[lv], sizeof(tmp));
+                unsigned log2w = 0; unsigned t = (unsigned)w; while (t > 1) { t >>= 1; log2w++; }
+                for (int y = 0; y < 64/w; y++)
+                {
+                    const unsigned char *row = tmp + y*w;
+                    for (int xb = 0; xb < w; xb += 16)
+                    {
+                        unsigned fixed = (unsigned)(y*w + xb) & ((~7 << log2w) | 0xF);
+                        unsigned wm = (1u << log2w) - 1;
+                        unsigned bx = (unsigned)(y*w + xb) & wm & ~0xF;
+                        unsigned my = (unsigned)(y*w + xb) & (7 << log2w);
+                        memcpy(q + (fixed | (bx << 3) | (my >> (log2w - 4))), row + xb, 16);
+                    }
+                }
+            }
+            {
+                int sz = w*w; if (sz < 16) sz = 16; sz = (sz + 15) & ~15;
+                offs[lv] = at;
+                memcpy(vram2 + base + at, chain[lv], sz);
+                at += (unsigned)sz;
+            }
+        }
+
+        int arms2[2] = { 0, 1 };
+        for (int ai = 0; ai < 2; ai++)
+        {
+            printf("mip arm=%s start\n", arms2[ai] ? "single-base" : "per-level");
+
+            sceGuStart(GU_SEND, list);
+            sceGuDisable(GU_LIGHTING);
+            sceGuDisable(GU_BLEND);
+            sceGuDisable(GU_DEPTH_TEST);
+            sceGuEnable(GU_TEXTURE_2D);
+            sceGuClearColor(0xFF000000u);
+            sceGuClear(GU_COLOR_BUFFER_BIT);
+            sceGuClutMode(GU_PSM_8888, 0, 0xFF, 0);
+            sceGuClutLoad(1, clut);
+            sceGuTexMode(GU_PSM_T8, 6, 0, GU_TRUE);
+            if (arms2[ai])
+            {
+                sceGuTexImage(0, 64, 64, 64, vram2 + base);
+            }
+            else
+            {
+                int lw = 64;
+                for (int lv = 0; lv < 7; lv++)
+                {
+                    sceGuTexImage(lv, lw, lw, lw, vram2 + base + offs[lv]);
+                    lw = (lw > 1)? lw/2 : 1;
+                }
+            }
+            sceGuTexFilter(GU_LINEAR_MIPMAP_LINEAR, GU_LINEAR);
+            sceGuTexWrap(GU_CLAMP, GU_CLAMP);
+            sceGuTexFunc(GU_TFX_REPLACE, GU_TCC_RGBA);
+            {
+                static TexV2 mq[4] __attribute__((aligned(64)));
+                mq[0] = (TexV2){ 0,  0,  0xFFFFFFFFu, 40, 40, 0 };
+                mq[1] = (TexV2){ 64, 64, 0xFFFFFFFFu, 56, 56, 0 };     /* 4x minified */
+                mq[2] = (TexV2){ 0,  0,  0xFFFFFFFFu, 100, 100, 0 };
+                mq[3] = (TexV2){ 64, 64, 0xFFFFFFFFu, 300, 300, 0 };   /* 4x magnified */
+                sceKernelDcacheWritebackRange(mq, sizeof(mq));
+                sceGuDrawArray(GU_SPRITES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 2, NULL, mq);
+                sceGuDrawArray(GU_SPRITES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 2, NULL, mq + 2);
+            }
+            {
+                unsigned int bytes = (unsigned int)sceGuFinish();
+                send_and_wait(bytes);
+            }
+            read_back(0);
+
+            {
+                unsigned short mini = shot[0][48*SCR_W + 48];
+                unsigned short mag  = shot[0][200*SCR_W + 200];
+                printf("mip arm=%s mini=%04x mag=%04x\n", arms2[ai] ? "single-base" : "per-level", mini, mag);
+            }
+        }
+    }
+
     printf("DONE\n");
     sceKernelSleepThread();
     return 0;
