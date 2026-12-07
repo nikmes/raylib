@@ -27,8 +27,14 @@ ifeq ($(JITTER),1)
     FRAMES := 16
 endif
 
-CFLAGS = -Wall -O2 -I../bunnymark -DSCENE_FRAMES=$(FRAMES) -DSCENE_NAME="\"$(SCENE)\"" \
-         -DFAR_VALUE=$(FAR) -DINSTANCES=$(INSTANCES)
+CFLAGS = -Wall -O2 -I../../../src -I../bunnymark -DPLATFORM_PSP -DSCENE_FRAMES=$(FRAMES) \
+         -DSCENE_NAME="\"$(SCENE)\"" -DFAR_VALUE=$(FAR) -DINSTANCES=$(INSTANCES)
+ifdef USE_COOKED
+    CFLAGS += -DUSE_COOKED
+endif
+ifdef TEX5650
+    CFLAGS += -DTEX5650
+endif
 
 ifeq ($(JITTER),1)
     CFLAGS += -DJITTER_ARM

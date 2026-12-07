@@ -205,9 +205,18 @@ int main(void)
     Material texMat = LoadMaterialDefault();
 #if defined(SCENE_TEX) || defined(SCENE_BOTH)
     {
+#ifdef USE_COOKED
+        /* 109 T5: the same checker, cooked to CLUT8 and loaded through the blob. */
+        checker = PSP_LoadTextureCooked("host0:/scene_checker.psptck");
+#else
+#ifdef TEX5650
+        /* 109 T5 control: the same content at 5650. */
+        PSP_SetTextureFormat(PSP_TEXTURE_5650);
+#endif
         Image img = GenImageChecked(64, 64, 8, 8, RAYWHITE, DARKGRAY);
         checker = LoadTextureFromImage(img);
         UnloadImage(img);
+#endif
         texMat.maps[MATERIAL_MAP_DIFFUSE].texture = checker;
     }
 #endif

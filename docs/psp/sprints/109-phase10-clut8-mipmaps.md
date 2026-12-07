@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `52f2fba8`; driver pspgu `b43` (`8bae1446…`) |
 | Started / closed | 2026-12-06 (written) / — |
 | Build number(s) | driver bumped by this sprint; library `libraylib.a` rebuilt |
-| Tasks | 4/8 — T1..T4 done |
+| Tasks | 4/8 — T1..T4 done; T5 in progress (parity defect) |
 
 ## 0. Handover
 
@@ -154,7 +154,7 @@ visible colour change.
 | T2 | Implement `PSP_LoadTextureCooked` + `pspguCreateCookedTexture` (§4.2's decided shape) | done — `cooked texture 3: 64x64 T8 levels=1 palette=1024B`, readback non-black 110,829 px | a sample loads a cooked blob and draws it unchanged | §4.2 |
 | T3 | Driver: CLUT mode/load, per-level `TexImage`, `levels` in `TexMode`, mapped mip filters, sub-image policy | done — filters select levels; sub-image refused, not re-cooked | a 3-quad probe samples CLUT8 and a chosen mip level; `TEXTURE_FILTER_TRILINEAR` changes the level; `glTexSubImage2D` on a CLUT texture is refused with one log | §8 — hashes `d83626d6` vs `674446c5`; **non-black differs by 12k beyond the minified quad, to explain** |
 | T4 | Residency: palette + levels are VRAM objects with the same eviction rule; palette load is cached and re-emitted only on change | done — reload parity `match=1`, evictions 15, **fail=0** | stats: 0 failed, reloads reproduce the image exactly | §6 |
-| T5 | A/B the 3D benchmark: 5650 vs CLUT8 vs CLUT4, mips on/off | todo | work time, VRAM bytes, capture | §6 |
+| T5 | A/B the 3D benchmark: 5650 vs CLUT8 vs CLUT4, mips on/off | **in progress** — CLUT8 arm renders (5,120 B vs 8,192 B) but the capture differs max 88 on 4.3 % of pixels | work time, VRAM bytes, capture | §6 |
 | T6 | Gates: `basic_shapes` 284, `batch_check` 613, 103 colour bound | todo | exact / bound | §6 |
 | T7 | Close: adopt, record the re-opened phase 6 decision and the driver hash | todo | decision in §8 | §8 |
 
@@ -314,7 +314,25 @@ reload tex0 hash=ded7e6dc first=ded7e6dc match=1 resident=4 evict=15 reload=9 fa
 Palette and levels evict and reload as one object with the texels, and the reloaded image is **byte-identical**
 (hash match). `fail=0` throughout. The counters are exposed to apps as `PSP_GetResidencyStats()`.
 
-**T5–T7 are not started.**
+**T5 in progress 2026-12-07.** `scene_3d` gained `TEX5650=1` and `USE_COOKED=1` arms over the same generated
+checker (64×64, two colours), so geometry and draws are identical. On device:
+
+```text
+5650 arm : texture 3 64x64 PSM 0x0 (8192 B)   SPLIT work=0.629
+CLUT arm : cooked texture 3 64x64 T8 levels=1 palette=1024B total=5120B   work=0.646
+```
+
+VRAM drops 8,192 → 5,120 B and work is inside the spread, but the **capture differs max 88 on 5,627 pixels
+(4.3 %)** — far outside the 103 bound, and a two-colour checker should be exact. So the cooked texture is not
+sampled correctly in the scene: the candidates are the T8 swizzle (our 16-byte block formula) or the checker
+mapping.
+
+Next, in order: decode the blob on the host, unswizzle level 0 and compare it to the PNG (proves or disproves
+the cooker's swizzle); if the blob is correct, compare the driver's T8 sampling against the raw-GU probe with
+the same checker. Until parity holds, **CLUT8 is not adopted**, and T6's gates cannot be signed off for the CLUT
+path.
+
+**T6–T7 are not started.**
 ## 9. Follow-ups
 
 - If CLUT8 wins, a per-asset default in the sample set and a cook step in `psp-tests/*/Makefile`.
