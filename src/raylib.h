@@ -1105,6 +1105,7 @@ RLAPI void PSP_SetVsync(int enable);                    // Enable/disable PSP di
 RLAPI void PSP_SetTextureFormat(int format);            // Set the upload format for textures created after this call
 RLAPI void PSP_SetDepthBias(float metres, float distance); // Bias the next draw's depth by a physical offset at a distance (PSP only)
 RLAPI Texture2D PSP_LoadTextureCooked(const char *path); // Load a PSPTCK1 cooked texture (CLUT + mips, PSP only)
+RLAPI void PSP_GetResidencyStats(int *resident, int *evictions, int *reloads, int *failed); // VRAM residency counters (PSP only)
 RLAPI int  PSP_GetTextureFormat(void);                  // Active upload format
 RLAPI unsigned int PSP_FramebufferHash(void) __attribute__((weak)); // Deterministic hash of the frame just drawn (pspgu only)
 #endif

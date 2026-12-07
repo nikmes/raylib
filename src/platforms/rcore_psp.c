@@ -389,6 +389,8 @@ void SwapScreenBuffer(void)
 extern void pspguSetTextureFormat(int format);
 extern void pspguSetDepthBias(float metres, float distance);
 extern unsigned int pspguLoadCookedTexture(const void *blob, unsigned int bytes);
+typedef struct { unsigned int resident, shadow, evictions, reloads, failed, coalesced; } PspResidencyStats;
+extern void pspguResidencyStats(PspResidencyStats *out);
 extern int pspguGetTextureFormat(void);
 
 static int pspToGuFormat(int format)
@@ -460,6 +462,18 @@ Texture2D PSP_LoadTextureCooked(const char *path)
 
     UnloadFileData(data);
     return texture;
+}
+
+// P10-S35 T4: residency counters for the probe (and any app that wants them).
+void PSP_GetResidencyStats(int *resident, int *evictions, int *reloads, int *failed)
+{
+    PspResidencyStats st;
+    memset(&st, 0, sizeof(st));
+    pspguResidencyStats(&st);
+    if (resident) *resident = (int)st.resident;
+    if (evictions) *evictions = (int)st.evictions;
+    if (reloads) *reloads = (int)st.reloads;
+    if (failed) *failed = (int)st.failed;
 }
 
 void PSP_SetVsync(int enable)

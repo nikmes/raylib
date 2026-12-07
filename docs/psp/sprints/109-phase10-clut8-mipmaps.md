@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `52f2fba8`; driver pspgu `b43` (`8bae1446…`) |
 | Started / closed | 2026-12-06 (written) / — |
 | Build number(s) | driver bumped by this sprint; library `libraylib.a` rebuilt |
-| Tasks | 3/8 — T1..T3 done |
+| Tasks | 4/8 — T1..T4 done |
 
 ## 0. Handover
 
@@ -153,7 +153,7 @@ visible colour change.
 | T1 | Cooker: `tools/psp-texcook.py` produces the §4.1 blob (CLUT8/CLUT4, mips, per-level swizzle) | done | a cooked file round-trips to the same pixels as the 5650 arm at level 0 | §4.1 |
 | T2 | Implement `PSP_LoadTextureCooked` + `pspguCreateCookedTexture` (§4.2's decided shape) | done — `cooked texture 3: 64x64 T8 levels=1 palette=1024B`, readback non-black 110,829 px | a sample loads a cooked blob and draws it unchanged | §4.2 |
 | T3 | Driver: CLUT mode/load, per-level `TexImage`, `levels` in `TexMode`, mapped mip filters, sub-image policy | done — filters select levels; sub-image refused, not re-cooked | a 3-quad probe samples CLUT8 and a chosen mip level; `TEXTURE_FILTER_TRILINEAR` changes the level; `glTexSubImage2D` on a CLUT texture is refused with one log | §8 — hashes `d83626d6` vs `674446c5`; **non-black differs by 12k beyond the minified quad, to explain** |
-| T4 | Residency: palette + levels are VRAM objects with the same eviction rule; palette load is cached and re-emitted only on change | todo | stats: 0 failed, reloads reproduce the image exactly | §6 |
+| T4 | Residency: palette + levels are VRAM objects with the same eviction rule; palette load is cached and re-emitted only on change | done — reload parity `match=1`, evictions 15, **fail=0** | stats: 0 failed, reloads reproduce the image exactly | §6 |
 | T5 | A/B the 3D benchmark: 5650 vs CLUT8 vs CLUT4, mips on/off | todo | work time, VRAM bytes, capture | §6 |
 | T6 | Gates: `basic_shapes` 284, `batch_check` 613, 103 colour bound | todo | exact / bound | §6 |
 | T7 | Close: adopt, record the re-opened phase 6 decision and the driver hash | todo | decision in §8 | §8 |
@@ -301,7 +301,20 @@ Re-open conditions: a 3D bed arm that reproduces the expected LOD, a captured st
 bed for the same draw, and a per-level parity capture. Until then **T5 runs with mips off**, and the CLUT
 decision stands on residency and colour alone.
 
-**T4–T7 are not started.** The residency probe and the per-level parity capture are their first steps.
+**T4 — residency and reload parity, done.** `psp-tests/tex_residency` loads eight cooked 256×256 T8 textures
+(67,610 B each) and draws them with a 700 KB VRAM floor forcing churn:
+
+```text
+draw tex0 hash=ded7e6dc resident=4 evict=7 reload=1 fail=0
+...
+draw tex7 hash=658ce81b resident=4 evict=14 reload=8 fail=0
+reload tex0 hash=ded7e6dc first=ded7e6dc match=1 resident=4 evict=15 reload=9 fail=0
+```
+
+Palette and levels evict and reload as one object with the texels, and the reloaded image is **byte-identical**
+(hash match). `fail=0` throughout. The counters are exposed to apps as `PSP_GetResidencyStats()`.
+
+**T5–T7 are not started.**
 ## 9. Follow-ups
 
 - If CLUT8 wins, a per-asset default in the sample set and a cook step in `psp-tests/*/Makefile`.
