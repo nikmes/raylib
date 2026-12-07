@@ -39,6 +39,11 @@ typedef struct {
     int dirty;                  // the GE wrote it; TexSync+TexFlush before sampling
     int warnedNonSwizzle;       // the dimensions were complained about once
     unsigned int guFormat;      // GU_PSM_*
+    int cooked;                 // 109: palette + pre-swizzled levels from a blob
+    int levels;                 // mip levels (1 for a cooked flat texture)
+    int paletteBytes;           // 109: CLUT size in bytes
+    unsigned int levelOffset[8];// 109: offsets relative to t->offset, palette first
+    int levelBytes[8];
     int filter;                 // GU_NEAREST / GU_LINEAR
     int wrap;                   // GU_REPEAT / GU_CLAMP for both axes
 } PspGuTexture;
@@ -235,6 +240,12 @@ static unsigned int chooseFormat(GLenum format, GLenum type, const unsigned char
 
 static unsigned int texBytes(const PspGuTexture *t)
 {
+    if (t->cooked)
+    {
+        unsigned int total = (unsigned int)t->paletteBytes;
+        for (int i = 0; i < t->levels; i++) total += (unsigned int)t->levelBytes[i];
+        return total;
+    }
     return (unsigned int)t->padW*(unsigned int)t->padH*(unsigned int)bytesPerTexel(t->guFormat);
 }
 
@@ -244,6 +255,16 @@ static unsigned int texBytes(const PspGuTexture *t)
 // needs no 32 KiB stack. No full-image scratch and no whole-cache invalidate.
 static void uploadShadowToVram(PspGuTexture *t)
 {
+    if (t->cooked)
+    {
+        // 109: the shadow is the cooked blob (palette + pre-swizzled levels), so a reload
+        // is one linear copy, not a re-cook.
+        unsigned int total = texBytes(t);
+        if (!t->shadow || (t->shadowBytes < total)) return;
+        memcpy((unsigned char *)0x44000000 + t->offset, t->shadow, total);
+        return;
+    }
+
     int bpp = bytesPerTexel(t->guFormat);
     unsigned int widthBytes = (unsigned int)t->tbw*(unsigned int)bpp;
     unsigned int texelsPerBlock = 16u/(unsigned int)bpp;
@@ -365,10 +386,32 @@ static void applyTexture(PspGuTexture *t)
     float scaleU = ((t->padW > 512) || (t->padH > 512))? 1.0f : t->scaleU;
     float scaleV = ((t->padW > 512) || (t->padH > 512))? 1.0f : t->scaleV;
 
-    sceGuTexMode(t->guFormat, 0, 0, t->swizzled? GU_TRUE : GU_FALSE);
-    // GU samples the allocated (padded) image. The logical size is restored by TexScale.
-    sceGuTexImage(0, winW, winH, t->tbw,
-                  (void *)((unsigned char *)sceGeEdramGetAddr() + t->offset));
+    if (t->cooked)
+    {
+        // 109: palette first, then every level; the GE picks the mip by its own filter.
+        unsigned char *base = (unsigned char *)sceGeEdramGetAddr() + t->offset;
+        int clut_blocks = t->paletteBytes / 32;   // 8 blocks x 32 entries = 256 colours
+
+        sceGuClutMode(GU_PSM_8888, 0, 0xFF, 0);
+        sceGuClutLoad(clut_blocks, base);
+        sceGuTexMode(t->guFormat, t->levels - 1, 0, GU_TRUE);
+
+        int lw = t->padW, lh = t->padH;
+        for (int lv = 0; lv < t->levels; lv++)
+        {
+            sceGuTexImage(lv, (lw > 512)? 512 : lw, (lh > 512)? 512 : lh, lw,
+                          base + t->levelOffset[lv]);
+            lw = (lw > 1)? lw / 2 : 1;
+            lh = (lh > 1)? lh / 2 : 1;
+        }
+    }
+    else
+    {
+        sceGuTexMode(t->guFormat, 0, 0, t->swizzled? GU_TRUE : GU_FALSE);
+        // GU samples the allocated (padded) image. The logical size is restored by TexScale.
+        sceGuTexImage(0, winW, winH, t->tbw,
+                      (void *)((unsigned char *)sceGeEdramGetAddr() + t->offset));
+    }
     // GU_TCC_RGBA: take the ALPHA from the texture, not from the vertex colour. Without
     // it every texel is opaque (the fragment alpha becomes the vertex alpha, which the
     // batcher always sends as 255) - which is exactly how a 50 %-alpha texel rendered as
@@ -975,6 +1018,103 @@ GLboolean glAreTexturesResident(GLsizei n, const GLuint *ids, GLboolean *residen
     }
 
     return all;
+}
+
+// 109: parse a PSPTCK1 blob and create a resident texture. The blob is the whole
+// texture (header + palette + pre-swizzled levels); the shadow keeps it for reloads.
+typedef struct __attribute__((packed)) {
+    unsigned char magic[8];
+    unsigned char format;
+    unsigned char levels;
+    unsigned short entries;
+    unsigned short width;
+    unsigned short height;
+    unsigned short tbw;
+    unsigned int levelBytes[8];
+} PspCookedHeader;
+
+GLuint pspguLoadCookedTexture(const void *blob, unsigned int bytes)
+{
+    const unsigned char *p = (const unsigned char *)blob;
+    PspCookedHeader h;
+    unsigned int off;
+    unsigned int total = 0;
+
+    if ((p == NULL) || (bytes < sizeof(PspCookedHeader))) return 0;
+    memcpy(&h, p, sizeof(h));
+    if (memcmp(h.magic, "PSPTCK1\0", 8) != 0)
+    {
+        pspguLog("cooked texture: bad magic %02x%02x%02x%02x", p[0], p[1], p[2], p[3]);
+        return 0;
+    }
+    if ((h.format != GU_PSM_T8) && (h.format != GU_PSM_T4)) return 0;
+    if ((h.levels < 1) || (h.levels > 8)) return 0;
+    if ((h.entries != 256) && (h.entries != 16)) return 0;
+
+    off = sizeof(PspCookedHeader) + (unsigned int)h.entries * 4;
+    for (int i = 0; i < h.levels; i++) total += h.levelBytes[i];
+    if (bytes < off + total) return 0;
+
+    unsigned int id = defaultTexture + 1;
+    while ((id < PSPGU_MAX_TEXTURES) && textures[id].used) id++;
+    if (id >= PSPGU_MAX_TEXTURES) return 0;
+
+    PspGuTexture *t = &textures[id];
+    unsigned int paletteBytes = (unsigned int)h.entries * 4;
+    unsigned int need = paletteBytes + total;
+    unsigned char *shadow = (unsigned char *)malloc(need);
+
+    if (shadow == NULL) return 0;
+
+    memset(t, 0, sizeof(*t));
+    t->used = 1;                 // lookup() and glBindTexture() key on this
+    t->cooked = 1;
+    t->levels = h.levels;
+    t->paletteBytes = (int)paletteBytes;
+    t->guFormat = h.format;
+    t->width = h.width;
+    t->height = h.height;
+    t->tbw = h.tbw;
+    t->padW = h.width;
+    t->padH = h.height;
+    t->scaleU = 1.0f;
+    t->scaleV = 1.0f;
+    t->swizzled = 1;
+    t->filter = GU_LINEAR;
+    t->wrap = GU_REPEAT;
+    t->priority = 1.0f;
+    t->lastUsed = pspgu.frames;
+    t->shadow = shadow;
+    t->shadowBytes = need;
+    pspgu.shadowBytes += need;
+
+    memcpy(shadow, p + sizeof(PspCookedHeader), need);
+    {
+        unsigned int at = paletteBytes;
+        for (int i = 0; i < h.levels; i++)
+        {
+            t->levelOffset[i] = at;
+            t->levelBytes[i] = (int)h.levelBytes[i];
+            at += h.levelBytes[i];
+        }
+    }
+
+    if (!residencyAlloc(t, need))
+    {
+        free(shadow);
+        t->shadow = NULL;
+        pspgu.shadowBytes -= need;
+        memset(t, 0, sizeof(*t));
+        return 0;
+    }
+
+    uploadShadowToVram(t);
+    pspguBeginFrame();
+    sceGuTexFlush();
+    pspguLog("cooked texture %u: %ux%u %s levels=%d palette=%uB total=%uB",
+             id, h.width, h.height,
+             (h.format == GU_PSM_T8)? "T8" : "T4", h.levels, paletteBytes, need);
+    return id;
 }
 
 void pspguResidencyStats(PspGuResidencyStats *out)

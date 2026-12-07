@@ -388,6 +388,7 @@ void SwapScreenBuffer(void)
 // GU_PSM_* happening to line up.
 extern void pspguSetTextureFormat(int format);
 extern void pspguSetDepthBias(float metres, float distance);
+extern unsigned int pspguLoadCookedTexture(const void *blob, unsigned int bytes);
 extern int pspguGetTextureFormat(void);
 
 static int pspToGuFormat(int format)
@@ -431,6 +432,34 @@ int PSP_GetTextureFormat(void)
 {
     int gu = pspguGetTextureFormat();
     return (gu < 0)? PSP_TEXTURE_AUTO : gu;   // 0..3 map back one-to-one
+}
+
+// P10-S35: a cooked texture arrives as one blob (header + palette + pre-swizzled levels).
+Texture2D PSP_LoadTextureCooked(const char *path)
+{
+    Texture2D texture = { 0 };
+    int size = 0;
+    unsigned char *data = LoadFileData(path, &size);
+
+    if ((data == NULL) || (size < 50))
+    {
+        if (data != NULL) UnloadFileData(data);
+        return texture;
+    }
+
+    unsigned int id = pspguLoadCookedTexture(data, (unsigned int)size);
+
+    if (id != 0)
+    {
+        texture.id = id;
+        texture.width = (int)(data[12] | (data[13] << 8));
+        texture.height = (int)(data[14] | (data[15] << 8));
+        texture.mipmaps = (int)data[9];
+        texture.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+    }
+
+    UnloadFileData(data);
+    return texture;
 }
 
 void PSP_SetVsync(int enable)

@@ -332,6 +332,8 @@ typedef struct {
     unsigned int allocs, frees, failures;
 } PspGuVramStats;
 
+GLuint pspguLoadCookedTexture(const void *blob, unsigned int bytes);   // 109: PSPTCK1 blob
+
 unsigned int pspguVramAlloc(unsigned int bytes);                 // texture wrapper, 64-byte aligned
 unsigned int pspguVramAllocAligned(unsigned int bytes, unsigned int align);  // INVALID on failure
 void pspguVramFree(unsigned int offset);                          // ignores fixed reservations
