@@ -22,6 +22,35 @@ The compatibility question is smaller than it looks: raylib's core files never
 touch the `RLGL` globals; they call **104 distinct `rl*` functions** of the 174
 `RLAPI` declarations in `rlgl.h`.
 
+## What PSPRuntime teaches
+
+PSPRuntime (`/home/psp/ref/PSPRuntime/PSPBasicPlatformer`) is the closest working reference, and its lesson is
+about the **data model**, not the code style:
+
+- it is **2D only** — there is no `Camera3D` anywhere in the tree;
+- `GPUManager::BeginMode2D` (`src/gpumanager.cpp:1875`) composes no matrix on the CPU: it pushes
+  `sceGumTranslate(offset)`, `sceGumRotateZ`, `sceGumScale(zoom)`, `sceGumTranslate(-target)` onto the GE stack,
+  with `sceGumOrtho` set once at init (`:154`);
+- every draw is a stream of vertices appended to one buffer and submitted with `sceGumDrawArray(... |
+  GU_TRANSFORM_3D)` — **one camera matrix per frame, zero per-object matrices, zero per-object cull tests**;
+- the CPU maths that remains is picking (`GetWorldToScreen2D`), which is raylib's formula unchanged.
+
+Contrast with this port, measured in phases 10 and sprint 114:
+
+| Cost | Where it comes from |
+|---|---|
+| ~95 µs per thin call | per-object state, compose, clip path (`P10-S21`) |
+| cull ~13 µs/call, compose ~1.7 µs, multiply 3.5 µs scalar / 1.1 VFPU | the per-object slice (`P10-S8`) |
+| 282 submitted calls/frame at 400 cubes | the per-object draw count (`096`) |
+| CPU submission 43 → 1,099 µs from 1 → 3,200 draws | sprint 114 T3; the **GE** side of the same sweep was 0.5 µs/draw |
+
+The conclusion inverts the obvious optimisation: making the matrix multiply faster moves 3.5 µs of a ~95 µs
+call. **The prize is removing the per-object CPU path** — merging, baking and batching — which is what
+PSPRuntime has by construction, not by micro-optimising matrices.
+
+Camera execution is a small, safe win on top of that: `sceGum*` for the camera and `sceGumPerspective` for the
+projection, while `GetCameraMatrix`/`GetCameraMatrix2D` stay on the CPU for picking and gameplay.
+
 ## Decision to take
 
 Add a **PSP-native backend** that implements the same `rl*` surface directly on
@@ -95,8 +124,8 @@ twice.
 
 | Sprint | Scope | Exit |
 |---|---|---|
-| N1 | skeleton: flag, `platforms/rl_native.c`, matrix + state over pspgu; 2D batch path | `basic_shapes` 284, `batch_check` 613 identical to default |
-| N2 | 3D: baked-mesh draw with no GL state block; lighting/fog path | `scene_3d` capture identical; per-call cost measured against the default |
+| N1 | skeleton: flag, `platforms/rl_native.c`; 2D camera and projection on `sceGum*`; batch-first 2D path | `basic_shapes` 284, `batch_check` 613 identical; submissions/frame equal or lower than default |
+| N2 | 3D: baked-mesh draw with no GL state block; camera via `sceGumPerspective`; lighting/fog | `scene_3d` capture identical; **CPU µs per call** and per-object matrix/cull counts measured against the default |
 | N3 | textures: reuse driver residency/cooked path; RTT via `gl_fbo` logic | `showcase` FBHASH identical; cooked texture parity |
 | N4 | gates and decision: adopt only if default-build parity holds and the per-call cost is lower beyond the run spread | decision recorded in the phase index |
 
@@ -108,3 +137,7 @@ twice.
    calls GL directly, or does it remove `libGL.a` from those builds?
 3. Where does `rlglData`/`rlRenderBatch` compatibility end — user code that reads
    `RLGL` internals is rare but legal.
+4. How far can a batch-first path go behind a per-object API? raylib calls `DrawCube` per
+   object, so the merging and baking that give PSPRuntime its profile have to be internal
+   (as they are today) or exposed as opt-in app calls. The doc treats that as the central
+   design tension, not a detail.
