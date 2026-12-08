@@ -51,6 +51,23 @@ PSPRuntime has by construction, not by micro-optimising matrices.
 Camera execution is a small, safe win on top of that: `sceGum*` for the camera and `sceGumPerspective` for the
 projection, while `GetCameraMatrix`/`GetCameraMatrix2D` stay on the CPU for picking and gameplay.
 
+## Reference evidence
+
+Checked 2026-12-08 across the trees in `/home/psp/ref` and the official 6.6.0 SDK.
+
+| Source | Finding |
+|---|---|
+| **Sony SDK 6.6.0** (`/home/psp/psp_sdk_660`) | no `instancing` anywhere in the docs; no GE instance command. The only "one stream, many transforms" hardware feature is **skinning**: `SCE_GE_MTXNO_BONE0…BONE7` + `SCE_GE_CMD_WEIGHT0..2`, `sceGuBoneMatrix` (`include/libgu.h:830`). `libgmo`/`libgmq` are skeletal loaders, not instancing. `INSTANCE` macros appear only in NP networking |
+| **openstrike / pocket3d** | camera computed on the CPU, uploaded **once** per frame: `sceGuSetMatrix(Projection, cam.proj())`, `(View, cam.view())` (`pocket3d-gu/src/lib.rs:64-65`); world vertices **baked in place**, model = `Scale(32768)` (`world.rs:158-161`); the frame is **per-batch indexed `sceGuDrawArray`** after PVS + frustum culling per cluster (`world.rs:168-202`); entities are extra runs, not hardware instances (`world.rs:244`) |
+| **portal64** | 3D: one `sceGumDrawArray` per model with bone matrices (`psp_model_render.c:1064`); 2D: batched sprites, `batch->count * 2` vertices per draw (`psp_render.c:141`) |
+| **PSPRuntime** | a concrete software-instancing batch API: `DrawTextureQuads(texture, source, quads, count, stride, …)` — "the texture bind and UV normalisation happen once; the loop emits every instance without a per-bunny engine call" (`include/gpumanager.h:113`, `src/gpumanager.cpp:1663-1675`) |
+| M3D, 3D-PSP-Tutorials, CppGalaga | the `instanc*` hits are desktop GLEW headers, a C++ `Instance()` singleton and Windows `hInstance` — none is GPU instancing |
+
+Two patterns recur in every PSP codebase that ships: **static geometry is baked in place** and **per-instance
+data is expanded on the CPU into one batched stream**. That is exactly the shape proposed below — the
+`PspBatchAddSprites`/`AddMesh` calls are PSPRuntime's `DrawTextureQuads` generalised, and the baked path is
+openstrike's in-place world data.
+
 ## Decision to take
 
 Add a **PSP-native backend** that implements the same `rl*` surface directly on
