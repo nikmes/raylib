@@ -111,6 +111,64 @@ when rlgl's API changes; the driver's internals become a public surface of the
 backend, so `pspgu_internal.h` needs a stable subset; every gate has to run
 twice.
 
+## The batch-first API question
+
+Switching the contract — from "draw this object" to "here is my frame's geometry" — is the priced part of this
+design. It needs an API, a runtime behind it, data from the app, and a willingness to give something up.
+
+### The API (additive, outside upstream raylib)
+
+```c
+PspBatch *PspBatchBegin(const PspBatchConfig *cfg);       // queues, sort policy, list budget
+void      PspBatchAddMesh(PspBatch*, MeshId mesh, const Matrix *xform,
+                          const PspMaterialKey *mat);     // static or dynamic instance
+void      PspBatchAddSprites(PspBatch*, const SpriteRun *run);
+void      PspBatchAddCustom(PspBatch*, const void *verts, int n, uint32_t fmt,
+                            const PspMaterialKey *mat);
+void      PspBatchEnd(PspBatch*);                         // sort, build lists, submit
+```
+
+The contract has three parts: a **render key** (texture/palette, blend, depth, fog, transform space), a
+**lifetime rule** (static data baked once, dynamic expanded per frame), and a **submission model** (two lists,
+pinned per-list buffers, one writeback). raylib's per-object API stays for HUD, one-offs and unported code.
+
+### What has to exist behind it
+
+| Piece | Requirement |
+|---|---|
+| Vertex arena + pinned buffers | the batch owns its vertices until the GE finishes; no per-draw copies |
+| Transform policy | **static** → world-space bake; **dynamic** → CPU expansion into the batch (the GE has no instancing) |
+| Sort pass | group by render key; opaque front-to-back, alpha back-to-front; every state change is a list split |
+| Culling | per-instance AABB against the frustum, once per frame, never per draw call |
+| Residency hooks | a texture the batch references must not be evicted while a list is in flight |
+| Double buffering + sync | the existing two-list model, with a visible counter for list splits |
+
+### What the app has to supply
+
+Mesh handles with bounds and stable identity, a transform per instance plus its static/dynamic flag, a material
+key small enough to sort on, and — for 2D — sprite runs in the batcher's format. That is an authoring cost:
+raylib users currently pass a texture and colour per call; a batch API makes them think in keys and runs.
+
+### What is given up
+
+Per-object state changes mid-frame (A, B, A becomes two runs), draw-order-dependent tricks that rely on
+immediate submission, and immediate-mode code that expects `DrawCube` inside a loop to appear. The internal
+merge path keeps those cases working, just not faster.
+
+### Options
+
+| Option | What it is | Cost | Verdict |
+|---|---|---|---|
+| **A — additive batch API** | the header above beside raylib; internal merge/bake remains for unported code | one runtime, one header, tests and docs ours; upstream untouched | **recommended** |
+| B — retained scene graph | owns the frame; raylib becomes a maths/asset library | abandons raylib's idiom; every app rewritten | only if the port stops being a port |
+| C — keep per-object, merge harder | what exists today | cannot merge objects with unique transforms, which is exactly where the CPU wall is (096, 114 T3) | not sufficient |
+
+### Verification
+
+The same three numbers as above — submissions per frame, CPU µs per submitted call, objects that never touch a
+per-object matrix or cull — plus pixel parity against the per-object path. A batch API is justified only if it
+moves a real scene's CPU submission cost per frame without changing a pixel.
+
 ## Risks
 
 | Risk | Mitigation |
@@ -137,7 +195,7 @@ twice.
    calls GL directly, or does it remove `libGL.a` from those builds?
 3. Where does `rlglData`/`rlRenderBatch` compatibility end — user code that reads
    `RLGL` internals is rare but legal.
-4. How far can a batch-first path go behind a per-object API? raylib calls `DrawCube` per
-   object, so the merging and baking that give PSPRuntime its profile have to be internal
-   (as they are today) or exposed as opt-in app calls. The doc treats that as the central
-   design tension, not a detail.
+4. ~~How far can a batch-first path go behind a per-object API?~~ Resolved for this
+   design by **Option A**: an additive, key-sorted batch API beside raylib, with the
+   internal merge/bake kept for unported code. Adoption still depends on the phase
+   gates.
