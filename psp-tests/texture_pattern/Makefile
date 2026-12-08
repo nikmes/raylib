@@ -19,7 +19,7 @@ endif
 
 # 256x256 upload timing for the direct-swizzle measurement (sprint 015 T4)
 ifdef UPLOAD_PROBE
-    CFLAGS += -DUPLOAD_PROBE
+    CFLAGS += -DUPLOAD_PROBE -DPLATFORM_PSP -DGRAPHICS_API_OPENGL_11
 endif
 
 # -lpspgu: the pspgu driver reaches the GE through GU (pspGL used libpspge directly)

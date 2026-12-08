@@ -102,23 +102,60 @@ static int cmpDouble(const void *a, const void *b)
     return (x > y) - (x < y);
 }
 
-static void runUploadProbe(void)
+static void uploadArm(const char *name, int format, float *median_out)
 {
-    Image img = GenImageColor(256, 256, (Color){ 90, 140, 200, 255 });
-    double t[30];
+    double load[30], del[30];
+
+    PSP_SetTextureFormat(format);
 
     for (int i = 0; i < 30; i++)
     {
+        Image img = GenImageColor(256, 256, (Color){ 90, 140, 200, 255 });
         double a = GetTime();
         Texture2D tx = LoadTextureFromImage(img);
+        double b = GetTime();
         UnloadTexture(tx);
-        t[i] = GetTime() - a;
+        double c = GetTime();
+        load[i] = b - a;
+        del[i] = c - b;
+        UnloadImage(img);
     }
 
-    qsort(t, 30, sizeof(double), cmpDouble);
-    TraceLog(LOG_WARNING, "UPLOAD 256x256 RGBA min=%.3f median=%.3f max=%.3f ms",
-             (float)(t[0]*1000.0), (float)(t[15]*1000.0), (float)(t[29]*1000.0));
-    UnloadImage(img);
+    qsort(load, 30, sizeof(double), cmpDouble);
+    qsort(del, 30, sizeof(double), cmpDouble);
+    TraceLog(LOG_WARNING, "UPLOAD %s 256x256 RGBA load=%.3f unload=%.3f total=%.3f ms (median)",
+             name, (float)(load[15]*1000.0), (float)(del[15]*1000.0),
+             (float)((load[15] + del[15])*1000.0));
+    *median_out = (float)(load[15]*1000.0);
+}
+
+static void runUploadProbe(void)
+{
+    float m8888 = 0.0f, m5650 = 0.0f;
+
+    uploadArm("8888", PSP_TEXTURE_8888, &m8888);
+    uploadArm("5650", PSP_TEXTURE_5650, &m5650);
+
+    PSP_SetTextureFormat(PSP_TEXTURE_8888);
+
+    // A quarter-size arm tells a fixed cost (sync, allocation) from a per-texel one.
+    {
+        double t[30];
+        for (int i = 0; i < 30; i++)
+        {
+            Image img = GenImageColor(64, 64, (Color){ 90, 140, 200, 255 });
+            double a = GetTime();
+            Texture2D tx = LoadTextureFromImage(img);
+            UnloadTexture(tx);
+            t[i] = GetTime() - a;
+            UnloadImage(img);
+        }
+        qsort(t, 30, sizeof(double), cmpDouble);
+        TraceLog(LOG_WARNING, "UPLOAD 64x64 8888 total=%.3f ms (median)", (float)(t[15]*1000.0));
+    }
+
+    TraceLog(LOG_WARNING, "UPLOAD SPLIT 8888=%.3f 5650=%.3f delta=%.3f ms",
+             m8888, m5650, m8888 - m5650);
 }
 #endif
 

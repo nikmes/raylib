@@ -4,10 +4,10 @@
 |---|---|
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S41 |
-| Branch / base commit | `master` @ `acee4e59` |
-| Started / closed | 2026-12-06 (written) / — |
+| Branch / base commit | `master` @ `91114cf5`; re-run on driver `b45` 2026-12-08 |
+| Started / closed | 2026-12-06 (written) / 2026-12-06 (closed); record reconciled 2026-12-08 |
 | Build number(s) | driver bumped only if a task adopts a format |
-| Tasks | 6/6 — closed 2026-12-06 |
+| Tasks | 6/6 — closed 2026-12-06; re-run and upload cost recorded 2026-12-08 |
 
 ## 0. Handover
 
@@ -75,7 +75,7 @@ the 2D batcher.
 
 ## 3. Preconditions
 
-- Driver at `b43`; `tools/pspgu-build.sh --check` reports a pspgu build.
+- Driver at `b45`; `tools/pspgu-build.sh --check` reports a pspgu build (the 2026-12-08 re-run used `b45`).
 - `scene_3d`, `psp_showcase`, `basic_shapes`, `batch_check` built from the same library revision.
 - 114 T2 reproduces on the day (8888 15.8 ms, 5650 8.2 ms, T8 0.97 ms on the bed).
 
@@ -101,10 +101,30 @@ the 2D batcher.
 
 | # | Arm | Build | PSM chosen | 284 / 613 | Capture vs default | Shadow B |
 |---|---|---|---|---|---|---|
-| 0 | default 8888 | b43 | 8888 everywhere | 284 / 613 | reference | 81,920 |
+| 0 | default 8888 | b43, re-run b45 | 8888 everywhere | 284 / 613 | reference | 81,920 |
 | 1 | AUTO, unbounded 4444 | b43 auto | 64² → 4444 | 284 / 613 | **max 16, 6.3 % >8** (showcase); max 12, 0.93 % >8 (scene_3d) | 73,728 |
-| 2 | AUTO, bounded | b43 auto | 8888 everywhere (art fails the bound) | 284 / 613 | **0 diff**, FBHASH `670d502c` | 81,920 |
+| 2 | AUTO, bounded | b43 auto, **re-run b45 auto** | 8888 everywhere (art fails the bound) | 284 / 613 | **0 diff**, FBHASH `670d502c` | 81,920 |
 | 3 | AUTO, RGB texture (class) | b43 auto | 5650 by rule (103 gated) | — | within 5650 bounds | halves |
+
+### 6.1 Upload cost (added 2026-12-08)
+
+`psp-tests/texture_pattern` with `UPLOAD_PROBE=1` times `LoadTextureFromImage` on a generated 256×256
+RGBA image, 30 iterations, median; load and unload timed separately. Lane A, `b45`.
+
+| Arm | Load | Unload | Total |
+|---|---|---|---|
+| 256² → 8888 | **35.9 ms** | 0.3 ms | 36.2 ms |
+| 256² → 5650 | **26.9 ms** | 0.4 ms | 27.3 ms |
+| 64² → 8888 | 3.1 ms | — | 3.1 ms |
+
+- The cost is **per texel, not per byte**: 16× the texels costs 11.5× the time (≈0.55 µs/texel), and the
+  fixed overhead is under 1 ms. It is the copy into uncached EDRAM, not the format conversion.
+- **The 5650 conversion is not a cost — it is 9.0 ms cheaper** per 256², because half the bytes reach VRAM.
+- **The §5 budget ("5650 conversion under ~1 ms per 256² at load") is missed by 27×**, and this is the
+  end-to-end load path, which predates this sprint: the 8888 arm costs the same order. Recorded, not
+  hidden; the follow-up is to instrument the conversion loop against the banded copy.
+- The probe is re-runnable and now also prints 64², so the per-texel slope can be checked without a new
+  build arm.
 
 ## 7. Exit criteria
 
@@ -133,6 +153,17 @@ the 2D batcher.
   lever on fetch-bound workloads (114 T2: 8888 15.8 ms → T8 0.97 ms; 5650 8.2 ms). The library still does not
   change pixels behind an app's back.
 
+**Re-run 2026-12-08 (record reconciliation).** Built with `pspgu-build.sh --texfmt=auto` on `b45`, four
+scenes rebuilt, Lane A:
+
+- boot line `texfmt auto`, `[PSPGU] texture 3: 64x64 src=0x1908 -> PSM 0x3` — the bounded heuristic kept
+  the generated checker at 8888, exactly as recorded;
+- `basic_shapes` 284, `batch_check` 613, `showcase` FBHASH `86b1e3c2 / c4b13eb4 / 670d502c`;
+- `scene_3d` capture **0 diff** against the 8888 reference; the driver was then rebuilt to the default
+  build, so the installed `libGL.a` is the shipped one again (`b45`, content hash `09356e90…`).
+
+The upload-cost rows in §6.1 are new: the sprint asked for the number and the record did not have it.
+
 **Procedure note for the next A/B:** `psp-lane.sh install` rebuilds the driver from the tree with default
 flags, so a driver A/B must run `pspgu-build.sh --texfmt=…` *after* the install, or the auto build is silently
 overwritten.
@@ -142,3 +173,8 @@ overwritten.
 - If 5650 is adopted, [109](109-phase10-clut8-mipmaps.md) starts from a smaller resident footprint and its
   residency probe changes meaning; re-baseline there.
 - 4444 for UI is separate from this policy and stays opt-in per 103.
+- **The upload path is now the larger number.** ~0.55 µs/texel means a 256² texture costs 36 ms at load
+  and a 50-texture level 1.8 s; `psp-tests/texture_pattern UPLOAD_PROBE=1` reproduces it. 053's "upload
+  193 µs" does not reconcile with this and probably timed a much smaller texture — instrument
+  `uploadTexels` (conversion) against `uploadShadowToVram` (banded copy to uncached EDRAM) before changing
+  either. A sprint on that path is worth more than any further format policy work.
