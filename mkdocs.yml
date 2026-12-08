@@ -120,6 +120,7 @@ nav:
               - P9-S8 — Format coverage and cost attribution: psp/sprints/068-phase9-music-format-coverage.md
           - 10 — 3D and advanced:
               - Profiling with PSP Performance Studio: psp/profiling-with-studio.md
+          - rl-native backend — design proposal: psp/rl-native-backend.md
               - psp/phases/10-3d-advanced/index.md
               - M3D compared — what a direct-to-GE engine does differently: psp/phases/10-3d-advanced/m3d-lessons.md
               - Redesigning the 3D path — thin GE transforms: psp/phases/10-3d-advanced/pspgu-redesign.md
