@@ -430,6 +430,28 @@ void PSP_SetDepthBias(float metres, float distance)
     pspguSetDepthBias(metres, distance);
 }
 
+// P10-S39: clear depth only inside a screen rectangle. raylib's clear is colour+depth
+// (rlClearScreenBuffers), so a first-person viewmodel has no stock way to draw over the
+// world without clipping into it. Coordinates are screen pixels with a top-left origin,
+// the same as BeginScissorMode; the batch is flushed first, so the clear lands after the
+// world it is protecting, and glClear's reversed-range conversion is the usual one.
+void PSP_ClearDepthRegion(int x, int y, int width, int height)
+{
+    int screen = GetScreenHeight();
+
+    if ((width <= 0) || (height <= 0) || (screen <= 0)) return;
+    if (y < 0) { height += y; y = 0; }
+    if (x < 0) { width += x; x = 0; }
+    if ((width <= 0) || (height <= 0) || (y >= screen)) return;
+    if ((y + height) > screen) height = screen - y;
+
+    rlDrawRenderBatchActive();
+    rlEnableScissorTest();
+    rlScissor(x, screen - (y + height), width, height);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    rlDisableScissorTest();
+}
+
 int PSP_GetTextureFormat(void)
 {
     int gu = pspguGetTextureFormat();

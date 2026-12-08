@@ -215,5 +215,6 @@ nav:
           - psp/recipes/particle-stream.md
           - psp/recipes/benchmarking.md
           - psp/recipes/backend-ab-pspgu-vs-pspgl.md
+          - psp/recipes/sky-and-viewmodel.md
 
 strict: true

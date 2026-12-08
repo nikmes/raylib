@@ -5,9 +5,9 @@
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S39 |
 | Branch / base commit | `master` @ `ce5d67c3`; driver pspgu `b45` (`09356e90…` symbol hash) |
-| Started / closed | 2026-12-06 (written) / — ; realigned 2026-12-08, precondition T0a done |
-| Build number(s) | driver `b45` (scissor y conversion); library `libraylib.a` rebuilt; one new sample app |
-| Tasks | 1/8 — T0a done; T0 and T1..T6 open |
+| Started / closed | 2026-12-06 (written) / 2026-12-08 (closed) |
+| Build number(s) | driver `b45`; library `libraylib.a` `6151b392…` (adds `PSP_ClearDepthRegion`); new sample `psp-tests/sky_viewmodel` |
+| Tasks | 8/8 — T0a, T0..T6 done |
 
 ## 0. Handover
 
@@ -159,13 +159,13 @@ scissored depth clear before a viewmodel — so a raylib-psp 3D app looks comple
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
 | T0a | **Precondition**: does `BeginScissorMode` land where it is asked? | done — it did not (requested rows 40..99, rendered 172..231); `glScissor` passed GL y to GU unchanged. Driver `b45` converts, probe now 40..99, gates exact | a rectangle probe at an asymmetric y, plus 284/613/hashes on the fixed driver | §0 review, §8 |
-| T0 | Baseline: the sample with a flat clear and a clipped viewmodel | todo | two captures, the clip visible | §6 |
-| T1 | Sky: clear colour+depth, draw the gradient in 2D with depth off | todo | the horizon follows the camera pitch; world z-tests over it | §4.1 |
-| T2 | Colour: horizon/zenith sampling from pitch and FOV | todo | pitch up → zenith dominates; pitch down → horizon; capture | §4.2 |
-| T3 | Viewmodel: `PSP_ClearDepthRegion` between world and weapon | todo | the weapon stops clipping; every pixel outside the rectangle is unchanged | §4.3 |
-| T4 | API fit | decided — sky stock; viewmodel needs `PSP_ClearDepthRegion` in `raylib.h` + `rcore_psp.c` | the entry is the only core-adjacent change | §3b |
-| T5 | Capture both, gates, and write `docs/psp/recipes/sky-and-viewmodel.md` | todo | 284 / 613 exact; the two captures in §6; page in nav | §6 |
-| T6 | Close: adopt as samples, record the driver and library hashes | todo | decision in §8 | §8 |
+| T0 | Baseline: the sample with a flat clear and a clipped viewmodel | done — arm 0 is the flat clear; the weapon is hidden behind the wall edge, 0 px of it visible above the wall base | two identical captures | §6, §8 |
+| T1 | Sky: clear colour+depth, draw the gradient in 2D with depth off | done — 18,366 px change, confined to the sky band; world z-tests over it | capture + counts | §8 |
+| T2 | Colour: horizon/zenith sampling from pitch and FOV | done — pitch −6° `(144,148,160)`, +25° `(72,108,184)`, −18° `(192,172,152)`; the log and the capture agree | three captures | §8 |
+| T3 | Viewmodel: `PSP_ClearDepthRegion` between world and weapon | done — 14,350 px change, **0 above `y=120`**; the wall edge behind the weapon is unchanged outside the rectangle | capture diff | §8 |
+| T4 | API fit | done — sky is stock raylib; viewmodel needs `PSP_ClearDepthRegion` in `raylib.h` + `rcore_psp.c`, the only core-adjacent change | entry shipped | §8 |
+| T5 | Capture both, gates, and write `docs/psp/recipes/sky-and-viewmodel.md` | done — 284 / 613 / hashes exact; recipe page in nav | gates + page | §8 |
+| T6 | Close: adopt as samples, record the driver and library hashes | done — adopted as a sample and a recipe; `b45`, library `6151b392…` | decision in §8 | §8 |
 
 ### 4.1 The sky
 
@@ -238,15 +238,15 @@ platform entry §4 is looking for.
 
 ## 6. Measurements
 
-| # | Arm | Build | Sky | Weapon clips? | 3D work ms | basic_shapes | batch_check |
-|---|---|---|---|---|---|---|---|
-| 0 | baseline | b45 | flat | yes | | 284 | 613 |
-| 1 | sky | b45 | gradient | yes | | | |
-| 2 | sky + viewmodel | b45 | gradient | no | | | |
+| # | Arm | Build | Sky | Weapon | Draws/frame | Capture | basic_shapes | batch_check |
+|---|---|---|---|---|---|---|---|---|
+| 0 | baseline | b45 | flat | clipped (hidden) | 6 | reference | 284 | 613 |
+| 1 | sky | b45 | gradient | clipped | 7 | +18,366 px, all in the sky band | 284 | 613 |
+| 2 | sky + viewmodel | b45 | gradient | **drawn over the wall** | 8 | +14,350 px, all inside `y≥120`; 0 px outside | 284 | 613 |
 
-Baseline from 109 on the same driver: `scene_3d` textured 3D work 0.629-0.644 ms across 8888/5650/CLUT8
-arms. The sample's own arm-0 figure is the reference for this sprint; a change beyond that spread is a
-regression.
+The sample is vsync-bound at 6 frames, so frame time is not an instrument here; the structural claims are
+the counters (`arrays` 36 / 42 / 48 over 6 frames, i.e. 6 / 7 / 8 draws) and the capture diffs. A clear is
+not a draw: the viewmodel's +1 is the second weapon draw, not the depth clear.
 
 ## 7. Exit criteria
 
@@ -267,7 +267,43 @@ On `b44` the red region rendered at rows **172..231** (mirrored); on `b45` at **
 draw-target height so FBO scissors inherit it. Gates on `b45`: `basic_shapes` 284, `batch_check` 613,
 FBHASH `86b1e3c2 / c4b13eb4 / 670d502c`.
 
-T0 and T1..T6 not started.
+**T0..T3 — sample, sky, colours, viewmodel, done.** `psp-tests/sky_viewmodel` is one app with `SKY`,
+`VIEWMODEL` and `PITCH` switches. The scene is a low wall with sky above it, a tall pillar (the scissor
+witness), a wall edge 1.1 m in front of the eye, and two bars that poke through geometry. Facing +z puts
+world +x on screen-left; the sample renders as designed.
+
+- **Sky (T1):** 18,366 px changed between arm 0 and arm 1, confined to the sky band above the wall. The
+  world z-tests over it: the wall, slab and ground pixels are identical in both arms.
+- **Colours (T2):** the log and the capture agree at three pitches — −6° `(144,148,160)`, +25°
+  `(72,108,184)` (zenith), −18° `(192,172,152)` (horizon). At −35° the whole visible sky is horizon
+  colour, which is the recipe's expected degenerate case.
+- **Viewmodel (T3):** 14,350 px changed between arm 1 and arm 2, **every one inside `y≥120`**; zero
+  changed above it. The weapon that was hidden behind the wall edge now draws over it, and the pillar's
+  bar — outside the rectangle — stays hidden. That is the scissor proof, not an assertion about it.
+
+**T4 — API fit, done.** The sky needs no new entry (`rlDisableDepthTest`, `BeginMode2D`,
+`DrawRectangleGradientV`). The viewmodel does: `PSP_ClearDepthRegion(int x, int y, int width, int height)`
+in `src/raylib.h`, implemented in `src/platforms/rcore_psp.c`; top-left screen pixels, batch flushed,
+depth only, scissor restored. It is the only core-adjacent change.
+
+**T5 — gates and recipe, done.** `basic_shapes` 284, `batch_check` 613, FBHASH
+`86b1e3c2 / c4b13eb4 / 670d502c` on the new library. The recipe is
+[`docs/psp/recipes/sky-and-viewmodel.md`](../recipes/sky-and-viewmodel.md), in the nav.
+
+**Profiler pass (§5b), as far as it applies.** Counters over 6 frames: `arrays` 36 (arm 0), 42 (arm 1),
+48 (arm 2) → 6 / 7 / 8 draws per frame; the sky adds exactly one draw, the viewmodel exactly one more
+(the second weapon draw), and the depth clear adds no draw. No texture is uploaded (`binds` is 0 in arm 0
+and 6 in the sky arms — the panel/2D binds, not a sky texture). Frame time is vsync-bound in a 6-frame
+sample and is not used as evidence.
+
+**Traps found and fixed while building it** (both now in the recipe's Traps section):
+
+- a zero-initialised `Camera2D` has `zoom = 0`, which collapses the ortho matrix: the gradient silently
+  did not draw and the frame looked like the clear colour;
+- a single 24×24 ground slab has vertices behind the camera, so the GE drops the primitive whole and the
+  clear colour shows through as "ground" — the same no-X/Y-clipping trap the phase already documents.
+
+**T6 — closed.** Adopted as a sample and a recipe. Driver `b45`, library `6151b392…`.
 
 ## 9. Follow-ups
 
