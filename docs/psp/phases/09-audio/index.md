@@ -198,6 +198,7 @@ Route A is delivered by P9-S1…S5. P9-S6 measures `sceSas`/ME against it; P9-S7
 | P9-S6 — `sceSas`/ME prototype | [050](../../sprints/050-phase9-sas-me-prototype.md) | SAS buffer/voice/CPU measurement, route-C gate | **dropped** — route A meets every budget |
 | P9-S7 — Adopt the chosen route | [051](../../sprints/051-phase9-adopt-route.md) | conditional production adoption, route switch, fallback | **dropped** — no route switch needed |
 | P9-S8 — Music format coverage and stream-cost attribution | [068](../../sprints/068-phase9-music-format-coverage.md) | feeder for MP3/QOA, XM/MOD, adaptive audio priority, `stream_effects` attribution | **done** — MP3/QOA/XM 0.030 ms; demos and soak clean; adaptive soak 60 fps |
+| P9-S9 — raylib audio on libmeaudio | [117](../../sprints/117-phase9-raylib-audio-libmeaudio.md) | build-time adapter consuming libmeaudio R08: unchanged public calls, backend report, compatibility list, A/B against the CPU path | **blocked** — libmeaudio has no PSP build or R08 adapter yet (host-only, S07 in progress); CPU path is the shipped default |
 
 Use the [sprint template](../../templates/sprint.md) for any added work.
 
