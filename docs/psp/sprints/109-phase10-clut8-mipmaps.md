@@ -4,7 +4,7 @@
 |---|---|
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S35 |
-| Branch / base commit | `master` @ `52f2fba8`; driver pspgu `b43` (`8bae1446…`) |
+| Branch / base commit | `master` @ `ec073ae0`; driver pspgu `b43` (`09356e90…`) |
 | Started / closed | 2026-12-06 (written) / — |
 | Build number(s) | driver bumped by this sprint; library `libraylib.a` rebuilt |
 | Tasks | 4/8 — T1..T4 done; T5 in progress (parity defect) |
@@ -144,6 +144,26 @@ visible colour change.
 - The 3D benchmark's textured scene is captured at the 103 bound as the reference image; the `showcase`
   FBHASH `670d502c` is the unchanged-pixels control for the non-CLUT paths.
 - Lane-a console on AC, quiet, under the lane lock.
+
+## 3b. Realignment (2026-12-08)
+
+**T5's parity defect got its first reference point.** `openstrike/pocket3d-gu/src/texture.rs` binds a cooked
+CLUT8 texture exactly as our driver does:
+
+```rust
+sceGuClutLoad(32, palette);
+sceGuTexMode(PsmT8, levels-1, 0, swizzled);
+for level { sceGuTexImage(level, w>>lv, h>>lv, mip_stride(width, lv), ptr); }
+```
+
+So per-level `TexImage`, a 32-block palette load and a level count are the reference model — our binding is not
+the suspect. T5's next step is therefore the **host-side blob check**: unswizzle the cooked level 0 and compare
+it byte-for-byte with the source PNG's quantised indices, then compare the checker mapping and palette byte
+order. If the blob is byte-correct, the fault is in the driver's sampling state (TexScale/TexFunc/Colut order),
+not the format.
+
+The reference also gives two free ideas for T5/T6: `sceGuTexLevelMode(Auto, -1.0)` for a negative LOD bias
+(sharper floors at 480×272), and a **cooked-atlas** direction for 109's follow-ups.
 
 ## 4. Tasks
 

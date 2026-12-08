@@ -4,7 +4,7 @@
 |---|---|
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S39 |
-| Branch / base commit | `master` @ `ae481762`; driver pspgu `b42` |
+| Branch / base commit | `master` @ `ec073ae0`; driver pspgu `b43` (`09356e90…`) |
 | Started / closed | 2026-12-06 (written) / — |
 | Build number(s) | library `libraylib.a` rebuilt; two new samples |
 | Tasks | 0/7 |
@@ -106,6 +106,19 @@ scissored depth clear before a viewmodel — so a raylib-psp 3D app looks comple
   FOV) so the gradient can follow it.
 - `glClear` depth works and is scissor-aware (verified: `gl_state.c:49`, `egl.c:439`).
 - A capture path exists (`tools/scrshot2png.py`, P10-S13 T3) and the gates run.
+
+## 3b. Realignment (2026-12-08)
+
+- **111's depth bias is not the viewmodel tool.** The bias shifts a draw within the depth range; the viewmodel
+  recipe needs a **depth-only clear** mid-frame. Keep them separate; do not route 113 through
+  `PSP_SetDepthBias`.
+- The clear path is scissor-aware (`tools/pspgu/egl.c:439`), but `rlClearScreenBuffers` asks for
+  `COLOR|DEPTH` (`src/rlgl.h:2361`), so a depth-only clear needs either a documented `PSP_*` entry or a scissor
+  recipe that clears only the viewmodel region after the world pass.
+- The sky is a 2D gradient quad drawn **before** the world with depth untouched, after the colour+depth clear —
+  no new command beyond one quad and one clear.
+- Gates: 284/613 exact, `scene_3d` capture unchanged when no app uses the recipe, and work time inside the
+  spread. Build traps: `PLATFORM=PLATFORM_PSP`, lane install ordering, header staging.
 
 ## 4. Tasks
 

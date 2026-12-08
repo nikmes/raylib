@@ -4,7 +4,7 @@
 |---|---|
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S38 |
-| Branch / base commit | `master` @ `ae481762`; driver pspgu `b42` |
+| Branch / base commit | `master` @ `ec073ae0`; driver pspgu `b43` (`09356e90…`) |
 | Started / closed | 2026-12-06 (written) / — |
 | Tasks | 0/7 |
 
@@ -109,6 +109,20 @@ static world geometry stops consuming main RAM and is fetched from the memory th
   drops the bake.
 - A VRAM ledger readout exists (`pspguVram*` + `pspguResidencyStats`) and reports used/reserved/coalesced.
 - Lane-a console on AC; the 32 MB model is the one whose RAM ledger matters, and lane a is that model.
+
+## 3b. Realignment (2026-12-08)
+
+- **Recorded VRAM facts for this console** (default driver, no floor): boot reservation **1,114,112 B** (three
+  272 KiB colour buffers + 272 KiB depth), free **982,528 B**. With `PSPGU_VRAM_FLOOR_KB=700` the probe saw
+  free 265,728 B, which is how 109 T4 forced evictions.
+- The allocator unit is the **512-byte block** (`PSPGU_VRAM_BLOCKS` = 4,096). A relocated mesh must be one
+  contiguous run; the arena floor in §5 is the constraint that keeps textures livable.
+- **Coordinate with 109**: its palette + level runs share the same allocator, so 112's "spare VRAM" figure
+  must be taken after 109's texture arena is in place, not from the default-driver number.
+- The adopted vertex format is the **20-byte s8-normal** one (108); relocation applies to baked meshes only,
+  and the model matrix stays `Scale(32768/K) · Translate(centre)`.
+- The measurement is a ledger delta plus a work-time A/B; the raw-GU bed (114) is the precedent for isolating
+  GE-fetch effects.
 
 ## 4. Tasks
 

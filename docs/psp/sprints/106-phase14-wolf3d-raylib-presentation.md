@@ -4,7 +4,7 @@
 |---|---|
 | Roadmap phase | [Phase 14 — PSP Raylib Games](../phases/14-raylib-games/index.md) |
 | Sprint | P14-S7 |
-| Branch / base commit | `master` @ `57192548`; driver pspgu `b41` |
+| Branch / base commit | `master` @ `ec073ae0`; driver pspgu `b43` (`09356e90…`) |
 | Started / closed | 2026-12-06 (written) / — |
 | Build number(s) | port outside the repo: `/home/psp/wolf3d-psp`; no library change expected |
 | Tasks | 0/8 |
@@ -120,6 +120,18 @@ this repo's library unless a separate task justifies it.
 - [ ] Lane a is free and PSPLink answers; `reset` leaves the console clean
 - [ ] The shareware data is staged next to the EBOOT (`Wolf3D_Shareware/*` layout)
 - [ ] The SDL control build runs and its frame time is recorded
+
+## 3b. Realignment (2026-12-08)
+
+- **The presentation cost is already measured.** [107 T2](107-phase10-texture-update-vram.md) put the Wolf3D
+  palette-framebuffer upload at **~31 → 6.3 ms** after the banded conversion fast path (320×200 8888 12.06 ms,
+  packed 5650 5.90 ms). Use 5650 or the packed path for the framebuffer texture; do not re-derive the cost.
+- The cooked/CLUT path ([109](109-phase10-clut8-mipmaps.md)) does not apply here: the game updates a full
+  palette framebuffer every frame, which is a texture *update*, not a palettised sample.
+- Build procedure traps now apply to every sample: `PLATFORM=PLATFORM_PSP` on the `src` build, `psp-lane.sh
+  install` rebuilds the driver from the tree (a driver A/B must `pspgu-build.sh` after it), and a new raylib API
+  needs `raylib.h`/`rlgl.h` staged into `$PSPDEV/psp/include`.
+- The port tree is outside this repo; only docs and evidence land here.
 
 ## 4. Tasks
 

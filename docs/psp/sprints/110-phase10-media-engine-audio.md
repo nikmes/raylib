@@ -4,7 +4,7 @@
 |---|---|
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S36 |
-| Branch / base commit | `master` @ `ae481762`; driver pspgu `b42` |
+| Branch / base commit | `master` @ `ec073ae0`; driver pspgu `b43` (`09356e90…`) |
 | Started / closed | 2026-12-06 (written) / — |
 | Build number(s) | library `libraylib.a` rebuilt; EBOOTs rebuilt for the audio samples |
 | Tasks | 0/8 |
@@ -114,6 +114,17 @@ audio preemption source, and measure whether the effect on frame pacing is worth
   does not build for 6.60/ARK, T0 records that and the sprint closes at T0 with a reason.
 - The lane-a console runs the custom firmware the user has; the ME boot is firmware-dependent.
 - No sibling agent holds lane a; audio is the most preemption-sensitive test we run.
+
+## 3b. Realignment (2026-12-08)
+
+- **The audio baseline is unchanged.** [104](104-phase14-audio-underruns.md)/[105](105-phase14-cheap-audio-mix.md)
+  still read 0 underruns in 300 s, ~174 µs per callback, 59.6 fps; SAS was rejected. Nothing since has touched
+  `raudio_psp.c` or the card path — the driver work (108 bake, 111 depth bias, 115 AUTO) is graphics-only.
+- The ME cannot be profiled internally: only the CPU-side handshake wall time is measurable. The §5b plan
+  stands; add the handshake as an explicit row in §6.
+- This sprint is independent of the batch-first renderer proposal; audio is out of its scope.
+- Build/tooling traps: `PLATFORM=PLATFORM_PSP` for the library, `psp-lane.sh install` rebuilds the driver,
+  headers must be staged for new raylib entries.
 
 ## 4. Tasks
 
