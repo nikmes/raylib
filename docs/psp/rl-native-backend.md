@@ -68,6 +68,20 @@ data is expanded on the CPU into one batched stream**. That is exactly the shape
 `PspBatchAddSprites`/`AddMesh` calls are PSPRuntime's `DrawTextureQuads` generalised, and the baked path is
 openstrike's in-place world data.
 
+### Other practices the same trees establish
+
+| Concern | What the references do | Consequence for this design |
+|---|---|---|
+| **State per pass, not per object** | openstrike's `begin_3d` sets projection/view/model, depth range and func, clip planes, texture func/filter/wrap, level mode, scale/offset **once** per 3D pass (`pocket3d-gu/src/lib.rs:60-95`); portal64 caches GE registers and only re-emits on change — `guValueChanged(GuTexFilter/GuBlendFunc/GuTexMapMode/…)`, with material binds skipped when the same one is already bound (`psp_model_render.c`, `sBatchMaterial`) | the native backend should own a **state block + change cache**, and a frame should emit tens of state words, not one set per draw |
+| **Camera** | CPU-computed, uploaded once per pass: `sceGuSetMatrix(Projection, cam.proj())`, `(View, cam.view())` (`lib.rs:64-65`); PSPRuntime instead stacks `sceGum*` for 2D | camera maths stays on the CPU for picking; execution is one upload (or one `sceGum*` sequence) per pass |
+| **Geometry** | openstrike bakes world vertices **in place**, model = `Scale(32768)`, per-batch indexed draws (`world.rs:158-202`); `FramePool` owns GE vertex memory (`pool.rs`); portal64 draws each model with `sceGumDrawArray` + bone matrices | static → bake; dynamic → CPU expand into a pool; the arena is a first-class object, not an afterthought |
+| **Textures / mips / CLUT** | openstrike cooks CLUT8 + full mip chains offline, binds **per level**: `sceGuClutLoad(32, palette)`, `sceGuTexMode(PsmT8, levels-1, 0, swizzled)`, `sceGuTexImage(level, w>>lv, h>>lv, mip_stride(width, lv), ptr)` (`pocket3d-gu/src/texture.rs:25-45`), plus `sceGuTexLevelMode(Auto, -1.0)` for a negative LOD bias | confirms our per-level binding and 32-block palette load (109 T3/T4) — the scene parity failure is **not** the binding model; copy the negative LOD bias idea and the offline cooker shape |
+| **Depth** | both use the inverted range (`sceGuDepthRange(65535, 0)`, GEQUAL); portal64 manages a depth **window** with headroom and binds `sceGuDepthOffset` with the material, using the same metres→units derivative as sprint 111 | our 111 implementation matches the reference; a depth window with headroom is the next refinement if far decals ever clip |
+| **Diagnostics** | PSPRuntime counts flushes per frame (`GetFrameFlushes`, `frameFlushes++` in `FlushBuffer`); openstrike has a `profile` feature around the draw loop | the design's "submissions per frame" gate has precedent; make the counter part of the public diagnostics |
+
+The one thing **none** of them has: a per-object matrix for every draw. That is raylib's API shape, and it is
+the cost this design exists to move.
+
 ## Decision to take
 
 Add a **PSP-native backend** that implements the same `rl*` surface directly on
