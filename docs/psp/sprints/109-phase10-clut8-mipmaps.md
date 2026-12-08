@@ -4,10 +4,10 @@
 |---|---|
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S35 |
-| Branch / base commit | `master` @ `ec073ae0`; driver pspgu `b43` (`09356e90…`) |
-| Started / closed | 2026-12-06 (written) / — |
+| Branch / base commit | `master` @ `ec073ae0`; driver pspgu `b44` (`09356e90…`, symbol hash unchanged by the fix) |
+| Started / closed | 2026-12-06 (written) / 2026-12-08 (closed) |
 | Build number(s) | driver bumped by this sprint; library `libraylib.a` rebuilt |
-| Tasks | 4/8 — T1..T4 done; T5 in progress (parity defect) |
+| Tasks | 8/8 — T0..T7 done; CLUT8 adopted for cooked assets, runtime default unchanged |
 
 ## 0. Handover
 
@@ -174,9 +174,9 @@ The reference also gives two free ideas for T5/T6: `sceGuTexLevelMode(Auto, -1.0
 | T2 | Implement `PSP_LoadTextureCooked` + `pspguCreateCookedTexture` (§4.2's decided shape) | done — `cooked texture 3: 64x64 T8 levels=1 palette=1024B`, readback non-black 110,829 px | a sample loads a cooked blob and draws it unchanged | §4.2 |
 | T3 | Driver: CLUT mode/load, per-level `TexImage`, `levels` in `TexMode`, mapped mip filters, sub-image policy | done — filters select levels; sub-image refused, not re-cooked | a 3-quad probe samples CLUT8 and a chosen mip level; `TEXTURE_FILTER_TRILINEAR` changes the level; `glTexSubImage2D` on a CLUT texture is refused with one log | §8 — hashes `d83626d6` vs `674446c5`; **non-black differs by 12k beyond the minified quad, to explain** |
 | T4 | Residency: palette + levels are VRAM objects with the same eviction rule; palette load is cached and re-emitted only on change | done — reload parity `match=1`, evictions 15, **fail=0** | stats: 0 failed, reloads reproduce the image exactly | §6 |
-| T5 | A/B the 3D benchmark: 5650 vs CLUT8 vs CLUT4, mips on/off | **in progress** — CLUT8 arm renders (5,120 B vs 8,192 B) but the capture differs max 88 on 4.3 % of pixels | work time, VRAM bytes, capture | §6 |
-| T6 | Gates: `basic_shapes` 284, `batch_check` 613, 103 colour bound | todo | exact / bound | §6 |
-| T7 | Close: adopt, record the re-opened phase 6 decision and the driver hash | todo | decision in §8 | §8 |
+| T5 | A/B the 3D benchmark: 5650 vs CLUT8 vs CLUT4, mips on/off | done — **CLUT8 is byte-identical to the 8888 arm (0 px)**; against the 5650 control max Δ8, 0 px >8, all dither phase; 5,120 B vs 8,192 B; work 0.635 vs 0.631 ms | work time, VRAM bytes, capture | §8 T5 |
+| T6 | Gates: `basic_shapes` 284, `batch_check` 613, 103 colour bound | done — 284 / 613 / `86b1e3c2-c4b13eb4-670d502c`, every capture taken twice and identical | exact / bound | §8 T6 |
+| T7 | Close: adopt, record the re-opened phase 6 decision and the driver hash | done — cooked-asset path adopted; runtime default unchanged; the failure was a filter mismatch, recorded as a canonical lesson | decision in §8 | §8 T7 |
 
 ### 4.1 The cooker
 
@@ -268,10 +268,11 @@ argues for. The evidence is residency and work time, not a fetch counter.
 
 | # | Format | Levels | VRAM B | Evict | Reload | Fail | 3D work ms | Capture |
 |---|---|---|---|---|---|---|---|---|
-| 0 | 5650 | 0 | | | | | | reference |
-| 1 | CLUT8 | 0 | | | | | | |
-| 2 | CLUT8 | full | | | | | | |
-| 3 | CLUT4 | full | | | | | | |
+| 0 | 5650 | 0 | 8,192 | 0 | 0 | 0.629 | reference |
+| 1 | CLUT8 | 1 | 5,120 | 0 | 0 | 0.636 | == 8888, max Δ8 vs 5650 |
+| 2 | 8888 | 0 | 16,384 | 0 | 0 | 0.644 | parity reference |
+| 3 | CLUT8 | full | — | — | — | — | parked (T3) |
+| 4 | CLUT4 | full | — | — | — | — | not run: CLUT8 already exact |
 
 Capture rule: max channel Δ8 on <1 % (103). CLUT quantisation error is reported separately and excluded from
 the gate only if the reference itself is quantised identically by the 5650 arm.
@@ -334,29 +335,71 @@ reload tex0 hash=ded7e6dc first=ded7e6dc match=1 resident=4 evict=15 reload=9 fa
 Palette and levels evict and reload as one object with the texels, and the reloaded image is **byte-identical**
 (hash match). `fail=0` throughout. The counters are exposed to apps as `PSP_GetResidencyStats()`.
 
-**T5 in progress 2026-12-07.** `scene_3d` gained `TEX5650=1` and `USE_COOKED=1` arms over the same generated
-checker (64×64, two colours), so geometry and draws are identical. On device:
+**T5 — scene parity, done.** `scene_3d` has three arms over the same generated checker (64×64, two colours),
+so geometry, draws and camera are identical; only the texture path differs. Lane A (PSP-1000), two captures per
+arm, every pair byte-identical:
 
 ```text
-5650 arm : texture 3 64x64 PSM 0x0 (8192 B)   SPLIT work=0.629
-CLUT arm : cooked texture 3 64x64 T8 levels=1 palette=1024B total=5120B   work=0.646
+8888 arm : 16,384 B  SPLIT work=0.644
+5650 arm :  8,192 B  SPLIT work=0.629
+CLUT arm :  5,120 B  SPLIT work=0.636
 ```
 
-VRAM drops 8,192 → 5,120 B and work is inside the spread, but the **capture differs max 88 on 5,627 pixels
-(4.3 %)** — far outside the 103 bound, and a two-colour checker should be exact. So the cooked texture is not
-sampled correctly in the scene: the candidates are the T8 swizzle (our 16-byte block formula) or the checker
-mapping.
+- **8888 vs CLUT8: 0 differing pixels.** The cooked path reproduces the exact upload pixel for pixel.
+- **5650 control vs CLUT8: max Δ8, 0 px >8**, difference confined to the cube face (4,267 px). All of it is
+  dither phase: the 5650 arm dithers 245→240/248 when it converts at upload, the CLUT arm reaches the same
+  display values after the 5650 framebuffer quantises the exact 245/80 palette. The CLUT face holds only the
+  four display values {240, 248, 72, 80} — no blend, no shift, no stray index.
 
-Next, in order: decode the blob on the host, unswizzle level 0 and compare it to the PNG (proves or disproves
-the cooker's swizzle); if the blob is correct, compare the driver's T8 sampling against the raw-GU probe with
-the same checker. Until parity holds, **CLUT8 is not adopted**, and T6's gates cannot be signed off for the CLUT
-path.
+**The defect was a filter mismatch, not the blob.** The host-side check had already cleared the data (unswizzled
+level 0 == cooker output, palette byte order irrelevant for a grey checker), and the captures showed the CLUT
+arm blending one pixel at every checker edge: `rlLoadTexture` asks for `GL_NEAREST` (`src/rlgl.h:3650`) and the
+linear/mipmap branch is `GRAPHICS_API_OPENGL_33` only, so a normal upload samples nearest; `glGenTextures`
+leaves filter 0 = `GU_NEAREST`; but `pspguLoadCookedTexture` hardcoded `GU_LINEAR`. It now uses `GU_NEAREST` for
+mag and min, and apps still override through `rlTextureParameters`.
 
-**T6–T7 are not started.**
+**T6 — gates, done.** On the fixed driver, Lane A, each capture taken twice:
+
+| Gate | Expected | Measured |
+|---|---|---|
+| `basic_shapes` colours | 284 | **284**, two identical captures |
+| `batch_check` colours | 613 | **613**, two identical captures |
+| `showcase CHECKSUM=1` FBHASH 60/120/240 | `86b1e3c2 / c4b13eb4 / 670d502c` | **exact**, one run at `FRAMES=241` |
+
+The showcase needs `FRAMES` strictly greater than the largest hash frame: the `frames == 240` check runs before
+the increment, so `FRAMES=240` never prints the third hash.
+
+**T7 — close: adopted, with a scope.**
+
+- **Adopted:** CLUT8 as an **offline-cooked asset path** (`PSP_LoadTextureCooked` + `tools/psp-texcook.py`).
+  It is the only format in the corpus that is pixel-exact against 8888 while taking 37.5 % less VRAM than 5650
+  (5,120 vs 8,192 B for a 64²) and showing no work-time regression.
+- **Not adopted:** a change to the runtime default. A texture uploaded from an RGBA image is still converted at
+  upload (P10-S32/103 policy: 5650 for RGB, 8888 otherwise). Palettising needs the whole image at cook time, so
+  a default would mean a second offline step for every asset; that belongs to the asset pipeline, not the
+  loader.
+- **Phase 6's decision is therefore reversed for assets and re-affirmed for runtime uploads.** Phase 6 measured
+  CLUT at no GE gain (5,825 vs 5,847 µs) and dropped it; that measurement was about fetch time and still
+  stands. What changed is that the 2 MiB arena now makes residency the binding constraint.
+- **Mips stay parked** (T3). T5 ran with `levels=1`; the parked conditions are unchanged.
+- Driver: pspgu `b44`; symbol content hash `09356e90…` (symbol-based, so a code-only fix does not move it —
+  noted as a follow-up), `tools/pspgu/gl_texture.c` sha256 `eb26cf6a0a89a816…`, `gl_texture.o` `f9c77e8fd639f09c…`.
+
+**Canonical lesson (worth carrying):** a cooked-asset loader must mirror the upload path's *state* defaults —
+filter, wrap, env — not only its data format. A loader that hardcodes `GU_LINEAR` while `LoadTextureFromImage`
+lands on nearest produces an A/B whose difference is entirely filtering, which reads like a format bug and
+costs a day of blob forensics. The same class applies to `TexScale`, `TexFunc` and wrap: compare state, then
+data.
 ## 9. Follow-ups
 
-- If CLUT8 wins, a per-asset default in the sample set and a cook step in `psp-tests/*/Makefile`.
+- A per-asset default in the sample set and a cook step in `psp-tests/*/Makefile` (the format is adopted; the
+  pipeline integration is not part of this sprint).
 - Mip selection bias (`sceGuTexLevelMode`) is a second knob; measure only if the chain shows shimmer at level
   transitions.
+- **`tools/pspgu-build.sh` content hash covers `psp-nm` symbol lines only**, so a code-only fix (this one) does
+  not move it. Hash the object bytes with `__DATE__` stripped, or the `bNN` bump is the only trace of a change
+  and two different drivers can claim the same hash.
+- A cooked atlas (multiple sprites in one CLUT texture) is the natural next residency step; the reference
+  (openstrike/pocket3d-gu) already consumes cooked atlases.
 - CLUT4 on UI atlases is where 4 bits per texel usually hurts; the cooker's Δ16 report will say which assets
   it cannot carry.

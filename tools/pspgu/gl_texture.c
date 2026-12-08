@@ -1127,8 +1127,13 @@ GLuint pspguLoadCookedTexture(const void *blob, unsigned int bytes)
     t->scaleU = 1.0f;
     t->scaleV = 1.0f;
     t->swizzled = 1;
-    t->filter = GU_LINEAR;
-    t->minFilter = GU_LINEAR;
+    // Same filter a normal upload ends up with. rlLoadTexture asks for GL_NEAREST and the
+    // mipmap branch that would ask for linear is OpenGL 3.3 only, so a texture loaded through
+    // LoadTextureFromImage samples nearest here. The cooked loader used to force GU_LINEAR,
+    // which made the CLUT arm bilinear and the 5650 control nearest: the T5 capture differed
+    // by a blended half-texel at every checker edge. Apps override with rlTextureParameters.
+    t->filter = GU_NEAREST;
+    t->minFilter = GU_NEAREST;
     t->wrap = GU_REPEAT;
     t->priority = 1.0f;
     t->lastUsed = pspgu.frames;

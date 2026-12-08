@@ -138,10 +138,13 @@ pspsh -e "reset"
 cd /home/psp/raylib-psp/src && make PLATFORM=PLATFORM_PSP     # -> libraylib.a
 cp libraylib.a $PSPDEV/psp/lib/libraylib.a                    # samples resolve -lraylib here
 for h in raylib.h rlgl.h raymath.h rcamera.h; do cp src/$h $PSPDEV/psp/include/$h; done
+cp -r src/platforms $PSPDEV/psp/include/     # rlgl.h includes platforms/rlpsp_batch.h
 ```
 
 - Stage **headers as well as the archive**: samples compile against `$PSPDEV/psp/include`, so an unstaged
-  header silently builds a 5.5-era app against a 6.x library.
+  header silently builds a 5.5-era app against a 6.x library. Since P10-S25 the staged `rlgl.h` includes
+  `platforms/rlpsp_batch.h`, so `src/platforms/` must be staged too or every sample fails to compile
+  (`fatal error: platforms/rlpsp_batch.h: No such file or directory`).
 - Apps pass `PSP_LARGE_MEMORY=0`; the PSPSDK default writes `MEMSIZE=2`, a 40 MB request on a 32 MB console.
 - Backups of what pspdev shipped, restorable: `/home/psp/libraylib-pspdev-5.5.a.bak`,
   `/home/psp/libraylib-pspdev-5.5-headers/`, and the 6.2-validated archive
