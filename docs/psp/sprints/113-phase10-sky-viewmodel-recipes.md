@@ -4,10 +4,10 @@
 |---|---|
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S39 |
-| Branch / base commit | `master` @ `ec073ae0`; driver pspgu `b43` (`09356e90…`) |
-| Started / closed | 2026-12-06 (written) / — |
-| Build number(s) | library `libraylib.a` rebuilt; two new samples |
-| Tasks | 0/7 |
+| Branch / base commit | `master` @ `ce5d67c3`; driver pspgu `b45` (`09356e90…` symbol hash) |
+| Started / closed | 2026-12-06 (written) / — ; realigned 2026-12-08, precondition T0a done |
+| Build number(s) | driver `b45` (scissor y conversion); library `libraylib.a` rebuilt; one new sample app |
+| Tasks | 1/8 — T0a done; T0 and T1..T6 open |
 
 ## 0. Handover
 
@@ -34,6 +34,19 @@ scissor-aware (`tools/pspgu/egl.c:439`), and `glClear` is reachable from raylib 
 cleared colour — and an app that wants a viewmodel has no documented way to clear depth mid-frame without
 losing the colour it just drew, because the same call clears both.
 
+**Review 2026-12-08 — one precondition did not hold.** The sprint assumed the scissored clear was
+already correct because `glClear` honours the scissor. It does, but the scissor *rectangle* was placed
+wrong: raylib converts a user rectangle into GL space (bottom-left origin, `rcore.c`
+`BeginScissorMode`: `height - (y + height)`), and `glScissor` passed that y straight to `sceGuScissor`,
+whose origin is top-left. A probe on Lane A asked for `BeginScissorMode(100, 40, 200, 60)` and got rows
+**172..231** — mirrored. Every existing test scissors the full screen, where a mirror is invisible.
+
+Fixed as driver **`b45`**: `glScissor` now converts with `pspgu.height - (y + height)` (the current draw
+target's height, so an FBO works too). The same probe now renders rows **40..99**, and the gates hold:
+`basic_shapes` 284, `batch_check` 613, FBHASH `86b1e3c2 / c4b13eb4 / 670d502c`. This is a precondition,
+not the sprint's deliverable: the recipes below are the deliverable, and they now sit on a scissor that
+places itself where it is asked.
+
 **Why it matters.** These are the two cheapest "does it look like a game" wins in the set:
 
 - A gradient sky costs **one quad and one clear**: no texture, no VRAM, s16 positions so 16 bytes per vertex.
@@ -46,8 +59,10 @@ raylib's `EndMode3D` / `BeginMode2D` boundary or it becomes a core edit (P10-S25
 
 **Read before acting**, in this order:
 
-1. `tools/pspgu/gl_state.c:35-65` — `glClear`'s mask handling and the reversed-range conversion.
-2. `tools/pspgu/egl.c:430-445` — the scissor-limited `sceGuClear`.
+1. `tools/pspgu/gl_state.c` — `glClear` (mask handling, reversed-range conversion) and `glScissor`
+   (the `b45` y conversion; the clear uses whatever rectangle is current).
+2. `tools/pspgu/egl.c` — the screen's viewport/scissor setup at init (`sceGuScissor(0, 0, 480, 272)`,
+   scissor test enabled), not a per-clear path.
 3. `src/rlgl.c` — `rlClearScreenBuffers`, `rlEnableScissorTest`/`rlScissor`, and what `ClearBackground` asks
    for; `src/rcore.c` `ClearBackground` and `EndMode3D`.
 4. `src/platforms/rlpsp_2d.c` — the fast 2D path; whether a gradient can be drawn without a texture.
@@ -77,8 +92,12 @@ cd /home/psp/raylib-psp
 ./tools/psp-lane.sh --lane a up
 
 ( cd src && make clean >/dev/null && make -j4 >/tmp/raylib-build.log 2>&1 )
-# both samples are created by this sprint: the sky demo in T1, the viewmodel in T3
-( cd psp-tests/sky_viewmodel && find . -name '*.o' -delete && make >/tmp/sky.log 2>&1 )
+cp src/libraylib.a $PSPDEV/psp/lib/libraylib.a
+cp -r src/platforms $PSPDEV/psp/include/            # rlgl.h includes platforms/rlpsp_batch.h
+# The sample app is created by this sprint; one binary, three arms:
+( cd psp-tests/sky_viewmodel && make SKY=0 VIEWMODEL=0 && cp sky_viewmodel.prx $HOSTFS/arm0.prx \
+  && make clean >/dev/null && make SKY=1 VIEWMODEL=0 && cp sky_viewmodel.prx $HOSTFS/arm1.prx \
+  && make clean >/dev/null && make SKY=1 VIEWMODEL=1 && cp sky_viewmodel.prx $HOSTFS/arm2.prx )
 ```
 
 **Do not touch.** The depth buffer allocation, the range itself, the 2D batcher's fast path, the submission
@@ -102,9 +121,11 @@ scissored depth clear before a viewmodel — so a raylib-psp 3D app looks comple
 
 ## 3. Preconditions
 
-- Clean worktree at `ae481762`; library and driver build; the 3D sample's camera is exposed (position, pitch,
-  FOV) so the gradient can follow it.
-- `glClear` depth works and is scissor-aware (verified: `gl_state.c:49`, `egl.c:439`).
+- Clean worktree at `ce5d67c3`; library and driver `b45` build; the sample owns the camera (position, yaw,
+  pitch, FOV), so the gradient can follow it — raylib's `Camera` has no pitch field, the sample keeps it.
+- `glClear` handles the depth bit independently of colour and uses the current scissor rectangle; the
+  scissor's y conversion is fixed in `b45` and verified by the probe below (rows 40..99 for a request at
+  `y=40`). An FBO inherits the same conversion through `pspgu.height`.
 - A capture path exists (`tools/scrshot2png.py`, P10-S13 T3) and the gates run.
 
 ## 3b. Realignment (2026-12-08)
@@ -118,19 +139,33 @@ scissored depth clear before a viewmodel — so a raylib-psp 3D app looks comple
 - The sky is a 2D gradient quad drawn **before** the world with depth untouched, after the colour+depth clear —
   no new command beyond one quad and one clear.
 - Gates: 284/613 exact, `scene_3d` capture unchanged when no app uses the recipe, and work time inside the
-  spread. Build traps: `PLATFORM=PLATFORM_PSP`, lane install ordering, header staging.
+  spread. Build traps: `PLATFORM=PLATFORM_PSP`, lane install ordering, header staging (`src/platforms/`).
+- **T4 is already decided by the code, not by taste.** The sky needs no new entry: `ClearBackground` +
+  `DrawRectangleGradientV` + `rlDisableDepthTest`/`rlEnableDepthTest` are all public. The viewmodel does:
+  `ClearBackground` clears colour **and** depth (`rlgl.h:2361`) and there is no depth-only clear in raylib.
+  The entry is `PSP_ClearDepthRegion(int x, int y, int width, int height)`, declared in `src/raylib.h`
+  beside `PSP_SetDepthBias` (`raylib.h:1106`) and implemented in `src/platforms/rcore_psp.c` — the same
+  pattern every other `PSP_*` entry uses.
+- **The sample is one app with arms** (`SKY=0/1`, `VIEWMODEL=0/1`), not two samples: the §6 table is
+  baseline → sky → sky+viewmodel and a shared world keeps the only variable the recipe.
+- **The gradient quad takes the rlgl triangle path**, not the pinned 2D sprite path: `rlpsp_2d.c` packs one
+  tint per quad (`v[2i].r = v[2i+1].r`), so per-vertex colours cannot ride it. Expect `draws +1` on the
+  arrays path, `teximages 0`.
+- **The recipe is documented in `docs/psp/recipes/sky-and-viewmodel.md`** and added to `mkdocs.yml`; the
+  phase index links it. T5 owns that page.
 
 ## 4. Tasks
 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
-| T0 | Baseline: the 3D sample with a flat clear; the viewmodel clipping case | todo | two captures, the clip is visible | §6 |
+| T0a | **Precondition**: does `BeginScissorMode` land where it is asked? | done — it did not (requested rows 40..99, rendered 172..231); `glScissor` passed GL y to GU unchanged. Driver `b45` converts, probe now 40..99, gates exact | a rectangle probe at an asymmetric y, plus 284/613/hashes on the fixed driver | §0 review, §8 |
+| T0 | Baseline: the sample with a flat clear and a clipped viewmodel | todo | two captures, the clip visible | §6 |
 | T1 | Sky: clear colour+depth, draw the gradient in 2D with depth off | todo | the horizon follows the camera pitch; world z-tests over it | §4.1 |
 | T2 | Colour: horizon/zenith sampling from pitch and FOV | todo | pitch up → zenith dominates; pitch down → horizon; capture | §4.2 |
-| T3 | Viewmodel: scissored depth-only clear between world and weapon | todo | the weapon stops clipping; the wall behind is unchanged | §4.3 |
-| T4 | Check the API fit: is a `PSP_*` entry needed, or does stock raylib express it? | todo | the sample uses stock calls where possible; any platform entry listed | §4.4 |
-| T5 | Capture both, gates, and document the recipe in the samples docs | todo | 284 / 613 exact; the two captures in §6 | §6 |
-| T6 | Close: adopt as samples, record the library hash | todo | decision in §8 | §8 |
+| T3 | Viewmodel: `PSP_ClearDepthRegion` between world and weapon | todo | the weapon stops clipping; every pixel outside the rectangle is unchanged | §4.3 |
+| T4 | API fit | decided — sky stock; viewmodel needs `PSP_ClearDepthRegion` in `raylib.h` + `rcore_psp.c` | the entry is the only core-adjacent change | §3b |
+| T5 | Capture both, gates, and write `docs/psp/recipes/sky-and-viewmodel.md` | todo | 284 / 613 exact; the two captures in §6; page in nav | §6 |
+| T6 | Close: adopt as samples, record the driver and library hashes | todo | decision in §8 | §8 |
 
 ### 4.1 The sky
 
@@ -148,10 +183,21 @@ harsh. Use raylib's `ColorLerp` and a plain `powf`; this is two colours per fram
 
 ### 4.3 The viewmodel
 
-After the world, `PSP_ClearDepthRegion(x, y, w, h)` shaped entry: set the scissor, `glClear(GL_DEPTH_BUFFER_BIT)`
-so the existing conversion applies, restore the scissor, draw the weapon with the normal 3D pipeline at a near
-scale. If stock raylib can express it (`BeginScissorMode` + `ClearBackground` would clear colour too), the
-platform entry is justified; T4 decides with that test.
+After the world, `PSP_ClearDepthRegion(x, y, w, h)`: flush the batch, set the scissor, `glClear(GL_DEPTH_BUFFER_BIT)`
+so the existing reversed-range conversion applies, restore the scissor, draw the weapon with the normal 3D
+pipeline at a near scale.
+
+Contract, because the implementer will otherwise guess it:
+
+- **Coordinates are screen pixels, top-left origin**, the same as `BeginScissorMode` and `DrawRectangle`;
+  clip to the screen. Internally: `rlDrawRenderBatchActive(); rlEnableScissorTest();
+  rlScissor(x, GetScreenHeight() - (y + height), width, height); glClear(GL_DEPTH_BUFFER_BIT);
+  rlDisableScissorTest();` — reusing `rlScissor` is what makes the `b45` conversion apply to the clear too.
+- **Depth only.** Colour, clear colour, clear depth value, blend and cull state are unchanged; the depth
+  value cleared is whatever the driver's `pspgu.clearDepth` holds (raylib's default 1.0 → far).
+- **No-op with no depth buffer**, like `glClear`'s own DEPTH branch.
+- One log line on first use is not needed; the sample's capture is the proof.
+- If raylib ever grows a depth-only clear, this entry is the thing to delete.
 
 ### 4.4 API fit
 
@@ -175,6 +221,9 @@ measurable cost" checkable.
 - **GE lists:** the sky adds one draw (and its clear); the viewmodel adds one
   depth-only clear. Attribute every added word; a second clear or a re-issued
   state block is the likely mistake.
+- **Path:** the gradient quad rides the rlgl triangle path, not the pinned 2D
+  sprite path (`rlpsp_2d.c` packs one tint per quad), so it shows up as an
+  `arrays` draw with four colours, and `teximages` stays 0.
 - **Counters:** draws +1 for the sky, 0 for the viewmodel; texture images 0 —
   a sky that uploads a texture has taken the wrong route.
 - **Work time:** plain build; unmoved inside the run spread. The clear is the
@@ -191,14 +240,20 @@ platform entry §4 is looking for.
 
 | # | Arm | Build | Sky | Weapon clips? | 3D work ms | basic_shapes | batch_check |
 |---|---|---|---|---|---|---|---|
-| 0 | baseline | | flat | yes | | 284 | 613 |
-| 1 | sky | | gradient | yes | | | |
-| 2 | sky + viewmodel | | gradient | no | | | |
+| 0 | baseline | b45 | flat | yes | | 284 | 613 |
+| 1 | sky | b45 | gradient | yes | | | |
+| 2 | sky + viewmodel | b45 | gradient | no | | | |
+
+Baseline from 109 on the same driver: `scene_3d` textured 3D work 0.629-0.644 ms across 8888/5650/CLUT8
+arms. The sample's own arm-0 figure is the reference for this sprint; a change beyond that spread is a
+regression.
 
 ## 7. Exit criteria
 
-- Both recipes work in their samples on hardware, captured, and are written into the samples documentation with
-  the exact call order.
+- Both recipes work in their samples on hardware, captured, and are written into `docs/psp/recipes/` with the
+  exact call order.
+- **The scissor probe is part of the gate**: an asymmetric rectangle clears exactly its rows, before and
+  after the recipe's use of it (this is what T0a measured; repeat it if `glScissor` is touched again).
 - The gates are exact and the work time is unmoved.
 - Any platform entry added is named, documented and listed as the only core-adjacent change.
 - Library hash recorded; docs strict; commit and push.
@@ -206,7 +261,13 @@ platform entry §4 is looking for.
 
 ## 8. Result
 
-Not started. Written 2026-12-06.
+**T0a — precondition, done (2026-12-08).** Probe: `BeginScissorMode(100, 40, 200, 60)` + `ClearBackground`.
+On `b44` the red region rendered at rows **172..231** (mirrored); on `b45` at **40..99**. The bug was
+`glScissor` handing GL-space y to `sceGuScissor`; the fix is `pspgu.height - (y + height)`, with the
+draw-target height so FBO scissors inherit it. Gates on `b45`: `basic_shapes` 284, `batch_check` 613,
+FBHASH `86b1e3c2 / c4b13eb4 / 670d502c`.
+
+T0 and T1..T6 not started.
 
 ## 9. Follow-ups
 
@@ -215,3 +276,7 @@ Not started. Written 2026-12-06.
 - The depth-clear recipe is the mechanism a portal-style mask needs (see 111's follow-up); note the pair.
 - If `ClearBackground`'s eager depth clear shows up in a profile, a `PSP_ClearColorOnly` variant is a candidate,
   measured first.
+- **`b45` changes what every scissor in the corpus does.** No existing test uses an asymmetric rectangle, so
+  the gates stand, but any UI/raygui screen that scissors a panel should be looked at once on hardware.
+- The FBO path shares `glScissor`; a scissored clear inside `BeginTextureMode` is untested and is the first
+  thing to check if a render target's region lands mirrored.

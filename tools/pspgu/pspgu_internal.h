@@ -75,7 +75,7 @@
     #define PSPGU_VRAM_FLOOR_KB 0
 #endif
 
-#define PSPGU_BUILD "b44"   // P10-S35: cooked textures sample with the upload path's filters
+#define PSPGU_BUILD "b45"   // P10-S39: glScissor completes the GL->GU y conversion
 
 // P11-S4: the per-frame clip statistics line. Off in every shipped and every benchmark
 // build; =1 for the diagnostic build that watches the classifier.

@@ -279,8 +279,14 @@ void glScissor(GLint x, GLint y, GLsizei width, GLsizei height)
 {
     if (!pspgu.current) return;
     pspguBeginFrame();
-    pspgu.scX = x; pspgu.scY = y; pspgu.scW = width; pspgu.scH = height;
-    sceGuScissor(x, y, width, height);
+    // GL's scissor origin is bottom-left; the GE's is top-left. raylib already converts a
+    // user rectangle into GL space (rcore.c BeginScissorMode: height - (y + height)), so the
+    // second half of the round trip belongs here. Without it an asymmetric scissor lands
+    // mirrored: BeginScissorMode(100, 40, 200, 60) cleared rows 172..231 (P10-S39 probe).
+    int guY = pspgu.height - (y + height);
+    if (guY < 0) guY = 0;
+    pspgu.scX = x; pspgu.scY = guY; pspgu.scW = width; pspgu.scH = height;
+    sceGuScissor(x, guY, width, height);
 }
 
 void glLineWidth(GLfloat width)
