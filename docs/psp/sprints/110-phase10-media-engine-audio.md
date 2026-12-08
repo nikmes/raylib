@@ -5,11 +5,29 @@
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S36 |
 | Branch / base commit | `master` @ `ec073ae0`; driver pspgu `b43` (`09356e90…`) |
-| Started / closed | 2026-12-06 (written) / — |
+| Started / closed | 2026-12-06 (written) / 2026-12-08 (dropped — superseded) |
 | Build number(s) | library `libraylib.a` rebuilt; EBOOTs rebuilt for the audio samples |
-| Tasks | 0/8 |
+| Tasks | dropped 2026-12-08 — superseded by `../libmeaudio` (design §9, roadmap R08) |
 
 ## 0. Handover
+
+> **Dropped 2026-12-08 — do not implement this here.** `../libmeaudio` (the Media Engine audio
+> middleware) now owns this work: its design §9 states that both the fork's miniaudio PSP path and
+> **this sprint (110, all tasks `todo`) are superseded by libmeaudio, which must not leave a second
+> parallel mixer**. The integration is libmeaudio's **R08 — raylib-fork sound adapter** (priority P1,
+> release 0.2): a build-time replacement against the pinned `../raylib-psp` fork that keeps raylib's
+> public audio API and its decoders.
+>
+> What raylib-psp keeps: the current CPU mixer and its fast paths (P14-S6) as the fallback and the
+> shipped path until the adapter lands, raylib's public audio API, `AudioStream`/`Sound`/`Music`, and
+> its decoders. What raylib-psp gains later: one integration sprint consuming R08, blocked until
+> libmeaudio has a PSP build and a mixer API — as of 2026-12-08 libmeaudio is host-build only, with
+> its ME mixer kernel (S07) in progress.
+>
+> The body below is kept as the record of what was planned and what it would have cost; it is not a
+> work item. The one fact worth carrying: the miniaudio CPU mix costs ~174 µs per callback on a worker
+> that preempts the frame loop, which is why the ME is attractive — libmeaudio's own numbers will
+> replace this line when R08 lands.
 
 **What the reference does.** Portal64 moves the mix to the second CPU:
 `src/system/psp/audio_me.c` (184 lines) boots a tiny Media Engine library through `psp-media-engine-custom-core`'s
@@ -225,7 +243,9 @@ measure it in the app, not in the profiler.
 
 ## 8. Result
 
-Not started. Written 2026-12-06. This sprint re-opens the Media Engine idea parked after P14-S6; the parking
+**Dropped 2026-12-08, before implementation.** Superseded by `../libmeaudio` (design §9, R08). No
+device time was spent; the only number carried forward is the ~174 µs per callback that motivated the
+ME idea, and it belongs to the CPU path this sprint never replaced. This sprint re-opens the Media Engine idea parked after P14-S6; the parking
 reason was "not worth opening while the game holds 60 fps and the sound is clean", and T6 is the measurement
 that decides whether that still holds.
 

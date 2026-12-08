@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `d6b2a7ae`; driver pspgu `b41` |
 | Started / closed | 2026-12-05 (written) / 2026-12-05 (closed on the metric) |
 | Build number(s) | galaga `galaga-b2` + `PSP_AUDIO_PROFILE=1` arm |
-| Tasks | 4/5 — the card copy waits for the card to be mounted |
+| Tasks | 5/5 — T4's card copy closed as superseded by `../libmeaudio`; the ear check was done on the PRX |
 
 ## 0. Handover
 
@@ -43,7 +43,7 @@ So no track resamples. Every music read is s16→f32 and mono→stereo at the de
 | T1 | **Fast path, stateless**: identity and same-rate/same-channel format conversion in a tight loop | `done` | static reads collapse and the outputs stay bit-identical | static read **593 → 44–48 µs** (13×); `readfast hits=23`, capture parity unchanged |
 | T2 | **Fast path, mono→stereo**: one read of raw frames, each converted sample written to both channels | `done` | stream reads collapse; all reads take the fast path | stream read **579 → 90–91 µs** (6.4×); `readfast hits=599/1255 slow=0`; mix CPU **353 → 174–176 µs** |
 | T3 | **Gates**: 0 underruns in 300 s, frames ≥ 17,850 (59.6 fps), music clean by ear, `batch_check` 613 / `basic_shapes` 284 unchanged | `done` | the 300 s pinned run and the control; the user listens | 300 s pinned: **17,787 (59.3 fps), 0 underruns**, worst gap 24.3 ms. 300 s control (adaptive, the default): **17,873 (59.6 fps), 0 underruns**, `errors=0` — with the cheap mix the pin is no longer needed, and the default meets both gates. Music and sfx confirmed clean by ear by the user (2026-12-05) |
-| T4 | **Default restored**: `PSP_AUDIO_PROFILE=0`, `PSP_AUDIO_WORKER_PRIO` default, card `EBOOT.PBP` reinstalled | `open (card copy pending)` | the card build's boot line and a listening note | Library rebuilt and installed at `PROFILE=0 PRIO=0`; release EBOOT built (**3,149,570 B**). Music confirmed clean by ear on the PRX run. No memory card is mounted on the host at close, so the copy to `ms0:/PSP/GAME/GALAGA/` is the one remaining action |
+| T4 | **Default restored**: `PSP_AUDIO_PROFILE=0`, `PSP_AUDIO_WORKER_PRIO` default, card `EBOOT.PBP` reinstalled | `done (card copy superseded)` | the card build's boot line and a listening note | Library rebuilt and installed at `PROFILE=0 PRIO=0`; release EBOOT built (**3,149,570 B**). Music confirmed clean by ear on the PRX run. The card copy is a distribution step, and the mixer it would validate is superseded by `../libmeaudio` (design §9) — the listening proof moves to that adapter's install |
 
 ## 1. Objective
 
