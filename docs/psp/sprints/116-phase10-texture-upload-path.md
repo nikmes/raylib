@@ -4,8 +4,8 @@
 |---|---|
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S42 |
-| Branch / base commit | `master` @ `279b0d5e`; driver pspgu `b45` (`09356e90…`) |
-| Started / closed | 2026-12-08 (written) / — |
+| Branch / base commit | `master` @ `6d136360`; driver pspgu `b45` (`09356e90…`) |
+| Started / closed | 2026-12-08 (written), reviewed 2026-12-09 / — |
 | Build number(s) | driver bumped by every adopted change; library unchanged unless an API moves |
 | Tasks | 0/7 |
 
@@ -18,7 +18,7 @@ is not the cost — 5650 is 9 ms *cheaper*. At ~0.55 µs per texel, a scene with
 1.8 s in `LoadTextureFromImage`, and a 64² texture already costs 3.1 ms.
 
 **Where the 36 ms goes (scoping probe, 2026-12-08).** A raw-GU probe replicated the driver's three phases
-for a 256×256 8888 texture (`/tmp` probe, numbers below; this sprint moves it into `psp-tests/upload_split`):
+for a 256×256 8888 texture (`psp-tests/upload_split`, in the tree):
 
 | phase | what it does | µs |
 |---|---|---|
@@ -46,11 +46,22 @@ LoadTextureFromImage          (rtextures.c:4486)
 UnloadTexture                 (rlgl.h) -> glDeleteTextures (frees shadow, 0.3-0.5 ms)
 ```
 
-**What 053 recorded, and why it does not reconcile.** [053](053-phase11-compiler-and-linker.md) lists an
-"upload 193 µs" in its load-path table. No 256² texture can load in 193 µs at the current cost, so either
-that number timed a much smaller texture, or the upload path regressed between then and now (P10-S33 changed
-the copy to logical-only; P10-S32 added the format switch). T0 resolves it with a dated measurement and a
-`git log` on `gl_texture.c` rather than a guess.
+**The 052/053 contradiction, stated precisely.** [052 T5](052-phase11-measurement-harness.md) and
+[053](053-phase11-compiler-and-linker.md) time `psp-tests/load_path`'s `upload_png` zone — the same
+`LoadTextureFromImage` call on the same asset, `host0:/loadpath/logo.png`, which is **256×256** — at **179 µs
+and 193 µs** on pspgu **`b40`**. Today's probe on `b45` reports **35.9 ms** for the same size.
+
+That is not a "different texture" question. 256 KB written to uncached EDRAM in 179 µs is **1.4 GB/s**, which
+the console does not have; the flat-copy floor measured today is 71 MB/s (3.6 ms for the same bytes). So the
+b40 zone cannot have contained the work the current probe measures — most likely the VRAM copy happened
+outside the timed region (on first bind/draw), or the image on the lane was smaller then. The path itself has
+not moved since: the banded upload and the per-texel pack both date to 2026-11-21 (`ae4b098c`, `2bfd9f6c`),
+before 052 ran, and P10-S33 (`c154af92`) only made *updates* cheaper.
+
+T0 settles it by re-running `psp-tests/load_path` **today** and comparing its `upload_png` row with
+`texture_pattern`'s `UPLOAD_PROBE` number on the same 256² image: if both report tens of milliseconds, the
+old figure was an artefact; if load_path still reports hundreds of microseconds, its zone is measuring the
+wrong thing and must be fixed before its numbers are cited again.
 
 **Read before acting.**
 
@@ -91,7 +102,11 @@ same-format copies, a branch-outside-the-loop packer for 5650/4444, and the meas
 
 ## 3. Preconditions
 
-- Lane A (PSP-1000) free; driver `b45`; library at `279b0d5e`.
+- Lane A (PSP-1000) free; driver `b45`; library at `6d136360`.
+- **The driver is statically linked into every app** (`-lGL` resolves to the installed `libGL.a`): each arm
+  rebuilds the probe *and* the gate apps, not only the library. `psp-lane.sh install` rebuilds the driver
+  with default flags, so an instrumented or variant driver must be installed **after** it, and the installed
+  driver restored before the next ordinary build.
 - `texture_pattern UPLOAD_PROBE=1` reproduces the baseline: 256² 8888 ≈ 35.9 ms, 5650 ≈ 26.9 ms, 64² ≈ 3.1 ms.
 - A capture reference exists for every gate scene at the current build.
 
@@ -105,11 +120,11 @@ same-format copies, a branch-outside-the-loop packer for 5650/4444, and the meas
 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
-| T0 | **Baseline and the 053 question.** Capture the three upload numbers, the four gate scenes, and `git log` the upload path since 053 | todo | numbers reproduce; the 193 µs is explained or formally withdrawn | §6 row 0 |
-| T1 | **Split the driver, not a copy.** The scoping probe is in `psp-tests/upload_split`; add a `PSPGU_UPLOAD_STATS=1` build that prints decode/swizzle/writeback µs per upload and check the sum against the raylib probe | todo | the three phases sum to the raylib-level number within 5 % | §6 rows 1-2 |
-| T2 | **Same-format fast path.** When `format/type` already matches `guFormat` (RGBA→8888, RGB→5650), copy rows into the shadow instead of per-texel `readSourceRGBA`+`packRGBA` | todo | 256² 8888 ≤ 10 ms; pixels 0 diff | §6 row 3 |
+| T0 | **Baseline and the 052/053 contradiction.** Capture the three probe numbers and the four gate scenes; re-run `load_path` today and compare its `upload_png` row with the probe on the same 256² image; `git log` the upload path | todo | both probes agree on today's work; the 179/193 µs is explained (zone/asset/artefact) or formally withdrawn | §6 row 0 |
+| T1 | **Split the driver, not a copy.** The scoping probe is in `psp-tests/upload_split`; add `PSPGU_UPLOAD_STATS=1` — wired through `tools/pspgu/Makefile` **and** `pspgu-build.sh`'s explicit env-forwarding list, which does not pass unknown variables — printing decode/swizzle/writeback µs per upload | todo | the three phases sum to the raylib-level number within 5 % | §6 rows 1-2 |
+| T2 | **Same-format fast path.** Only **RGBA→8888** is an identity copy (RGB→5650 still needs packing, and belongs to T3): copy rows into the shadow at the `tbw` pitch instead of per-texel `readSourceRGBA`+`packRGBA`, padding still zeroed | todo | 256² 8888 ≤ 10 ms; pixels 0 diff | §6 row 3 |
 | T3 | **Packer without per-texel calls.** For 5650/4444, hoist the format branch out of the loop and pack 2 texels per iteration; no change to the 4444 bound rule | todo | 256² 5650 ≤ 12 ms; `texture_pattern` patterns 0 diff | §6 row 4 |
-| T4 | **Swizzle copy granularity.** Build 128-byte block rows in the band buffer and copy per block instead of per 16-byte block-row; byte-identical output required | todo | ≥30 % off the swizzle phase, 0 diff on a 256² and a 512×256 texture | §6 row 5 |
+| T4 | **Swizzle copy granularity.** Build 128-byte block rows in the band buffer and copy per block instead of per 16-byte block-row; byte-identical output required | todo | ≥20 % off the swizzle phase and approaching the 3.6 ms flat-copy floor, 0 diff on a 256² and a 512×256 texture | §6 row 5 |
 | T5 | **Gates.** All four gate scenes at the adopted changes, plus upload re-measure at 64²/256²/512² | todo | 284 / 613 / hashes; captures 0 diff; frame time unmoved | §6 row 6 |
 | T6 | **Close.** Record the adopted set, the driver hash, the before/after table, and update 053/115 with dated pointers | todo | decision in §8; docs strict; commit and push | §8 |
 
@@ -133,12 +148,15 @@ enough: it is 5650-quantised).
 
 The writeback is 14 µs; `malloc`+`memset` of the shadow is one 256 KB allocation and one memset; the
 residency allocator copies nothing at upload. Do not touch them unless T1's instrumented build says
-otherwise.
+otherwise. And respect the floor: 256 KB into uncached EDRAM costs at least ~3.6 ms on this console, so a
+"fast" upload target below that is a contradiction, not an ambition.
 
 ## 5. Budgets
 
 - Target: 256² 8888 ≤ 10 ms, 5650 ≤ 12 ms, 64² ≤ 1 ms (from 35.9 / 26.9 / 3.1).
-- Swizzle phase: ≥30 % off in T4.
+- Swizzle phase: ≥20 % off in T4. **The ceiling is the EDRAM write floor**: one flat 256 KB memcpy measured
+  3.6 ms (71 MB/s), and the banded swizzle is 5.0 ms, so the whole realistic win in this phase is ~1.4 ms.
+  A claim above the floor is a measurement error, not a success.
 - Frame time: unmoved inside the run spread; a gain there is not the claim.
 - Upload runs: 30 iterations per arm, median and min/max, so a single slow first iteration cannot flatter
   the result.
