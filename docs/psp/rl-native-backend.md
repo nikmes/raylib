@@ -126,9 +126,10 @@ bias, the vertex arena, and the submission model.
 1. `rlgl.h` keeps every declaration, type and enum it has today.
 2. The implementation block is chosen by the flag; the default build is
    byte-for-byte the current archive.
-3. The 104 `rl*` functions raylib core calls must behave identically at the
-   gates; the 70 declared-but-unused entries may share the default
-   implementation.
+3. The **110** `rl*` functions raylib core calls must behave identically at the
+   gates; the **52** declared-but-unused entries may share the default
+   implementation (counted in the tree, 2026-12-13; the earlier 104/70 was an
+   estimate).
 4. `RLPSP_NATIVE` builds must pass the same gate set as the default: `basic_shapes`
    284, `batch_check` 613, `scene_2d`, `scene_3d`, `showcase` FBHASH, capture
    parity.

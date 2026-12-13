@@ -28,6 +28,22 @@ against **0.39 µs** for the same work in raw GU. For 2D, the proven fast path i
 (7,000 sprites at 16.0 ms, ~1.8 µs per call beyond the arithmetic). N1's claim is not "faster frames"; it is
 **fewer translations per call and at least as many submissions per frame** with identical pixels.
 
+**The surface, counted in the tree.** Core references **110** distinct `rl*` functions across
+`rcore/rshapes/rtext/rtextures/rmodels/raudio/rgestures`; `rlgl.h` declares 162, so **52 are declared
+and unused** (the design doc's "104 / 70" was an estimate — these are the measured counts). N1 must define
+all 110 or the link fails; the 52 unused ones may stay unimplemented.
+
+**How the implementation is swapped.** The `rl*` bodies live in `rlgl.h` behind `RLGL_IMPLEMENTATION`,
+which `src/rcore.c:121` defines unconditionally. The native build guards that define
+(`#if !RLPSP_NATIVE`) and `platforms/rl_native.c` includes `rlgl.h` **for declarations only**, then defines
+the 110 functions itself. Without that, two definitions collide; with it, a missing function is a link
+error, which is the design's intent.
+
+**The GL calls the native build inherits.** Excluding rlgl's block is not enough: the reused platform files
+call GL directly — `platforms/rlpsp_2d.c` **8**, `rmodels.c` **11**, `platforms/rcore_psp.c` **25**. Each is
+either replaced through `pspgu_native.h` (the 2D ones, in N1) or guarded with `#if !RLPSP_NATIVE` until its
+own phase (the 3D ones, N2+). A silent third option — leaving them — links `libGL.a` and defeats D2.
+
 **What exists to reuse.**
 
 - `platforms/rlpsp_batch.h` — the 2D batch layout and sprite fast path (P10-S30/S31).
@@ -87,8 +103,8 @@ driver behaviour change, and the merge/bake path.
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
 | T0 | **Control numbers.** On the GL build: `basic_shapes` 284, `batch_check` 613 + captures; submissions per frame (counters) and CPU µs per call (`PSP_CALL_PROBE` or a timer around the rl* entry) | todo | captures archived as the parity reference; two runs of the timing within the spread | §6 row 0 |
-| T1 | **The flag and the link.** `RLPSP_NATIVE` in `src/Makefile`; GL implementation compiled out; link without `-lGL`; a missing `rl*` fails the link; the audit proves no GL entry points (statement, not trust) | todo | both builds build; `psp-nm` shows no `gl*`/`egl*` entry points in the native ELF; the GL ELF unchanged | §6 row 1 |
-| T2 | **`pspgu_native.h` and the math.** The allowed internal subset (texture bind/apply, clear, submission, list flush), documented; `rl_native_math.c` with the 2D ortho/projection on `sceGum*` | todo | the header compiles against the driver; the 2D matrix output matches the GL path within the capture gate | §6 row 2 |
+| T1 | **The flag, the implementation swap, the GL inventory and the link.** `RLPSP_NATIVE` in `src/Makefile`; the `RLGL_IMPLEMENTATION` define guarded in `rcore.c`; `rl_native.c` defines the 110 functions; the direct GL calls in the three reused files inventoried — 2D replaced, 3D guarded; link without `-lGL`; audit proves zero GL entry points | todo | both builds build; `psp-nm` shows no `gl*`/`egl*` entry points in the native ELF; the GL ELF unchanged; the inventory lists every call site and its disposition | §6 row 1 |
+| T2 | **`pspgu_native.h` and the math.** The allowed internal subset (texture bind/apply, clear, submission, list flush), documented and **installed by `pspgu-build.sh` into `$PSPDEV/psp/include`** so `-I` finds it (and `--verify-install` covers it); `rl_native_math.c` with the 2D ortho/projection on `sceGum*` | todo | a stock `#include <pspgu_native.h>` compiles; the 2D matrix output matches within the capture gate | §6 row 2 |
 | T3 | **Batch-first 2D.** `rlBegin/rlVertex*` write into `rlpsp_batch.h`'s buffer; `rlDrawRenderBatchActive` flushes through the driver; rectangles/triangles/circles land | todo | `basic_shapes` renders identically; the batcher's counters show the same draw count or fewer | §6 row 3 |
 | T4 | **Textures that the 2D gate needs.** Upload, bind and apply through `pspgu_native.h` (reuse; no format/residency change), including the 4 binds `batch_check` makes | todo | `batch_check` 613 and 0-diff; `binds` counter equal | §6 row 4 |
 | T5 | **The batch-object no-ops (D3).** `rlLoadRenderBatch`/`rlUnloadRenderBatch`/`rlDrawRenderBatch`/`rlSetRenderBatchActive` compile, log once with their name, and no-op; `rlgl.h` untouched | todo | a call logs once; the build has no undefined symbol | §6 row 5 |
@@ -111,9 +127,13 @@ through `pspgu_native.h` — and that split is part of T1, not a later surprise.
 
 ### 4.2 What "submissions per frame" means here
 
-The counters already wrap `glDrawArrays`/`glDrawElements` and `eglSwapBuffers` (`psp_counters`). The native
-path uses the same wrappers where the call reaches the driver, so the number means "GE submissions", not "rl*
-calls". CPU µs per call is measured at the `rl*` entry, because that is what the backend removes.
+The existing counters wrap `glDrawArrays`/`glDrawElements`/`eglSwapBuffers`. **The native path never reaches
+those symbols**, so using them would report a false zero and make the claim unmeasurable. Count GE
+submissions by wrapping **`sceGuDrawArray`** in the probe for *both* builds: it is the one function every
+draw reaches, in either implementation, and `--wrap` applies to the driver's references as well.
+
+CPU µs per call is timed at the `rl*` entry in a 2D corpus loop. `PSP_CALL_PROBE` measures `DrawMesh` and the
+driver entry, not `rlBegin`/`rlVertex`, so it does not cover this number.
 
 ## 5. Budgets
 
@@ -165,3 +185,7 @@ Not started. Written 2026-12-13.
   own task.
 - If T1 finds the driver's objects too coarse to unlink GL cleanly, the split is a driver change and goes back
   through `pspgu-build.sh` and the gate set — record it rather than working around it.
+- **The 52 declared-unused `rl*` functions** are a later cleanup: they may be removed from the native build's
+  symbol set, but not from `rlgl.h` while it must stay a drop-in header (compatibility rule 1).
+- **The design doc's counts (104/70) are corrected to 110/52** in the same change that lands this sprint's
+  first measurement; the number is a `grep`, not a belief.
