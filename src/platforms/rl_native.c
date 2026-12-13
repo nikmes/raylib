@@ -540,3 +540,19 @@ unsigned char *rlReadScreenPixels(int width, int height)
 int rln3DActive = 0;
 int rlnLightingRequested = 0;
 int rlnFogRequested = 0;
+
+/* P10-S47 T1: the driver symbols the platform layer (rcore_psp.c) calls. They are not GL
+ * entry points; the native build owns the platform glue, so they live here until T2/T3 give
+ * them bodies (the swap and the texture-format calls are the first two the 2D path needs). */
+int eglSwapBuffers(void *dpy, void *surface)
+{ (void)dpy; (void)surface; rlNativeUnimplemented("eglSwapBuffers"); return 1; }
+
+void pspguSetTextureFormat(int format) { (void)format; rlNativeUnimplemented("pspguSetTextureFormat"); }
+int pspguGetTextureFormat(void) { return -1; }
+void pspguSetDepthBias(float metres, float distance) { (void)metres; (void)distance; rlNativeUnimplemented("pspguSetDepthBias"); }
+unsigned int pspguLoadCookedTexture(const void *blob, unsigned int bytes)
+{ (void)blob; (void)bytes; rlNativeUnimplemented("pspguLoadCookedTexture"); return 0; }
+
+struct PspGuResidencyStats;
+void pspguResidencyStats(struct PspGuResidencyStats *out) { (void)out; }
+int eglSwapInterval(void *dpy, int interval) { (void)dpy; (void)interval; return 1; }
