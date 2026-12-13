@@ -19,8 +19,6 @@
 typedef struct {
     unsigned int *key;                  // mesh->vboId, unique per mesh and copied by value
     unsigned char *verts;
-    unsigned int vramOffset;            // P10-S38: non-zero when verts lives in EDRAM
-    int vram;
     unsigned int stride;
     float cx, cy, cz;
     float K;

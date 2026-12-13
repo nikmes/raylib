@@ -4,9 +4,9 @@
 |---|---|
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S38 |
-| Branch / base commit | `master` @ `571307c7a`; driver pspgu `b49` (byte hash `0f74fdd4…`) |
+| Branch / base commit | `master` @ `571307c7a`; driver pspgu `b49` at the experiment, `b50` after the removal |
 | Started / closed | 2026-12-06 (written) / 2026-12-13 (closed — **rejected**, default off) |
-| Tasks | 7/7 — relocation works, adoption rejected (+51 % work); code kept behind `PSPGU_MESH_VRAM=0` |
+| Tasks | 7/7 — relocation works, adoption rejected (+51 % work); the path is **removed** after P10-S46 |
 
 ## 0. Handover
 
@@ -264,17 +264,19 @@ uncached alias, so the GE never fetches from VRAM and the CPU pays more: **175.2
 (+51 %) for 8 draws of 65,536 triangles. The premise this sprint was written on — "the GE reads it by
 pointer, the CPU must not touch it" — is not true of the current submission model.
 
-`PSPGU_MESH_VRAM` now defaults to **0**; the allocator, the bake path and the probe are kept because the
-follow-up below is what would make them useful.
+`PSPGU_MESH_VRAM` defaulted to **0** at first; after
+[121](121-phase10-vertex-source-bed.md) measured the GE fetching the same buffer **13 % slower from EDRAM**
+(1,403 vs 1,240 µs), the allocator, the bake path, the raylib bridge and the probe were **deleted**. The bed
+keeps the two arms as the re-runnable evidence.
 
 **Gates on the shipped default:** 284 / 613 / hashes / `scene_3d` 0 diff / work 0.590 ms.
 
 ## 9. Follow-ups
 
-- **The blocker is the submission path, not the allocator.** A draw that feeds `sceGuDrawArray` the pointer
-  directly (no merge copy) is the prerequisite for this sprint's premise. 114 measured the raw-GU cost of
-  exactly that path; bringing the baked draw onto it is the next sprint, and VRAM placement should be
-  re-tested the day it lands. Until then, "static geometry in VRAM" saves RAM and costs frames.
+- **Closed by measurement, not by the redesign.** The submission-path blocker was real for the +51 %, but
+  121 showed the underlying fetch is 13 % slower from EDRAM even with no driver in the way, so a
+  direct-pointer draw cannot make placement a win. The path is removed; only an application-level RAM trade
+  would justify bringing it back, and that starts by re-running the bed.
 - If VRAM-resident vertices win later, the merged path (P10-S28's two slots) is the next candidate; it is
   written per frame, so it is *not* static and would need rotation across three VRAM slots.
 - Index buffers are the cheapest follow-up (2 B per index, read-only) if the vertex arm lands.

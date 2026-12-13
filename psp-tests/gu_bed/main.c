@@ -39,7 +39,7 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 #define SAMPLES     40
 #define BLOCKS      2
 #define LIST_WORDS  65536
-#define MAX_ARMS    12
+#define MAX_ARMS    14
 
 static unsigned int sendList[LIST_WORDS] __attribute__((aligned(16)));
 
@@ -51,6 +51,12 @@ static unsigned char mesh28[VERTS * 28] __attribute__((aligned(64)));
 static unsigned char mesh16[VERTS * 16] __attribute__((aligned(64)));
 /* uv 8 + normal 12 + s8 pos 3, pad 1: the s8-position layout that renders */
 static unsigned char mesh24[VERTS * 24] __attribute__((aligned(64)));
+/* P10-S46: the same 20-byte mesh in EDRAM. The bed's framebuffer, display and depth
+   reservations occupy 0..3*FB_BYTES (816 KiB); the copy sits at 1 MiB, well clear. */
+#define EDRAM_BASE     0x04000000u
+#define VRAM_MESH_OFF  (1u*1024u*1024u)
+static unsigned char *mesh20_vram = (unsigned char *)(EDRAM_BASE + VRAM_MESH_OFF);
+
 /* indexed twin: 41x41 shared vertices + VERTS indices */
 static unsigned char mesh_shared[1681 * 20] __attribute__((aligned(64)));
 static unsigned short mesh_index[VERTS] __attribute__((aligned(64)));
@@ -112,6 +118,7 @@ static int idx_s16_z20, idx_s16_z40;
 static int idx_s8_16_z20, idx_s8_16_z40;
 static int idx_s8_24_z20, idx_s8_24_z40;
 static int idx_draws1, idx_shared, idx_list, idx_control;
+static int idx_vram;
 
 static void build_arm_table(void)
 {
@@ -124,6 +131,8 @@ static void build_arm_table(void)
     add_arm("n32f_s16_28_z10", f32n, mesh28, 1, 28, S16_SCALE, 10.0f);
     idx_selftest = arm_count;
     add_arm("n8_s16_20_z10", f16, mesh20, 1, 20, S16_SCALE, 10.0f);
+    idx_vram = arm_count;
+    add_arm("n8_s16_20_vram", f16, mesh20_vram, 1, 20, S16_SCALE, 10.0f);
     idx_s16_z20 = arm_count;
     add_arm("s16_20_z20", f16, mesh20, 1, 20, S16_SCALE, 20.0f);
     idx_s16_z40 = arm_count;
@@ -477,6 +486,10 @@ int main(void)
     make_buffers();
     make_shared_mesh();
 
+    // P10-S46: one copy, one writeback; from here the GE reads the mesh from EDRAM.
+    memcpy(mesh20_vram, mesh20, sizeof(mesh20));
+    sceKernelDcacheWritebackRange(mesh20_vram, sizeof(mesh20));
+
     sceGuInit();
     sceGuStart(GU_DIRECT, sendList);
     sceGuDrawBuffer(GU_PSM_5650, (void *)0, BUF_WIDTH);
@@ -491,7 +504,8 @@ int main(void)
     sceDisplayWaitVblankStart();
     sceGuDisplay(GU_TRUE);
 
-    printf("GU_BED verts=%d arms=%d samples=%d\n", VERTS, arm_count, BLOCKS * SAMPLES);
+    printf("GU_BED verts=%d arms=%d samples=%d vram_off=%u vram_bytes=%u\n",
+           VERTS, arm_count, BLOCKS * SAMPLES, VRAM_MESH_OFF, (unsigned)sizeof(mesh20));
 
     for (int block = 0; block < BLOCKS; block++)
     {
@@ -519,6 +533,7 @@ int main(void)
         { "s8pos_n32f_24_z40",    idx_s16_z40,  idx_s8_24_z40 },
         { "indexed_shared",       idx_draws1,   idx_shared    },
         { "list_local",           idx_draws1,   idx_list      },
+        { "vertex_source_vram",   idx_selftest, idx_vram      },
         { "control_last",         idx_selftest, idx_control   },
     };
 

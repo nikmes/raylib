@@ -46,10 +46,6 @@ void pspSetCleanHint(int on)
 
 void rlpspEnableCulling(int enable) { rlpspCulling = enable; }
 
-// P10-S38: the driver exports these weakly, so a libraylib built once still links against an
-// older pspgu (or pspGL) and simply keeps geometry in main RAM.
-extern unsigned int pspguVramAllocStatic(unsigned int bytes) __attribute__((weak));
-extern void pspguVramFreeStatic(unsigned int offset) __attribute__((weak));
 
 #define PSP_GE_MAX 256
 static PspGeMesh pspGe[PSP_GE_MAX];
@@ -81,8 +77,7 @@ void pspGeRemove(unsigned int *key)
     for (int i = 0; i < pspGeCount; i++)
     {
         if (pspGe[i].key != key) continue;
-        if (pspGe[i].vram && (pspguVramFreeStatic != NULL)) pspguVramFreeStatic(pspGe[i].vramOffset);
-        else if (!pspGe[i].vram) free(pspGe[i].verts);
+        free(pspGe[i].verts);
         pspGe[i] = pspGe[pspGeCount - 1];
         pspGeCount--;
         return;
@@ -843,39 +838,8 @@ void pspGePack(Mesh *mesh, bool dynamic)
 
     sceKernelDcacheWritebackRange(verts, (unsigned int)mesh->vertexCount*stride);
 
-    // P10-S38: relocate the immutable vertex run into EDRAM when a static block fits. The
-    // copy is uncached-write bound (~35 MB/s, 107 T1), so it is a load cost, logged with the
-    // rate; the whole buffer moves or none of it does.
-    unsigned int vramOff = 0xFFFFFFFFu;
-    if ((pspguVramAllocStatic != NULL) && (pspguVramFreeStatic != NULL))
-    {
-        unsigned long long t0 = sceKernelGetSystemTimeWide();
-        unsigned int off = pspguVramAllocStatic((unsigned int)vertsBytes);
-
-        if (off != 0xFFFFFFFFu)
-        {
-            memcpy((void *)(0x44000000u + off), verts, vertsBytes);
-            sceKernelDcacheWritebackRange((void *)(0x44000000u + off), (unsigned int)vertsBytes);
-
-            unsigned long long us = (unsigned long long)(sceKernelGetSystemTimeWide() - t0);
-            free(verts);
-            verts = (unsigned char *)(0x44000000u + off);
-            vramOff = off;
-
-            TraceLog(LOG_INFO, "PSP: baked mesh verts=%d vram=1 bytes=%u off=%u us=%llu",
-                     mesh->vertexCount, (unsigned int)vertsBytes, off, us);
-        }
-        else
-        {
-            TraceLog(LOG_DEBUG, "PSP: baked mesh verts=%d vram=0 bytes=%u (no run)",
-                     mesh->vertexCount, (unsigned int)vertsBytes);
-        }
-    }
-
     pspGe[pspGeCount].key = pspGeKey(mesh);
     pspGe[pspGeCount].verts = verts;
-    pspGe[pspGeCount].vram = (vramOff != 0xFFFFFFFFu);
-    pspGe[pspGeCount].vramOffset = (vramOff != 0xFFFFFFFFu)? vramOff : 0;
     pspGe[pspGeCount].stride = stride;
     pspGe[pspGeCount].cx = cx; pspGe[pspGeCount].cy = cy; pspGe[pspGeCount].cz = cz;
     pspGe[pspGeCount].K = K;
@@ -890,9 +854,8 @@ void pspGePack(Mesh *mesh, bool dynamic)
     pspGe[pspGeCount].bmin[0] = minx; pspGe[pspGeCount].bmin[1] = miny; pspGe[pspGeCount].bmin[2] = minz;
     pspGe[pspGeCount].bmax[0] = maxx; pspGe[pspGeCount].bmax[1] = maxy; pspGe[pspGeCount].bmax[2] = maxz;
     pspGeCount++;
-    TraceLog(LOG_INFO, "PSP: baked mesh verts=%d key=%p stride=%u K=%.1f vram=%d",
-             mesh->vertexCount, (void *)pspGe[pspGeCount-1].key, stride, K,
-             pspGe[pspGeCount-1].vram);
+    TraceLog(LOG_INFO, "PSP: baked mesh verts=%d key=%p stride=%u K=%.1f",
+             mesh->vertexCount, (void *)pspGe[pspGeCount-1].key, stride, K);
 }
 #endif
 

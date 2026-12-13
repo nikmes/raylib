@@ -5,9 +5,9 @@
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S46 |
 | Branch / base commit | `master` @ `44148df54`; driver pspgu `b49` (byte hash `0f74fdd4…`) |
-| Started / closed | 2026-12-13 (written) / — |
-| Build number(s) | the bed only; no driver or library change |
-| Tasks | 0/5 |
+| Started / closed | 2026-12-13 (written and closed the same day) |
+| Build number(s) | bed arms; the driver change is the **removal** of 112's path (`b50`, byte hash `2f573113…`) |
+| Tasks | 5/5 — verdict: **EDRAM is 13 % slower**; the placement path is deleted |
 
 ## 0. Handover
 
@@ -118,10 +118,14 @@ frame-level test is where the profiler's work time and EDRAM contention enter.
 
 | # | Arm | Source | GE p50 µs | GE min | CPU p50 µs | Hash | Non-bg | Diff |
 |---|---|---|---|---|---|---|---|---|
-| 0 | setup | — | — | — | — | — | — | block above `3*FB_BYTES`, copy once |
-| 1 | s8normals_20 | main RAM | | | | | 34,052 | reference |
-| 2 | s8normals_20_vram | EDRAM | | | | | | 0 required |
-| 3 | control, last | main RAM | | | | | | — |
+| 0 | setup | — | — | — | — | — | — | block at 1,048,576 (above 3×FB = 835,584), 192,000 B, one writeback |
+| 1 | `n8_s16_20_z10` | main RAM | **1,240** | 1,234 | 45 | `e14adaa5` | 34,052 | reference |
+| 2 | `n8_s16_20_vram` | EDRAM | **1,403** | 1,381 | 45 | `e14adaa5` | 34,052 | **0** |
+| 3 | control, last | main RAM | **1,239** | 1,234 | 55 | `e14adaa5` | 34,052 | — |
+
+Two sessions, identical to the µs: 1,240 vs 1,403 (min 1,236/1,381; mean 1,251/1,401) and
+1,240 vs 1,403 (mean 1,250/1,402). Control 1,239/1,246. The arms do not overlap; **EDRAM is
+13.1 % slower to fetch from**.
 
 Report the delta and its sign. A 2-3 % difference with overlapping spreads is "neutral, not separated".
 
@@ -134,13 +138,33 @@ Report the delta and its sign. A 2-3 % difference with overlapping spreads is "n
 
 ## 8. Result
 
-Not started. Written 2026-12-13.
+**Closed 2026-12-13 — EDRAM is slower, the idea is dropped, and 112's dormant path is deleted.**
+
+The bed's 20-byte mesh (9,600 vertices, 192,000 B) in EDRAM costs **1,403 µs** of GE time against **1,240 µs**
+in main RAM, pixel-identical (`e14adaa5`, non-bg 34,052, diff 0), with the control at 1,239. The result
+reproduced to the µs in a second session, and the spreads (min 1,381 vs 1,236) do not overlap. CPU list time
+is unchanged (45 µs), so the difference is the GE's fetch, not the submission.
+
+**Why that is plausible.** The GE's vertex stream shares EDRAM with the framebuffer, the depth buffer and
+textures; a fetch-only test with an otherwise idle EDRAM already loses 13 %, so a full frame cannot recover it.
+The main-RAM path benefits from the same bus that serves code and data, and the GE's client-array reads appear
+to cost less there than the EDRAM round trip.
+
+**Consequence, as written before the work:** the idea is dead for performance, and a direct-pointer redesign
+cannot change the sign. 112's placement path is **removed** (driver `b50`, byte hash `2f573113…`): the static
+allocator, the bake relocation, the raylib bridge and the `vram_reloc` probe are gone; the bed keeps its two
+arms as the re-runnable evidence.
+
+**Gates on `b50`:** `basic_shapes` 284, `batch_check` 613, showcase FBHASH
+`86b1e3c2 / c4b13eb4 / 670d502c`, `scene_3d` 0 diff, work 0.591 ms.
 
 ## 9. Follow-ups
 
-- **If EDRAM wins:** a frame-level test must follow, because the GE's vertex fetch shares EDRAM bandwidth
-  with the framebuffer, the z-buffer and textures. A single-draw win can invert in a full frame; that test
-  belongs to the relocation sprint, after the direct-pointer path lands.
+- **RAM relief on the 32 MB model is a different trade.** A game that is RAM-bound and GE-light could
+  accept 13 % more fetch time for 491 KB per mesh, but that is an application decision with its own budget,
+  not a library default. Re-adding the placement path means re-running this A/B first.
+- **The redesign no longer needs to consider vertex placement.** `rl-native-backend.md` can record the
+  question as answered rather than assumed.
 - **Index buffers:** 114 measured indexed draws 3.2× slower; relocating indices would move a slow path, not
   make a fast one. Do not add an index arm here.
 - **Two sessions:** if the first session's sign is within the spread, repeat before writing a verdict that

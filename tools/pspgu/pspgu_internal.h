@@ -59,10 +59,6 @@
     #define PSPGU_FUSED_UPLOAD 1     // P10-S42: one read of the source per upload
 #endif
 
-#ifndef PSPGU_MESH_VRAM
-    #define PSPGU_MESH_VRAM 0        // P10-S38: measured +51 % work when resident; keep main RAM
-#endif
-
 #ifndef PSPGU_NO_ROWCOPY
     #define PSPGU_NO_ROWCOPY 0       // P10-S42 A/B: 1 = the pre-T2 per-texel path
 #endif
@@ -95,7 +91,7 @@
     #define PSPGU_VRAM_FLOOR_KB 0
 #endif
 
-#define PSPGU_BUILD "b49"   // P10-S38: static geometry can live in VRAM
+#define PSPGU_BUILD "b50"   // P10-S46: EDRAM vertex fetch measured 13 % slower; placement removed
 
 // P11-S4: the per-frame clip statistics line. Off in every shipped and every benchmark
 // build; =1 for the diagnostic build that watches the classifier.
@@ -356,10 +352,6 @@ GLuint pspguLoadCookedTexture(const void *blob, unsigned int bytes);   // 109: P
 
 unsigned int pspguVramAlloc(unsigned int bytes);                 // texture wrapper, 64-byte aligned
 unsigned int pspguVramAllocAligned(unsigned int bytes, unsigned int align);  // INVALID on failure
-// P10-S38: static geometry runs. Allocated fixed (a stray free cannot take it; the texture
-// eviction path scans textures, so it never sees it) and freed by the mesh unload.
-unsigned int pspguVramAllocStatic(unsigned int bytes);            // INVALID on failure
-void pspguVramFreeStatic(unsigned int offset);
 void pspguVramFree(unsigned int offset);                          // ignores fixed reservations
 // P10-S32: the texture format of subsequent uploads. -1 keeps the build's heuristic
 // (PSPGU_TEXFMT_AUTO); GU_PSM_8888 is the shipped default; 4444/5551/5650 are explicit.

@@ -250,31 +250,6 @@ void pspguVramFree(unsigned int offset)
     vramFreeRaw(offset);
 }
 
-// P10-S38: a relocated mesh's vertex run. Fixed so a stray texture-side free cannot take it
-// and so vramFreeRaw refuses it by default; the mesh unload is the one caller that lifts the
-// flag and frees. The A/B arm (PSPGU_MESH_VRAM=0) makes every request fail, which sends the
-// bake down its main-RAM fallback without rebuilding raylib.
-unsigned int pspguVramAllocStatic(unsigned int bytes)
-{
-#if !PSPGU_MESH_VRAM
-    return PSPGU_VRAM_INVALID;
-#else
-    return vramAllocRaw(bytes, 512, 1);
-#endif
-}
-
-void pspguVramFreeStatic(unsigned int offset)
-{
-    if ((offset == PSPGU_VRAM_INVALID) || ((offset % PSPGU_VRAM_BLOCK) != 0)) return;
-    if (offset >= pspgu.vramEnd) return;
-
-    VramSpan *s = &vramMap[offset/PSPGU_VRAM_BLOCK];
-    if ((s->blocks == 0) || s->free) return;
-
-    s->fixed = 0;               // this run belongs to a mesh, not a reservation
-    vramFreeRaw(offset);
-}
-
 // 111: metres -> 16-bit depth units at a distance. The derivative of depth with distance
 // for a perspective projection is slice*near*far/((far-near)*d^2); Portal64 uses the same
 // shape. Clamped so a near decal cannot wrap and a far one cannot vanish.
