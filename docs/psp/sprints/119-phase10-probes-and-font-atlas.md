@@ -111,11 +111,10 @@ a 512×256 atlas, which this sprint does not touch.
 
 ## 9. Follow-ups
 
-- **The driver content hash is symbol-based**, so `b48` reports the same `000f1b9f…` as `b47`: the LA/L
-  paths added no symbols. The version string is the only marker. A content hash over section bytes (with
-  `__DATE__` stripped) would fix this; it is the same gap 109 noted.
-- **The atlas rasteriser (~30 ms)** is stb_truetype at 32 px for 95 glyphs. Smaller sizes or a cached
-  atlas on disk would cut it; measure before changing what the font looks like.
+- **The driver content hash — fixed in [120](120-phase10-driver-hash-and-atlas-split.md):** it now hashes
+  object bytes (b48 = `c5c3a7ca…`), and the symbol hash is printed as a legacy line for the b43..b48 records.
+- **The atlas split — measured in [120](120-phase10-driver-hash-and-atlas-split.md):** raster 19.2, pack
+  8.7, upload ~24 of the 52 ms. The upload is the largest phase; the raster/pack lever is a prebuilt atlas.
 - **F3's prerequisite:** a pinned-residency policy (`pin on upload, never evict`) would make the shadow
   optional for pinned textures and free 1.8 ms per 256² plus the shadow RAM. If a game with a big static
   asset set appears, that is the sprint.

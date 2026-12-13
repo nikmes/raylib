@@ -24,8 +24,29 @@ PSPGL_SRC="/home/psp/ref/pspgl-themiriron2"
 export PSPDEV
 export PATH="${PSPDEV}/bin:${PATH}"
 
-content_hash() {   # hash what the archive actually contains, not its bytes
-    (cd "$1" && psp-nm libGL.a 2>/dev/null | sed 's/^[0-9a-f]* //' | sort)
+# P10-S45: hash the object BYTES. The old hash read `psp-nm` symbol lines, so a code-only
+# change (b47's 24-bit paths, b48's atlas paths) did not move it and two different drivers
+# claimed the same hash. Object files are stable for pspgu (no __DATE__); the archive's own
+# bytes are not, because ar stores member mtimes.
+content_hash() {
+    local dir="$1" tmp=""
+
+    # The archive is the truth; a directory's stray *.o are not (psp/lib holds crt0.o,
+    # which made an earlier version of this hash constant).
+    if [ -f "$dir/libGL.a" ]; then
+        tmp="$(mktemp -d)"
+        ( cd "$tmp" && psp-ar x "$dir/libGL.a" >/dev/null 2>&1 ) || { rm -rf "$tmp"; return 0; }
+        dir="$tmp"
+    elif ! ls "$dir"/*.o >/dev/null 2>&1; then
+        return 0
+    fi
+
+    ( cd "$dir" && sha256sum *.o 2>/dev/null | sort -k2 | sha256sum | cut -d' ' -f1 )
+    [ -n "$tmp" ] && rm -rf "$tmp"
+}
+
+symbol_hash() {   # legacy: what b43..b48 records quote, kept so old numbers can be matched
+    (cd "$1" && psp-nm libGL.a 2>/dev/null | sed 's/^[0-9a-f]* //' | sort | sha256sum | cut -d' ' -f1)
 }
 
 build() {
@@ -78,7 +99,8 @@ case "${1---install}" in
         if [ ! -f "$LIB" ]; then echo "no libGL.a installed"; exit 1; fi
         if psp-nm "$LIB" 2>/dev/null | grep -q pspguBeginFrame; then
             echo "installed libGL.a is a pspgu build"
-            echo "content hash: $(content_hash "$(dirname "$LIB")" | sha256sum | cut -d' ' -f1)"
+            echo "content hash: $(content_hash "$(dirname "$LIB")")"
+            echo "symbol hash : $(symbol_hash "$(dirname "$LIB")") (legacy, symbols only)"
             psp-nm "$LIB" 2>/dev/null | grep -c "pspgl_" | xargs echo "pspGL objects inside:"
         else
             echo "installed libGL.a is NOT a pspgu build (pspGL or something else)"

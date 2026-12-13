@@ -396,9 +396,9 @@ data.
   pipeline integration is not part of this sprint).
 - Mip selection bias (`sceGuTexLevelMode`) is a second knob; measure only if the chain shows shimmer at level
   transitions.
-- **`tools/pspgu-build.sh` content hash covers `psp-nm` symbol lines only**, so a code-only fix (this one) does
-  not move it. Hash the object bytes with `__DATE__` stripped, or the `bNN` bump is the only trace of a change
-  and two different drivers can claim the same hash.
+- **`tools/pspgu-build.sh` content hash covered `psp-nm` symbol lines only** — fixed in
+  [120](120-phase10-driver-hash-and-atlas-split.md): it now hashes the archive's object bytes, and prints the
+  symbol hash beside it for the older records.
 - A cooked atlas (multiple sprites in one CLUT texture) is the natural next residency step; the reference
   (openstrike/pocket3d-gu) already consumes cooked atlases.
 - CLUT4 on UI atlases is where 4 bits per texel usually hurts; the cooker's Δ16 report will say which assets

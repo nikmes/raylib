@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <stdlib.h>
 #include "raylib.h"
 #include "psp_profile.h"
 
@@ -171,6 +172,28 @@ int main(void)
     unsigned char *ttf = LoadFileData(LOAD_DIR "/pixantiqua.ttf", &ttfSize);
     us = PSP_PROF_SINCE(t0);
     PSP_PROF_LOAD("read_ttf", us);
+
+    // P10-S45: split the atlas zone. LoadFontFromMemory = rasterise + pack + upload;
+    // the first two are timed separately so a future change knows which one it is buying.
+    int splitGlyphs = 0;
+
+    t0 = PSP_PROF_T0();
+    GlyphInfo *fdata = LoadFontData(ttf, ttfSize, 32, NULL, 0, FONT_DEFAULT, &splitGlyphs);
+    us = PSP_PROF_SINCE(t0);
+    PSP_PROF_LOAD("font_raster", us);
+
+    if ((fdata != NULL) && (splitGlyphs > 0))
+    {
+        t0 = PSP_PROF_T0();
+        Rectangle *recs = NULL;
+        Image fatlas = GenImageFontAtlas(fdata, &recs, splitGlyphs, 32, 4, 0);
+        us = PSP_PROF_SINCE(t0);
+        PSP_PROF_LOAD("font_pack", us);
+
+        UnloadImage(fatlas);
+        UnloadFontData(fdata, splitGlyphs);
+        if (recs != NULL) free(recs);
+    }
 
     t0 = PSP_PROF_T0();
     font = LoadFontFromMemory(".ttf", ttf, ttfSize, 32, NULL, 0);
