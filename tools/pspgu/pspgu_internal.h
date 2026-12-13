@@ -63,6 +63,10 @@
     #define PSPGU_NO_ROWCOPY 0       // P10-S42 A/B: 1 = the pre-T2 per-texel path
 #endif
 
+#ifndef PSPGU_NO_RGBFAST
+    #define PSPGU_NO_RGBFAST 0       // P10-S43 A/B: 1 = the per-texel path for 24-bit sources
+#endif
+
 #ifndef PSPGU_TEXTURE_LOG
     #define PSPGU_TEXTURE_LOG 0
 #endif
@@ -87,7 +91,7 @@
     #define PSPGU_VRAM_FLOOR_KB 0
 #endif
 
-#define PSPGU_BUILD "b46"   // P10-S42: row-copy/fused upload, no double zeroing
+#define PSPGU_BUILD "b47"   // P10-S43: 24-bit RGB sources take a fast path too
 
 // P11-S4: the per-frame clip statistics line. Off in every shipped and every benchmark
 // build; =1 for the diagnostic build that watches the classifier.

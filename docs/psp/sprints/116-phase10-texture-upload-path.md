@@ -206,12 +206,13 @@ Capture rule: 0 diff. A format-bound scene is not in scope here; the number to m
 **26.9 → 10.95**, 64² **3.1 → 1.48**. The 8888 target (≤10 ms) is **missed by 0.76 ms (7 %)**, recorded
 rather than tuned: the remaining time is the copy itself, at the EDRAM write floor plus the block scatter.
 
-**T0 — the 052/053 figure is withdrawn.** `load_path`'s `upload_png` on the same 256×256 `logo.png` now reads
-**31.8 ms**, and a second identical upload **31.9 ms**. The same call through `texture_pattern` reads
-**10.8 ms** with an idle list. Both are far from 179/193 µs; the difference between the two probes is the
-**list wait** — `pspguBeginFrame`/`ApplyTexture` synchronises list slots, so an upload mid-session costs
-~2 frames of wait that a startup upload does not. 179 µs for 256 KB cannot be this call (1.4 GB/s), so the
-052/053 zone measured something else and its number is withdrawn in 053.
+**T0 — the 052/053 figure is withdrawn, and the first explanation was wrong.** `load_path`'s `upload_png` read
+31.8 ms while `texture_pattern` read 10.8 ms, and this sprint first blamed a mid-session list wait. The
+[P10-S43 follow-up](118-phase10-upload-24bit-and-call-site.md) disproved that with the same image at three
+call sites (idle, between frames, inside a frame): **7.2-7.5 ms each**. The real difference was the source
+format — `logo.png` decodes to **R8G8B8**, which had no fast path and paid the per-texel loop (21.3 ms on
+Lane B), while the probe's image is RGBA. 179 µs for 256 KB is still impossible (1.4 GB/s), so the 052/053
+zone also measured something else; its number is withdrawn in 053.
 
 **T1 — the split, instrumented in the driver.** `PSPGU_UPLOAD_STATS=1` (wired through the Makefile and
 `pspgu-build.sh`'s forwarding list) prints `UPLOADSTAT <w>x<h> <psm> decode=… copy=… row=…` and
@@ -248,9 +249,8 @@ upload figure withdrawn) and [115](115-phase10-texture-format-fetch-policy.md) (
   measure before writing it.
 - Background loading (a loader thread doing the copy while the main thread draws) is a different question
   and belongs in a streaming sprint, not this one.
-- **The mid-session upload wait is the new number:** 31.8 ms for the same texture once frames are in flight,
-  against 10.8 ms with an idle list. That is `pspguBeginFrame` synchronising list slots, not texels. The
-  fix is either a load path that runs before the frame's lists are queued or a third list for uploads;
-  measure it before touching the sync.
+- **The mid-session wait does not exist** (disproved by [118](118-phase10-upload-24bit-and-call-site.md)):
+  idle, between frames and inside a frame all measured 7.2-7.5 ms for the same RGBA upload. What looked
+  like a wait was the RGB source path; 118 fixes it and prices the shadow write.
 - The shadow write is ~4 ms of the adopted 10.8. Deferring it to eviction (it is only the reload source)
   would need a residency change; out of scope here.

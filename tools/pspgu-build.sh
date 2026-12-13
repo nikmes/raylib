@@ -40,6 +40,7 @@ build() {
     [ -n "${PSPGU_TEXTURE_LOG:-}" ] && args+=("PSPGU_TEXTURE_LOG=${PSPGU_TEXTURE_LOG}")
     [ -n "${PSPGU_UPLOAD_STATS:-}" ] && args+=("PSPGU_UPLOAD_STATS=${PSPGU_UPLOAD_STATS}")
     [ -n "${PSPGU_NO_ROWCOPY:-}" ] && args+=("PSPGU_NO_ROWCOPY=${PSPGU_NO_ROWCOPY}")
+    [ -n "${PSPGU_NO_RGBFAST:-}" ] && args+=("PSPGU_NO_RGBFAST=${PSPGU_NO_RGBFAST}")
     [ -n "${PSPGU_FUSED_UPLOAD:-}" ] && args+=("PSPGU_FUSED_UPLOAD=${PSPGU_FUSED_UPLOAD}")
     [ -n "${PSP_GU_TEXFMT_DEFAULT:-}" ] && args+=("PSP_GU_TEXFMT_DEFAULT=${PSP_GU_TEXFMT_DEFAULT}")
     [ -n "${PSPGU_VRAM_FLOOR_KB:-}" ] && args+=("PSPGU_VRAM_FLOOR_KB=${PSPGU_VRAM_FLOOR_KB}")

@@ -257,7 +257,8 @@ static unsigned int texBytes(const PspGuTexture *t)
 // VRAM from the same buffer: one source read, one cached write, one uncached write.
 // Only used when the source pitch equals tbw and the image is swizzled.
 #if PSPGU_FUSED_UPLOAD
-static void uploadTexelsFused8888(PspGuTexture *t, const unsigned char *pixels)
+// srcBpp is the SOURCE stride: 4 copies rows, 3 expands 24-bit rows with an opaque alpha.
+static void uploadTexelsFused(PspGuTexture *t, const unsigned char *pixels, int srcBpp)
 {
     int bpp = bytesPerTexel(t->guFormat);
     unsigned int widthBytes = (unsigned int)t->tbw*(unsigned int)bpp;
@@ -272,8 +273,25 @@ static void uploadTexelsFused8888(PspGuTexture *t, const unsigned char *pixels)
         unsigned int rows = copyH - by;
         if (rows > 8) rows = 8;
 
-        for (unsigned int row = 0; row < rows; row++)
-            memcpy(band + row*chunkRow, pixels + (size_t)(by + row)*chunkRow, chunkRow);
+        if (srcBpp == 4)
+        {
+            for (unsigned int row = 0; row < rows; row++)
+                memcpy(band + row*chunkRow, pixels + (size_t)(by + row)*chunkRow, chunkRow);
+        }
+        else
+        {
+            for (unsigned int row = 0; row < rows; row++)
+            {
+                const unsigned char *src = pixels + (size_t)(by + row)*(unsigned int)t->width*3;
+                unsigned char *dst = band + row*chunkRow;
+
+                for (unsigned int x = 0; x < (unsigned int)t->width; x++, src += 3)
+                {
+                    unsigned int p = (unsigned)src[0] | ((unsigned)src[1] << 8) | ((unsigned)src[2] << 16);
+                    *(unsigned int *)(dst + (size_t)x*4) = p | 0xFF000000u;
+                }
+            }
+        }
 
         for (unsigned int row = 0; row < rows; row++)
             memcpy(t->shadow + (size_t)(by + row)*(size_t)widthBytes, band + row*chunkRow, chunkRow);
@@ -422,7 +440,7 @@ static void uploadTexels(PspGuTexture *t, const unsigned char *pixels, GLenum fo
         {
             // Fused: source -> band -> {shadow, swizzled VRAM}. Replaces the shadow copy
             // and the later uploadShadowToVram read in one pass (P10-S42 T2d).
-            uploadTexelsFused8888(t, pixels);
+            uploadTexelsFused(t, pixels, bytes);
             usedRowCopy = 2;
             didFused = 1;
         }
@@ -489,6 +507,59 @@ static void uploadTexels(PspGuTexture *t, const unsigned char *pixels, GLenum fo
                 if (x < (unsigned int)t->width)
                     dst[x] = (unsigned short)(((src[0] >> 4) & 0x0F) | (((src[1] >> 4) & 0x0F) << 4) |
                                               (((src[2] >> 4) & 0x0F) << 8) | (((src[3] >> 4) & 0x0F) << 12));
+            }
+        }
+    }
+    else if ((PSPGU_NO_RGBFAST == 0) && (format == GL_RGB) && (type == GL_UNSIGNED_BYTE) && (bytes == 3) &&
+             (t->guFormat == GU_PSM_8888))
+    {
+        // P10-S43: 24-bit sources are what a plain PNG decodes to (load_path's logo.png is
+        // R8G8B8). The per-texel fallback cost 21 ms for 256^2; the fused one-read path
+        // expands each band once and writes the shadow and VRAM from it.
+#if PSPGU_FUSED_UPLOAD
+        if (t->swizzled && ((unsigned int)t->width == (unsigned int)t->tbw) &&
+            (t->padH >= (unsigned int)t->height))
+        {
+            uploadTexelsFused(t, pixels, 3);
+            usedRowCopy = 1;
+            didFused = 1;
+        }
+        else
+#endif
+        for (unsigned int y = 0; y < (unsigned int)t->height; y++)
+        {
+            const unsigned char *src = pixels + (size_t)y*(unsigned int)t->width*3;
+            unsigned char *dst = t->shadow + (size_t)y*(unsigned int)t->tbw*4;
+
+            for (unsigned int x = 0; x < (unsigned int)t->width; x++)
+            {
+                unsigned int p = (unsigned)src[0] | ((unsigned)src[1] << 8) | ((unsigned)src[2] << 16);
+                *(unsigned int *)(dst + (size_t)x*4) = p | 0xFF000000u;
+                src += 3;
+            }
+        }
+    }
+    else if ((PSPGU_NO_RGBFAST == 0) && (format == GL_RGB) && (type == GL_UNSIGNED_BYTE) && (bytes == 3) &&
+             ((t->guFormat == GU_PSM_5650) || (t->guFormat == GU_PSM_4444)))
+    {
+        // Same expansion into a 16-bit destination. A 3-byte stride rules out the two-texel
+        // 32-bit store the RGBA path uses, so the branch is hoisted per row instead.
+        for (unsigned int y = 0; y < (unsigned int)t->height; y++)
+        {
+            const unsigned char *src = pixels + (size_t)y*(unsigned int)t->width*3;
+            unsigned short *dst = (unsigned short *)(t->shadow + (size_t)y*(unsigned int)t->tbw*2);
+
+            if (t->guFormat == GU_PSM_5650)
+            {
+                for (unsigned int x = 0; x < (unsigned int)t->width; x++, src += 3)
+                    dst[x] = (unsigned short)(((src[0] >> 3) & 0x1F) | (((src[1] >> 2) & 0x3F) << 5) |
+                                              (((src[2] >> 3) & 0x1F) << 11));
+            }
+            else
+            {
+                for (unsigned int x = 0; x < (unsigned int)t->width; x++, src += 3)
+                    dst[x] = (unsigned short)(((src[0] >> 4) & 0x0F) | (((src[1] >> 4) & 0x0F) << 4) |
+                                              (((src[2] >> 4) & 0x0F) << 8) | 0xF000);
             }
         }
     }
