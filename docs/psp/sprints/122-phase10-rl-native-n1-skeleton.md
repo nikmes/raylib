@@ -1,0 +1,167 @@
+# Sprint 122 (P10-S47) — N1: the rl-native skeleton and the 2D path
+
+| | |
+|---|---|
+| Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
+| Sprint | P10-S47 |
+| Branch / base commit | `master` @ `30d223b4d`; driver pspgu `b50` (byte hash `2f573113…`) |
+| Started / closed | 2026-12-13 (written) / — |
+| Build number(s) | library only: `RLPSP_NATIVE=1` is an opt-in build; no driver change |
+| Tasks | 0/8 |
+
+## 0. Handover
+
+**Why this sprint.** [The rl-native design](../rl-native-backend.md) is decided: an opt-in backend
+(`RLPSP_NATIVE=1`) implementing the `rl*` surface raylib core calls directly on the driver's internals. Its
+three implementation questions were closed on 2026-12-13:
+
+- **D1** — build-time flag, one archive per build; no runtime switch.
+- **D2** — the native build does not link `libGL.a`; the GL build stays for third-party GL code.
+- **D3** — compatibility ends at the `rl*` surface core calls; `rlglData`/`rlRenderBatch` internals are not
+  contract and the four batch-object calls are one-diagnostic no-ops.
+
+This is **N1**: the skeleton, the flag and the **2D** path. 3D is N2 because that is where the measured gap is;
+2D is where the seam, the matrices, the batcher and the link decision can be proven without a 3D parity claim.
+
+**What the numbers say today.** The driver pays **~1.15 µs per triangle** on `scene_3d` (512 tris → 0.59 ms)
+against **0.39 µs** for the same work in raw GU. For 2D, the proven fast path is the pinned sprite batcher
+(7,000 sprites at 16.0 ms, ~1.8 µs per call beyond the arithmetic). N1's claim is not "faster frames"; it is
+**fewer translations per call and at least as many submissions per frame** with identical pixels.
+
+**What exists to reuse.**
+
+- `platforms/rlpsp_batch.h` — the 2D batch layout and sprite fast path (P10-S30/S31).
+- `platforms/rlpsp_math.h/.c` — VFPU matrix helpers; the design measured 3.5 → 1.1 µs per multiply.
+- `platforms/rlpsp_mesh.c` — bake/merge, untouched here.
+- The driver's internals (`tools/pspgu/pspgu_internal.h`) — textures, residency, submission. N1 adds
+  `pspgu_native.h` as the **allowed subset** and treats everything else as private.
+
+**Read before acting.** `docs/psp/rl-native-backend.md` (architecture, ownership, decisions),
+`src/rlgl.h` (`RLPSP_FLUSH`, `rlDrawRenderBatchActive`, the 2D entry points), `src/rcore.c` (`BeginMode2D`,
+`EndMode2D`, `ClearBackground`), `src/platforms/rlpsp_batch.h`, `src/platforms/rlpsp_2d.c`,
+`tools/pspgu/pspgu_internal.h`.
+
+**Hard rules.**
+
+- **One definition per symbol.** The native build compiles the GL implementation out; it does not shadow it.
+  A missing `rl*` symbol fails the link, loudly.
+- **The GL build stays buildable and is the control.** Every gate runs on both builds; parity is the
+  acceptance, timing is the claim.
+- **`pspgu_native.h` is a contract, not a back door.** It lists what the backend may call; anything not in it
+  is private and a change there is a driver review.
+- **No 3D claim in this sprint.** `scene_3d`/showcase may run, but their parity belongs to N2; do not wire the
+  3D path and half-adopt it.
+- **No texture-format or residency policy change.** N1 reuses the upload/bind path as it is; N4 owns the
+  texture work.
+- **Pixels do not move.** `basic_shapes` 284, `batch_check` 613, captures byte-identical.
+
+## 1. Objective
+
+Make `RLPSP_NATIVE=1` build a working 2D raylib on the driver's internals, link without `libGL.a`, pass the
+2D gates with identical pixels, and record submissions per frame and CPU µs per call against the GL build.
+
+## 2. Scope
+
+**In:** the build flag and the link audit; `platforms/rl_native.c` (the `rl*` subset core calls for 2D);
+`platforms/rl_native_math.c` for the 2D matrices (VFPU); the batch-first 2D path on `rlpsp_batch.h`; the
+texture upload/bind calls `batch_check` needs, reusing the current code; the batch-object no-ops; the gates
+and numbers.
+
+**Out:** the 3D mesh path (N2), lighting/fog (N3), texture format/residency/RTT (N4), the batch API (B1+), any
+driver behaviour change, and the merge/bake path.
+
+## 3. Preconditions
+
+- Clean worktree at `30d223b4d`; the GL build passes its gates today (284 / 613 / captures).
+- A lane is free and held for the run; the 2D corpus runs there; note which lane the numbers came from.
+- Capture references for `basic_shapes` and `batch_check` exist (the GL build, current driver).
+
+## 3b. Realignment (2026-12-13)
+
+- D1-D3 are decided in the design doc; this sprint assumes them and does not reopen them.
+- 112/121 removed vertex placement; the native backend does not carry a VRAM geometry path.
+- 116/118/119 changed the texture upload path; the native build reuses it as it stands.
+
+## 4. Tasks
+
+| ID | Task | Status | Verification | Evidence |
+|---|---|---|---|---|
+| T0 | **Control numbers.** On the GL build: `basic_shapes` 284, `batch_check` 613 + captures; submissions per frame (counters) and CPU µs per call (`PSP_CALL_PROBE` or a timer around the rl* entry) | todo | captures archived as the parity reference; two runs of the timing within the spread | §6 row 0 |
+| T1 | **The flag and the link.** `RLPSP_NATIVE` in `src/Makefile`; GL implementation compiled out; link without `-lGL`; a missing `rl*` fails the link; the audit proves no GL entry points (statement, not trust) | todo | both builds build; `psp-nm` shows no `gl*`/`egl*` entry points in the native ELF; the GL ELF unchanged | §6 row 1 |
+| T2 | **`pspgu_native.h` and the math.** The allowed internal subset (texture bind/apply, clear, submission, list flush), documented; `rl_native_math.c` with the 2D ortho/projection on `sceGum*` | todo | the header compiles against the driver; the 2D matrix output matches the GL path within the capture gate | §6 row 2 |
+| T3 | **Batch-first 2D.** `rlBegin/rlVertex*` write into `rlpsp_batch.h`'s buffer; `rlDrawRenderBatchActive` flushes through the driver; rectangles/triangles/circles land | todo | `basic_shapes` renders identically; the batcher's counters show the same draw count or fewer | §6 row 3 |
+| T4 | **Textures that the 2D gate needs.** Upload, bind and apply through `pspgu_native.h` (reuse; no format/residency change), including the 4 binds `batch_check` makes | todo | `batch_check` 613 and 0-diff; `binds` counter equal | §6 row 4 |
+| T5 | **The batch-object no-ops (D3).** `rlLoadRenderBatch`/`rlUnloadRenderBatch`/`rlDrawRenderBatch`/`rlSetRenderBatchActive` compile, log once with their name, and no-op; `rlgl.h` untouched | todo | a call logs once; the build has no undefined symbol | §6 row 5 |
+| T6 | **Gates and numbers.** Both builds: 284 / 613 / captures identical; submissions per frame and CPU µs per call native vs GL; binary size delta | todo | parity exact; submissions equal or lower; a sign outside the spread or "neutral" recorded | §6 rows 6-7 |
+| T7 | **Close.** Record the numbers, the allowed subset, the link audit and the binary delta; update the design doc's N1 row and the phase index | todo | decision in §8; docs strict; commit and push | §8 |
+
+### 4.1 The link audit, spelled out
+
+D2 says the native ELF has no GL entry points. The archive is object-granular, so "not linking `libGL.a`"
+is necessary but not sufficient: if `rl_native` references a function that lives in an object with GL entry
+points, the linker pulls the whole object. The audit is:
+
+```sh
+psp-nm build/native/game.elf | grep -E ' T (gl|egl)[A-Za-z]' | sort   # must be empty
+psp-nm build/gl/game.elf     | grep -c ' T gl'                        # the control, non-zero
+```
+
+If GL entry points appear, the cause is object granularity — split the driver object or route the call
+through `pspgu_native.h` — and that split is part of T1, not a later surprise.
+
+### 4.2 What "submissions per frame" means here
+
+The counters already wrap `glDrawArrays`/`glDrawElements` and `eglSwapBuffers` (`psp_counters`). The native
+path uses the same wrappers where the call reaches the driver, so the number means "GE submissions", not "rl*
+calls". CPU µs per call is measured at the `rl*` entry, because that is what the backend removes.
+
+## 5. Budgets
+
+- Pixels: byte-identical captures for both 2D gates.
+- Submissions per frame: equal or lower than the GL build.
+- CPU µs per call: lower beyond the run spread, or recorded as neutral; no adoption on a tie.
+- Link: zero GL entry points in the native ELF; the GL build unchanged.
+- Binary: record the archive-size delta; a native build larger than the GL build needs an explanation.
+- No new VRAM, no driver behaviour change.
+
+## 5b. Profiler plan
+
+- **Submissions:** the counters' `arrays`/`elements`/`binds` on both builds, per gate scene.
+- **CPU per call:** a timer at the `rl*` entry on a corpus loop, not frame time; frame time is the control, not
+  the claim.
+- **GE:** draws, vertices and list words identical between the builds; a difference means the 2D path changed.
+- **Memory:** the binary delta and the heap at boot (the GL block's statics disappear).
+
+## 6. Measurements
+
+| # | Arm | Build | 284 / 613 | Captures | Submissions/frame | CPU µs/call | Binary B |
+|---|---|---|---|---|---|---|---|
+| 0 | control | GL 1.1 | | reference | | | |
+| 1 | link | native | — | — | — | — | GL entry points: 0 |
+| 2 | 2D matrices | native | | 0 diff | | | |
+| 3 | 2D batch | native | | 0 diff | | | |
+| 4 | textures | native | 613 | 0 diff | binds equal | | |
+| 5 | batch no-ops | native | — | — | — | — | logs once |
+| 6 | final, both builds | GL / native | 284 / 613 | 0 diff | | | |
+
+## 7. Exit criteria
+
+- `RLPSP_NATIVE=1` builds, links without `libGL.a`, and contains no GL entry points (audit output in §8).
+- Both 2D gates are byte-identical; submissions per frame equal or lower; CPU µs per call recorded.
+- `pspgu_native.h` exists, is minimal, and is documented as the allowed subset.
+- The batch-object calls log once and no-op; `rlgl.h` is untouched.
+- The GL build is unchanged (same gates, same captures).
+- Docs strict; commit and push.
+
+## 8. Result
+
+Not started. Written 2026-12-13.
+
+## 9. Follow-ups
+
+- **N2** takes the 3D path: the baked-mesh draw with no GL state block, camera via `sceGumPerspective`,
+  per-object matrix/cull counts, `scene_3d` parity.
+- **N4** owns textures: format choice, residency and the cooked path through the native seam; RTT parity is its
+  own task.
+- If T1 finds the driver's objects too coarse to unlink GL cleanly, the split is a driver change and goes back
+  through `pspgu-build.sh` and the gate set — record it rather than working around it.
