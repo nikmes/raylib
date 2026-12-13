@@ -4,8 +4,8 @@
 |---|---|
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S38 |
-| Branch / base commit | `master` @ `ec073ae0`; driver pspgu `b43` (`09356e90…`) |
-| Started / closed | 2026-12-06 (written) / — |
+| Branch / base commit | `master` @ `01e1fe01a`; driver pspgu `b48` (byte hash `c5c3a7ca…`) |
+| Started / closed | 2026-12-06 (written) / — ; realigned and made ready 2026-12-13 |
 | Tasks | 0/7 |
 
 ## 0. Handover
@@ -25,11 +25,22 @@ on PSP, the composition's unused VRAM — once, at load, with a bounded fallback
   main-RAM copy.
 - The culling is separate and is not adopted here: PVS + frustum (`pocket3d_bsp::vis`), facing tests per group.
 
-**What we do.** Textures already live in EDRAM: the 512-byte block allocator (`tools/pspgu/pspgu_internal.h:309-313`,
-4,096 blocks over 2 MiB), a RAM shadow per texture, and residency/eviction driven by the draw. But **geometry
-never goes to VRAM**: a baked mesh is `memalign(64)`'d in main RAM (`src/platforms/rlpsp_mesh.c:781`), the
-merged-run slots are main-RAM caller buffers (P10-S28), the 2D batch slots are main RAM (P10-S31), and the arena
-is a 512 KiB main-RAM block (`pspgu_internal.h:152`).
+**What we do.** Textures already live in EDRAM: the 512-byte block allocator (`tools/pspgu/egl.c`, 4,096
+blocks over 2 MiB) with a **`fixed` class** for framebuffer/depth reservations (`vramAllocRaw(bytes, align,
+fixed)`, `pspgu_internal.h:64-70`), a RAM shadow per texture, and residency/eviction driven by the draw. But
+**geometry never goes to VRAM**: a baked mesh is `memalign(64)`'d in main RAM (`rlpsp_mesh.c`, `pspGeBake`),
+the merged-run slots are main-RAM caller buffers (P10-S28), the 2D batch slots are main RAM (P10-S31), and the
+arena is a 512 KiB main-RAM block.
+
+**Review 2026-12-13: the allocator half already exists.** `vramAllocRaw` marks a block `fixed`, `vramFreeRaw`
+refuses to free a fixed block, only free spans are handed out, and eviction scans *textures* — so a static run
+cannot be taken by the texture path. T1 is therefore a thin wrapper plus tests, not a new allocator design.
+
+**Review 2026-12-13: the cache premise was wrong.** This sprint said to copy "through the cached alias and
+write back once (the P10-S33 lesson)". [107](107-phase10-texture-update-vram.md) T1 measured the EDRAM alias as
+**write-through at ~35 MB/s** and a writeback of **16 µs**; 015's "cached base" was the 8-row *band buffer*, not
+the destination. The relocation copy is uncached-write bound: a 512 KiB move is **~15 ms**, and the writeback is
+kept only because it is free. No cached fast path exists to claim.
 
 **Why it matters.** VRAM is 2 MiB and, on a 320×200 scene with a handful of textures, mostly empty: two
 framebuffers and a depth buffer are ~816 KiB at 512 stride, leaving ~1.2 MiB. Main RAM is the tight resource
@@ -73,6 +84,7 @@ export PSPDEV=/home/psp/pspdev
 export PATH=$PSPDEV/bin:$PATH
 export PSP_LANE_OWNER=raylib
 cd /home/psp/raylib-psp
+./tools/psp-lane.sh --lane a status            # free? then lock; up only if the bridge is down
 ./tools/psp-lane.sh --lane a lock --purpose "P10-S38 VRAM relocation"
 ./tools/psp-lane.sh --lane a up
 
@@ -104,7 +116,9 @@ static world geometry stops consuming main RAM and is fetched from the memory th
 
 ## 3. Preconditions
 
-- Clean worktree at `ae481762`; driver `--check` passes.
+- Clean worktree at `01e1fe01a`; driver `--check` passes (`b48`, byte hash `c5c3a7ca…`).
+- Lane A holds whichever driver is installed; check `psp-lane.sh --lane a status` first, and do not take a
+  lane another session holds. Lane A is the 32 MB model whose RAM ledger matters.
 - The 3D benchmark's baked meshes are stable between frames (the bake cache key proves it) and `UpdateMeshBuffer`
   drops the bake.
 - A VRAM ledger readout exists (`pspguVram*` + `pspguResidencyStats`) and reports used/reserved/coalesced.
@@ -128,36 +142,47 @@ static world geometry stops consuming main RAM and is fetched from the memory th
 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
-| T0 | Baseline: VRAM used/reserved, main-RAM ledger, 3D work, gates | todo | ledger + 26.6 ms ± (`psp_showcase`) + 284/613 | §6 row 0 |
-| T1 | Allocator: a relocation request that can never take a fixed block | todo | a forced full arena refuses rather than evicting a framebuffer | §4.1 |
-| T2 | Bake: relocate the vertex buffer with one writeback; fallback logged | todo | `vram=1/0` in the bake log; mesh renders identically | §4.2 |
-| T3 | Draw: the pinned entry uses the VRAM pointer with no copy | todo | no arena use for that draw; capture equal | §4.3 |
-| T4 | Lifetime: unload, `UpdateMeshBuffer`, cache eviction | todo | a rebuild after the relocation renders correctly, no stale pointer | §4.4 |
-| T5 | A/B: main RAM vs VRAM placement, work time and RAM | todo | one build, one variable; both gate counts | §6 |
+| T0 | Baseline and the probe: VRAM ledger, main-RAM ledger, 3D work, gates; a **generated mesh big enough to measure** (the samples' meshes are ≤ 11 KB, below the noise) | todo | ledger + 26.6 ms ± (`psp_showcase`) + 284/613; probe draws ~50k vertices (20 B layout ⇒ ~1 MB), or the largest that leaves the texture arena ≥ 512 KiB | §6 row 0 |
+| T1 | Allocator: `pspguVramAllocStatic` wrapper + the three tests (refuse, no-free, untouched by churn) | todo | a full arena returns `PSPGU_VRAM_INVALID` without evicting; a static run survives texture churn byte-identical | §4.1 |
+| T2 | Bake: relocate with one `memcpy`, log `vram=1/0` and the copy rate; fallback kept | todo | mesh renders identically; rate within the 107 band | §4.2 |
+| T3 | Draw: the baked path consumes the VRAM pointer with no copy and no writeback | todo | writeback/copy counters are 0 for that draw; capture equal | §4.3 |
+| T4 | Lifetime: unload, `UpdateMeshBuffer`, 100 relocate/free cycles | todo | ledger returns to its start; a rebuild renders correctly, no stale pointer | §4.4 |
+| T5 | A/B: main RAM vs VRAM on the probe mesh | todo | one build, one variable: work time, main-RAM delta = mesh bytes, gates | §6 |
 | T6 | Close: adopt, record the driver hash and the ledger | todo | decision in §8 | §8 |
 
 ### 4.1 Allocator
 
-The framebuffers and the depth buffer are reserved at init. Today `pspguVramFree` ignores fixed reservations
-when *freeing*; the relocation path needs the matching *allocation* rule: a block that overlaps a reservation
-is never handed out. Add `pspguVramAllocStatic(bytes, align)` that (a) refuses when it would have to evict a
-fixed block, and (b) records the block as non-evictable for its lifetime, so the texture path's eviction cannot
-take it. The existing eviction picks by last use; a static block has no last use.
+Most of the mechanism exists. `vramAllocRaw(bytes, align, 1)` already marks a run `fixed`; the map is
+initialised with the framebuffer/depth reservations, only free spans are selected, and `vramFreeRaw` refuses a
+fixed block. Eviction iterates the texture table, so a static run is invisible to it.
+
+What to add:
+
+- `unsigned int pspguVramAllocStatic(unsigned int bytes)` — `vramAllocRaw(bytes, 512, 1)`, returning
+  `PSPGU_VRAM_INVALID` on failure. One line, exported so raylib can declare it `__attribute__((weak))`.
+- The tests: (a) a full arena returns `PSPGU_VRAM_INVALID` and **does not evict** anything; (b) freeing a
+  static offset logs the refusal; (c) a texture churn after a static allocation leaves its bytes untouched
+  (hash the block before and after).
+
+The bridge is the standard one: `rlpsp_mesh.c` declares the symbol weak and falls back to main RAM when it is
+absent (an older driver), exactly as `pspguMergeSlot` is handled.
 
 ### 4.2 Relocation at bake
 
-After the existing `memalign(64)` bake and its writeback, request VRAM. If it fits, copy the vertex bytes into
-the VRAM block **through the cached alias and write back once** (the P10-S33 lesson: writeback is the mechanism;
-the uncached alias is write-through and slower), record `verts` as the VRAM address, and free the main-RAM
-buffer. If it does not fit, keep the main-RAM buffer and log `vram=0`. The bake cache key must include the
-placement so a re-bake cannot hand back a stale VRAM pointer after an unload.
+After the existing `memalign(64)` bake, request VRAM. If it fits, copy the vertex bytes to the VRAM block with
+one `memcpy` (the EDRAM alias is write-through at ~35 MB/s per 107; a writeback is 16 µs and is kept because it
+is free), record `verts` as the VRAM address, and free the main-RAM buffer. If it does not fit, keep the
+main-RAM buffer and log `vram=0`. The bake cache key must include the placement so a re-bake cannot hand back a
+stale VRAM pointer after an unload. Log the measured copy rate once per bake.
 
 ### 4.3 Draw
 
-`pspguDrawBakedMesh` already consumes an interleaved pointer and a stride. A VRAM-resident buffer is the same
-contract; the only change is that the pointer lives above `0x04000000`. The merged path's `pspguWriteback`
-skips addresses in that range for a reason (T6a in `pspgu_internal.h:336`): a buffer in VRAM must never be
-written back. Assert that, so a regression shows as a log line rather than a hang.
+The baked draw hands the packed pointer to `sceGuDrawArray` unchanged (`gl_draw.c`, the client-array path), so
+a VRAM-resident buffer is the same contract and the only difference is the address. **No draw-path writeback
+touches it**: `pspguWriteback`'s VRAM skip is a list-local rule (`PSPGU_LIST_VERTICES`, addresses ≥
+`0x40000000`), not a general one, and the baked path does not call it. T3's verification is therefore "the
+draw issues no writeback and no copy for a VRAM-resident mesh" — assert it with a counter, and a regression
+shows as a log line rather than a hang.
 
 ### 4.4 Lifetime
 
@@ -168,7 +193,7 @@ the ledger where it started.
 ## 5. Budgets
 
 - Main RAM: **−N bytes** exactly, where N is the relocated mesh size; the ledger is the proof.
-- Load cost: ≤ **20 ms per 512 KiB** relocated (P10-S33 measured ~35 MB/s); logged per bake.
+- Load cost: **~35 MB/s** measured by 107, so 512 KiB ≈ **15 ms**; log the per-bake rate and the total.
 - Frame cost: VRAM-resident vertices must not be slower than main RAM. A regression over 0.5 ms rejects the
   placement for that mesh class.
 - VRAM: the relocation must leave the texture arena ≥ 512 KiB or it is not worth taking; the log reports the
