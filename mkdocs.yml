@@ -170,6 +170,7 @@ nav:
               - P10-S43 — 24-bit uploads — the call-site question answered: psp/sprints/118-phase10-upload-24bit-and-call-site.md
               - P10-S44 — Probe assertions, the font atlas, and the shadow price: psp/sprints/119-phase10-probes-and-font-atlas.md
               - P10-S45 — A driver hash that sees code, and the font-atlas split: psp/sprints/120-phase10-driver-hash-and-atlas-split.md
+              - P10-S46 — GE vertex fetch from EDRAM vs main RAM — the bed A/B: psp/sprints/121-phase10-vertex-source-bed.md
           - 11 — General optimisation outside the renderer:
               - psp/phases/11-general-optimisation.md
               - P11-S1 — Measurement harness and re-baseline: psp/sprints/052-phase11-measurement-harness.md
