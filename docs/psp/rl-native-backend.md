@@ -86,7 +86,9 @@ the cost this design exists to move.
 
 Add a **PSP-native backend** that implements the same `rl*` surface directly on
 `pspgu`'s internal entry points, selected at build time (`RLPSP_NATIVE=1`), with
-the current GL 1.1 path kept as the default and the parity reference.
+the current GL 1.1 path kept as the default and the parity reference. The three
+implementation questions this left open — flag vs switch, GL linkage, and where
+`RLGL` compatibility ends — are decided in [Decisions](#decisions-closed-2026-12-13).
 
 Not in scope: changing raylib's public API, removing rlgl's declarations, or
 forking upstream files in the default build.
@@ -208,6 +210,8 @@ moves a real scene's CPU submission cost per frame without changing a pixel.
 | Upstream rlgl changes | the flag keeps the default on upstream; the native file only implements the subset core uses, and a build fails loudly on a missing symbol |
 | RTT parity | treat `gl_fbo` parity as its own task with captures, before the 3D path |
 | Driver internals churn | define `pspgu_native.h` as the allowed subset and keep it small |
+| Third-party GL code on a native build | it uses `RLPSP_NATIVE=0`; the matrix is one line (D2) |
+| Advanced `rlgl` batch users | the four batch-object calls log once and no-op; internals are not contract (D3) |
 
 ## Proposed phases
 
@@ -218,15 +222,58 @@ moves a real scene's CPU submission cost per frame without changing a pixel.
 | N3 | textures: reuse driver residency/cooked path; RTT via `gl_fbo` logic | `showcase` FBHASH identical; cooked texture parity |
 | N4 | gates and decision: adopt only if default-build parity holds and the per-call cost is lower beyond the run spread | decision recorded in the phase index |
 
-## Open questions
+## Decisions (closed 2026-12-13)
 
-1. Do we accept a build-time flag (two archives per release) or a runtime switch
-   (one archive, both paths)?
-2. Does the native path keep the GL entry points linked for third-party code that
-   calls GL directly, or does it remove `libGL.a` from those builds?
-3. Where does `rlglData`/`rlRenderBatch` compatibility end — user code that reads
-   `RLGL` internals is rare but legal.
-4. ~~How far can a batch-first path go behind a per-object API?~~ Resolved for this
-   design by **Option A**: an additive, key-sorted batch API beside raylib, with the
-   internal merge/bake kept for unported code. Adoption still depends on the phase
-   gates.
+### D1 — Build-time flag, one archive per build
+
+`RLPSP_NATIVE=1` selects the backend at compile time. One `libraylib.a` per build; the GL
+build is the control and the parity reference. No runtime switch, and no archive that carries
+both backends.
+
+**Evidence.** There is no release or packaging step to multiply — apps build against the tree,
+so "two archives per release" is not a cost we pay. Every A/B in this repository is a compile-time
+arm (`PSP_BATCH`, `PSP_MERGE_DIRECT`, `PSP_BAKE_NORMAL8`, the driver's `PSPGU_*` flags), because
+the measurement method needs clean arms. A runtime switch buys a branch on every `rl*` call and two
+coherent states in every binary, for a need no app has expressed.
+
+**Consequence.** N4 flips the default only after the full gate set passes on both builds; after
+that, `RLPSP_NATIVE=0` stays buildable as the regression reference. The flag is a build input, not
+an API.
+
+### D2 — The native build does not link `libGL.a`
+
+The native build compiles out rlgl's GL block and the link line loses the GL entry points. The GL
+build remains for third-party code that calls OpenGL directly.
+
+**Evidence.** The backend's point is one owner of the engine ("no pspGL symbols in the ELF, VRAM
+accounted"). No app in the corpus calls GL directly: the games and samples use raylib, and the
+direct-GL users are separate probe binaries (`gu_array_probe`, `normal8_probe`, `scene_2d`'s
+instrumented arms) which keep the GL build. Linking `libGL.a` anyway keeps a second renderer and
+its state in the process with no consumer.
+
+**Consequence.** The compatibility matrix is one line: a third-party GL app uses `RLPSP_NATIVE=0`.
+The native file implements exactly the `rl*` subset raylib core calls (104 functions); a missing
+symbol fails the build loudly, which is the design's own rule.
+
+### D3 — Compatibility ends at the `rl*` surface core calls; `RLGL` internals are not contract
+
+The native backend guarantees behaviour for the `rl*` functions raylib core calls — including
+`rlDrawRenderBatchActive`, the flush. It does not reproduce the layout of `rlglData` or
+`rlRenderBatch`, and the four batch-object calls (`rlLoadRenderBatch`, `rlUnloadRenderBatch`,
+`rlDrawRenderBatch`, `rlSetRenderBatchActive`) are provided as **one-diagnostic no-ops**. Code that
+reads `RLGL` internals uses the GL build.
+
+**Evidence.** Core calls `rlDrawRenderBatchActive` but none of the four batch-object functions
+(`grep` in `src/*.c`, `src/platforms/*.c`). No file in the tree reads `rlglData` or `rlRenderBatch`.
+Those structs are not stable across upstream raylib versions; replicating them would freeze our
+internal layout to someone else's.
+
+**Consequence.** `rlgl.h` keeps every declaration (compatibility rule 1); the no-op path logs the
+function name once, so an advanced user learns why nothing happened instead of guessing. If upstream
+raylib ever starts calling the batch API from core, that is a new decision, not a silent gap.
+
+### Resolved earlier
+
+The batch-first question (formerly open question 4) is **Option A**: an additive, key-sorted batch
+API beside raylib, with the internal merge/bake kept for unported code. Adoption depends on the
+phase gates.
