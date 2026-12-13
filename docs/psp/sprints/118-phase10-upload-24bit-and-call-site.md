@@ -148,9 +148,9 @@ numbers are compared within a lane, never across.
 
 ## 9. Follow-ups
 
-- **F1 — assert the input.** `load_path` (and any probe that loads an asset) should fail loudly when the
-  image or file is missing, rather than report a fast zone. This is the root of the 052/053/116 confusion.
-- **F2 — `load_path`'s font atlas** (74.3 ms on Lane B) has never been in a sprint's target; it is now the
-  largest load-zone number. Measure before touching it.
-- **F3 — the shadow write (~1.8 ms)** is only worth taking with a residency policy that can pin a static
-  texture; that is a design change, not a loop.
+- **F1 — done in [119](119-phase10-probes-and-font-atlas.md):** `load_path` and `batch_check` now log
+  `FAIL` and refuse to present a zone when the asset is missing; verified by hiding the file.
+- **F2 — done in [119](119-phase10-probes-and-font-atlas.md):** LUMINANCE_ALPHA/LUMINANCE fast paths take
+  the font atlas from 73.2 → 51.8 ms (upload 43 → ~22).
+- **F3 — deferred in [119](119-phase10-probes-and-font-atlas.md) with the price:** 1.8 ms per 256², only
+  worth taking with a pinned-residency policy.

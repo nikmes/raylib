@@ -182,6 +182,20 @@ int main(void)
              (unsigned long long)sceKernelGetSystemTimeWide() - blockStart);
 #endif
 
+    // P10-S44 F1: a zone that times a failed load is not a measurement. On a lane without
+    // these files the upload zone read 141 us and was mistaken for a fast upload for weeks.
+    if ((tex.id == 0) || (img.width == 0) || (img.height == 0) ||
+        (font.texture.id == 0) || (font.glyphCount == 0))
+    {
+        TraceLog(LOG_ERROR, "LOAD FAIL assets missing under %s", LOAD_DIR);
+        TraceLog(LOG_ERROR, "LOAD FAIL need logo.png and pixantiqua.ttf in the lane root");
+        TraceLog(LOG_ERROR, "LOAD FAIL png=%dx%d tex=%u glyphs=%d - zones above are NO-OPS",
+                 img.width, img.height, tex.id, font.glyphCount);
+        TraceLog(LOG_INFO, "DONE load_path FAILED");
+        sceKernelSleepThread();
+        return 1;
+    }
+
     TraceLog(LOG_INFO, "LOADED png=%dx%d ttf=%d bytes glyphs=%d",
              tex.width, tex.height, ttfSize, font.glyphCount);
 

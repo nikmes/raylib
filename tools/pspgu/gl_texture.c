@@ -282,13 +282,21 @@ static void uploadTexelsFused(PspGuTexture *t, const unsigned char *pixels, int 
         {
             for (unsigned int row = 0; row < rows; row++)
             {
-                const unsigned char *src = pixels + (size_t)(by + row)*(unsigned int)t->width*3;
+                const unsigned char *src = pixels + (size_t)(by + row)*(unsigned int)t->width*(unsigned int)srcBpp;
                 unsigned char *dst = band + row*chunkRow;
 
-                for (unsigned int x = 0; x < (unsigned int)t->width; x++, src += 3)
+                for (unsigned int x = 0; x < (unsigned int)t->width; x++)
                 {
-                    unsigned int p = (unsigned)src[0] | ((unsigned)src[1] << 8) | ((unsigned)src[2] << 16);
-                    *(unsigned int *)(dst + (size_t)x*4) = p | 0xFF000000u;
+                    unsigned int p;
+
+                    if (srcBpp == 3)      p = (unsigned)src[0] | ((unsigned)src[1] << 8) | ((unsigned)src[2] << 16);
+                    else if (srcBpp == 2) p = (unsigned)src[0] | ((unsigned)src[0] << 8) | ((unsigned)src[0] << 16) |
+                                              ((unsigned)src[1] << 24);
+                    else                  p = (unsigned)src[0] | ((unsigned)src[0] << 8) | ((unsigned)src[0] << 16) |
+                                              0xFF000000u;
+
+                    *(unsigned int *)(dst + (size_t)x*4) = p;
+                    src += srcBpp;
                 }
             }
         }
@@ -507,6 +515,40 @@ static void uploadTexels(PspGuTexture *t, const unsigned char *pixels, GLenum fo
                 if (x < (unsigned int)t->width)
                     dst[x] = (unsigned short)(((src[0] >> 4) & 0x0F) | (((src[1] >> 4) & 0x0F) << 4) |
                                               (((src[2] >> 4) & 0x0F) << 8) | (((src[3] >> 4) & 0x0F) << 12));
+            }
+        }
+    }
+    else if (((format == GL_LUMINANCE_ALPHA) || (format == GL_LUMINANCE)) &&
+             (type == GL_UNSIGNED_BYTE) && (t->guFormat == GU_PSM_8888) && ((bytes == 2) || (bytes == 1)))
+    {
+        // P10-S44: the font atlas arrives as LUMINANCE_ALPHA (or L) and paid the per-texel
+        // loop: 512x256 cost 30.3 ms of decode. Expand to grey+alpha, fused where possible.
+#if PSPGU_FUSED_UPLOAD
+        if (t->swizzled && ((unsigned int)t->width == (unsigned int)t->tbw) &&
+            (t->padH >= (unsigned int)t->height))
+        {
+            uploadTexelsFused(t, pixels, bytes);
+            usedRowCopy = 1;
+            didFused = 1;
+        }
+        else
+#endif
+        for (unsigned int y = 0; y < (unsigned int)t->height; y++)
+        {
+            const unsigned char *src = pixels + (size_t)y*(unsigned int)t->width*(unsigned int)bytes;
+            unsigned char *dst = t->shadow + (size_t)y*(unsigned int)t->tbw*4;
+
+            for (unsigned int x = 0; x < (unsigned int)t->width; x++)
+            {
+                unsigned int p;
+
+                if (bytes == 2) p = (unsigned)src[0] | ((unsigned)src[0] << 8) | ((unsigned)src[0] << 16) |
+                                    ((unsigned)src[1] << 24);
+                else            p = (unsigned)src[0] | ((unsigned)src[0] << 8) | ((unsigned)src[0] << 16) |
+                                    0xFF000000u;
+
+                *(unsigned int *)(dst + (size_t)x*4) = p;
+                src += bytes;
             }
         }
     }

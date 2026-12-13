@@ -79,6 +79,13 @@ int main(int argc, char **argv)
 #endif
 
     Texture2D tex = LoadTexture("host0:/textures/bunnymark/wabbit_alpha.png");
+    if (tex.id == 0)
+    {
+        // P10-S44 F1: without this the colour gate reads a blank frame (6 colours) and
+        // looks like a renderer regression instead of a missing asset.
+        TraceLog(LOG_ERROR, "batch_check: FAIL missing host0:/textures/bunnymark/wabbit_alpha.png");
+        TraceLog(LOG_ERROR, "batch_check: the colour gate below is NOT a 613 reference");
+    }
     Rectangle src = { 0.0f, 0.0f, (float)tex.width, (float)tex.height };
 
     PspCountersReset();
