@@ -5,9 +5,9 @@
 | Roadmap phase | [Phase 9 — Audio](../phases/09-audio/index.md) |
 | Sprint | P9-S4 |
 | Branch / base commit | `master` @ `1427e2e8` (P9-S3 close + S4 review; pin at start) |
-| Started / closed | 2026-11-21 / — (functional; T8 buffer/heap ledger open) |
+| Started / closed | 2026-11-21 / 2026-12-13 (closed; T8 ledger recorded) |
 | Build number(s) | `audio b4`; pspgu `b24` unchanged |
-| Tasks | 8/9 done; T8 open (T5 done — its row records the result) |
+| Tasks | 9/9 — T8's heap/stream ledger recorded on 2026-12-13 |
 
 ## 0. Handover
 
@@ -132,7 +132,7 @@ Status vocabulary — use exactly these words, in backticks: `todo` · `doing` �
 | T5 | **Track change / seek / loop**: loop on, seek, stop/start, change track; time queries | `done` | no torn audio, no stale track; `GetMusicTimePlayed` consistent | OGG loops, seek 0.2 s and time queries pass; live OGG->WAV swap closed by **P9-S5 T0** (both valid, both played, reload valid) |
 | T6 | **File I/O**: OGG `setvbuf` 64 KiB via `fopen`/`stb_vorbis_open_file` in `raudio.c`; WAV read cost; open/read timing | `done` | card-stall spikes recorded; no file open from the feeder; OGG handle closes on unload | OGG setvbuf path used; OGG and WAV load/stream; WAV 32-bit mono conversion measured; decode and file reads now happen on the feeder thread |
 | T7 | **5-minute soak**: music + 8 sounds, `MODE=musicmix FRAMES=18000 COUNT=8`, frame log each second | `done` | zero underruns; rest never 0; frame p95; blocked if T4 fails | 18,000 frames / 302.6 s: update p95 **0.027 ms**, max **0.165 ms**, **0 spikes**; 13,032 callbacks, 43/s, rest 960–1024, errors 0 |
-| T8 | **Heap/stream buffers**: record stream buffer/period, ring (if any), decoder stack and free bytes; `SetAudioStreamBufferSizeDefault(1024)` | `doing` | numbers in §7; no per-frame allocation after warm-up | 1024-frame sub-buffer; decoder PCM buffer 4 KiB per track; thread stack 64 KiB; heap decode buffers not yet isolated |
+| T8 | **Heap/stream buffers**: record stream buffer/period, ring (if any), decoder stack and free bytes; `SetAudioStreamBufferSizeDefault(1024)` | `done` — `psp-tests/audio_ledger`: decoder heap isolated at **255,408 B**, stream sub-buffer **8,640 B**, worker **131,072 B** free-partition, and **0 B allocated over 540 streaming frames** | numbers in §7; no per-frame allocation after warm-up | §7 ledger below; callbacks 433 at 42/s, 0 underruns, rest 960-1024 |
 | T9 | **Regression**: `batch_check` and 018–021 gates; `git diff -- examples/` empty | `done` | gate byte-identical | pspgu restored (`--verify-install` passes; installed libGL is the 67 KB pspgu build). Three fresh `batch_check` captures all hash **`b69830b8…`**, byte-identical to the archived pspgu `b24` and pspGL parity captures; the 018–021 apps and sources are untouched and were not rebuilt. `examples/` diff empty |
 
 ### Task log (append-only)
@@ -175,6 +175,29 @@ frame-time distribution.
 | stream callback | `audio b4` | s16 callback | callbacks, errors, frame | 410/40, 0, 58–60 fps | runClocks 8,762,601 |
 | stream processor | `audio b4` | f32 processor | callbacks, errors, frame | 476/40, 0, 60 fps | runClocks 1,425,012 |
 | soak | `audio b4 + S4a` | `musicmix` 18,000 frames | underruns, rest, p95 | **0.027 / 0.165 ms, 0 spikes; 13,032 callbacks, rest 960–1024, errors 0** | 302.6 s; OGG + 8 sounds |
+
+### T8 ledger (2026-12-13, Lane A, `psp-tests/audio_ledger`)
+
+`SetAudioStreamBufferSizeDefault(1024)`, one OGG + one `AudioStream` (44.1 kHz, s16, stereo),
+600 frames. Heap is `mallinfo().uordblks`; free is `sceKernelTotalFreeMemSize()`; deltas are
+per step.
+
+| step | heap | Δheap | free | Δfree | what it is |
+|---|---|---|---|---|---|
+| start | 1,640,120 | — | 782,336 | — | window up, audio not |
+| device init | 1,641,480 | **+1,360** | 651,264 | **−131,072** | device + worker: 128 KiB from the user partition, not the heap |
+| music load (OGG) | 1,896,888 | **+255,408** | 585,728 | **−65,536** | **the decoder heap, previously unisolated** — stb_vorbis windows + stream buffers |
+| stream load | 1,905,528 | **+8,640** | 585,728 | 0 | 1024-frame sub-buffer (4,096 B) + two structs |
+| warm-up (frame 60) | 1,905,704 | +176 | 585,728 | 0 | one-time, inside the first refills |
+| after 600 frames | 1,905,704 | **0** | 585,728 | **0** | **no per-frame allocation** |
+| stream unload | 1,897,064 | −8,640 | 585,728 | 0 | returns the sub-buffer |
+| music unload | 1,642,104 | −254,960 | 651,264 | +65,536 | decoder and music buffers return; 448 B allocator residual |
+| device close | 1,641,112 | −992 | 782,336 | +131,072 | worker stack returns |
+
+The period is confirmed end to end: **433 refills over 600 frames = 43.3/s**, and 44,100 / 1024 =
+43.07; the backend reports `callbacks=433 ... rest 960–1024, underruns 0`, so the app-set 1024-frame
+period is the one the device ran. Residual after a full init/load/unload/close cycle: **+992 B**
+(allocator metadata and the device's own bookkeeping), not a leak per frame.
 | gate | `audio b4 + S4a` | `batch_check` ×3 | hash | **`b69830b8…`** | pspgu `b24` restored; equals archived pspgu/pspGL parity |
 
 ## 8. Exit criteria
