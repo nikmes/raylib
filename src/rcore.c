@@ -118,8 +118,14 @@
 #if defined(PLATFORM_MEMORY) || defined(PLATFORM_WEB)
     #define SW_GL_FRAMEBUFFER_COPY_BGRA false
 #endif
-#define RLGL_IMPLEMENTATION
-#include "rlgl.h"                   // OpenGL abstraction layer to OpenGL 1.1, 3.3+ or ES2
+#if !defined(RLPSP_NATIVE)
+    #define RLGL_IMPLEMENTATION
+#endif
+#include "rlgl.h"
+
+#if defined(RLPSP_NATIVE)
+    #include "platforms/rlpsp_native_gl.h"
+#endif                   // OpenGL abstraction layer to OpenGL 1.1, 3.3+ or ES2
 
 #define RAYMATH_IMPLEMENTATION
 #include "raymath.h"                // Vector2, Vector3, Quaternion and Matrix functionality

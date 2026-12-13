@@ -991,6 +991,11 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     OBJS += platforms/rlpsp_math.o
     OBJS += platforms/rlpsp_mesh.o
     OBJS += platforms/rlpsp_2d.o
+ifdef RLPSP_NATIVE
+    # P10-S47: the native backend supplies the rl* surface; no GL entry points are linked.
+    CUSTOM_CFLAGS += -DRLPSP_NATIVE=1
+    OBJS += platforms/rl_native.o platforms/rlpsp_native_gl.o
+endif
 endif
 
 ifeq ($(TARGET_PLATFORM),PLATFORM_ANDROID)
@@ -1092,6 +1097,13 @@ rtextures.o : rtextures.c raylib.h rlgl.h rlpsp_math.h
 # P10-S12 T3: platform VFPU lifecycle needs the PSP include paths; the built-in
 # %.o rule used only CFLAGS, so <pspmath.h>/<pspvfpu.h> were not found.
 platforms/rlpsp_math.o : platforms/rlpsp_math.c rlpsp_math.h
+	$(CC) -c $< $(CFLAGS) $(INCLUDE_PATHS) -o $@
+
+# P10-S47: the native backend's two units.
+platforms/rl_native.o : platforms/rl_native.c rlgl.h raylib.h
+	$(CC) -c $< $(CFLAGS) $(INCLUDE_PATHS) -o $@
+
+platforms/rlpsp_native_gl.o : platforms/rlpsp_native_gl.c platforms/rlpsp_native_gl.h
 	$(CC) -c $< $(CFLAGS) $(INCLUDE_PATHS) -o $@
 
 # P10-S25 T1: the mesh path has its own translation unit, and its declarations sit in

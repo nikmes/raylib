@@ -47,7 +47,10 @@
 
 #if SUPPORT_MODULE_RMODELS
 
-#include "rlgl.h"           // OpenGL abstraction layer to OpenGL 1.1, 2.1, 3.3+ or ES2
+#include "rlgl.h"
+#if defined(RLPSP_NATIVE)
+    #include "platforms/rlpsp_native_gl.h"
+#endif           // OpenGL abstraction layer to OpenGL 1.1, 2.1, 3.3+ or ES2
 #include "raymath.h"        // Required for: Vector3, Quaternion and Matrix functionality
 #if defined(PLATFORM_PSP) && defined(GRAPHICS_API_OPENGL_11)
     #include "platforms/rlpsp_mesh.h"     // P10-S25 T1: the quarantined PSP mesh path

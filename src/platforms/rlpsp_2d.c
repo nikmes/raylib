@@ -12,6 +12,9 @@
 
 #include <string.h>
 #include "../rlgl.h"
+#if defined(RLPSP_NATIVE)
+    #include "rlpsp_native_gl.h"
+#endif
 
 #if defined(GRAPHICS_API_OPENGL_11)
     #include <GL/gl.h>

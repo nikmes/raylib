@@ -187,7 +187,16 @@ driver entry, not `rlBegin`/`rlVertex`, so it does not cover this number.
   so a probe that calls `rl*` directly must compile with `-DPSP_BATCH=1` or it links against symbols the batch
   build does not export. The native build inherits this; §4.2's counter covers it either way.
 
-T1-T7 are not started.
+**T1 — in progress (2026-12-13).** The mechanism exists: `RLPSP_NATIVE` in `src/Makefile`; `rcore.c`'s
+`RLGL_IMPLEMENTATION` guarded; `platforms/rl_native.c` generated with 101 stubs; `rlpsp_native_gl.h/.c`
+maps 15 GL names to `rln*` shims; the native library **builds**. Two couplings surfaced that the design
+did not name: `rcore.c` reads `rlpsp3DActive`/`rlpspFogRequested`/`rlpspLightingRequested`, which are
+**statics inside rlgl's implementation block**, and it uses the `RL_DEFAULT_SHADER_*` name constants that
+live there too. The compat header now supplies both.
+
+The audit link currently stops on `rlglInit` undefined — the generator skipped it because its declaration
+is inside a gated block of `rlgl.h`. That and any sibling omissions are the remaining T1 work; no gate has
+been run on the native build yet (T3/T6).
 
 ## 9. Follow-ups
 
