@@ -121,11 +121,15 @@ static void uploadArm(const char *name, int format, float *median_out)
         UnloadImage(img);
     }
 
+    // P10-S42 T0: the first upload in a process is not the steady state (load_path's
+    // single upload reads ~35 ms against this probe's ~17 ms median), so report it.
+    double first = load[0];
+
     qsort(load, 30, sizeof(double), cmpDouble);
     qsort(del, 30, sizeof(double), cmpDouble);
-    TraceLog(LOG_WARNING, "UPLOAD %s 256x256 RGBA load=%.3f unload=%.3f total=%.3f ms (median)",
+    TraceLog(LOG_WARNING, "UPLOAD %s 256x256 RGBA load=%.3f unload=%.3f total=%.3f ms (median, first=%.3f min=%.3f)",
              name, (float)(load[15]*1000.0), (float)(del[15]*1000.0),
-             (float)((load[15] + del[15])*1000.0));
+             (float)((load[15] + del[15])*1000.0), (float)(first*1000.0), (float)(load[0]*1000.0));
     *median_out = (float)(load[15]*1000.0);
 }
 

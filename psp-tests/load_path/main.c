@@ -122,6 +122,14 @@ int main(void)
     us = PSP_PROF_SINCE(t0);
     PSP_PROF_LOAD("upload_png", us);
 
+    // P10-S42 T0: a second identical upload. If it is steady-state, the first carries a
+    // one-time cost (list wait, heap/VRAM first touch) rather than a per-texel one.
+    t0 = PSP_PROF_T0();
+    Texture2D tex2 = LoadTextureFromImage(img);
+    us = PSP_PROF_SINCE(t0);
+    PSP_PROF_LOAD("upload_png2", us);
+    UnloadTexture(tex2);
+
     TraceLog(LOG_INFO, "LOAD thread frames=%d worst_gap_us=%llu over20ms=%d total_us=%llu",
              spin, worstGap, over20ms, loadUs);
     if (thid >= 0) sceKernelDeleteThread(thid);
@@ -149,6 +157,12 @@ int main(void)
     tex = LoadTextureFromImage(img);
     us = PSP_PROF_SINCE(t0);
     PSP_PROF_LOAD("upload_png", us);
+
+    t0 = PSP_PROF_T0();
+    Texture2D tex2 = LoadTextureFromImage(img);
+    us = PSP_PROF_SINCE(t0);
+    PSP_PROF_LOAD("upload_png2", us);
+    UnloadTexture(tex2);
 
     UnloadImage(img);
     UnloadFileData(png);

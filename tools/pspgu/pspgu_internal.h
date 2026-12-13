@@ -51,6 +51,18 @@
 // Bump when the driver's observable behaviour changes. Printed in the boot line so a
 // stale archive on the device is visible before a measurement is believed; sprint 014
 // lost runs to archives that had not rebuilt.
+#ifndef PSPGU_UPLOAD_STATS
+    #define PSPGU_UPLOAD_STATS 0
+#endif
+
+#ifndef PSPGU_FUSED_UPLOAD
+    #define PSPGU_FUSED_UPLOAD 1     // P10-S42: one read of the source per upload
+#endif
+
+#ifndef PSPGU_NO_ROWCOPY
+    #define PSPGU_NO_ROWCOPY 0       // P10-S42 A/B: 1 = the pre-T2 per-texel path
+#endif
+
 #ifndef PSPGU_TEXTURE_LOG
     #define PSPGU_TEXTURE_LOG 0
 #endif
@@ -75,7 +87,7 @@
     #define PSPGU_VRAM_FLOOR_KB 0
 #endif
 
-#define PSPGU_BUILD "b45"   // P10-S39: glScissor completes the GL->GU y conversion
+#define PSPGU_BUILD "b46"   // P10-S42: row-copy/fused upload, no double zeroing
 
 // P11-S4: the per-frame clip statistics line. Off in every shipped and every benchmark
 // build; =1 for the diagnostic build that watches the classifier.

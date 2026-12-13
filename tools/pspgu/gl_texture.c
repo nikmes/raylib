@@ -251,6 +251,49 @@ static unsigned int texBytes(const PspGuTexture *t)
     return (unsigned int)t->padW*(unsigned int)t->padH*(unsigned int)bytesPerTexel(t->guFormat);
 }
 
+// P10-S42 T2d: the identity 8888 upload read the source into the shadow and then read the
+// shadow back to swizzle it — two full reads of the same 256 KB. This builds each 8-row
+// band once from the source, writes the band to the shadow and the swizzled blocks to
+// VRAM from the same buffer: one source read, one cached write, one uncached write.
+// Only used when the source pitch equals tbw and the image is swizzled.
+#if PSPGU_FUSED_UPLOAD
+static void uploadTexelsFused8888(PspGuTexture *t, const unsigned char *pixels)
+{
+    int bpp = bytesPerTexel(t->guFormat);
+    unsigned int widthBytes = (unsigned int)t->tbw*(unsigned int)bpp;
+    unsigned int texelsPerBlock = 16u/(unsigned int)bpp;
+    unsigned int chunkRow = (unsigned int)t->width*(unsigned int)bpp;
+    unsigned int copyH = (unsigned int)t->height;
+    unsigned char *base = (unsigned char *)0x44000000 + t->offset;
+    unsigned char band[8*512*4];
+
+    for (unsigned int by = 0; by < copyH; by += 8)
+    {
+        unsigned int rows = copyH - by;
+        if (rows > 8) rows = 8;
+
+        for (unsigned int row = 0; row < rows; row++)
+            memcpy(band + row*chunkRow, pixels + (size_t)(by + row)*chunkRow, chunkRow);
+
+        for (unsigned int row = 0; row < rows; row++)
+            memcpy(t->shadow + (size_t)(by + row)*(size_t)widthBytes, band + row*chunkRow, chunkRow);
+
+        for (unsigned int bx = 0; bx < (unsigned int)t->width; bx += texelsPerBlock)
+        {
+            unsigned int block = (by/8)*(widthBytes/16) + bx/texelsPerBlock;
+
+            for (unsigned int row = 0; row < rows; row++)
+            {
+                memcpy(base + (size_t)block*128 + row*16,
+                       band + row*chunkRow + bx*(unsigned int)bpp, 16);
+            }
+        }
+    }
+
+    sceKernelDcacheWritebackRange(base, (unsigned int)(copyH*widthBytes));
+}
+#endif
+
 // Write the packed linear shadow to VRAM. One 8-row band at a time keeps the source reads
 // sequential and cache-resident; the destination is the swizzled block layout, followed
 // by one exact range writeback. A band is copied in 512-pixel chunks so a tbw up to 1024
@@ -318,6 +361,9 @@ static void uploadShadowToVram(PspGuTexture *t)
             {
                 unsigned int block = (by/8)*(widthBytes/16) + (cx + bx)/texelsPerBlock;
 
+                // P10-S42 T4 measured a gathered 128-byte block copy 0.9 ms SLOWER than
+                // these eight 16-byte writes: the PSP's uncached write path already
+                // combines them, and the stack gather only adds a copy. Kept as measured.
                 for (unsigned int row = 0; row < rows; row++)
                 {
                     memcpy(base + (size_t)block*128 + row*16,
@@ -350,22 +396,123 @@ static void uploadTexels(PspGuTexture *t, const unsigned char *pixels, GLenum fo
 #endif
 
     t->swizzled = PSPGU_SWIZZLE? 1 : 0;
-    memset(t->shadow, 0, total);
 
-    for (unsigned int y = 0; y < (unsigned int)t->height; y++)
+    // P10-S42 T2c: every texel of the logical area is written below, so the only bytes
+    // that need zeroing are padding. A power-of-two texture has none, and the 256 KB
+    // memset cost 2.5 ms of the path for nothing.
+    if (((unsigned int)t->width < (unsigned int)t->tbw) || ((unsigned int)t->height < (unsigned int)t->padH))
+        memset(t->shadow, 0, total);
+
+#if PSPGU_UPLOAD_STATS
+    unsigned int tDecode0 = sceKernelGetSystemTimeLow();
+#endif
+    int usedRowCopy = 0;
+    int didFused = 0;
+
+    // P10-S42 T2: when the source is already the destination format, the per-texel
+    // read/pack round trip is the identity. Copy rows at the shadow's tbw pitch; the
+    // memset above has already zeroed the padding columns.
+    if ((PSPGU_NO_ROWCOPY == 0) && (format == GL_RGBA) && (type == GL_UNSIGNED_BYTE) &&
+        (t->guFormat == GU_PSM_8888) && (bytes == 4))
     {
-        for (unsigned int x = 0; x < (unsigned int)t->width; x++)
+        usedRowCopy = 1;
+#if PSPGU_FUSED_UPLOAD
+        if (t->swizzled && ((unsigned int)t->width == (unsigned int)t->tbw) &&
+            (t->padH >= (unsigned int)t->height))
         {
-            int r, g, b, a;
-            unsigned int texel;
-
-            readSourceRGBA(pixels + ((size_t)y*t->width + x)*bytes, format, type, &r, &g, &b, &a);
-            texel = packRGBA(r, g, b, a, t->guFormat);
-
-            if (bpp == 4) *(unsigned int *)(t->shadow + ((size_t)y*t->tbw + x)*4) = texel;
-            else *(unsigned short *)(t->shadow + ((size_t)y*t->tbw + x)*2) = (unsigned short)texel;
+            // Fused: source -> band -> {shadow, swizzled VRAM}. Replaces the shadow copy
+            // and the later uploadShadowToVram read in one pass (P10-S42 T2d).
+            uploadTexelsFused8888(t, pixels);
+            usedRowCopy = 2;
+            didFused = 1;
+        }
+        else
+#endif
+        if ((unsigned int)t->width == (unsigned int)t->tbw)
+        {
+            // Source and destination pitch are equal: one linear copy, no row loop.
+            memcpy(t->shadow, pixels, (size_t)t->width*t->height*4);
+        }
+        else
+        {
+            for (unsigned int y = 0; y < (unsigned int)t->height; y++)
+            {
+                memcpy(t->shadow + (size_t)y*(unsigned int)t->tbw*4,
+                       pixels + (size_t)y*(unsigned int)t->width*4,
+                       (size_t)t->width*4);
+            }
         }
     }
+    else if ((format == GL_RGBA) && (type == GL_UNSIGNED_BYTE) && (bytes == 4) &&
+             ((t->guFormat == GU_PSM_5650) || (t->guFormat == GU_PSM_4444)))
+    {
+        // P10-S42 T3: the common 16-bit upload — hoist both format switches out of the
+        // loop, walk the source linearly and write 2 texels per iteration.
+        for (unsigned int y = 0; y < (unsigned int)t->height; y++)
+        {
+            const unsigned char *src = pixels + (size_t)y*(unsigned int)t->width*4;
+            unsigned short *dst = (unsigned short *)(t->shadow + (size_t)y*(unsigned int)t->tbw*2);
+
+            unsigned int x = 0;
+
+            if (t->guFormat == GU_PSM_5650)
+            {
+                // Two texels per 32-bit store: the console has no byte-pair store, and
+                // two 16-bit stores per iteration cost most of this loop.
+                for (; x + 1 < (unsigned int)t->width; x += 2, src += 8)
+                {
+                    // Two 32-bit loads, not eight byte loads: the source is 4-byte aligned.
+                    unsigned int p0 = *(const unsigned int *)src;
+                    unsigned int p1 = *(const unsigned int *)(src + 4);
+                    unsigned int a = ((p0 >> 0) >> 3 & 0x1F) | (((p0 >> 8) >> 2 & 0x3F) << 5) |
+                                     (((p0 >> 16) >> 3 & 0x1F) << 11);
+                    unsigned int b = ((p1 >> 0) >> 3 & 0x1F) | (((p1 >> 8) >> 2 & 0x3F) << 5) |
+                                     (((p1 >> 16) >> 3 & 0x1F) << 11);
+                    *(unsigned int *)(dst + x) = a | (b << 16);
+                }
+                if (x < (unsigned int)t->width)
+                    dst[x] = (unsigned short)(((src[0] >> 3) & 0x1F) | (((src[1] >> 2) & 0x3F) << 5) |
+                                              (((src[2] >> 3) & 0x1F) << 11));
+            }
+            else
+            {
+                for (; x + 1 < (unsigned int)t->width; x += 2, src += 8)
+                {
+                    unsigned int p0 = *(const unsigned int *)src;
+                    unsigned int p1 = *(const unsigned int *)(src + 4);
+                    unsigned int a = ((p0 >> 4) & 0x0F) | (((p0 >> 12) & 0x0F) << 4) |
+                                     (((p0 >> 20) & 0x0F) << 8) | (((p0 >> 28) & 0x0F) << 12);
+                    unsigned int b = ((p1 >> 4) & 0x0F) | (((p1 >> 12) & 0x0F) << 4) |
+                                     (((p1 >> 20) & 0x0F) << 8) | (((p1 >> 28) & 0x0F) << 12);
+                    *(unsigned int *)(dst + x) = a | (b << 16);
+                }
+                if (x < (unsigned int)t->width)
+                    dst[x] = (unsigned short)(((src[0] >> 4) & 0x0F) | (((src[1] >> 4) & 0x0F) << 4) |
+                                              (((src[2] >> 4) & 0x0F) << 8) | (((src[3] >> 4) & 0x0F) << 12));
+            }
+        }
+    }
+    else
+    {
+        for (unsigned int y = 0; y < (unsigned int)t->height; y++)
+        {
+            for (unsigned int x = 0; x < (unsigned int)t->width; x++)
+            {
+                int r, g, b, a;
+                unsigned int texel;
+
+                readSourceRGBA(pixels + ((size_t)y*t->width + x)*bytes, format, type, &r, &g, &b, &a);
+                texel = packRGBA(r, g, b, a, t->guFormat);
+
+                if (bpp == 4) *(unsigned int *)(t->shadow + ((size_t)y*t->tbw + x)*4) = texel;
+                else *(unsigned short *)(t->shadow + ((size_t)y*t->tbw + x)*2) = (unsigned short)texel;
+            }
+        }
+    }
+
+#if PSPGU_UPLOAD_STATS
+    unsigned int tDecode1 = sceKernelGetSystemTimeLow();
+#endif
 
     if (!t->swizzled && !t->warnedNonSwizzle)
     {
@@ -373,7 +520,21 @@ static void uploadTexels(PspGuTexture *t, const unsigned char *pixels, GLenum fo
         t->warnedNonSwizzle = 1;
     }
 
-    uploadShadowToVram(t);
+    if (!didFused) uploadShadowToVram(t);
+
+#if !PSPGU_UPLOAD_STATS
+    (void)usedRowCopy;
+#endif
+
+#if PSPGU_UPLOAD_STATS
+    {
+        unsigned int tEnd = sceKernelGetSystemTimeLow();
+        pspguLog("UPLOADSTAT %ux%u %s decode=%u copy=%u row=%d us", t->width, t->height,
+                 (t->guFormat == GU_PSM_4444)? "4444" : (t->guFormat == GU_PSM_5551)? "5551" :
+                 (t->guFormat == GU_PSM_5650)? "5650" : "8888",
+                 tDecode1 - tDecode0, tEnd - tDecode1, usedRowCopy);
+    }
+#endif
 }
 
 // Push the bound texture's state into the GE, which has no texture objects of its own
@@ -731,6 +892,10 @@ void glTexImage2D(GLenum target, GLint level, GLint internalFormat, GLsizei widt
     t = lookup(currentTexture);
     if (t == NULL) { currentTexture = defaultTexture; return; }
 
+#if PSPGU_UPLOAD_STATS
+    unsigned int tStart = sceKernelGetSystemTimeLow();
+#endif
+
     // One format decision per texture; the default build is 8888.
     t->guFormat = chooseFormat(format, type, (const unsigned char *)pixels, width, height);
     t->width = width;
@@ -778,7 +943,9 @@ void glTexImage2D(GLenum target, GLint level, GLint internalFormat, GLsizei widt
             t->shadowBytes = 0;
         }
 
-        t->shadow = (unsigned char *)calloc(1, bytes);
+        // P10-S42 T2b: malloc, not calloc — uploadTexels zeroes the shadow once (and the
+        // no-pixels path memsets below). calloc here was a second 256 KB zeroing pass.
+        t->shadow = (unsigned char *)malloc(bytes);
         if (t->shadow == NULL)
         {
             pspguLog("texture %u: shadow allocation failed (%u B)", currentTexture, bytes);
@@ -820,6 +987,10 @@ void glTexImage2D(GLenum target, GLint level, GLint internalFormat, GLsizei widt
         }
     }
 
+#if PSPGU_UPLOAD_STATS
+    unsigned int tAlloc = sceKernelGetSystemTimeLow();
+#endif
+
     if (pixels != NULL) uploadTexels(t, (const unsigned char *)pixels, format, type);
     else
     {
@@ -827,10 +998,22 @@ void glTexImage2D(GLenum target, GLint level, GLint internalFormat, GLsizei widt
         uploadShadowToVram(t);
     }
 
+#if PSPGU_UPLOAD_STATS
+    unsigned int tUp = sceKernelGetSystemTimeLow();
+#endif
+
     t->used = 1;
     t->resident = 1;
     t->lastUsed = pspgu.frames;
     applyTexture(t);
+
+#if PSPGU_UPLOAD_STATS
+    {
+        unsigned int tEnd = sceKernelGetSystemTimeLow();
+        pspguLog("UPLOADALL %ux%u prep=%u upload=%u apply=%u total=%u us", width, height,
+                 tAlloc - tStart, tUp - tAlloc, tEnd - tUp, tEnd - tStart);
+    }
+#endif
 }
 
 void glTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width,

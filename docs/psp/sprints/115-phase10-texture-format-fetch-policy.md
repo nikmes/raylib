@@ -173,6 +173,10 @@ overwritten.
 - If 5650 is adopted, [109](109-phase10-clut8-mipmaps.md) starts from a smaller resident footprint and its
   residency probe changes meaning; re-baseline there.
 - 4444 for UI is separate from this policy and stays opt-in per 103.
+- **Closed 2026-12-13:** [116](../sprints/116-phase10-texture-upload-path.md) took this up. The 8888 */
+  upload went 35.9 → 10.8 ms (5650 26.9 → 10.9) on driver `b46`; the 193 µs figure was withdrawn as a
+  measurement-zone artefact, and the remaining cost is the copy at the EDRAM floor plus a mid-session list
+  wait (31.8 ms) that is now its own follow-up.
 - **The upload path is now the larger number.** ~0.55 µs/texel means a 256² texture costs 36 ms at load
   and a 50-texture level 1.8 s; `psp-tests/texture_pattern UPLOAD_PROBE=1` reproduces it. 053's "upload
   193 µs" does not reconcile with this and probably timed a much smaller texture — instrument

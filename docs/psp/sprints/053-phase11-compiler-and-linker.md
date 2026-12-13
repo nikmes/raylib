@@ -297,6 +297,12 @@ Gates on the adopted arm: `batch_check` 613, `basic_shapes` 284, checksum `86b1e
 | arm | flags | read PNG | decode | upload | read TTF | font atlas | frame med | elf `.text` | `.prx` |
 |---|---|---|---|---|---|---|---|---|---|
 | `-O2` | `PSP_OPT=-O2` | 757 µs | 234 µs | 193 µs | 5,267 µs | 117,800 µs | 1,079 µs | 853,684 | 1,128,622 |
+
+> **Update 2026-12-13 ([116](../sprints/116-phase10-texture-upload-path.md) T0):** the **193 µs upload**
+> column is withdrawn. The same `LoadTextureFromImage` on the same 256×256 `logo.png` measures 31.8 ms
+> mid-session and 10.8 ms with an idle list on driver `b46`; 256 KB in 193 µs is 1.4 GB/s to uncached
+> EDRAM, which the console does not have. The zone did not contain the VRAM copy. Do not cite it as an
+> upload baseline.
 | `-O3` | `PSP_OPT=-O3` | 695 µs | 177 µs | 178 µs | 5,150 µs | 118,131 µs | 1,098 µs | 969,832 | 1,254,638 |
 | `-Os` | `PSP_OPT=-Os` | 757 µs | 178 µs | 148 µs | 5,419 µs | 126,230 µs | 1,211 µs | 741,444 | 1,006,262 |
 

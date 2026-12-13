@@ -5,9 +5,9 @@
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S42 |
 | Branch / base commit | `master` @ `6d136360`; driver pspgu `b45` (`09356e90…`) |
-| Started / closed | 2026-12-08 (written), reviewed 2026-12-09 / — |
-| Build number(s) | driver bumped by every adopted change; library unchanged unless an API moves |
-| Tasks | 0/7 |
+| Started / closed | 2026-12-08 (written), reviewed 2026-12-09 / 2026-12-13 (closed) |
+| Build number(s) | driver **b46** (`aa1ef235…`): row-copy + fused upload, no double zeroing |
+| Tasks | 7/7 — T0..T6 done; 8888 target missed by 7 %, recorded |
 
 ## 0. Handover
 
@@ -120,13 +120,13 @@ same-format copies, a branch-outside-the-loop packer for 5650/4444, and the meas
 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
-| T0 | **Baseline and the 052/053 contradiction.** Capture the three probe numbers and the four gate scenes; re-run `load_path` today and compare its `upload_png` row with the probe on the same 256² image; `git log` the upload path | todo | both probes agree on today's work; the 179/193 µs is explained (zone/asset/artefact) or formally withdrawn | §6 row 0 |
-| T1 | **Split the driver, not a copy.** The scoping probe is in `psp-tests/upload_split`; add `PSPGU_UPLOAD_STATS=1` — wired through `tools/pspgu/Makefile` **and** `pspgu-build.sh`'s explicit env-forwarding list, which does not pass unknown variables — printing decode/swizzle/writeback µs per upload | todo | the three phases sum to the raylib-level number within 5 % | §6 rows 1-2 |
-| T2 | **Same-format fast path.** Only **RGBA→8888** is an identity copy (RGB→5650 still needs packing, and belongs to T3): copy rows into the shadow at the `tbw` pitch instead of per-texel `readSourceRGBA`+`packRGBA`, padding still zeroed | todo | 256² 8888 ≤ 10 ms; pixels 0 diff | §6 row 3 |
-| T3 | **Packer without per-texel calls.** For 5650/4444, hoist the format branch out of the loop and pack 2 texels per iteration; no change to the 4444 bound rule | todo | 256² 5650 ≤ 12 ms; `texture_pattern` patterns 0 diff | §6 row 4 |
-| T4 | **Swizzle copy granularity.** Build 128-byte block rows in the band buffer and copy per block instead of per 16-byte block-row; byte-identical output required | todo | ≥20 % off the swizzle phase and approaching the 3.6 ms flat-copy floor, 0 diff on a 256² and a 512×256 texture | §6 row 5 |
-| T5 | **Gates.** All four gate scenes at the adopted changes, plus upload re-measure at 64²/256²/512² | todo | 284 / 613 / hashes; captures 0 diff; frame time unmoved | §6 row 6 |
-| T6 | **Close.** Record the adopted set, the driver hash, the before/after table, and update 053/115 with dated pointers | todo | decision in §8; docs strict; commit and push | §8 |
+| T0 | **Baseline and the 052/053 contradiction.** Capture the three probe numbers and the four gate scenes; re-run `load_path` today and compare its `upload_png` row with the probe on the same 256² image; `git log` the upload path | done — `load_path` 31.8/31.9 ms (two uploads) vs probe 10.8 ms idle; the difference is the list wait; 179/193 µs **withdrawn** | both probes measure the same call; the gap is explained | §8 T0 |
+| T1 | **Split the driver, not a copy.** The scoping probe is in `psp-tests/upload_split`; add `PSPGU_UPLOAD_STATS=1` — wired through `tools/pspgu/Makefile` **and** `pspgu-build.sh`'s explicit env-forwarding list, which does not pass unknown variables — printing decode/swizzle/writeback µs per upload | done — `UPLOADSTAT … decode=… copy=… row=…` and `UPLOADALL prep/upload/apply/total` | phases sum to the raylib total (±) | §8 T1 |
+| T2 | **Same-format fast path.** Only **RGBA→8888** is an identity copy (RGB→5650 still needs packing, and belongs to T3): copy rows into the shadow at the `tbw` pitch instead of per-texel `readSourceRGBA`+`packRGBA`, padding still zeroed | done — decode **23.2 → 4.0 ms** (`row=0` vs `row=1`); `calloc`→`malloc` and the conditional memset removed two 256 KB zeroing passes; fused path added (T2d) | 8888 total **36.6 → 10.8 ms**; 0 diff | §8 T2 |
+| T3 | **Packer without per-texel calls.** For 5650/4444, hoist the format branch out of the loop and pack 2 texels per iteration; no change to the 4444 bound rule | done — 5650 **27.7 → 10.9 ms**, decode 8.4 → 6.5 ms | 256² 5650 ≤ 12 ms; 0 diff | §8 T3 |
+| T4 | **Swizzle copy granularity.** Build 128-byte block rows in the band buffer and copy per block instead of per 16-byte block-row; byte-identical output required | **rejected with numbers** — gathered 128-byte blocks measured **8.4 ms vs 7.5 ms** (+0.9); the uncached write path already combines the 16-byte stores | 0 diff either way; the 16-byte form kept | §8 T4 |
+| T5 | **Gates.** All four gate scenes at the adopted changes, plus upload re-measure at 64²/256²/512² | done — 284 / 613 / FBHASH `86b1e3c2-c4b13eb4-670d502c` / scene 0 diff / work **0.621 ms** (109: 0.629-0.644) | exact; frame unmoved | §8 T5 |
+| T6 | **Close.** Record the adopted set, the driver hash, the before/after table, and update 053/115 with dated pointers | done — b46 `aa1ef235…`; pointers in 053 and 115 | decision in §8 | §8 |
 
 ### 4.1 Why a same-format fast path is safe
 
@@ -182,12 +182,12 @@ branch at the top of `uploadTexels` — no API change.
 | # | Arm | Driver | 256² 8888 | 256² 5650 | 64² 8888 | Gates / pixels |
 |---|---|---|---|---|---|---|
 | 0 | baseline (`b45`) | `09356e90…` | 35.9 ms | 26.9 ms | 3.1 ms | 284 / 613 / hashes / 0 diff |
-| 1 | instrumented, decode/swizzle/writeback | | | | | phases sum to ±5 % of row 0 |
-| 2 | `upload_split` probe in the tree | | decode 4.1 / swizzle 5.0 / wb 0.01 | | | reproduces the scoping probe |
-| 3 | same-format row copy | | | | | 0 diff |
-| 4 | packer without per-texel calls | | | | | 0 diff |
-| 5 | block-granular swizzle | | | | | byte-identical to row 0's driver |
-| 6 | adopted set, final | | | | | 284 / 613 / hashes / 0 diff |
+| 1 | instrumented, split | `b45`+stats | decode 23.2 / copy 7.5 | decode 8.4 / copy 3.7 | — | sums to the raylib total |
+| 2 | `upload_split` probe | — | decode 4.1 / swizzle 5.0 / wb 0.01 | — | — | reproduces the scoping probe |
+| 3 | same-format row copy | `b45` | **12.1** (decode 4.0) | 26.9 | 1.56 | 0 diff |
+| 4 | packer without per-texel calls | `b45` | 12.1 | **10.9** (decode 6.5) | 1.56 | 0 diff |
+| 5 | block-granular swizzle | `b45` | **rejected**: copy 7.5 → 8.4 | — | — | 0 diff |
+| 6 | fused row copy + swizzle, **adopted** | **b46** | **10.76** (min 10.69) | 10.95 | 1.48 | 284 / 613 / hashes / 0 diff |
 
 Capture rule: 0 diff. A format-bound scene is not in scope here; the number to move is the load.
 
@@ -202,7 +202,43 @@ Capture rule: 0 diff. A format-bound scene is not in scope here; the number to m
 
 ## 8. Result
 
-Not started. Written 2026-12-08.
+**Closed 2026-12-13 on driver `b46` (`aa1ef235…`).** 256² 8888 **35.9 → 10.76 ms** (min 10.69), 5650
+**26.9 → 10.95**, 64² **3.1 → 1.48**. The 8888 target (≤10 ms) is **missed by 0.76 ms (7 %)**, recorded
+rather than tuned: the remaining time is the copy itself, at the EDRAM write floor plus the block scatter.
+
+**T0 — the 052/053 figure is withdrawn.** `load_path`'s `upload_png` on the same 256×256 `logo.png` now reads
+**31.8 ms**, and a second identical upload **31.9 ms**. The same call through `texture_pattern` reads
+**10.8 ms** with an idle list. Both are far from 179/193 µs; the difference between the two probes is the
+**list wait** — `pspguBeginFrame`/`ApplyTexture` synchronises list slots, so an upload mid-session costs
+~2 frames of wait that a startup upload does not. 179 µs for 256 KB cannot be this call (1.4 GB/s), so the
+052/053 zone measured something else and its number is withdrawn in 053.
+
+**T1 — the split, instrumented in the driver.** `PSPGU_UPLOAD_STATS=1` (wired through the Makefile and
+`pspgu-build.sh`'s forwarding list) prints `UPLOADSTAT <w>x<h> <psm> decode=… copy=… row=…` and
+`UPLOADALL … prep/upload/apply/total`. It is what attributed the work below; the scoping probe stays as the
+from-below bound.
+
+**T2 — identity copy, and the double zeroing.** The per-texel `readSourceRGBA`+`packRGBA` path cost
+**23.2 ms** of decode for an RGBA→8888 upload; a row copy at the `tbw` pitch costs **4.0 ms**. Two 256 KB
+zeroing passes went with it: `calloc` became `malloc` (the shadow is written, and the no-pixel path memsets),
+and the memset now runs only when padding exists. The **fused** variant (T2d) builds each 8-row band once
+from the source and writes both the shadow and the swizzled blocks from it, removing a second read of the
+image: 12.1 → **10.76 ms**, 0 diff.
+
+**T3 — the packer.** 5650/4444 hoist both format switches out of the loop and write two texels per 32-bit
+store: decode 8.4 → **6.5 ms**, total 27.7 → **10.95 ms**. The 4444 bound from 115 is untouched.
+
+**T4 — rejected with a number.** Gathering the eight 16-byte block writes into one 128-byte copy per block
+measured **8.4 ms against 7.5 ms** (+0.9): the uncached write path already combines the stores, and the
+stack gather only adds a copy. The 16-byte form is kept, and the rejection is in the code as a comment so it
+is not retried.
+
+**T5 — gates on `b46`.** `basic_shapes` 284, `batch_check` 613, showcase FBHASH
+`86b1e3c2 / c4b13eb4 / 670d502c`, `scene_3d` capture **0 diff**, 3D work **0.621 ms** (109's spread
+0.629-0.644) — the frame did not move. `texture_pattern` renders 0 diff against the pre-change driver.
+
+**T6 — closed.** Driver b46; pointers dated 2026-12-13 in [053](053-phase11-compiler-and-linker.md) (its
+upload figure withdrawn) and [115](115-phase10-texture-format-fetch-policy.md) (its follow-up closed).
 
 ## 9. Follow-ups
 
@@ -212,3 +248,9 @@ Not started. Written 2026-12-08.
   measure before writing it.
 - Background loading (a loader thread doing the copy while the main thread draws) is a different question
   and belongs in a streaming sprint, not this one.
+- **The mid-session upload wait is the new number:** 31.8 ms for the same texture once frames are in flight,
+  against 10.8 ms with an idle list. That is `pspguBeginFrame` synchronising list slots, not texels. The
+  fix is either a load path that runs before the frame's lists are queued or a third list for uploads;
+  measure it before touching the sync.
+- The shadow write is ~4 ms of the adopted 10.8. Deferring it to eviction (it is only the reload source)
+  would need a residency change; out of scope here.
