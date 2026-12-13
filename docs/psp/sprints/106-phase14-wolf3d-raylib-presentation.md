@@ -5,9 +5,9 @@
 | Roadmap phase | [Phase 14 — PSP Raylib Games](../phases/14-raylib-games/index.md) |
 | Sprint | P14-S7 |
 | Branch / base commit | `master` @ `ec073ae0`; driver pspgu `b43` (`09356e90…`) |
-| Started / closed | 2026-12-06 (written) / — |
+| Started / closed | 2026-12-06 (written) / — (T0, T1, T6 done) |
 | Build number(s) | port outside the repo: `/home/psp/wolf3d-psp`; no library change expected |
-| Tasks | 0/8 |
+| Tasks | 3/8 — T0, T1, T6 done (evidence in the task table); T2–T5 and T7 open |
 
 ## 0. Handover
 

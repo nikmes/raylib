@@ -5,9 +5,9 @@
 | Roadmap phase | [Phase 9 — Audio](../phases/09-audio/index.md) |
 | Sprint | P9-S4 |
 | Branch / base commit | `master` @ `1427e2e8` (P9-S3 close + S4 review; pin at start) |
-| Started / closed | 2026-11-21 / — (functional; T5 track-change open) |
+| Started / closed | 2026-11-21 / — (functional; T8 buffer/heap ledger open) |
 | Build number(s) | `audio b4`; pspgu `b24` unchanged |
-| Tasks | 7/9 done; T5/T8 doing |
+| Tasks | 8/9 done; T8 open (T5 done — its row records the result) |
 
 ## 0. Handover
 

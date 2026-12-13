@@ -128,7 +128,7 @@ static world geometry stops consuming main RAM and is fetched from the memory th
 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
-| T0 | Baseline: VRAM used/reserved, main-RAM ledger, 3D work, gates | todo | ledger + 37.3 ms ± + 284/613 | §6 row 0 |
+| T0 | Baseline: VRAM used/reserved, main-RAM ledger, 3D work, gates | todo | ledger + 26.6 ms ± (`psp_showcase`) + 284/613 | §6 row 0 |
 | T1 | Allocator: a relocation request that can never take a fixed block | todo | a forced full arena refuses rather than evicting a framebuffer | §4.1 |
 | T2 | Bake: relocate the vertex buffer with one writeback; fallback logged | todo | `vram=1/0` in the bake log; mesh renders identically | §4.2 |
 | T3 | Draw: the pinned entry uses the VRAM pointer with no copy | todo | no arena use for that draw; capture equal | §4.3 |
