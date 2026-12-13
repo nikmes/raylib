@@ -157,3 +157,7 @@ psp-tests/**/*.png
 
 # Local-only working guide for the Sony PSP SDK; never commit
 /LOCAL_GUIDELINE.md
+
+# Python cache from tools/*.py runs
+__pycache__/
+*.pyc

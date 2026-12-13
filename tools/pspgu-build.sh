@@ -12,8 +12,10 @@
 #   tools/pspgu-build.sh --verify-repeat # build twice, require the same content hash
 #   tools/pspgu-build.sh --verify-install # do the installed objects match a fresh build?
 #
-# The archive's own sha256 is not stable (pspGL embeds __DATE__ in two objects); pspgu has
-# no such timestamp, so a content hash over the object files is the reproducible contract.
+# The archive's own sha256 is not stable (ar stores member mtimes; pspGL embeds __DATE__ in
+# two objects). The contract is a hash over the object BYTES: extract the archive, hash the
+# sorted members. A code-only change moves it; the symbol hash is printed as a legacy line
+# for the b43..b48 records, which were taken before this (sprint 120).
 set -u
 
 PSPDEV="${PSPDEV:-/home/psp/pspdev}"

@@ -151,9 +151,10 @@ cp -r src/platforms $PSPDEV/psp/include/     # rlgl.h includes platforms/rlpsp_b
   `/home/psp/libraylib-psp62-validated.a.bak`.
 - Staged at the time of writing: the merged 6.5-dev build, `sha256 13506883…`, headers
   `RAYLIB_VERSION "6.5-dev"`.
-- **pspgu is the installed `libGL.a`.** The in-tree driver (`tools/pspgu`, version b24) is installed with
-  `tools/pspgu-build.sh`; `--check` reports the content hash and `--verify-install` compares the installed
-  objects with a fresh build. pspGL is kept at `$PSPDEV/psp/lib/libGL.a.pspgl-backup`; `--restore` puts it
+- **pspgu is the installed `libGL.a`.** The in-tree driver (`tools/pspgu`, version **b48**) is installed with
+  `tools/pspgu-build.sh`. `--check` reports a **content hash over the archive's object bytes** (b48 =
+  `c5c3a7ca…`) and, on a second line, the **legacy symbol hash** that b43–b48 records quote — the two are not
+  comparable. `--verify-install` compares the installed objects with a fresh build. pspGL is kept at `$PSPDEV/psp/lib/libGL.a.pspgl-backup`; `--restore` puts it
   back. Another session can switch this library: run `--check` before any renderer gate build.
 - **Audio link line.** PSP apps link
   `-lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu` and then
