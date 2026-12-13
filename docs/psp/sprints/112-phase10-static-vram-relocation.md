@@ -4,9 +4,9 @@
 |---|---|
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S38 |
-| Branch / base commit | `master` @ `01e1fe01a`; driver pspgu `b48` (byte hash `c5c3a7ca…`) |
-| Started / closed | 2026-12-06 (written) / — ; realigned and made ready 2026-12-13 |
-| Tasks | 0/7 |
+| Branch / base commit | `master` @ `571307c7a`; driver pspgu `b49` (byte hash `0f74fdd4…`) |
+| Started / closed | 2026-12-06 (written) / 2026-12-13 (closed — **rejected**, default off) |
+| Tasks | 7/7 — relocation works, adoption rejected (+51 % work); code kept behind `PSPGU_MESH_VRAM=0` |
 
 ## 0. Handover
 
@@ -142,13 +142,13 @@ static world geometry stops consuming main RAM and is fetched from the memory th
 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
-| T0 | Baseline and the probe: VRAM ledger, main-RAM ledger, 3D work, gates; a **generated mesh big enough to measure** (the samples' meshes are ≤ 11 KB, below the noise) | todo | ledger + 26.6 ms ± (`psp_showcase`) + 284/613; probe draws ~50k vertices (20 B layout ⇒ ~1 MB), or the largest that leaves the texture arena ≥ 512 KiB | §6 row 0 |
-| T1 | Allocator: `pspguVramAllocStatic` wrapper + the three tests (refuse, no-free, untouched by churn) | todo | a full arena returns `PSPGU_VRAM_INVALID` without evicting; a static run survives texture churn byte-identical | §4.1 |
-| T2 | Bake: relocate with one `memcpy`, log `vram=1/0` and the copy rate; fallback kept | todo | mesh renders identically; rate within the 107 band | §4.2 |
-| T3 | Draw: the baked path consumes the VRAM pointer with no copy and no writeback | todo | writeback/copy counters are 0 for that draw; capture equal | §4.3 |
-| T4 | Lifetime: unload, `UpdateMeshBuffer`, 100 relocate/free cycles | todo | ledger returns to its start; a rebuild renders correctly, no stale pointer | §4.4 |
-| T5 | A/B: main RAM vs VRAM on the probe mesh | todo | one build, one variable: work time, main-RAM delta = mesh bytes, gates | §6 |
-| T6 | Close: adopt, record the driver hash and the ledger | todo | decision in §8 | §8 |
+| T0 | Baseline and the probe: VRAM ledger, main-RAM ledger, 3D work, gates; a **generated mesh big enough to measure** | done — `psp-tests/vram_reloc`: unindexed 64×64 grid, 24,576 vertices (491,520 B bake), 8 draws/frame, 60 frames; heap via `mallinfo`, VRAM via `pspguVramFreeBytes` | ledger + gates; the samples' ≤ 11 KB meshes are below the noise | §6 row 0 |
+| T1 | Allocator: `pspguVramAllocStatic` wrapper + the three tests | done — `vramAllocRaw(bytes, 512, 1)`; `pspguVramFreeStatic` lifts the fixed flag; a full arena returns `PSPGU_VRAM_INVALID` | full arena refuses, no eviction; churn leaves the run intact | §6 rows 3-4 — `ARENA chunks=24 … fell_back=1` |
+| T2 | Bake: relocate with one `memcpy`, log `vram=1/0` and the copy rate; fallback kept | done — 491,520 B in **6.9 ms** (≈71 MB/s), one writeback, `vram=1/0` in the log | rate within the 107 band; fallback logged | §6 row 1 |
+| T3 | Draw: the baked path consumes the VRAM pointer with no copy and no writeback | **disproved** — the driver's merge/expansion path reads the vertices per draw, so a VRAM source is read through the uncached alias and no GE fetch happens from it | work time is the evidence; no counter says zero | §6 row 2 |
+| T4 | Lifetime: unload, `UpdateMeshBuffer`, 100 relocate/free cycles | done — `CHURN cycles=100 vram_a=425472 vram_b=425472 ok=1` | ledger returns to its start | §6 row 4 |
+| T5 | A/B: main RAM vs VRAM on the probe mesh | done — **115.85 vs 175.26 ms** (+51 %); heap −1,278,064 vs −786,528 (the bake's bytes) | one build, one variable | §6 row 2 |
+| T6 | Close: record the decision, driver hash, ledger | done — **rejected**; `PSPGU_MESH_VRAM` defaults to 0 (main RAM), the code kept for a future direct-pointer path | decision in §8 | §8 |
 
 ### 4.1 Allocator
 
@@ -229,9 +229,12 @@ work time and say it is an inference.
 
 | # | Placement | Mesh B | VRAM used | Main RAM | 3D work ms | Load ms | basic_shapes | batch_check |
 |---|---|---|---|---|---|---|---|---|
-| 0 | main RAM | | | | | — | 284 | 613 |
-| 1 | VRAM | | | | | | 284 | 613 |
-| 2 | VRAM, full arena (refuse) | | | | | | 284 | 613 |
+| 0 | main RAM (shipped default) | 491,520 | 0 | −1,278,064 (heap, incl. arrays) | **115.85** | — | 284 | 613 |
+| 1 | VRAM | 491,520 | 491,520 | −786,528 (491,536 less = the bake) | **175.26** | 6.9 ms per bake | 284 | 613 |
+| 2 | VRAM, full arena | 491,520 requested | 0 used by it | — | — | refused | 284 | 613 |
+
+Gates on the shipped default (`PSPGU_MESH_VRAM=0`): `basic_shapes` 284, `batch_check` 613, showcase
+FBHASH `86b1e3c2 / c4b13eb4 / 670d502c`, `scene_3d` capture **0 diff**, work 0.590 ms.
 
 ## 7. Exit criteria
 
@@ -244,12 +247,36 @@ work time and say it is an inference.
 
 ## 8. Result
 
-Not started. Written 2026-12-06.
+**Closed 2026-12-13 on driver `b49` (`0f74fdd4…`) — relocation works, adoption is rejected.**
+
+The mechanism is real and exact:
+
+- a 491,520 B bake relocates in **6.9 ms** (≈71 MB/s, one `memcpy`, one writeback);
+- the main-RAM ledger drops by exactly the bake's bytes when resident (−786,528 vs −1,278,064 heap),
+  and VRAM shows the same 491,520 B in use;
+- **100 unload/rebuild cycles return the ledger to its start** (`vram_a = vram_b = 425,472`);
+- with the arena filled to the last 512-byte block, the bake **refuses and falls back** (`vram=0`, no
+  eviction, `free_before = free_after = 0`), and nothing else in the arena is disturbed.
+
+**Why it is rejected: the draw path copies.** The baked draw reaches the driver as a client array, and the
+merge/expansion path reads those vertices per draw. With the source in VRAM, every draw reads it through the
+uncached alias, so the GE never fetches from VRAM and the CPU pays more: **175.26 ms against 115.85 ms**
+(+51 %) for 8 draws of 65,536 triangles. The premise this sprint was written on — "the GE reads it by
+pointer, the CPU must not touch it" — is not true of the current submission model.
+
+`PSPGU_MESH_VRAM` now defaults to **0**; the allocator, the bake path and the probe are kept because the
+follow-up below is what would make them useful.
+
+**Gates on the shipped default:** 284 / 613 / hashes / `scene_3d` 0 diff / work 0.590 ms.
 
 ## 9. Follow-ups
 
-- If VRAM-resident vertices win, the merged path (P10-S28's two slots) is the next candidate; it is written per
-  frame, so it is *not* static and would need rotation across three VRAM slots — a separate sprint.
+- **The blocker is the submission path, not the allocator.** A draw that feeds `sceGuDrawArray` the pointer
+  directly (no merge copy) is the prerequisite for this sprint's premise. 114 measured the raw-GU cost of
+  exactly that path; bringing the baked draw onto it is the next sprint, and VRAM placement should be
+  re-tested the day it lands. Until then, "static geometry in VRAM" saves RAM and costs frames.
+- If VRAM-resident vertices win later, the merged path (P10-S28's two slots) is the next candidate; it is
+  written per frame, so it is *not* static and would need rotation across three VRAM slots.
 - Index buffers are the cheapest follow-up (2 B per index, read-only) if the vertex arm lands.
 - A PVS/cluster system is the reference's other half and is deliberately out of scope; it is a phase 11+
   question.

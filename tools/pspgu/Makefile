@@ -66,6 +66,9 @@ endif
 ifeq ($(PSPGU_NO_RGBFAST),1)
     CFLAGS += -DPSPGU_NO_RGBFAST=1
 endif
+ifneq ($(filter 0 1,$(PSPGU_MESH_VRAM)),)
+    CFLAGS += -DPSPGU_MESH_VRAM=$(PSPGU_MESH_VRAM)
+endif
 ifeq ($(PSPGU_FUSED_UPLOAD),1)
     CFLAGS += -DPSPGU_FUSED_UPLOAD=1
 endif
