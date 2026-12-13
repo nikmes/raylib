@@ -21,6 +21,7 @@ ifeq ($(WRAP),1)
                -Wl,--wrap=glVertex2f -Wl,--wrap=glVertex2i \
                -Wl,--wrap=glBindTexture \
                -Wl,--wrap=glDrawArrays -Wl,--wrap=glDrawElements \
+               -Wl,--wrap=sceGuDrawArray \
                -Wl,--wrap=eglSwapBuffers
 endif
 

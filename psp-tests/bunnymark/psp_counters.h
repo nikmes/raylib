@@ -26,6 +26,7 @@ typedef struct {
     unsigned int drawArrays;    // glDrawArrays calls (PSP_BATCH=1: one per texture switch)
     unsigned int drawElements;
     unsigned int arrayVertices; // vertices submitted through glDrawArrays
+    unsigned int guDraws;       // sceGuDrawArray calls: every GE submission, either backend
 } PspCounters;
 
 extern PspCounters pspCounters;

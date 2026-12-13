@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `30d223b4d`; driver pspgu `b50` (byte hash `2f573113…`) |
 | Started / closed | 2026-12-13 (written) / — |
 | Build number(s) | library only: `RLPSP_NATIVE=1` is an opt-in build; no driver change |
-| Tasks | 0/8 |
+| Tasks | 1/8 — T0 done (control numbers and the submission counter) |
 
 ## 0. Handover
 
@@ -102,7 +102,7 @@ driver behaviour change, and the merge/bake path.
 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
-| T0 | **Control numbers.** On the GL build: `basic_shapes` 284, `batch_check` 613 + captures; submissions per frame (counters) and CPU µs per call (`PSP_CALL_PROBE` or a timer around the rl* entry) | todo | captures archived as the parity reference; two runs of the timing within the spread | §6 row 0 |
+| T0 | **Control numbers.** On the GL build: `basic_shapes` 284, `batch_check` 613 + captures; submissions per frame and CPU µs per call | **done** — the `sceGuDrawArray` counter added to the harness; 284 / 613; **4 GE draws/frame** on `batch_check`; **0.765 µs per `rl*` call** (5.357 µs/quad) on `n1_calls` | captures archived; the probe's source is the same for the native arm | §6 row 0 |
 | T1 | **The flag, the implementation swap, the GL inventory and the link.** `RLPSP_NATIVE` in `src/Makefile`; the `RLGL_IMPLEMENTATION` define guarded in `rcore.c`; `rl_native.c` defines the 110 functions; the direct GL calls in the three reused files inventoried — 2D replaced, 3D guarded; link without `-lGL`; audit proves zero GL entry points | todo | both builds build; `psp-nm` shows no `gl*`/`egl*` entry points in the native ELF; the GL ELF unchanged; the inventory lists every call site and its disposition | §6 row 1 |
 | T2 | **`pspgu_native.h` and the math.** The allowed internal subset (texture bind/apply, clear, submission, list flush), documented and **installed by `pspgu-build.sh` into `$PSPDEV/psp/include`** so `-I` finds it (and `--verify-install` covers it); `rl_native_math.c` with the 2D ortho/projection on `sceGum*` | todo | a stock `#include <pspgu_native.h>` compiles; the 2D matrix output matches within the capture gate | §6 row 2 |
 | T3 | **Batch-first 2D.** `rlBegin/rlVertex*` write into `rlpsp_batch.h`'s buffer; `rlDrawRenderBatchActive` flushes through the driver; rectangles/triangles/circles land | todo | `basic_shapes` renders identically; the batcher's counters show the same draw count or fewer | §6 row 3 |
@@ -156,7 +156,7 @@ driver entry, not `rlBegin`/`rlVertex`, so it does not cover this number.
 
 | # | Arm | Build | 284 / 613 | Captures | Submissions/frame | CPU µs/call | Binary B |
 |---|---|---|---|---|---|---|---|
-| 0 | control | GL 1.1 | | reference | | | |
+| 0 | control | GL 1.1 | 284 / 613 | reference (`bs0`, `bc0`) | 4/frame (`batch_check`), 3/frame (`n1_calls`) | **0.765 µs/call**, 5.357 µs/quad | — |
 | 1 | link | native | — | — | — | — | GL entry points: 0 |
 | 2 | 2D matrices | native | | 0 diff | | | |
 | 3 | 2D batch | native | | 0 diff | | | |
@@ -175,7 +175,19 @@ driver entry, not `rlBegin`/`rlVertex`, so it does not cover this number.
 
 ## 8. Result
 
-Not started. Written 2026-12-13.
+**T0 — the control, done (2026-12-13).** Lane A, GL build, driver `b50`:
+
+- `basic_shapes` **284**, `batch_check` **613**; captures archived as the parity reference.
+- The harness now counts **`sceGuDrawArray`**: 8 over `batch_check`'s 2 frames (**4/frame**), 60 over
+  `n1_calls`'s 20 frames (3/frame). This is the number the native arm must match or beat. The existing
+  `gl*` wrappers read 0 for the native path and were kept only as a GL-side cross-check.
+- CPU per `rl*` call: **0.765 µs** (1,000 quads = 7,000 calls, 5.357 µs/quad, 20 frames) in `n1_calls`,
+  whose source is what both builds run.
+- **A build fact the probe exposed:** `rlBegin`/`rlVertex2f` are `static inline` under `RLPSP_BATCH_ENABLED`,
+  so a probe that calls `rl*` directly must compile with `-DPSP_BATCH=1` or it links against symbols the batch
+  build does not export. The native build inherits this; §4.2's counter covers it either way.
+
+T1-T7 are not started.
 
 ## 9. Follow-ups
 
