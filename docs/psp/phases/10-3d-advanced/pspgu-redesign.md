@@ -259,6 +259,122 @@ If not, the redesign is closed with that number.
 The next sprint is therefore not S21's continuation but **sprint 096**, on the merge path: the index-run cache
 (0.45 ms/frame, 085 T3b), strips for static meshes (−58 % GE at 0 px, 085 T3), and the merge expansion cost itself.
 
+
+## 10. Audit 2026-12-14: where our per-instance cost goes
+
+P10-S51 closed with merge still the default, but it produced the first clean per-instance budget on the
+native backend and a same-toolchain M3D reference. Both change this redesign's inputs.
+
+### 10.1 The numbers
+
+Lane B (PSP Street), driver b54, 400 cubes, 250 frames, `VSYNC=0`, library `-O2` for the native per-object
+arm; per-call from `CALLPROBE` (probe builds inflate each segment by its clock pair, so treat the split as
+proportions; the frame total matches):
+
+| segment | µs/call | share |
+|---|---|---|
+| classifier (8-corner AABB, guard-band clean test) | 17.8 | 26 % |
+| driver entry (fmt/layout, index rebase, arena, writeback, colour, draw cmd) | 23.9 | 35 % |
+| matrix compose + `rlMultMatrixf` | 10.0 | 14 % |
+| pointer/state setup | 2.9 | 4 % |
+| residual raylib surface (push/pop, pointers off, colour, structs, probes) | 14.5 | 21 % |
+| **DrawMesh total** | **69.1** | |
+| production, no probe build (`PHASE cubes`) | 62.0 | |
+
+M3D, rebuilt from source with the same toolchain at `-O2` and verified to render (single cube confirmed
+on-screen): **6.158 ms / 400 = 15.4 µs per instance**, 60 fps. psp-forge has no benchmark table, but its
+per-instance path is the same shape (`runtime/src/video3d.c:305-360, 364-410`): a bounding-sphere test,
+four `sceGum*` ops, per-draw texture/depth state, `sceGumUpdateMatrix`, one `sceGumDrawArray`.
+
+### 10.2 What M3D and psp-forge do that we do not
+
+Source: `M3D_LIBS/AMGLib/AMG_Model.cpp:1063-1180` (study only).
+
+| step | M3D | ours (per-object) |
+|---|---|---|
+| cull | none — the GE clips | full 8-corner AABB classifier, 17.8 µs |
+| matrix | 5 `sceGum*` ops, one `UpdateMatrices` | CPU compose + `rlMultMatrixf` + MVP readback + `sceGumUpdateMatrix` |
+| vertex format | `model->Flags` precomputed at load | `guVertexFormat()` + `vertexLayout()` every draw |
+| indices | none (non-indexed list) | 36 indices re-based into the arena + dcache writeback every draw |
+| client state | none | 3 `gl*Pointer` + 3 enables + 4 disables per draw |
+| texture/colour | `sceGu*` state per group | texture cached (T2), colour re-applied per draw |
+| submission | one `sceGuDrawArray(fmt, n, 0, data)` | `sceGuDrawArray` after classification, staging and colour |
+
+The GE and the matrix maths are not the difference. The difference is that M3D's draw is **one command
+built from precomputed facts**, while ours is a fresh decision (is it clean? is the layout direct? which
+fmt? which indices?) plus a data copy, every instance.
+
+### 10.3 Two experiments: what is *not* the cost
+
+Both run on the production build (no `CALLPROBE`), native per-object, `-O2`, 400 cubes, 250 frames,
+`VSYNC=0`, so the frame is the authority:
+
+| build | work | per cube | pixels |
+|---|---|---|---|
+| baseline | 27.879 ms | 62 µs | `c548ce27 / 2e7b0b17 / ba894810` |
+| indices borrowed (no arena staging/writeback) | 27.569 ms | 61 µs | identical |
+| classifier stubbed to "clean" | 18.745 ms | 47 µs | **changed** (`d4350b41 / 9bce1a63 / b2976922`) |
+
+- **Index staging is not the driver cost.** Handing the GE the caller's already-0-based index pointer
+  instead of staging it saves 1 %. The driver's per-draw overhead is the policy/state submission, not the
+  36-index copy.
+- **The decision layer is ~23 µs/cube (33 %).** Removing the classifier and its clip consequence saves
+  9.1 ms — but changes pixels, because objects that cross the guard band lose the software clip and are
+  dropped by the GE. The clean hint cannot simply be deleted; it has to be made cheaper or hoisted.
+
+The probe's per-segment numbers overstate the classifier (17.8 µs measured, ~1 µs visible in the frame); use
+the probe for proportions and the frame for totals.
+
+### 10.3b What remains removable
+
+- **The classifier itself:** ~18 µs/cube. Replace the 8-corner AABB + guard-band test with a
+  conservative model-space bounding sphere transformed per instance (one mat-vec, ~1-2 µs), falling back
+  to dirty when the sphere cannot prove the object inside 7.9 of the guard band. psp-forge already ships
+  the sphere form; our merge classifier can keep the exact AABB because it runs once per merged run.
+- **fmt/layout/direct checks:** ~3-5 µs. Precompute them with the baked mesh.
+- **Pointer/state and residual surface:** ~10-15 µs. Removed by the thin entry, which does not set client
+  pointers, push/pop the matrix stack or go through `rlDrawVertexArrayElements`.
+- **Matrix layering:** compose + `rlMultMatrixf` + MVP readback + `sceGumUpdateMatrix`. M3D does the model
+  matrix once; the thin entry should take the model matrix, let GUM update it once, and pass the cached
+  P*V to the driver only when the clip path is actually used.
+
+Together that is ≥30 µs of removable surface, so the reversal rule is met — with the caveat that the
+classifier replacement must stay conservative, or pixels move at the guard band.
+
+### 10.4 The shape to build
+
+Two levels, both reusing what exists:
+
+1. **`pspguDrawBakedMesh(const PspGuBakedMesh *m, const float *model, const PspGuMaterialState *mat)`** —
+   the entry from §3.3, now with the measured requirements: precomputed fmt/layout, baked indices, no
+   arena, no classification, material/texture state written only when it changed, one `sceGuDrawArray`.
+   raylib's `DrawMesh` baked branch calls it instead of setting client arrays.
+2. **`DrawMeshInstanced(Mesh, Material, const Matrix *transforms, int count)`** — implemented on PSP as a
+   loop over (1) that enters the driver once per batch and per instance only updates the model matrix and
+   appends the draw command. This keeps the app out of the raylib call surface per instance and gives the
+   driver a place to hoist texture/material/colour state. On other platforms the same API already means
+   GPU instancing, so no new user-facing concept.
+
+Budget with (1) alone: driver ~5-8 µs, matrix ~4-6, surface ~4-6, cull optional → **13-20 µs/call**, i.e.
+400 cubes at 5-8 ms and 800 at 10-16 ms before the 2D pass. With (2) the per-instance loop can approach
+M3D's 15.4 µs and 700 cubes fit inside the 16.68 ms budget. The GE is already proven at those counts by
+M3D at 60 fps.
+
+**Not the answer:** another merge variant (CPU expansion is 55 µs/cube and bounded by the arena), another
+driver micro-optimisation without the thin entry, or a second renderer. The plan above is the one §3
+already describes; the audit only replaces estimates with measurements and adds the instanced API as the
+way to keep the per-instance loop out of raylib.
+
+### 10.5 Verification plan for the follow-up
+
+- Same-lane A/B at 400/700/800, native and GL, `-O2`, with the M3D rebuild as the reference row.
+- Pixel gate: per-object reference `ba894810` (frames 60/120/240) plus the merged `670d502c`; `clip_probe
+  MESH3D` EDGE 150/4095/5000/12000 against a `PSPGU_CLEAN_HINT=0` driver, both installs passing
+  `--verify-install` (P10-S51 recorded the stale-install trap).
+- Per-call: `CALLPROBE` must show the driver and surface segments falling; the classifier is either gone
+  from the per-instance path or hoisted.
+- Zero `gl*` in the native ELF; full 284/613 and checksum gates on the chosen default.
+
 ## 9. References
 
 - [M3D compared](m3d-lessons.md) — the comparison, findings F1–F10, recommendations R1–R7
