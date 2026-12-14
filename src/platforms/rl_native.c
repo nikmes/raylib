@@ -14,6 +14,7 @@
  * The driver is reached through pspgu_native.h (libpspgu.a). No GL entry point is linked.
  */
 #include <stddef.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <GL/gl.h>
@@ -24,6 +25,29 @@
 
 #include "pspgu_native.h"
 #include "rl_native_math.h"
+
+// The PSP GL headers predate FBO enums; the driver defines the same values in gl_fbo.c.
+#ifndef GL_FRAMEBUFFER
+    #define GL_FRAMEBUFFER 0x8D40
+#endif
+#ifndef GL_COLOR_ATTACHMENT0
+    #define GL_COLOR_ATTACHMENT0 0x8CE0
+#endif
+#ifndef GL_DEPTH_ATTACHMENT
+    #define GL_DEPTH_ATTACHMENT 0x8D00
+#endif
+#ifndef GL_RENDERBUFFER
+    #define GL_RENDERBUFFER 0x8D41
+#endif
+#ifndef GL_FRAMEBUFFER_COMPLETE
+    #define GL_FRAMEBUFFER_COMPLETE 0x8CD5
+#endif
+#ifndef GL_FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT
+    #define GL_FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT 0x8CD7
+#endif
+#ifndef GL_DEPTH_COMPONENT16
+    #define GL_DEPTH_COMPONENT16 0x81A5
+#endif
 
 static int rlNativeWarned = 0;
 static void rlNativeUnimplemented(const char *name)
@@ -45,6 +69,7 @@ static void rlNativeBatchNoop(const char *name, unsigned int bit)
 
 static int rlNativeFramebufferWidth = 0;
 static int rlNativeFramebufferHeight = 0;
+static unsigned int rlNativeActiveFbo = 0;
 
 // The 3D scoping flags live in rlpsp_native_gl.c on this build; the GL build keeps them
 // inside rlgl's implementation block. rlpspEnableLighting/Fog must read the same ones.
@@ -218,16 +243,60 @@ void rlGenTextureMipmaps(unsigned int id, int width, int height, int format, int
 
 void *rlReadTexturePixels(unsigned int id, int width, int height, int format)
 {
-    (void)id; (void)width; (void)height; (void)format;
-    rlNativeUnimplemented("rlReadTexturePixels");
-    return NULL;
+    void *pixels = NULL;
+    unsigned int glInternalFormat, glFormat, glType;
+
+    pspguNativeBindTexture(GL_TEXTURE_2D, id);
+    pspguNativePixelStorei(GL_PACK_ALIGNMENT, 1);
+
+    rlNativeTextureFormats(format, &glInternalFormat, &glFormat, &glType);
+
+    if ((glInternalFormat != 0) && (format < RL_PIXELFORMAT_COMPRESSED_DXT1_RGB))
+    {
+        // GL11 parity: pspGL/pspgu have no glGetTexImage, so the buffer is allocated and
+        // left zeroed with a warning. Callers stay callable instead of failing at link.
+        pixels = RL_CALLOC((size_t)rlGetPixelDataSize(width, height, format), 1);
+        TRACELOG(LOG_WARNING, "TEXTURE: [ID %i] Texture data readback not available on this platform, buffer left blank", id);
+    }
+    else TRACELOG(LOG_WARNING, "TEXTURE: [ID %i] Data retrieval not suported for pixel format (%i)", id, format);
+
+    pspguNativeBindTexture(GL_TEXTURE_2D, 0);
+
+    return pixels;
 }
 
 unsigned char *rlReadScreenPixels(int width, int height)
 {
-    (void)width; (void)height;
-    rlNativeUnimplemented("rlReadScreenPixels");
-    return NULL;
+    unsigned char *imgData = (unsigned char *)RL_CALLOC((size_t)width*height*4, sizeof(unsigned char));
+
+    // Same GL convention as the GL11 body: (0,0) is bottom-left, so the rows are flipped
+    // and alpha is forced opaque (the framebuffer already applied it to RGB).
+    pspguNativeReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, imgData);
+
+    for (int y = height - 1; y >= height/2; y--)
+    {
+        for (int x = 0; x < (width*4); x += 4)
+        {
+            unsigned int s = ((height - 1) - y)*width*4 + x;
+            unsigned int e = y*width*4 + x;
+
+            unsigned char r = imgData[s];
+            unsigned char g = imgData[s + 1];
+            unsigned char b = imgData[s + 2];
+
+            imgData[s] = imgData[e];
+            imgData[s + 1] = imgData[e + 1];
+            imgData[s + 2] = imgData[e + 2];
+            imgData[s + 3] = 255;
+
+            imgData[e] = r;
+            imgData[e + 1] = g;
+            imgData[e + 2] = b;
+            imgData[e + 3] = 255;
+        }
+    }
+
+    return imgData;
 }
 
 void rlTextureParameters(unsigned int id, int param, int value)
@@ -270,7 +339,20 @@ void rlDisableTextureCubemap(void) { rlNativeUnimplemented("rlDisableTextureCube
 unsigned int rlLoadTextureCubemap(const void *data, int size, int format, int mipmapCount)
 { (void)data; (void)size; (void)format; (void)mipmapCount; rlNativeUnimplemented("rlLoadTextureCubemap"); return 0; }
 unsigned int rlLoadTextureDepth(int width, int height, bool useRenderBuffer)
-{ (void)width; (void)height; (void)useRenderBuffer; rlNativeUnimplemented("rlLoadTextureDepth"); return 0; }
+{
+    unsigned int id = 0;
+
+    (void)useRenderBuffer;      // the GE depth is always a renderbuffer
+
+    pspguNativeGenRenderbuffers(1, &id);
+    pspguNativeBindRenderbuffer(GL_RENDERBUFFER, id);
+    pspguNativeRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, width, height);
+    pspguNativeBindRenderbuffer(GL_RENDERBUFFER, 0);
+
+    TRACELOG(LOG_INFO, "TEXTURE: [ID %i] Depth renderbuffer loaded (16-bit)", id);
+
+    return id;
+}
 
 //----------------------------------------------------------------------------------
 // PSP fixed-function lighting, fog and texture environment (N2/T1)
@@ -438,9 +520,12 @@ void rlSetRenderBatchActive(rlRenderBatch *batch)
 
 void rlDrawVertexArray(int offset, int count)
 {
+    float mvp[16];
+
     rlPspBatchFlush();
+    rlpspNativeGetMVP(mvp);
     sceGumUpdateMatrix();
-    pspguDrawArraysGU(GL_TRIANGLES, offset, count);
+    pspguDrawArraysGU(GL_TRIANGLES, offset, count, mvp);
 }
 
 void rlDrawVertexArrayElements(int offset, int count, const void *buffer)
@@ -449,9 +534,12 @@ void rlDrawVertexArrayElements(int offset, int count, const void *buffer)
 
     if (offset > 0) bufferPtr += offset;
 
+    float mvp[16];
+
     rlPspBatchFlush();
+    rlpspNativeGetMVP(mvp);
     sceGumUpdateMatrix();
-    pspguDrawElementsGU(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, bufferPtr);
+    pspguDrawElementsGU(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, bufferPtr, mvp);
 }
 
 void rlDrawVertexArrayInstanced(int offset, int count, int instances)
@@ -460,9 +548,19 @@ void rlDrawVertexArrayInstanced(int offset, int count, int instances)
 void rlDrawVertexArrayElementsInstanced(int offset, int count, const void *buffer, int instances)
 { (void)offset; (void)count; (void)buffer; (void)instances; rlNativeUnimplemented("rlDrawVertexArrayElementsInstanced"); }
 
-void rlEnableFramebuffer(unsigned int id) { (void)id; rlNativeUnimplemented("rlEnableFramebuffer"); }
-void rlDisableFramebuffer(void) { rlNativeUnimplemented("rlDisableFramebuffer"); }
-unsigned int rlGetActiveFramebuffer(void) { return 0; }
+void rlEnableFramebuffer(unsigned int id)
+{
+    pspguNativeBindFramebuffer(GL_FRAMEBUFFER, id);
+    rlNativeActiveFbo = id;
+}
+
+void rlDisableFramebuffer(void)
+{
+    pspguNativeBindFramebuffer(GL_FRAMEBUFFER, 0);
+    rlNativeActiveFbo = 0;
+}
+
+unsigned int rlGetActiveFramebuffer(void) { return rlNativeActiveFbo; }
 
 void rlEnableWireMode(void) { rlNativeUnimplemented("rlEnableWireMode"); }
 void rlDisableWireMode(void) { rlNativeUnimplemented("rlDisableWireMode"); }
@@ -537,11 +635,67 @@ void rlSetUniformSampler(int locIndex, unsigned int textureId) { (void)locIndex;
 unsigned int rlGetShaderIdDefault(void) { return 0; }
 int *rlGetShaderLocsDefault(void) { return NULL; }
 
-unsigned int rlLoadFramebuffer(void) { rlNativeUnimplemented("rlLoadFramebuffer"); return 0; }
+unsigned int rlLoadFramebuffer(void)
+{
+    unsigned int id = 0;
+
+    pspguNativeGenFramebuffers(1, &id);
+    pspguNativeBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+    return id;
+}
+
 void rlFramebufferAttach(unsigned int id, unsigned int texId, int attachType, int texType, int mipLevel)
-{ (void)id; (void)texId; (void)attachType; (void)texType; (void)mipLevel; }
-bool rlFramebufferComplete(unsigned int id) { (void)id; return false; }
-void rlUnloadFramebuffer(unsigned int id) { (void)id; }
+{
+    pspguNativeBindFramebuffer(GL_FRAMEBUFFER, id);
+
+    if ((attachType == RL_ATTACHMENT_COLOR_CHANNEL0) && (texType == RL_ATTACHMENT_TEXTURE2D))
+        pspguNativeFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texId, mipLevel);
+    else if ((attachType == RL_ATTACHMENT_DEPTH) && (texType == RL_ATTACHMENT_RENDERBUFFER))
+        pspguNativeFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, texId);
+    else
+    {
+        static int logged = 0;
+        if (!logged) { TRACELOG(LOG_WARNING, "FBO: PSP supports one colour texture and one depth renderbuffer only"); logged = 1; }
+    }
+
+    pspguNativeBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+bool rlFramebufferComplete(unsigned int id)
+{
+    GLenum status;
+
+    pspguNativeBindFramebuffer(GL_FRAMEBUFFER, id);
+    status = pspguNativeCheckFramebufferStatus(GL_FRAMEBUFFER);
+    pspguNativeBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+    if (status != GL_FRAMEBUFFER_COMPLETE)
+    {
+        switch (status)
+        {
+            case GL_FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT:
+                TRACELOG(LOG_WARNING, "FBO: [ID %i] Framebuffer has a missing attachment", id);
+                break;
+            default: break;
+        }
+    }
+
+    return (status == GL_FRAMEBUFFER_COMPLETE);
+}
+
+void rlUnloadFramebuffer(unsigned int id)
+{
+    // GL11 parity: the depth renderbuffer's VRAM is not freed here in either build; the
+    // framebuffer object is deleted and the tracker is cleared if it pointed at this id.
+    if (rlNativeActiveFbo == id)
+    {
+        pspguNativeBindFramebuffer(GL_FRAMEBUFFER, 0);
+        rlNativeActiveFbo = 0;
+    }
+
+    pspguNativeDeleteFramebuffers(1, &id);
+}
 
 void rlEnableStatePointer(int vertexAttribType, void *buffer)
 {

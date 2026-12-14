@@ -41,6 +41,13 @@ endif
 
 LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
 
+# P10-S49 (N3): the native arm links libpspgu_native and needs the src include for the
+# readback mapping header.
+ifdef NATIVE
+    CFLAGS += -DRLPSP_NATIVE=1 -I../../src
+    LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower
+endif
+
 EXTRA_TARGETS = EBOOT.PBP
 PSP_EBOOT_TITLE = rtt probe
 PSP_LARGE_MEMORY = 0

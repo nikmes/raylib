@@ -4,10 +4,10 @@
 |---|---|
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S49 |
-| Branch / base commit | `master` @ `2cb812688`; driver pspgu `b51` (no driver change expected) |
-| Started / closed | 2026-12-14 (written) / — |
+| Branch / base commit | `master` @ `07aed3ad7`; driver pspgu `b52` (`b51` plus `pspguSetClipMVP`) |
+| Started / closed | 2026-12-14 (written) / 2026-12-14 |
 | Build number(s) | library only: `RLPSP_NATIVE=1` stays opt-in; no default change |
-| Tasks | 0/7 |
+| Tasks | 7/7 |
 
 ## 0. Handover
 
@@ -129,8 +129,8 @@ N3 proves the runtime `PSP_SetTextureFormat` policy, not a second driver build.
 |---|---|---|---|---|---|
 | T0 | **Control numbers.** GL build: `rtt_probe` `direct`, `rtt`, `readback`, `depth`, `churn`, `size` captures and logs; `cooked_probe` hash/nonblack/diff; `scene_3d TEX5650=1` against the 8888 default; `texture_pattern` picture; `psp_showcase` FBHASH at 60/120/240; 284/613 | M | — | every arm captured and archived; the numbers the native arms must match | §6 row 0 |
 | T1 | **Native FBO surface.** Implement `rlLoadFramebuffer`, `rlFramebufferAttach`, `rlFramebufferComplete`, `rlEnableFramebuffer`, `rlDisableFramebuffer`, `rlUnloadFramebuffer`, `rlGetActiveFramebuffer` and `rlLoadTextureDepth` over `pspguNativeGenFramebuffers`, `BindFramebuffer`, `FramebufferTexture2D`, `FramebufferRenderbuffer`, `CheckFramebufferStatus`, `DeleteFramebuffers`, `GenRenderbuffers`, `BindRenderbuffer`, `RenderbufferStorage` and `DeleteRenderbuffers`; track the bound FBO and reset it on disable/unload; declare the subset in `pspgu_native.h` | M | T0 | `rtt_probe direct/rtt/depth/churn/size` native ELFs link and run; `LoadRenderTexture` returns a real id; depth uses `RL_ATTACHMENT_RENDERBUFFER` | §6 row 1 |
-| T2 | **RTT parity and readback.** Match `direct` against `rtt` (1:1 sample), `depth` keeps the near cube, `churn` returns the same target, `size` matches at 300×200; map `glReadPixels` for `MODE=readback`; implement `rlReadScreenPixels` over `pspguNativeReadPixels` with the GL11 row flip and alpha=255; make `rlReadTexturePixels` return the same zeroed buffer + warning as GL11 instead of `NULL` | M | T1 | every mode pair byte-identical or 0 diff; readback `diff=0` and the same black-row counts | §6 rows 2-3 |
-| T3 | **Cooked and format policy.** `cooked_probe` native vs GL: hash, non-black count and `diff mini/mag/other/max` equal; `scene_3d TEX5650=1` matches the 8888 default; residency counters sane | S | T0 | cooked hash and diff equal; 5650 arm 0 diff | §6 row 4 |
+| T2 | **RTT parity and readback.** Compare each mode native vs GL: `direct`, `rtt`, `depth`, `churn`, `size`; confirm the target content through `readback` (the probe's `diff`, alpha and black rows), not by comparing `direct` to `rtt` (different backgrounds); map `glReadPixels` for `MODE=readback`; implement `rlReadScreenPixels` over `pspguNativeReadPixels` with the GL11 row flip and alpha=255; make `rlReadTexturePixels` return the same zeroed buffer + warning as GL11 instead of `NULL` | M | T1 | every mode native==GL; readback numbers equal (the probe's own `diff` is what it is; parity is the gate) | §6 rows 2-3 |
+| T3 | **Cooked and format policy.** `cooked_probe` native vs GL: trilinear hash and non-black count equal (the bilinear in-frame hash is unstable on both builds and is recorded, not gated); `scene_3d TEX5650=1` matches the 8888 default; residency counters sane | S | T0 | trilinear hash equal and final capture identical; 5650 arm 0 diff | §6 row 4 |
 | T4 | **Showcase checksum.** Native `psp_showcase` with `SHOWCASE_CHECKSUM`: FBHASH equals the recorded `86b1e3c2` / `c4b13eb4` / `670d502c`; capture identical | S | T0 | the three hashes match; 284/613 unchanged | §6 row 5 |
 | T5 | **Gates and numbers.** Both builds: every arm; 284 / 613; zero `gl*`; STAT/SPLIT per RTT mode and showcase; binary delta | M | T1-T4 | parity exact; link audit; numbers recorded | §6 row 6 |
 | T6 | **Close.** Record the FBO surface, the parity table and the binary delta; update the design N3 row and the phase index; state the N4 input; docs strict; commit and push | S | T5 | decision in §8; docs strict; clean tree | §8 |
@@ -138,6 +138,9 @@ N3 proves the runtime `PSP_SetTextureFormat` policy, not a second driver build.
 **Stop/go after T2.** If the driver's FBO path needs a code change to pass the RTT parity arms, stop there and
 write that as a driver sprint (version bump, full gate set). N3 does not absorb a driver redesign; T3/T4 can
 still close the texture and showcase gates independently if T1/T2 are blocked.
+
+**All seven tasks closed 2026-12-14.** The parity table, the two corrections (vendor string, clip MVP) and
+the N4 input are in §8.
 
 ### 4.1 The FBO surface, spelled out
 
@@ -160,14 +163,16 @@ full gate set.
 
 ### 4.2 What RTT parity means here
 
-- `MODE=direct` draws the pattern to the screen; `MODE=rtt` renders it into a 256×256 target and samples
-  it 1:1. The two captures must be byte-identical.
+- `MODE=direct` draws the pattern to the screen; `MODE=rtt` renders it into a 256×256 target and draws
+  the target on a **black** background, so the two captures are not byte-comparable. The gate is
+  **native vs GL for each mode**, plus the target's content through `MODE=readback` (the pattern's corner
+  colours and `diff`) and the sampled `rtt`/`churn`/`size` captures.
 - `MODE=depth` draws the near cube first and the far cube second; only a correct depth attachment keeps
   the near cube.
 - `MODE=churn` creates and deletes textures beside the target; the re-sample must not move.
 - `MODE=size` uses a 300×200 target with padding and `TexScale`; the capture must match the GL build.
 - `MODE=readback` compares `glReadPixels` from inside the bound target; the native build needs the name
-  mapped to the driver's readback and must produce `diff=0` with the same bottom/top black rows.
+  mapped to the driver's readback and must produce the same `diff`, alpha and bottom/top black rows.
 
 ## 5. Budgets
 
@@ -204,21 +209,23 @@ full gate set.
 
 | # | Arm | Build | Result | Captures | GE draws/frame | Binary B |
 |---|---|---|---|---|---|---|
-| 0 | control | GL 1.1 | to fill | reference | to fill | — |
-| 1 | FBO surface | native | to fill | — | — | — |
-| 2 | RTT direct/rtt/depth/churn/size | native | to fill | 0 diff | to fill | — |
-| 3 | RTT readback | native | to fill | — | — | — |
-| 4 | cooked + format policy | native | to fill | 0 diff | — | — |
-| 5 | showcase FBHASH | native | to fill | 0 diff | — | — |
-| 6 | final, both builds | GL / native | 284 / 613 | 0 diff | equal | to fill |
+| 0 | control | GL 1.1 | RTT reference; showcase 86b1e3c2/c4b13eb4/670d502c; 284/613 | reference | — | — |
+| 1 | FBO surface | native | target id=1, texture=3, depth=1 (both builds); zero `gl*` | — | — | — |
+| 2 | RTT direct/rtt/depth/churn/size | native | all six native==GL | **0 diff** | — | — |
+| 3 | RTT readback | native | `diff=1088`, alpha `00`, black rows 0 — **same as GL** | — | — | — |
+| 4 | cooked + format policy | native | trilinear 674446c5 / 54528 both; 5650 and pattern identical; bilinear in-frame hash unstable on both | **0 diff** | — | — |
+| 5 | showcase FBHASH | native | 16: fa0b8eb3/d5417740; 400: 86b1e3c2/c4b13eb4/670d502c — **all equal** | **0 diff** | — | — |
+| 6 | final, both builds | GL / native | 284 / 613; `scene_3d both` identical | 0 diff | equal | **+26,144** |
 
 ## 7. Exit criteria
 
 - `RLPSP_NATIVE=1` builds and links the full FBO surface with zero `gl*` entry points.
-- Every `rtt_probe` mode matches the GL build; `MODE=readback` reports `diff=0`.
-- `cooked_probe` hash, non-black count and diff are equal; format-policy arms are 0 diff.
-- `psp_showcase` FBHASH matches the recorded set and the capture is byte-identical.
-- 284 / 613 unchanged; both 3D arms unchanged.
+- Every `rtt_probe` mode matches the GL build; `MODE=readback` produces the same `diff`, alpha and black
+  rows (the probe's own `diff` is 1088 in both, not zero).
+- `cooked_probe` trilinear hash and non-black count are equal and the final capture is identical; the
+  bilinear in-frame hash is recorded as unstable on both builds. Format-policy arms are 0 diff.
+- `psp_showcase` FBHASH matches the recorded set and the capture is byte-identical, at 16 and 400 cubes.
+- 284 / 613 unchanged; `scene_3d both` unchanged.
 - Docs strict; commit and push.
 
 ## 7b. Verification
@@ -230,14 +237,63 @@ full gate set.
 
 ## 8. Result
 
-Not started. The FBO parity table, the cooked/format results, the showcase hashes and the N4 input land
-here when T5 closes.
+**N3 — done 2026-12-14.** All seven tasks closed. The native backend now renders to textures and reads
+them back, loads the cooked path, carries the 5650 format policy and passes the showcase checksum at both
+16 and 400 cubes, with the full RTT surface routed through the driver's existing FBO implementation. The
+native ELFs still have **zero `gl*` entry points**.
+
+**RTT, six modes (Lane A, PSP-1000, driver `b52`).** `LoadRenderTexture` returns target id 1, colour
+texture 3, depth renderbuffer 1 on both builds. `direct`, `rtt`, `readback`, `depth`, `churn` and `size`
+captures are **byte-identical native vs GL**. `MODE=readback` produces the same numbers on both builds:
+`diff=1088`, alpha `00 00 00 00`, `black_bottom8=0 black_top8=0`. (The probe's own `diff` is 1088 in the
+GL control too; it is an instrument offset, not a parity failure. `direct` and `rtt` are not byte-compared
+because the sampled target is drawn on a black background while `direct` clears to RAYWHITE.)
+
+**Cooked and format policy.** `cooked_probe`'s trilinear arm is exact on both builds: hash `674446c5`,
+non-black 54528; after the trilinear hold the final capture is **byte-identical**. The bilinear arm's
+in-frame hash is **unstable on both builds** (GL gave `1e79342f` / `3c41465c` / `5c68c87f` across runs;
+native gave `5dc48bdd` / `b0c767b3`), so it is recorded and not gated. `scene_3d TEX5650=1` and
+`texture_pattern` captures are byte-identical.
+
+**Showcase checksum.** 16 cubes: `fa0b8eb3` / `d5417740` at frames 60/120 on both builds, capture
+byte-identical. 400 cubes: `86b1e3c2` / `c4b13eb4` / `670d502c` at 60/120/240 on both builds, capture
+byte-identical. The 2D regression still reads **284 / 613** in both builds, and `scene_3d both` is
+byte-identical.
+
+**Two corrections the gates forced, both real:**
+
+1. **The vendor string disabled the baked-mesh path.** `pspGeAvailable()` gates on `glGetString(GL_VENDOR)`
+   containing `"pspgu"`; the native shim returned `"rl-native (N1)"`, so the native build silently skipped
+   baking. `rlnGlGetString` now reports `"pspgu (rl-native)"` (and honest VERSION/RENDERER strings). This
+   fixed the showcase's ground rendering and the frame time: 16 cubes 16.78 ms in both builds; 400 cubes
+   went from ~50 ms to ~41 ms.
+2. **The clip path read matrices the native build never writes.** The driver's clipping uses
+   `pspguGetMVP()` from its CPU stacks; native keeps matrices on GUM. The ground plane — the one object
+   large enough to clip — therefore transformed differently. Driver `b52` adds `pspguSetClipMVP()` and the
+   GU draw entries take the GUM `projection*modelview` as an argument (`pspguDrawArraysGU`,
+   `pspguDrawElementsGU`, `pspguDrawMergedArrays*GU`); the GL entries pass `NULL` and are unchanged. The
+   1-cube+ground scene then matched exactly.
+
+**Cost and binary.** The 400-cube showcase is at pixel parity but **41.9 ms native vs 33.6 ms GL**
+(23.9 vs 29.7 fps); 16 cubes are equal at 16.78 ms. `scene_3d` ELF 3,571,796 (native) vs 3,545,652 (GL) =
+**+26,144 B**. Driver `b52` is installed on Lane A; the Street SDK is left untouched while another session
+holds Lane B.
+
+**N4 input.** Texture/RTT/showcase parity is complete on the gate set; the remaining negative is the
+400-cube frame time, so adoption still has a performance question to answer. Evidence:
+`/home/psp/evidence/sprint124/`.
 
 ## 9. Follow-ups
 
-- **N4** takes the adoption decision with N1-N3: parity first, then the per-call and per-frame numbers.
-- If the native FBO path needs a driver change, that change is a driver sprint, not a hidden edit here.
+- **N4** takes the adoption decision with N1-N3: parity is complete; the 400-cube frame time (41.9 vs
+  33.6 ms) is the open performance question.
+- **Bilinear in-frame hash:** the cooked probe reads the screen inside the first frame of the bilinear arm;
+  the number varies on both builds. The trilinear hold is the gate. If the bilinear path needs its own
+  instrument, read back the target through `MODE=readback` instead of the screen.
+- **The depth renderbuffer unload leak** is pre-existing in both builds (`rlUnloadFramebuffer` deletes the
+  FBO only). Fix it as a driver/raylib change with a VRAM-ledger gate, not silently here.
+- **Driver `b52`** adds `pspguSetClipMVP` and the `const float *mvp` argument on the GU draw entries. The
+  Street SDK is left at `b51` until the other session releases Lane B; rebuild/install there before
+  measuring on the Street.
 - Texture readback of a texture (not the screen) stays unsupported in both builds; if a later workload
   needs it, the driver grows one entry and both backends call it.
-- The next texture-format or residency decision belongs to a separate measured sprint; N3 proves the
-  current policy is carried, it does not choose a new one.

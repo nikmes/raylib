@@ -19,6 +19,7 @@
 
 #include "rl_native_math.h"
 #include "../rlgl.h"
+#include "../raymath.h"
 #include "pspgu_native.h"
 
 #define DEG2RAD_NATIVE (3.14159265358979323846f/180.0f)
@@ -32,9 +33,12 @@ static Matrix cachedModelview;
 static Matrix cachedProjection;
 static int modelviewValid = 0;
 static int projectionValid = 0;
+static float cachedMVP[16];
+static int mvpValid = 0;
 
 static void invalidateCurrent(void)
 {
+    mvpValid = 0;
     if (currentMode == GU_MODEL) modelviewValid = 0;
     else if (currentMode == GU_PROJECTION) projectionValid = 0;
 }
@@ -58,6 +62,7 @@ void rlpspNativeMathReset(void)
     currentMode = GU_MODEL;
     modelviewValid = 0;
     projectionValid = 0;
+    mvpValid = 0;
     sceGumUpdateMatrix();
 }
 
@@ -226,4 +231,18 @@ Matrix rlpspNativeGetMatrixProjection(void)
     }
 
     return cachedProjection;
+}
+
+// The driver's clip path needs projection * modelview; native draws pass this down because
+// the driver's CPU stacks are not maintained on this build.
+void rlpspNativeGetMVP(float out[16])
+{
+    if (!mvpValid)
+    {
+        Matrix m = MatrixMultiply(rlpspNativeGetMatrixProjection(), rlpspNativeGetMatrixModelview());
+        memcpy(cachedMVP, &m, sizeof(cachedMVP));
+        mvpValid = 1;
+    }
+
+    memcpy(out, cachedMVP, sizeof(cachedMVP));
 }

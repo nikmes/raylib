@@ -387,10 +387,10 @@ extern void pspguMergeSlotStats(unsigned int *calls, unsigned int *mismatches) _
 #if defined(RLPSP_NATIVE)
 extern int pspguDrawMergedArraysGU(GLenum mode, GLsizei indexCount, const GLvoid *indices,
                                    GLsizei vertexCount, const GLvoid *verts,
-                                   unsigned int flags) __attribute__((weak));
+                                   unsigned int flags, const float *mvp) __attribute__((weak));
 extern int pspguDrawMergedArraysPinnedGU(GLenum mode, GLsizei indexCount, const GLvoid *indices,
                                          GLsizei vertexCount, const GLvoid *verts, int slot,
-                                         unsigned int flags) __attribute__((weak));
+                                         unsigned int flags, const float *mvp) __attribute__((weak));
 #define PSP_DRAW_MERGED_ARRAYS        pspguDrawMergedArraysGU
 #define PSP_DRAW_MERGED_ARRAYS_PINNED pspguDrawMergedArraysPinnedGU
 #else
@@ -731,8 +731,11 @@ void rlpspMergeFlush(void)
 
 #if defined(RLPSP_NATIVE)
         // The GU entry skips the driver's CPU matrix upload, so the GUM matrices set in
-        // BeginMode3D must be sent now or the run draws under the last 2D ortho.
+        // BeginMode3D must be sent now or the run draws under the last 2D ortho. The
+        // driver's clip path also needs the product, which the GU entry carries down.
+        float clipMVP[16];
         rlpspNativeMathFlush();
+        rlpspNativeGetMVP(clipMVP);
 #endif
 
         glEnableClientState(GL_VERTEX_ARRAY);
@@ -749,14 +752,26 @@ void rlpspMergeFlush(void)
 #endif
         if (direct)
         {
+#if defined(RLPSP_NATIVE)
+            merged = pspguDrawMergedArraysPinnedGU(GL_TRIANGLES, r->instances*ic, pspMergeIdx[slot],
+                                                   r->instances*vc, pspMergeVerts[slot], slot,
+                                                   PSP_MERGE_FLAGS, clipMVP);
+#else
             merged = PSP_DRAW_MERGED_ARRAYS_PINNED(GL_TRIANGLES, r->instances*ic, pspMergeIdx[slot],
                                                    r->instances*vc, pspMergeVerts[slot], slot,
                                                    PSP_MERGE_FLAGS);
+#endif
         }
         else
         {
+#if defined(RLPSP_NATIVE)
+            merged = pspguDrawMergedArraysGU(GL_TRIANGLES, r->instances*ic, pspMergeIdx[slot],
+                                             r->instances*vc, pspMergeVerts[slot], PSP_MERGE_FLAGS,
+                                             clipMVP);
+#else
             merged = PSP_DRAW_MERGED_ARRAYS(GL_TRIANGLES, r->instances*ic, pspMergeIdx[slot],
                                             r->instances*vc, pspMergeVerts[slot], PSP_MERGE_FLAGS);
+#endif
         }
 #if defined(PSP_MERGE_DIAG)
         TraceLog(LOG_INFO, "MERGEFLUSH drawn=%d direct=%d slot=%d", merged, direct, slot);

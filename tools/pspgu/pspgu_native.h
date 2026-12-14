@@ -26,13 +26,15 @@ extern "C" {
 // Submission. The driver's ordinary draw entry uploads its CPU matrix stacks first; the
 // native backend keeps its matrices on the GE (sceGum*), so it calls this entry instead.
 // The caller must have flushed the GUM stack (sceGumUpdateMatrix) before drawing.
-void pspguDrawArraysGU(GLenum mode, GLint first, GLsizei count);
-void pspguDrawElementsGU(GLenum mode, GLsizei count, GLenum type, const GLvoid *indices);
+void pspguDrawArraysGU(GLenum mode, GLint first, GLsizei count, const float *mvp);
+void pspguDrawElementsGU(GLenum mode, GLsizei count, GLenum type, const GLvoid *indices,
+                         const float *mvp);
 int pspguDrawMergedArraysGU(GLenum mode, GLsizei indexCount, const GLvoid *indices,
-                            GLsizei vertexCount, const GLvoid *verts, unsigned int flags);
+                            GLsizei vertexCount, const GLvoid *verts, unsigned int flags,
+                            const float *mvp);
 int pspguDrawMergedArraysPinnedGU(GLenum mode, GLsizei indexCount, const GLvoid *indices,
                                   GLsizei vertexCount, const GLvoid *verts, int slot,
-                                  unsigned int flags);
+                                  unsigned int flags, const float *mvp);
 
 // Framebuffer and raster state
 void pspguNativeClearColor(GLclampf red, GLclampf green, GLclampf blue, GLclampf alpha);
@@ -82,6 +84,23 @@ void pspguNativeFogf(GLenum pname, GLfloat param);
 void pspguNativeFogfv(GLenum pname, const GLfloat *params);
 void pspguNativeTexEnvi(GLenum target, GLenum pname, GLint param);
 void pspguNativeTexEnvfv(GLenum target, GLenum pname, const GLfloat *params);
+
+// Framebuffers and renderbuffers (T1 of N3). The driver's gl_fbo.c owns the state; these
+// are the same entry points the GL build calls, renamed for the native archive.
+void pspguNativeGenFramebuffers(GLsizei n, GLuint *ids);
+void pspguNativeBindFramebuffer(GLenum target, GLuint framebuffer);
+void pspguNativeFramebufferTexture2D(GLenum target, GLenum attachment, GLenum textarget,
+                                     GLuint texture, GLint level);
+void pspguNativeFramebufferRenderbuffer(GLenum target, GLenum attachment, GLenum rbtarget,
+                                        GLuint renderbuffer);
+GLenum pspguNativeCheckFramebufferStatus(GLenum target);
+void pspguNativeDeleteFramebuffers(GLsizei n, const GLuint *ids);
+void pspguNativeGenRenderbuffers(GLsizei n, GLuint *ids);
+void pspguNativeBindRenderbuffer(GLenum target, GLuint renderbuffer);
+void pspguNativeRenderbufferStorage(GLenum target, GLenum format, GLsizei width, GLsizei height);
+void pspguNativeDeleteRenderbuffers(GLsizei n, const GLuint *ids);
+void pspguNativeReadPixels(GLint x, GLint y, GLsizei width, GLsizei height, GLenum format,
+                           GLenum type, GLvoid *pixels);
 
 // T4: the driver's bind count, independent of the backend. The userland --wrap counter
 // sees only the GL entry points; this counts the binds the native path also makes.

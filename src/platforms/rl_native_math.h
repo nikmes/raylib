@@ -27,5 +27,6 @@ void rlpspNativeViewport(int x, int y, int width, int height);
 void rlpspNativeSetMatrix(int mode, const Matrix *m);
 Matrix rlpspNativeGetMatrixModelview(void);
 Matrix rlpspNativeGetMatrixProjection(void);
+void rlpspNativeGetMVP(float out[16]);
 
 #endif

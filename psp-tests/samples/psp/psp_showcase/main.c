@@ -98,16 +98,20 @@ int main(void)
     // unlit faces fall into the fog colour instead of black.
     float lx = -0.45f, ly = 0.85f, lz = 0.30f;
     float ll = sqrtf(lx*lx + ly*ly + lz*lz);
+#if !defined(NO_LIGHT)
     rlpspEnableLighting(1);
     rlpspLight(0, 1, lx/ll, ly/ll, lz/ll, GE_RGBA(255, 245, 225, 255), GE_RGBA(110, 110, 110, 255), 0.0f, 0.0f, 0.0f);
     rlpspLightAmbient(GE_RGBA(22, 26, 44, 255));
     rlpspMaterial(GE_RGBA(70, 70, 70, 255), GE_RGBA(255, 255, 255, 255),
                   GE_RGBA(90, 90, 90, 255), 0, 8.0f);
+#endif
 
     // P10-S13: lighting/fog are 3D-only requests. BeginMode3D applies them and
     // EndMode3D clears them before the 2D HUD; no per-frame toggles.
+#if !defined(NO_FOG)
     rlpspEnableFog(1);
     rlpspFog(12.0f, 48.0f, GE_RGBA(10, 14, 28, 255));
+#endif
 
     TraceLog(LOG_INFO, "COLOURS cool=%06x warm=%06x",
              (unsigned int)(cool.maps[MATERIAL_MAP_DIFFUSE].color.r << 16 | cool.maps[MATERIAL_MAP_DIFFUSE].color.g << 8 | cool.maps[MATERIAL_MAP_DIFFUSE].color.b),
@@ -165,7 +169,9 @@ int main(void)
 
             BeginMode3D(cam);
 
+#if !defined(NO_GROUND)
                 DrawMesh(ground, gmat, MatrixTranslate(0.0f, -0.55f, 0.0f));
+#endif
 
                 // Two passes so the colour never changes inside a run: 400 cubes become
                 // two merged draws instead of 400.

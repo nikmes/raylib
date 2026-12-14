@@ -19,6 +19,9 @@
 #include "raylib.h"
 #include "rlgl.h"
 #include <GL/gl.h>
+#if defined(RLPSP_NATIVE)
+    #include "platforms/rlpsp_native_gl.h"   // glReadPixels for MODE=readback
+#endif
 
 PSP_MODULE_INFO("rtt_probe", 0, 1, 1);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);

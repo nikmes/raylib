@@ -24,6 +24,8 @@ void rlnGlColorPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *pt
 void rlnGlColor4ub(GLubyte r, GLubyte g, GLubyte b, GLubyte a);
 void rlnGlDrawArrays(GLenum mode, GLint first, GLsizei count);
 void rlnGlClear(GLbitfield mask);
+void rlnGlReadPixels(GLint x, GLint y, GLsizei width, GLsizei height, GLenum format,
+                     GLenum type, GLvoid *pixels);
 void rlnGlLockArraysEXT(GLint first, GLsizei count);
 void rlnGlUnlockArraysEXT(void);
 const GLubyte *rlnGlGetString(GLenum name);
@@ -40,6 +42,7 @@ const GLubyte *rlnGlGetString(GLenum name);
 #define glColor4ub           rlnGlColor4ub
 #define glDrawArrays         rlnGlDrawArrays
 #define glClear              rlnGlClear
+#define glReadPixels         rlnGlReadPixels
 #define glLockArraysEXT      rlnGlLockArraysEXT
 #define glUnlockArraysEXT    rlnGlUnlockArraysEXT
 #define glGetString          rlnGlGetString

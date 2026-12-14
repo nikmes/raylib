@@ -24,6 +24,9 @@ endif
 
 # -lpspgu: the pspgu driver reaches the GE through GU (pspGL used libpspge directly)
 LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
+ifdef NATIVE
+    LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower
+endif
 
 EXTRA_TARGETS = EBOOT.PBP
 PSP_EBOOT_TITLE = texture pattern (raylib 6.5-dev)

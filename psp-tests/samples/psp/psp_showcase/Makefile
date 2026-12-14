@@ -5,6 +5,16 @@ VSYNC ?= 1
 OBJS = main.o psp_counters.o psp_regress.o
 include ../../Makefile.inc
 
+# The shared counter object now defines __wrap_sceGuDrawArray (P10-S47); both arms wrap it.
+LDFLAGS += -Wl,--wrap=sceGuDrawArray
+
+# P10-S49 (N3): native arm. Only sceGuDrawArray is wrapped; the GL wrappers need
+# __real_gl* symbols the native archive does not export.
+ifdef NATIVE
+CFLAGS += -DWRAP_GU_ONLY
+LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower -lpspaudio -lpthread -latomic
+endif
+
 # The shared file assigns CFLAGS and LDFLAGS, so the demo's own switches come after it.
 CFLAGS += -DSHOWCASE_FRAMES=$(FRAMES) -I../../../bunnymark -DWRAP_COUNTERS
 CFLAGS += -DSHOWCASE_VSYNC=$(VSYNC)
@@ -23,6 +33,15 @@ endif
 ifdef GRID
 CFLAGS += -DGRID=$(GRID)
 endif
+ifdef NO_FOG
+CFLAGS += -DNO_FOG
+endif
+ifdef NO_LIGHT
+CFLAGS += -DNO_LIGHT
+endif
+ifdef NO_GROUND
+CFLAGS += -DNO_GROUND
+endif
 ifdef COLS
 CFLAGS += -DCOLS=$(COLS) -DROWS=$(ROWS)
 endif
@@ -31,8 +50,10 @@ LDFLAGS += -Wl,--wrap=__adddf3 -Wl,--wrap=__subdf3 -Wl,--wrap=__muldf3 -Wl,--wra
            -Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc -Wl,--wrap=free \
            -Wl,--wrap=fopen -Wl,--wrap=fclose -Wl,--wrap=fread -Wl,--wrap=fwrite \
            -Wl,--wrap=vsnprintf
+ifndef NATIVE
 LDFLAGS += -Wl,--wrap=glBegin -Wl,--wrap=glEnd \
            -Wl,--wrap=glVertex2f -Wl,--wrap=glVertex2i \
            -Wl,--wrap=glBindTexture \
            -Wl,--wrap=glDrawArrays -Wl,--wrap=glDrawElements \
            -Wl,--wrap=eglSwapBuffers
+endif

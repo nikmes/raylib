@@ -11,6 +11,7 @@
 
 #include "raylib.h"
 #include "pspgu_native.h"
+#include "rl_native_math.h"
 #include "rlpsp_native_gl.h"
 
 void rlnGlEnable(GLenum cap) { pspguNativeEnable(cap); }
@@ -50,19 +51,34 @@ void rlnGlColor4ub(GLubyte r, GLubyte g, GLubyte b, GLubyte a)
 
 void rlnGlDrawArrays(GLenum mode, GLint first, GLsizei count)
 {
+    float mvp[16];
+
+    rlpspNativeGetMVP(mvp);
     sceGumUpdateMatrix();
-    pspguDrawArraysGU(mode, first, count);
+    pspguDrawArraysGU(mode, first, count, mvp);
 }
 
 void rlnGlClear(GLbitfield mask) { pspguNativeClear(mask); }
+
+void rlnGlReadPixels(GLint x, GLint y, GLsizei width, GLsizei height, GLenum format,
+                     GLenum type, GLvoid *pixels)
+{
+    pspguNativeReadPixels(x, y, width, height, format, type, pixels);
+}
 
 void rlnGlLockArraysEXT(GLint first, GLsizei count) { (void)first; (void)count; }
 void rlnGlUnlockArraysEXT(void) { }
 
 const GLubyte *rlnGlGetString(GLenum name)
 {
-    (void)name;
-    return (const GLubyte *)"rl-native (N1)";
+    // pspGeAvailable() and the PSP capability checks look for "pspgu" in GL_VENDOR.
+    // Report the driver family honestly but keep that token, or the native build silently
+    // skips the baked-mesh path (found by the showcase FBHASH gate, P10-S49).
+    if (name == GL_VENDOR) return (const GLubyte *)"pspgu (rl-native)";
+    if (name == GL_VERSION) return (const GLubyte *)"1.1 pspgu-native";
+    if (name == GL_RENDERER) return (const GLubyte *)"rl-native on pspgu internals";
+
+    return (const GLubyte *)"rl-native";
 }
 
 // The three flags rcore.c shares with rlgl's implementation block. The GL build keeps

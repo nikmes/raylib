@@ -4,6 +4,9 @@ TARGET = cooked_probe
 OBJS = main.o
 CFLAGS = -Wall -O2 -DPLATFORM_PSP -I../../../src
 LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu -lpspaudio -lpthread -latomic
+ifdef NATIVE
+    LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower -lpspaudio -lpthread -latomic
+endif
 EXTRA_TARGETS = EBOOT.PBP
 PSP_EBOOT_TITLE = cooked texture probe (P10-S35)
 PSP_LARGE_MEMORY = 0

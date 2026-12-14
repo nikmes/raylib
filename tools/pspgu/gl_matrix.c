@@ -331,8 +331,22 @@ void glGetFloatvMatrices(GLenum pname, GLfloat *params)
 }
 
 // Composed projection * modelview for the CPU clip pass (column-major).
+// P10-S49: the native backend keeps its matrices on the GE (GUM), so the driver's CPU
+// stacks are empty. The clip path still needs a projection*modelview; the backend passes
+// the GUM product here before a draw. GL builds never set it and use their own stacks.
+static float clipMVP[16];
+static int clipMVPValid = 0;
+
+void pspguSetClipMVP(const float *mvp)
+{
+    if (mvp != NULL) { memcpy(clipMVP, mvp, sizeof(clipMVP)); clipMVPValid = 1; }
+    else clipMVPValid = 0;
+}
+
 void pspguGetMVP(float out[16])
 {
+    if (clipMVPValid) { memcpy(out, clipMVP, sizeof(clipMVP)); return; }
+
     multiply((PspGuMatrix *)out, stackProjection[depthProjection].m, stackModelview[depthModelview].m);
 }
 

@@ -88,6 +88,24 @@ int main(void)
         EndDrawing();
     }
 
+    // N3: hold the trilinear scene so the display buffer settles on the arm whose hash is
+    // deterministic in both builds. The bilinear in-frame hash is a first-use readback and
+    // varies run to run on the GL control too; it is logged, not gated.
+    if (tex.id != 0) SetTextureFilter(tex, TEXTURE_FILTER_TRILINEAR);
+    for (int f = 0; f < 8; f++)
+    {
+        BeginDrawing();
+            ClearBackground((Color){ 0, 0, 0, 255 });
+            if (tex.id != 0)
+            {
+                DrawTexturePro(tex, (Rectangle){ 0, 0, (float)tex.width, (float)tex.height },
+                               (Rectangle){ 20, 20, 16, 16 }, (Vector2){ 0, 0 }, 0.0f, WHITE);
+                DrawTexturePro(tex, (Rectangle){ 0, 0, (float)tex.width, (float)tex.height },
+                               (Rectangle){ 100, 60, 256, 256 }, (Vector2){ 0, 0 }, 0.0f, WHITE);
+            }
+        EndDrawing();
+    }
+
     printf("DONE\n");
     sceKernelSleepThread();
     return 0;

@@ -91,7 +91,7 @@
     #define PSPGU_VRAM_FLOOR_KB 0
 #endif
 
-#define PSPGU_BUILD "b51"   // P10-S48: native GU entry points (elements, merged, pinned); no GL path change
+#define PSPGU_BUILD "b52"   // P10-S49: pspguSetClipMVP for the native backend's clipped draws
 
 // P11-S4: the per-frame clip statistics line. Off in every shipped and every benchmark
 // build; =1 for the diagnostic build that watches the classifier.
@@ -470,6 +470,7 @@ void pspguSetDepthBias(float metres, float distance);
 int pspguProjectionNearFar(float *near_plane, float *far_plane);
 void glGetFloatvMatrices(GLenum pname, GLfloat *params);
 void pspguGetMVP(float out[16]);      // projection * modelview, column-major
+void pspguSetClipMVP(const float *mvp);   // P10-S49: native backend's GUM product for clipping
 int  pspguMat4MulVfpu(float *out, const float *a, const float *b);  // 0 = no VFPU, use scalar
 int  pspguTransformPointsVfpu(const float *m, const float *in, float *out, int count);
 float pspguProjectionW(void);       // m[11]: 0 for ortho, -1 for a frustum
