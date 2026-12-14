@@ -179,6 +179,7 @@ nav:
               - P10-S52 — the thin baked entry and the instanced API: psp/sprints/127-phase10-thin-instanced-path.md
               - P10-S53 — PSPGU follow-ups — optional levers: psp/sprints/128-phase10-pspgu-follow-ups.md
               - P10-S54 — PSPGU ceiling levers: psp/sprints/129-phase10-pspgu-ceiling-levers.md
+              - P10-S55 — Whole-library profiling survey: psp/sprints/130-phase10-whole-library-hotpaths.md
           - 11 — General optimisation outside the renderer:
               - psp/phases/11-general-optimisation.md
               - P11-S1 — Measurement harness and re-baseline: psp/sprints/052-phase11-measurement-harness.md
