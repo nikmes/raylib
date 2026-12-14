@@ -556,3 +556,19 @@ unsigned int pspguLoadCookedTexture(const void *blob, unsigned int bytes)
 struct PspGuResidencyStats;
 void pspguResidencyStats(struct PspGuResidencyStats *out) { (void)out; }
 int eglSwapInterval(void *dpy, int interval) { (void)dpy; (void)interval; return 1; }
+
+void rlglInit(int width, int height) { (void)width; (void)height; rlNativeUnimplemented("rlglInit"); }
+int eglGetError(void) { return 0; }
+
+/* P10-S47 T1: the EGL surface/context calls rcore_psp.c makes. The native backend owns the
+ * window; T2/T3 give these their bodies (they must reach the driver's display path). */
+void rlglClose(void) { rlNativeUnimplemented("rlglClose"); }
+void *eglGetDisplay(void *native) { (void)native; return (void *)1; }
+int eglInitialize(void *dpy, int *major, int *minor) { (void)dpy; if (major) *major = 1; if (minor) *minor = 1; return 1; }
+int eglChooseConfig(void *dpy, const int *attribs, void **configs, int n, int *num)
+{ (void)dpy; (void)attribs; if (num) *num = (n > 0)? 1 : 0; if (configs && (n > 0)) configs[0] = (void *)1; return 1; }
+void *eglCreateWindowSurface(void *dpy, void *config, void *win, const int *attribs)
+{ (void)dpy; (void)config; (void)win; (void)attribs; return (void *)1; }
+void *eglCreateContext(void *dpy, void *config, void *share, const int *attribs)
+{ (void)dpy; (void)config; (void)share; (void)attribs; return (void *)1; }
+int eglMakeCurrent(void *dpy, void *draw, void *read, void *ctx) { (void)dpy; (void)draw; (void)read; (void)ctx; return 1; }
