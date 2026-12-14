@@ -360,6 +360,9 @@ Budget with (1) alone: driver ~5-8 µs, matrix ~4-6, surface ~4-6, cull optional
 M3D's 15.4 µs and 700 cubes fit inside the 16.68 ms budget. The GE is already proven at those counts by
 M3D at 60 fps.
 
+[Sprint 127 (P10-S52)](../../sprints/127-phase10-thin-instanced-path.md) carries this plan, with
+`PSP_THIN_DRAW=0` as the control and the clip edge arm as the gate.
+
 **Not the answer:** another merge variant (CPU expansion is 55 µs/cube and bounded by the arena), another
 driver micro-optimisation without the thin entry, or a second renderer. The plan above is the one §3
 already describes; the audit only replaces estimates with measurements and adds the instanced API as the
