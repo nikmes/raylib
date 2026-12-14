@@ -6,31 +6,37 @@
 | Sprint | P9-S9 |
 | Branch / base commit | `master` @ `1e6b94ca`; driver pspgu `b45` (`09356e90…`) |
 | Started / closed | 2026-12-08 (written) / — |
-| **State** | **blocked** on `../libmeaudio` R08 + a PSP build of the library (host-build only as of 2026-12-08) |
+| **State** | **unblocked 2026-12-14**: library PSP build, ME mixer and S14a voice/stream API exist; the adapter is libmeaudio S14 (R08), pending |
 | Build number(s) | library only if the adapter lands in-tree; the DSP backend is libmeaudio's |
-| Tasks | 0/7 — blocked, not started |
+| Tasks | 0/7 — ready to start when the S14 adapter lands |
 
 ## 0. Handover
 
-**Why this sprint, and why it is blocked.** The Media Engine mixer is libmeaudio's work:
+**Why this sprint, and where the block stands.** The Media Engine mixer is libmeaudio's work:
 [110](110-phase10-media-engine-audio.md) was dropped because that library's design §9 states the fork's
 PSP audio path *and* sprint 110 are superseded by it, and "must not leave a second parallel mixer". The
 integration is libmeaudio's **R08 — raylib-fork sound adapter** (priority P1, release **0.2**): a
 build-time replacement module or maintained minimal patch set against the pinned fork.
 
-That adapter does not exist yet. As of 2026-12-08 libmeaudio is **host-build only** — its PSP build is
-listed as absent, the `me_*` API is a proposal, and its ME mixer kernel (S07) is in progress. So this
-sprint is written to be ready the day R08 lands, and must not start before:
+As of 2026-12-14 the library side is done: it has a **PSP build on both lanes**, the ME mixer is
+byte-identical to CPU, and the public API is frozen at 37 calls / ABI 1.5 (voice, PCM streams,
+fences). What does not exist yet is the **R08 adapter itself** — libmeaudio S14
+(`../libmeaudio/docs/sprints/S14-raylib-adapter.md`). So this sprint is no longer blocked on the
+library; it starts when S14 lands, and must not start before:
 
-1. libmeaudio has a **PSP build** (`docs/BUILD.md` gains the device target) and a working ME mixer;
-2. its **R08 adapter** exists, with the private mapping and the compatibility table;
+1. ~~libmeaudio has a PSP build and a working ME mixer~~ — **done**;
+2. the **R08 adapter** exists, with the private mapping and
+   `../libmeaudio/adapters/raylib/COMPATIBILITY.md`;
 3. the libmeaudio commit is recorded here — the adapter compiles against *that* commit, not "master".
+   Current baseline: `bf3fbf1` (S16 umbrella).
 
 **What the fork looks like today.** `src/raudio.c` (public API, `OnSendAudioDataToDevice`,
 `MixAudioFrames`) plus `src/platforms/raudio_psp.c`, a miniaudio custom backend: one `sceAudio` channel at
 `PSP_AUDIO_BLOCK_FRAMES` (default 1024), mixing on miniaudio's device worker, two 64-byte-aligned PCM
-buffers, cache writeback, `sceAudioOutputPannedBlocking()`. Measured cost of that path: **~174 µs of mix
-CPU per callback, 0 underruns over 300 s at ~59.6 fps**
+buffers, cache writeback, `sceAudioOutputPannedBlocking()`. The fork also hosts a **`PspMusicDecoder`
+thread** in `raudio_psp.c` that decodes Music ahead of the mixer and feeds miniaudio's sub-buffers via
+`UpdateAudioStreamInLockedState`; `PSP_AUDIO_PROFILE` times the mix/write split. Measured cost of the
+device path: **~174 µs of mix CPU per callback, 0 underruns over 300 s at ~59.6 fps**
 ([105](105-phase14-cheap-audio-mix.md)). That number is the cost of what is being replaced, not the
 comparison arm — libmeaudio's own CPU mode is the like-for-like baseline.
 
@@ -38,7 +44,7 @@ comparison arm — libmeaudio's own CPU mode is the like-for-like baseline.
 
 | Replaced | Kept in raylib |
 |---|---|
-| `src/platforms/raudio_psp.c` as a miniaudio custom backend | public audio API: `LoadSound`, `PlaySound`, `LoadAudioStream`, `UpdateMusicStream`, … |
+| `src/platforms/raudio_psp.c` as a miniaudio custom backend, its device worker and the `PspMusicDecoder` sink | public audio API: `LoadSound`, `PlaySound`, `LoadAudioStream`, `UpdateMusicStream`, … |
 | `raudio.c`'s miniaudio device lifecycle, `ma_data_converter`, `ma_convert_frames`, buffer-list mutexes | raylib's own file decoders (the fork uses no `ma_decoder`) |
 | `external/miniaudio.h` on the PSP link | the `AudioStream`/`Sound`/`Music` layout (opaque `rAudioBuffer`/`rAudioProcessor` pointers) |
 
@@ -60,10 +66,12 @@ comparison arm — libmeaudio's own CPU mode is the like-for-like baseline.
 **Two decisions this sprint must make explicit, because 110 and the library disagree:**
 
 - **Fallback is a backend chosen at open time**, not a per-block CPU fallback inside the mixer (design §5
-  and §7 win; record the departure in this file rather than implementing both).
-- **The device period is reconciled once**: the fork's 1024-frame `sceAudio` block against libmeaudio's
-  3 × 512-frame stereo S16 output ring. Either `PSP_AUDIO_BLOCK_FRAMES` is configured to match or the
-  adapter converts between them — and the file says **which side owns the channel**.
+  and §7 win; record the departure in this file rather than implementing both). `AUTO` inside the library
+  selects ME and does not fall back; the adapter may retry CPU only when the ME never started.
+- **The device period is reconciled once**: the library owns the **512-frame** period and the single
+  `sceAudio` channel. `PSP_AUDIO_BLOCK_FRAMES` and the fork's device worker are unused on the `meaudio`
+  arm; there is no 1024-frame assembly. `SetAudioStreamBufferSizeDefault` maps to the stream ring
+  capacity, not the device block.
 
 **Read before acting**, in this order:
 
@@ -97,17 +105,17 @@ a reported backend, explicit unsupported coverage, and no regression against the
 
 ## 2. Scope
 
-**In:** the build-time backend selection, the adapter call sites in `src/raudio.c`, the removal of the
-miniaudio backend from the PSP link, the mapping table's behaviour, the block-size reconciliation, the
-compatibility report, the A/B against the CPU path.
+**In:** the build-time backend selection, the adapter call sites in `src/raudio.c`, the removal or
+redirection of the miniaudio device worker and `PspMusicDecoder` sink on the `meaudio` arm, the mapping
+table's behaviour, the block-size reconciliation, the compatibility report, the A/B against the CPU path.
 
 **Out:** libmeaudio itself (its mixer, ME runtime, codecs and API), raylib's decoders, new audio features
 (effects, filters), and any change to `Sound`/`Music`/`AudioStream` layout.
 
 ## 3. Preconditions
 
-- **Blocked** until libmeaudio has: a PSP build, a working ME mixer, and R08's adapter artifact.
-  Record the libmeaudio commit in §8 when the block clears.
+- **Unblocked** on the library: PSP build, ME mixer and the S14a voice/stream API exist. The pending
+  artifact is the R08 adapter (libmeaudio S14). Record its commit in §8 when it lands.
 - Lane A free; driver `b45`; the CPU path at `1e6b94ca` passes its gates: `batch_check` 613,
   `basic_shapes` 284, showcase hashes, galaga audio by ear, 0 underruns/300 s.
 - The pinned fork commit is the adapter's compile target; a newer master is a re-pin decision, not a merge.
@@ -120,32 +128,42 @@ compatibility report, the A/B against the CPU path.
 - The library's design wins on every disagreement (fallback at open, versioned command ring, ownership
   protocol). Any departure is recorded here.
 
+## 3c. Alignment with libmeaudio S14 (2026-12-14)
+
+- **Split:** libmeaudio S14 produces the R08 adapter, the private `rAudioBuffer` table and
+  `../libmeaudio/adapters/raylib/COMPATIBILITY.md`; this sprint selects the arm and runs the fork gates.
+- **Channel:** the library owns the single `sceAudio` channel and 512-frame ring; no 1024 assembly.
+- **Pan:** raylib linear → equal-power equivalent in the adapter, so centre is 0.5/0.5 per channel.
+- **Formats:** f32/u8/S16 → S16 on the main CPU for Sound, Music and AudioStream.
+- **Pitch:** raylib 0.1–10 is clamped to the library's 0.25–4.0; logged once.
+- **Music sink:** `PspMusicDecoder` is redirected to `me_stream_write` or disabled on the `meaudio` arm;
+  it must not keep feeding miniaudio sub-buffers.
+- **Fallback:** `AUTO` does not fall back per block; the adapter retries CPU only if the ME never started.
+
 ## 4. Tasks
 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
-| T0 | **Dependency check.** libmeaudio PSP build, mixer, R08 adapter, pinned commit; the adapter's COMPATIBILITY.md read and summarised | todo | the four artifacts exist; commit recorded | §8 |
-| T1 | **Backend selection.** `PSP_AUDIO_BACKEND=meaudio|cpu`, one definition per symbol, miniaudio leaves the link on the ME arm, CPU arm still builds | todo | both arms link; `miniaudio.h` absent from the ME arm's map | §6 |
-| T2 | **Sound mapping.** Load/play/stop/pause/resume/volume/pitch/pan, aliases, `UpdateSound` copy-on-write; pan convention tested against the CPU arm | todo | API matrix passes; pan matches within the recorded tolerance | §6 |
-| T3 | **Streams and Music.** `AudioStream` rings with backpressure, `IsAudioStreamProcessed`, Music seek/time/consumed semantics | todo | stream matrix passes; seek 0.2 s and time queries agree with the CPU arm | §6 |
-| T4 | **Block size and channel ownership.** Reconcile 1024 frames with the 3 × 512 ring; document who owns `sceAudio` | todo | no underrun at the seam; the file says which side owns the channel | §4.1 |
+| T0 | **Dependency check.** libmeaudio PSP build, mixer, R08 adapter, pinned commit; the adapter's COMPATIBILITY.md read and summarised | **library side done**; adapter pending (S14); record `bf3fbf1` now, update at start | artifacts exist; commit recorded | §8 |
+| T1 | **Backend selection.** `PSP_AUDIO_BACKEND=meaudio|cpu` (`cpu` = the fork's miniaudio path, `meaudio` = the library), one definition per symbol, miniaudio leaves the link on the meaudio arm, CPU arm still builds | todo | both arms link; `miniaudio.h` absent from the meaudio arm's map | §6 |
+| T2 | **Sound mapping.** Load/play/stop/pause/resume/volume/pitch/pan, multi-instance voices, `UpdateSound` replacement; equal-power pan translation tested against the CPU arm | todo | API matrix passes; pan matches within tolerance; pitch clamp recorded | §6 |
+| T3 | **Streams and Music.** f32/u8/S16→S16, `AudioStream` rings with backpressure, `IsAudioStreamProcessed`, Music seek/time; redirect `PspMusicDecoder` to `me_stream_write` | todo | stream matrix passes; seek ~one block; time queries agree with the CPU arm | §6 |
+| T4 | **Channel ownership.** Library owns `sceAudio` at 512; remove the fork device worker from the `meaudio` arm; no 1024 assembly | todo | no underrun at the seam; no `sceAudio` in the adapter | §4.1 |
 | T5 | **Unsupported surface.** User callbacks/processors: host path or diagnostic; the list is written into this fork's docs as well as the adapter's | todo | every unsupported call logs once and returns a documented value | §6 |
 | T6 | **Gates and A/B.** CPU vs ME arm: 613/284/hashes, galaga by ear, 300 s soak, 10× init/close drift, frame time | todo | exact gates; 0 underruns; drift 0; frame time not worse | §6 |
 | T7 | **Close.** Numbers, backend report, re-pin note, phase 9 index and memory-map open question 6 updated | todo | decision in §8; docs strict; commit and push | §8 |
 
-### 4.1 The block-size seam
+### 4.1 The block-size seam — decided
 
-The fork's device callback runs once per `PSP_AUDIO_BLOCK_FRAMES` (1024) and libmeaudio's output ring holds
-3 × 512 frames. Two legal shapes:
+**The library owns the channel at 512 frames.** On the `meaudio` arm:
 
-- **Library owns the channel at its ring size** — the fork's block is set to the ring's 512 and
-  `PSP_AUDIO_BLOCK_FRAMES` becomes the library's period; raylib's callback disappears from the device
-  path.
-- **Adapter owns a 1024-frame assembly** — the library fills 3 × 512, the adapter concatenates into the
-  fork's callback block.
+- The library's output thread owns the single `sceAudio` channel and its 3 × 512 stereo S16 ring.
+- The fork's device worker and `PSP_AUDIO_BLOCK_FRAMES` are compiled out; no 1024-frame assembly exists.
+- `SetAudioStreamBufferSizeDefault` selects the **stream ring capacity** (1024..32768 frames), not the
+  device block. It is read before the first stream and ignored afterwards with a warning.
 
-Prefer the first: fewer copies, one period, and the ownership question answers itself. The sprint records
-the choice and why; the fallback is the second shape if the library's ring cannot be configured.
+This is the first shape from the original review and is fixed, not a preference. The second shape is
+not implemented.
 
 ## 5. Budgets
 
@@ -187,9 +205,12 @@ the ME arm passes all of them.
 
 ## 8. Result
 
-**Blocked 2026-12-08.** Not started: libmeaudio has no PSP build and no R08 adapter yet (host build only,
-S07 in progress). When the block clears, record the libmeaudio commit here and start at T0. The CPU path
-remains the shipped default until every gate in §7 passes.
+**Unblocked 2026-12-14; adapter first slice landed.** The library side is complete: PSP build on
+both lanes, ME=CPU PCM parity, 37-call API at ABI 1.5 (voice, streams, fences), S16 layout
+(`bf3fbf1`). The `meaudio` arm now opens the library, owns the channel, maps Sound/voices and
+AudioStream, and refuses callbacks/processors with a warning. Street smoke: backend `ME`, 397+
+stream writes, scope peak `3276`, 0 playback underruns. Music, aliases/`UpdateSound`, the CPU arm,
+lane A and the 300 s soak remain before §7 can pass. The CPU path remains the shipped default.
 
 ## 9. Follow-ups
 

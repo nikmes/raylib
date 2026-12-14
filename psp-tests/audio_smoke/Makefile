@@ -29,6 +29,7 @@ MUSIC ?= /p9s4_target.ogg
 MUSIC_WAV ?= /p9s4_sound.wav
 STREAM_ARM ?= update
 STREAM_BUFFER ?= 1024
+AMPLITUDE ?= 0.20
 
 ifeq ($(MODE),tone)
     CFLAGS += -DMODE_TONE
@@ -101,10 +102,27 @@ endif
 
 CFLAGS += -DAUDIO_COUNT=$(COUNT) -DAUDIO_FRAMES=$(FRAMES) \
           -DAUDIO_PITCH=$(PITCH) -DAUDIO_WAVE_MS=$(WAVE_MS) \
-          -DAUDIO_STREAM_BUFFER=$(STREAM_BUFFER) \
+          -DAUDIO_STREAM_BUFFER=$(STREAM_BUFFER) -DAUDIO_AMPLITUDE=$(AMPLITUDE) \
           -DMUSIC_PATH=\"$(MUSIC)\" -DMUSIC_WAV_PATH=\"$(MUSIC_WAV)\"
 
-LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
+# S14 / P9-S9. cpu uses the lane's installed libraylib; meaudio uses the same
+# archive with its raudio.o replaced by the adapter build:
+#   make -C ../../src raudio.o PLATFORM=PLATFORM_PSP PSP_AUDIO_BACKEND=meaudio
+#   cp $(PSPDEV)/psp/lib/libraylib.a libraylib_meaudio.a
+#   ar d libraylib_meaudio.a raudio.o && ar r libraylib_meaudio.a ../../src/raudio.o
+PSP_AUDIO_BACKEND ?= cpu
+ifeq ($(PSP_AUDIO_BACKEND),meaudio)
+    RAYLIB_LIB = -lraylib_meaudio
+    ME_AUDIO_BUILD ?= /home/psp/libmeaudio/build/psp-release/libs/libmeaudio
+    ME_AUDIO_LIBS = -L$(ME_AUDIO_BUILD) -lmeaudio_api -lmeaudio_mod -lmeaudio \
+                    -lme-core -lme-core-lib -lpspaudio -lpsppower -lm \
+                    -Wl,-u,meLibOnProcess -Wl,-u,meLibHandler
+else
+    RAYLIB_LIB = -lraylib
+    ME_AUDIO_LIBS =
+endif
+
+LIBS = $(RAYLIB_LIB) -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu $(ME_AUDIO_LIBS)
 
 EXTRA_TARGETS = EBOOT.PBP
 PSP_EBOOT_TITLE = audio smoke (P9-S5)

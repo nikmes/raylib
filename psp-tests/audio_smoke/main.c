@@ -44,6 +44,10 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
     #define MUSIC_WAV_PATH "/p9s4_sound.wav"
 #endif
 
+#ifndef AUDIO_AMPLITUDE
+    #define AUDIO_AMPLITUDE 0.20f
+#endif
+
 #define MAX_MEASURE 18000
 static float measureMs[MAX_MEASURE];
 static float sortedMs[MAX_MEASURE];
@@ -72,7 +76,7 @@ static Wave MakeWave(int milliseconds, float frequency)
 
     for (int i = 0; i < frameCount; i++)
     {
-        float value = sinf(2.0f*3.14159265f*frequency*((float)i/(float)sampleRate))*0.20f;
+        float value = sinf(2.0f*3.14159265f*frequency*((float)i/(float)sampleRate))*AUDIO_AMPLITUDE;
         short sample = (short)(value*32767.0f);
         samples[i*2 + 0] = sample;
         samples[i*2 + 1] = sample;
@@ -586,7 +590,7 @@ static void AudioStreamMode(void)
     short pcm[AUDIO_STREAM_BUFFER*2];
     for (int i = 0; i < 44100; i++)
     {
-        float value = sinf(2.0f*3.14159265f*440.0f*((float)i/44100.0f))*0.20f;
+        float value = sinf(2.0f*3.14159265f*440.0f*((float)i/44100.0f))*AUDIO_AMPLITUDE;
         short sample = (short)(value*32767.0f);
         StreamPcm[i*2 + 0] = sample;
         StreamPcm[i*2 + 1] = sample;

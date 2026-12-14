@@ -77,6 +77,10 @@
     #include "config.h"         // Defines module configuration flags
 #endif
 
+#if defined(PSP_AUDIO_MEAUDIO)
+    #include "meaudio.h"
+#endif
+
 #if SUPPORT_MODULE_RAUDIO || defined(RAUDIO_STANDALONE)
 
 #if defined(_WIN32)
@@ -372,6 +376,19 @@ struct rAudioBuffer {
 
     rAudioBuffer *next;             // Next audio buffer on the list
     rAudioBuffer *prev;             // Previous audio buffer on the list
+
+#if defined(PSP_AUDIO_MEAUDIO)
+    me_asset asset;                 // Static PCM asset (f32 -> S16 at first play)
+    me_stream_handle stream;        // STREAM/MUSIC ring
+    me_voice_handle voices[16];     // Active voices for a static buffer
+    int voiceCount;
+    unsigned int meFrames;
+    unsigned int meChannels;
+    unsigned int meRate;
+    bool assetReady;
+    bool streamReady;
+    bool ownsData;                  // false for LoadSoundAlias
+#endif
 };
 
 // Audio processor struct
@@ -434,7 +451,9 @@ static bool IsAudioBufferPlayingInLockedState(AudioBuffer *buffer);
 static void StopAudioBufferInLockedState(AudioBuffer *buffer);
 static void UpdateAudioStreamInLockedState(AudioStream stream, const void *data, int frameCount);
 
-#if defined(PLATFORM_PSP)
+#if defined(PLATFORM_PSP) && defined(PSP_AUDIO_MEAUDIO)
+    #include "platforms/raudio_meaudio.c"
+#elif defined(PLATFORM_PSP)
     #include "platforms/raudio_psp.c"   // Sprint 045 backend + P10-S25 T4 decoder
 #endif
 
@@ -472,6 +491,7 @@ void UntrackAudioBuffer(AudioBuffer *buffer);
 // Module Functions Definition - Audio Device initialization and Closing
 //----------------------------------------------------------------------------------
 
+#if !defined(PSP_AUDIO_MEAUDIO)
 // Initialize audio device
 void InitAudioDevice(void)
 {
@@ -827,6 +847,8 @@ void UntrackAudioBuffer(AudioBuffer *buffer)
     }
     ma_mutex_unlock(&AUDIO.System.lock);
 }
+
+#endif
 
 //----------------------------------------------------------------------------------
 // Module Functions Definition - Sounds loading and playing (.WAV)
@@ -2259,6 +2281,18 @@ bool IsAudioStreamProcessed(AudioStream stream)
 {
     bool result = false;
 
+#if defined(PSP_AUDIO_MEAUDIO)
+    if ((stream.buffer != NULL) && stream.buffer->streamReady)
+    {
+        me_stream_info info;
+        memset(&info, 0, sizeof(info));
+        info.struct_size = (uint32_t)sizeof(info);
+        if (me_stream_status(g_meAudio, stream.buffer->stream, &info) == ME_AUDIO_OK)
+            return info.free_frames >= (stream.buffer->sizeInFrames/2u);
+        return false;
+    }
+#endif
+
     if (stream.buffer != NULL)
     {
         ma_mutex_lock(&AUDIO.System.lock);
@@ -2326,6 +2360,12 @@ void SetAudioStreamBufferSizeDefault(int size)
 // Audio thread callback to request new data
 void SetAudioStreamCallback(AudioStream stream, AudioCallback callback)
 {
+#if defined(PSP_AUDIO_MEAUDIO)
+    static bool warned = false;
+    (void)stream; (void)callback;
+    if (!warned) { TRACELOG(LOG_WARNING, "AUDIO: stream callbacks are unsupported on libmeaudio"); warned = true; }
+    return;
+#endif
     if (stream.buffer != NULL)
     {
         ma_mutex_lock(&AUDIO.System.lock);
@@ -2339,6 +2379,12 @@ void SetAudioStreamCallback(AudioStream stream, AudioCallback callback)
 // a given stream, iterate through the list to find the end. That way there is no need to keep a pointer to the last element
 void AttachAudioStreamProcessor(AudioStream stream, AudioCallback process)
 {
+#if defined(PSP_AUDIO_MEAUDIO)
+    static bool warned = false;
+    (void)stream; (void)process;
+    if (!warned) { TRACELOG(LOG_WARNING, "AUDIO: stream processors are unsupported on libmeaudio"); warned = true; }
+    return;
+#endif
     ma_mutex_lock(&AUDIO.System.lock);
 
     rAudioProcessor *processor = (rAudioProcessor *)RL_CALLOC(1, sizeof(rAudioProcessor));
@@ -2361,6 +2407,10 @@ void AttachAudioStreamProcessor(AudioStream stream, AudioCallback process)
 // Remove processor from audio stream
 void DetachAudioStreamProcessor(AudioStream stream, AudioCallback process)
 {
+#if defined(PSP_AUDIO_MEAUDIO)
+    (void)stream; (void)process;
+    return;
+#endif
     ma_mutex_lock(&AUDIO.System.lock);
 
     rAudioProcessor *processor = stream.buffer->processor;
@@ -2390,6 +2440,12 @@ void DetachAudioStreamProcessor(AudioStream stream, AudioCallback process)
 // these two work on the already mixed output before sending it to the sound hardware
 void AttachAudioMixedProcessor(AudioCallback process)
 {
+#if defined(PSP_AUDIO_MEAUDIO)
+    static bool warned = false;
+    (void)process;
+    if (!warned) { TRACELOG(LOG_WARNING, "AUDIO: mixed processors are unsupported on libmeaudio"); warned = true; }
+    return;
+#endif
     ma_mutex_lock(&AUDIO.System.lock);
 
     rAudioProcessor *processor = (rAudioProcessor *)RL_CALLOC(1, sizeof(rAudioProcessor));
@@ -2412,6 +2468,10 @@ void AttachAudioMixedProcessor(AudioCallback process)
 // Remove processor from audio pipeline
 void DetachAudioMixedProcessor(AudioCallback process)
 {
+#if defined(PSP_AUDIO_MEAUDIO)
+    (void)process;
+    return;
+#endif
     ma_mutex_lock(&AUDIO.System.lock);
 
     rAudioProcessor *processor = AUDIO.mixedProcessor;
@@ -2446,6 +2506,7 @@ static void OnLog(void *pUserData, ma_uint32 level, const char *pMessage)
 }
 
 // Reads audio data from an AudioBuffer object in internal format
+#if !defined(PSP_AUDIO_MEAUDIO)
 static ma_uint32 ReadAudioBufferFramesInInternalFormat(AudioBuffer *audioBuffer, void *framesOut, ma_uint32 frameCount)
 {
     // Don't read anything if the sound is not playing
@@ -2873,6 +2934,8 @@ static void UpdateAudioStreamInLockedState(AudioStream stream, const void *data,
     }
 }
 
+
+#endif
 
 // Some required functions for audio standalone module version
 #if defined(RAUDIO_STANDALONE)

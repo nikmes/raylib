@@ -585,6 +585,16 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     PSP_AUDIO_STALL_MS ?= 0
     CUSTOM_CFLAGS += -DPSP_AUDIO_UNDERRUN_LOG=$(PSP_AUDIO_UNDERRUN_LOG)
     CUSTOM_CFLAGS += -DPSP_AUDIO_STALL_MS=$(PSP_AUDIO_STALL_MS)
+    # S14 / P9-S9: the libmeaudio PSP arm replaces the miniaudio device/mixer and
+    # the PspMusicDecoder sink. cpu keeps the existing miniaudio path.
+    PSP_AUDIO_BACKEND ?= cpu
+    ifeq ($(PSP_AUDIO_BACKEND),meaudio)
+        ME_AUDIO_ROOT ?= ../libmeaudio
+        CUSTOM_CFLAGS += -DPSP_AUDIO_MEAUDIO=1
+        CUSTOM_CFLAGS += -I$(ME_AUDIO_ROOT)/libs/libmeaudio/include
+        CUSTOM_CFLAGS += -I$(ME_AUDIO_ROOT)/libs/libmeruntime/include
+        CUSTOM_CFLAGS += -I$(ME_AUDIO_ROOT)/libs/libmeaudio/src
+    endif
     ifdef PSP_DISABLE_VSYNC
         CUSTOM_CFLAGS += -DPSP_DISABLE_VSYNC
     endif
@@ -1129,7 +1139,7 @@ rmodels.o : rmodels.c raylib.h rlgl.h raymath.h
 	$(CC) -c $< $(CFLAGS) $(INCLUDE_PATHS)
 
 # Compile audio module
-raudio.o : raudio.c raylib.h external/miniaudio.h platforms/raudio_psp.c
+raudio.o : raudio.c raylib.h external/miniaudio.h platforms/raudio_psp.c platforms/raudio_meaudio.c
 	$(CC) -c $< $(CFLAGS) $(INCLUDE_PATHS)
 
 # Compile raygui module
