@@ -648,14 +648,18 @@ VSYNC=1`):**
   p95 16.741, worst 33.342, work 15.562, swap 1.285. 8,150 (300f) still holds the period
   (avg 16.948, p95 16.744); 8,200 drops (p95 **33.352**, avg 18.732) and 8,500/9,000 sit at half
   rate. **Ceiling ≈ 8,150 sprites.**
-- **MODE=6 (bulk `rlpspDrawTextureQuadsEx`, `QB_ARM=1`):** 7,000 holds (avg 16.780). The exact
-  8,192-sprite pinned-slot case is a single-draw cliff: avg **33.410**, work 16.746, swap 16.664
-  (`PIN2D 200/0/0`) — it just exceeds the 16.68 ms period and locks to 2 frames. Above
-  `RLPSP2D_MAX_SPRITES=8192` the call uses the chunked batcher fallback and is faster again:
-  9,000 avg 16.896; 9,400 1000f avg **16.897** (median 16.684, p95 16.744, worst 33.373, work
-  15.941, swap 0.956); 9,450/9,500 (300f) hold the period (avg 17.174/17.231, p95 16.751/16.749);
-  9,600 drops (p95 **33.064**, avg 18.233). **Ceiling ≈ 9,500 sprites** through the fallback
-  path; the pinned single-call optimum is ~7,000–8,000 before the 8,192 cliff.
+- **MODE=6 (bulk `rlpspDrawTextureQuadsEx`, `QB_ARM=1`):** 9,400 (1000f) avg 16.897, median
+  16.684, p95 16.744, work 15.941; 9,500 (300f) avg 17.229, p95 16.751, work 16.028; 9,600 drops
+  (p95 **33.062**, avg 18.622), and 10,000 fails. **Ceiling ≈ 9,500 sprites** (8,001+ uses the
+  chunked batcher fallback past `RLPSP2D_MAX_SPRITES=8192`).
+- **Correction — the apparent 8,190–8,192 cliff was a benchmark array-layout artifact.** At
+  COUNT≈8190–8192, `psp_2d_bunnymark`'s `bx/by/bvx/bvy/qdst/btint` arrays landed at ~32 KiB
+  strides / the same 64-byte offset, thrashing L1 in the app's per-sprite setup loop (a 4096-byte
+  slot-buffer alignment shift did not change it; padding the arrays did). Adding `BUNNY_PAD 16`
+  removes it: 8,190 and 8,192 now hold 60 fps (300f avg **16.747 / 16.753 ms**, median
+  16.706/16.707, p95 16.726, work 11.324/11.433, `PIN2D 200/0/0`); 7,000 work is 7.734 ms;
+  MODE=1 vs MODE=6 capture diff is still 147 px all in HUD text (0 outside). No driver/library
+  cap or chunking was needed; the pinned path is back to the single-draw form.
 
 ## 9. Follow-ups
 

@@ -82,9 +82,12 @@ typedef struct {
 } DirectVertex;
 
 static DirectVertex dverts[2*COUNT] __attribute__((aligned(ALIGN)));
-static Rectangle qdst[COUNT];
+#ifndef BUNNY_PAD
+    #define BUNNY_PAD 16  // P10-S53: break 32 KiB stride aliasing across the hot arrays
+#endif
+static Rectangle qdst[COUNT + BUNNY_PAD];
 #if (MODE == 6)
-static Color btint[COUNT];
+static Color btint[COUNT + BUNNY_PAD];
 #endif
 
 #if (MODE == 5)
@@ -107,7 +110,7 @@ static __attribute__((noinline)) void emitQuad(float x, float y, float size,
 }
 #endif
 
-static float bx[COUNT], by[COUNT], bvx[COUNT], bvy[COUNT];
+static float bx[COUNT + BUNNY_PAD], by[COUNT + BUNNY_PAD], bvx[COUNT + BUNNY_PAD], bvy[COUNT + BUNNY_PAD];
 
 // Exact integer wrap: fmodf is a software routine on this CPU, and the scene called it twice
 // per sprite - 14,000 calls a frame at 7,000 sprites, several milliseconds of arithmetic the
@@ -138,7 +141,7 @@ int main(void)
 #if defined(FPU_OFF) && (FPU_OFF == 1)
     pspFpuSetEnable(0);     // P11-S5 T6: disable FP exception traps for the A/B
 #endif
-    static unsigned char bc[COUNT][3];
+    static unsigned char bc[COUNT + BUNNY_PAD][3];
     float times[FRAMES];
     double sum = 0.0;
 
