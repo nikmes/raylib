@@ -10,6 +10,7 @@
 BUILD_PRX = 1
 TARGET = scene_3d
 OBJS = main.o psp_counters.o
+NATIVE ?= 1
 
 SCENE ?= both
 FRAMES ?= 120
@@ -91,7 +92,7 @@ endif
 WRAP ?= 1
 ifeq ($(WRAP),1)
     CFLAGS += -DWRAP_COUNTERS
-ifndef NATIVE
+ifneq ($(NATIVE),1)
     LDFLAGS += -Wl,--wrap=glBegin -Wl,--wrap=glEnd \
                -Wl,--wrap=glVertex2f -Wl,--wrap=glVertex2i \
                -Wl,--wrap=glBindTexture \
@@ -103,7 +104,7 @@ endif
 endif
 
 # P10-S48 (N2): the native arm links the driver's native archive, not libGL.
-ifdef NATIVE
+ifeq ($(NATIVE),1)
     CFLAGS += -DWRAP_GU_ONLY
     LDFLAGS += -Wl,--wrap=eglSwapBuffers
     LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower

@@ -16,10 +16,15 @@ CFLAGS += -DWRAP_COUNTERS
 ifdef QB_ARM
     CFLAGS += -DQB_ARM=$(QB_ARM)
 endif
+ifeq ($(NATIVE),1)
+CFLAGS += -DWRAP_GU_ONLY
+LDFLAGS += -Wl,--wrap=sceGuDrawArray -Wl,--wrap=eglSwapBuffers
+else
 LDFLAGS += -Wl,--wrap=glBegin -Wl,--wrap=glEnd \
            -Wl,--wrap=glVertex2f -Wl,--wrap=glVertex2i \
            -Wl,--wrap=glBindTexture \
            -Wl,--wrap=glDrawArrays -Wl,--wrap=glDrawElements \
            -Wl,--wrap=eglSwapBuffers
+endif
 
 LIBS += -lpspfpu

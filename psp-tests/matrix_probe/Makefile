@@ -11,6 +11,7 @@
 BUILD_PRX = 1
 TARGET = matrix_probe
 OBJS = main.o psp_counters.o
+NATIVE ?= 1
 
 MODE ?= api
 COUNT ?= 100
@@ -41,23 +42,31 @@ ifeq ($(MODE),scene)
     ifeq ($(CALLPROBE),1)
         CFLAGS += -DPSP_CALL_PROBE
     endif
+ifeq ($(NATIVE),1)
+    CFLAGS += -DWRAP_GU_ONLY
+    LDFLAGS += -Wl,--wrap=sceGuDrawArray -Wl,--wrap=eglSwapBuffers
+else
     LDFLAGS += -Wl,--wrap=glBegin -Wl,--wrap=glEnd \
                -Wl,--wrap=glVertex2f -Wl,--wrap=glVertex2i \
                -Wl,--wrap=glBindTexture \
                -Wl,--wrap=glDrawArrays -Wl,--wrap=glDrawElements \
                -Wl,--wrap=eglSwapBuffers
 endif
+endif
 
 GUM ?= default
-
-LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
+GUM_LIB = -lpspgum
 ifeq ($(MODE),gum)
     ifeq ($(GUM),vfpu)
         CFLAGS += -DPSP_GUM_VFPU
-        LIBS += -L$(PSPSDK)/lib -l:libpspgum_vfpu.a
-    else
-        LIBS += -lpspgum
+        GUM_LIB = -L$(shell psp-config --pspsdk-path)/lib -l:libpspgum_vfpu.a
     endif
+endif
+
+ifeq ($(NATIVE),1)
+LIBS = -lraylib -lpng -lz -lpspgu_native $(GUM_LIB) -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower
+else
+LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu $(GUM_LIB)
 endif
 
 EXTRA_TARGETS = EBOOT.PBP

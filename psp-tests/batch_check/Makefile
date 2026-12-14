@@ -9,6 +9,7 @@
 BUILD_PRX = 1
 TARGET = batch_check
 OBJS = main.o psp_counters.o
+NATIVE ?= 1
 
 CFLAGS = -Wall
 
@@ -17,7 +18,7 @@ WRAP ?= 1
 CFLAGS += -I../bunnymark
 ifeq ($(WRAP),1)
     CFLAGS += -DWRAP_COUNTERS
-ifndef NATIVE
+ifneq ($(NATIVE),1)
     LDFLAGS += -Wl,--wrap=glBegin -Wl,--wrap=glEnd \
                -Wl,--wrap=glVertex2f -Wl,--wrap=glVertex2i \
                -Wl,--wrap=glBindTexture \
@@ -29,7 +30,7 @@ endif
 
 # P10-S47 (N1): the native arm. pspgu_native replaces libGL; the only counter that can
 # see both backends is sceGuDrawArray, so the GL wrappers are compiled out.
-ifdef NATIVE
+ifeq ($(NATIVE),1)
 ifeq ($(WRAP),1)
     CFLAGS += -DWRAP_GU_ONLY
     LDFLAGS += -Wl,--wrap=sceGuDrawArray -Wl,--wrap=eglSwapBuffers
@@ -71,7 +72,7 @@ endif
 LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
 
 # P10-S47 (N1): the native arm links the driver's native archive, not libGL.
-ifdef NATIVE
+ifeq ($(NATIVE),1)
     LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower
 endif
 

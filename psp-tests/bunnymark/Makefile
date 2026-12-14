@@ -7,6 +7,7 @@
 BUILD_PRX = 1
 TARGET = bunnymark
 OBJS = main.o psp_counters.o psp_profile.o
+NATIVE ?= 1
 
 BUNNY_COUNT ?= 1000
 PROFILE ?= 1
@@ -58,14 +59,23 @@ endif
 WRAP ?= 1
 ifeq ($(WRAP),1)
     CFLAGS += -DWRAP_COUNTERS
+ifeq ($(NATIVE),1)
+    CFLAGS += -DWRAP_GU_ONLY
+    LDFLAGS += -Wl,--wrap=sceGuDrawArray -Wl,--wrap=eglSwapBuffers
+else
     LDFLAGS += -Wl,--wrap=glBegin -Wl,--wrap=glEnd \
                -Wl,--wrap=glVertex2f -Wl,--wrap=glVertex2i \
                -Wl,--wrap=glBindTexture \
                -Wl,--wrap=glDrawArrays -Wl,--wrap=glDrawElements \
                -Wl,--wrap=eglSwapBuffers
 endif
+endif
 
+ifeq ($(NATIVE),1)
+LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower
+else
 LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
+endif
 
 EXTRA_TARGETS = EBOOT.PBP
 PSP_EBOOT_TITLE = bunnymark counters (raylib 6.5-dev)

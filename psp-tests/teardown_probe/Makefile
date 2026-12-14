@@ -4,7 +4,12 @@ OBJS = main.o
 CFLAGS = -Wall -O2
 EXIT_TEST ?= 0
 CFLAGS += -DEXIT_TEST=$(EXIT_TEST)
-LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu -lpspaudio -lpthread -latomic
+NATIVE ?= 1
+ifeq ($(NATIVE),1)
+LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower -lpspaudio -lpthread -latomic
+else
+LIBS = LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu -lpspaudio -lpthread -latomic
+endif
 EXTRA_TARGETS = EBOOT.PBP
 PSP_EBOOT_TITLE = teardown probe (P11-S8)
 PSP_LARGE_MEMORY = 0

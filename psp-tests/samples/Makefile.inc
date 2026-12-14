@@ -18,7 +18,13 @@ OBJS ?= main.o
 # (-O0): 45.4 vs 79.9 ms at 7,000 sprites, which made the arm useless as an instrument.
 CFLAGS = -Wall -O2 -I$(CURDIR)/.. -I$(CURDIR)/../.. -DPLATFORM_PSP -DGRAPHICS_API_OPENGL_11 -DPSP_BATCH=1
 
+# P10-S52: native is the default PSP build; NATIVE=0 selects the GL control.
+NATIVE ?= 1
+ifeq ($(NATIVE),1)
+LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower
+else
 LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
+endif
 
 EXTRA_TARGETS = EBOOT.PBP
 

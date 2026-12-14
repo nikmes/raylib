@@ -10,6 +10,7 @@
 BUILD_PRX = 1
 TARGET = rtt_probe
 OBJS = main.o
+NATIVE ?= 1
 
 MODE ?= rtt
 BAND ?= 0
@@ -43,7 +44,7 @@ LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
 
 # P10-S49 (N3): the native arm links libpspgu_native and needs the src include for the
 # readback mapping header.
-ifdef NATIVE
+ifeq ($(NATIVE),1)
     CFLAGS += -DRLPSP_NATIVE=1 -I../../src
     LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower
 endif

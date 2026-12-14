@@ -8,6 +8,7 @@
 BUILD_PRX = 1
 TARGET = sky_viewmodel
 OBJS = main.o psp_counters.o
+NATIVE ?= 1
 
 SKY ?= 1
 VIEWMODEL ?= 0
@@ -18,13 +19,18 @@ CFLAGS = -Wall -O2 -DPLATFORM_PSP -DGRAPHICS_API_OPENGL_11 \
          -DSKY=$(SKY) -DVIEWMODEL=$(VIEWMODEL) -DPITCH=$(PITCH) -DFRAMES=$(FRAMES) \
          -I../bunnymark -DWRAP_COUNTERS
 
+ifeq ($(NATIVE),1)
+CFLAGS += -DWRAP_GU_ONLY
+LDFLAGS += -Wl,--wrap=sceGuDrawArray -Wl,--wrap=eglSwapBuffers
+LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower
+else
 LDFLAGS += -Wl,--wrap=glBegin -Wl,--wrap=glEnd \
            -Wl,--wrap=glVertex2f -Wl,--wrap=glVertex2i \
            -Wl,--wrap=glBindTexture \
            -Wl,--wrap=glDrawArrays -Wl,--wrap=glDrawElements \
            -Wl,--wrap=eglSwapBuffers
-
 LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
+endif
 
 EXTRA_TARGETS = EBOOT.PBP
 PSP_EBOOT_TITLE = sky viewmodel (P10-S39)

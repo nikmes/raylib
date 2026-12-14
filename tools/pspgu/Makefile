@@ -56,11 +56,11 @@ ifdef PSPGU_CLEAN_HINT
     CFLAGS += -DPSPGU_CLEAN_HINT=$(PSPGU_CLEAN_HINT)
 endif
 
-# P10-S52: the VFPU clip/cull helpers in gl_draw.c were behind PSPGU_VFPU, but the
-# Makefile never turned it on, so the opt-in documented there was unreachable. Pass it
-# through now; measure under PSPLink (context-switch cost) and free-running.
-ifdef PSPGU_VFPU
-    CFLAGS += -DPSPGU_VFPU=$(PSPGU_VFPU)
+# P10-S52: the VFPU clip/cull helpers in gl_draw.c. Default on for the native-driver
+# flip; PSPGU_VFPU=0 restores the scalar clip/matrix path.
+PSPGU_VFPU ?= 1
+ifeq ($(PSPGU_VFPU),1)
+    CFLAGS += -DPSPGU_VFPU=1
 endif
 
 # P10-S18 S1: submission model arm. single = one list, vertices inside it, a full wait at

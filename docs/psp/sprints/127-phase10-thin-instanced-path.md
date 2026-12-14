@@ -460,6 +460,7 @@ What landed:
   `rlDisableStatePointer` calls no longer run after a thin draw.
 - `DrawMesh`'s baked branch uses it for classified-clean instances; `PSP_THIN_DRAW=0` restores the
   pre-change behaviour exactly (24.932 ms control, same pixels).
+- The default build is now native: `RLPSP_NATIVE ?= 1`, `NATIVE ?= 1`, driver `PSPGU_VFPU ?= 1` (§6f).
 - `DrawMeshInstanced` has a PSP branch: on the native backend the batched fast path composes the
   modelview and calls `pspguDrawBakedBatch` once per 64 instances, trusting the GE clip like M3D;
   an older driver falls back to one thin call per instance, a declined chunk replays through exact
@@ -496,6 +497,44 @@ not renderer cost and belongs to the showcase, not the library.
 
 **2D:** not affected. The batcher, its texture cache and `rlpspDrawTextureQuadsEx` are untouched, so
 bunnymark has no change from this sprint.
+
+### 6f. Default flip and PSPGU_VFPU (2026-12-14)
+
+After the fast batch landed, the native PSPGU build became the default:
+`src/Makefile` uses `RLPSP_NATIVE ?= 1` + `ifeq ($(RLPSP_NATIVE),1)` (`RLPSP_NATIVE=0`
+builds the GL control); the sample/probe Makefiles use `NATIVE ?= 1` (direct-GL probes
+— `clip_probe`, `clear_probe`, `triangle_probe`, `normal8_probe`, `gu_array_probe`,
+`gu_state_probe`, `qb_probe`, `texture_residency`/`tex_residency`, `upload_*`, the
+raw-GU beds and the three direct-GL samples — remain GL-only and pair with an
+`RLPSP_NATIVE=0` library); the driver's `tools/pspgu/Makefile` defaults
+`PSPGU_VFPU ?= 1` (`PSPGU_VFPU=0` restores the scalar clip path). Clean builds were made
+for both driver archives (`--verify-install` clean, content hash `3f08811c…`), the
+library (native, `-O3`, merge=1) and the benchmark/gate apps.
+
+Lane B, Street, default native build, driver `PSPGU_VFPU=1`:
+
+| arm (250 frames, VSYNC=0 unless noted) | 400 work / avg | 700 work / avg | 800 work / avg |
+|---|---|---|---|
+| default native `-O3` merge=1, fast batch | **6.071 / 9.261** | **9.142 / 11.338** | **10.231 / 12.325** |
+
+- **700 cubes VSYNC=1, FRAMES=1000 (two runs):** avg 16.697 / 16.696, fps 59.9, work
+  11.376 / 11.347, swap 5.320 / 5.349; steady state remains 999/1000 frames at the
+  panel's 16.6835 ms period (the single slow frame is the first-frame PAD log over
+  PSPLink).
+- **VFPU A/B** (same default library, driver `PSPGU_VFPU=0` rebuilt and run at 700
+  VSYNC=0): work 9.264 / avg 11.479 vs VFPU=1 9.142 / 11.338 — neutral to slightly
+  positive in this scene; the driver was restored to the default `PSPGU_VFPU=1`.
+- **Hashes:** 400 `c548ce27 / 2e7b0b17 / ba894810`; 700 `2d3f1de2 / 4e498809 /
+  e46549f6`; 800 `d4aab169 / baf36316 / 7c095832` — unchanged from §6e.
+- **Gates:** default native `basic_shapes` **284** and `batch_check` **613**, captures
+  byte-identical to `gl_bs.raw` / `t4_gl_bc.raw`; `RLPSP_NATIVE=0` library and
+  `NATIVE=0` `basic_shapes` link cleanly.
+- **2D:** `psp_2d_showcase` 300 frames VSYNC=1: avg 16.786, fps 59.6, work 6.934, swap
+  9.852; `psp_2d_bunnymark` 7000 sprites MODE=1, 200 frames: avg 33.439, work 17.888,
+  swap 15.550 (30 Hz step).
+
+The comparison to §6e's `-O2` merge=0 opt-in build (15.575 ms work at 700 VSYNC=0) is a
+default-build comparison (`-O3` + merge=1 + VFPU driver), not an isolated `-O3` claim.
 
 ## 9. Follow-ups
 

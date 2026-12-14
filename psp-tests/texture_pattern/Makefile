@@ -3,6 +3,7 @@
 BUILD_PRX = 1
 TARGET = texture_pattern
 OBJS = main.o
+NATIVE ?= 1
 
 CFLAGS = -Wall
 
@@ -24,7 +25,7 @@ endif
 
 # -lpspgu: the pspgu driver reaches the GE through GU (pspGL used libpspge directly)
 LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
-ifdef NATIVE
+ifeq ($(NATIVE),1)
     LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower
 endif
 

@@ -2,9 +2,10 @@
 BUILD_PRX = 1
 TARGET = cooked_probe
 OBJS = main.o
+NATIVE ?= 1
 CFLAGS = -Wall -O2 -DPLATFORM_PSP -I../../../src
 LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu -lpspaudio -lpthread -latomic
-ifdef NATIVE
+ifeq ($(NATIVE),1)
     LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower -lpspaudio -lpthread -latomic
 endif
 EXTRA_TARGETS = EBOOT.PBP

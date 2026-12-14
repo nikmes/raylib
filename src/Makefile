@@ -1013,8 +1013,11 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     OBJS += platforms/rlpsp_math.o
     OBJS += platforms/rlpsp_mesh.o
     OBJS += platforms/rlpsp_2d.o
-ifdef RLPSP_NATIVE
-    # P10-S47: the native backend supplies the rl* surface; no GL entry points are linked.
+    # P10-S47/P10-S52: the native backend is the default PSP build; RLPSP_NATIVE=0
+    # selects the GL control archive.
+    RLPSP_NATIVE ?= 1
+ifeq ($(RLPSP_NATIVE),1)
+    # The native backend supplies the rl* surface; no GL entry points are linked.
     CUSTOM_CFLAGS += -DRLPSP_NATIVE=1
     OBJS += platforms/rl_native.o platforms/rl_native_math.o platforms/rlpsp_native_gl.o
 endif

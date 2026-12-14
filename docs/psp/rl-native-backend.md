@@ -85,8 +85,9 @@ the cost this design exists to move.
 ## Decision to take
 
 Add a **PSP-native backend** that implements the same `rl*` surface directly on
-`pspgu`'s internal entry points, selected at build time (`RLPSP_NATIVE=1`), with
-the current GL 1.1 path kept as the default and the parity reference. The three
+`pspgu`'s internal entry points. `RLPSP_NATIVE=1` is now the default PSP build
+(`RLPSP_NATIVE ?= 1`); `RLPSP_NATIVE=0` keeps the GL 1.1 path as the parity/control
+reference. The three
 implementation questions this left open — flag vs switch, GL linkage, and where
 `RLGL` compatibility ends — are decided in [Decisions](#decisions-closed-2026-12-13).
 
@@ -101,8 +102,8 @@ raylib core (unchanged)            calls the same 104 rl* functions
 rlgl declarations (unchanged)      rlgl.h keeps its API and types
    ↓
 implementation, selected by flag
-   ├── upstream GL 1.1  (default)  ── pspgu (libGL.a) ── sceGu
-   └── rl-native        (opt-in)   ── pspgu internals (no GL entry points) ── sceGu
+   ├── rl-native        (default)  ── pspgu internals (no GL entry points) ── sceGu
+   └── upstream GL 1.1  (control, RLPSP_NATIVE=0) ── pspgu (libGL.a) ── sceGu
 ```
 
 The native implementation lives in `platforms/rl_native.*` and includes the
@@ -124,8 +125,8 @@ bias, the vertex arena, and the submission model.
 ## Compatibility contract
 
 1. `rlgl.h` keeps every declaration, type and enum it has today.
-2. The implementation block is chosen by the flag; the default build is
-   byte-for-byte the current archive.
+2. The implementation block is chosen by the flag; the default build is the
+   native backend and `RLPSP_NATIVE=0` builds the GL control archive.
 3. The **110** `rl*` functions raylib core calls must behave identically at the
    gates; the **52** declared-but-unused entries may share the default
    implementation (counted in the tree, 2026-12-13; the earlier 104/70 was an
@@ -221,7 +222,7 @@ moves a real scene's CPU submission cost per frame without changing a pixel.
 | N1 | skeleton: flag, `platforms/rl_native.c`; 2D camera and projection on `sceGum*`; batch-first 2D path | `basic_shapes` 284, `batch_check` 613 identical; submissions/frame equal or lower than default. **Done 2026-12-14** (sprint 122): 284 / 613, captures byte-identical, 4 GE draws/frame both arms, binds 4 = 4, CPU neutral (0.509 vs 0.510 µs/call) |
 | N2 | 3D: baked-mesh draw with no GL state block; camera via `sceGumPerspective`; lighting/fog — **scoped merged-first** in [sprint 123](sprints/123-phase10-rl-native-n2-3d.md) | `scene_3d` capture identical; **CPU µs per call** and per-object matrix/cull counts measured against the default. **Done 2026-12-14**: every arm byte-identical, 94 = 94 GE draws, CPU 100.0 vs 103.35 µs/call (−3.2 % after cached readback), so a modest positive for N4 |
 | N3 | textures: reuse driver residency/cooked path; RTT via `gl_fbo` logic — **done in [sprint 124](sprints/124-phase10-rl-native-n3-textures.md)** | `showcase` FBHASH identical; cooked texture parity. **2026-12-14:** all six RTT modes byte-identical, showcase 16/400 hashes equal, 284/613; vendor-string and clip-MVP corrections; depth-unload leak fixed in driver `b53` |
-| N4 | gates and decision: adopt only if default-build parity holds and the per-call cost is lower beyond the run spread — **closed in [sprint 125](sprints/125-phase10-rl-native-n4-adoption.md): opt-in, not adopted** | decision recorded in the phase index |
+| N4 | gates and decision: adopt only if default-build parity holds and the per-call cost is lower beyond the run spread — **closed in [sprint 125](sprints/125-phase10-rl-native-n4-adoption.md): opt-in, not adopted**; **default flipped 2026-12-14** after sprint 127's thin/instanced batch: `RLPSP_NATIVE ?= 1`, `NATIVE ?= 1` (direct-GL probes excepted), driver `PSPGU_VFPU ?= 1`, GL remains behind `RLPSP_NATIVE=0` / `NATIVE=0` | default-arm 284/613 captures byte-identical, showcase hashes equal, 700-cube work 9.142 ms at `-O3`; GL control archive and sample link re-verified |
 
 ## Decisions (closed 2026-12-13)
 
@@ -237,9 +238,9 @@ arm (`PSP_BATCH`, `PSP_MERGE_DIRECT`, `PSP_BAKE_NORMAL8`, the driver's `PSPGU_*`
 the measurement method needs clean arms. A runtime switch buys a branch on every `rl*` call and two
 coherent states in every binary, for a need no app has expressed.
 
-**Consequence.** N4 flips the default only after the full gate set passes on both builds; after
-that, `RLPSP_NATIVE=0` stays buildable as the regression reference. The flag is a build input, not
-an API.
+**Consequence.** N4 flipped the default on 2026-12-14 after sprint 127's fast batch made the
+native arm faster and the full gate set passed on both builds; `RLPSP_NATIVE=0` stays buildable as
+the regression reference. The flag is a build input, not an API.
 
 ### D2 — The native build does not link `libGL.a`
 

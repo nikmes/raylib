@@ -8,7 +8,12 @@ FMT ?= 3
 ITER ?= 200
 PACKED ?= 0
 CFLAGS = -Wall -O2 -DPLATFORM_PSP -DGRAPHICS_API_OPENGL_11 -DW=$(W) -DH=$(H) -DFMT=$(FMT) -DITER=$(ITER) -DPACKED=$(PACKED)
-LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu -lpspaudio -lpthread -latomic
+NATIVE ?= 1
+ifeq ($(NATIVE),1)
+LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower -lpspaudio -lpthread -latomic
+else
+LIBS = LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu -lpspaudio -lpthread -latomic
+endif
 EXTRA_TARGETS = EBOOT.PBP
 PSP_EBOOT_TITLE = tex update (P10-S33)
 PSP_LARGE_MEMORY = 0

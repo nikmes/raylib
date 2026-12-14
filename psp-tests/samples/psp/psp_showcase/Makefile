@@ -10,7 +10,7 @@ LDFLAGS += -Wl,--wrap=sceGuDrawArray
 
 # P10-S49 (N3): native arm. Only sceGuDrawArray is wrapped; the GL wrappers need
 # __real_gl* symbols the native archive does not export.
-ifdef NATIVE
+ifeq ($(NATIVE),1)
 CFLAGS += -DWRAP_GU_ONLY
 LDFLAGS += -Wl,--wrap=eglSwapBuffers
 LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower -lpspaudio -lpthread -latomic
@@ -67,7 +67,7 @@ LDFLAGS += -Wl,--wrap=__adddf3 -Wl,--wrap=__subdf3 -Wl,--wrap=__muldf3 -Wl,--wra
            -Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc -Wl,--wrap=free \
            -Wl,--wrap=fopen -Wl,--wrap=fclose -Wl,--wrap=fread -Wl,--wrap=fwrite \
            -Wl,--wrap=vsnprintf
-ifndef NATIVE
+ifneq ($(NATIVE),1)
 LDFLAGS += -Wl,--wrap=glBegin -Wl,--wrap=glEnd \
            -Wl,--wrap=glVertex2f -Wl,--wrap=glVertex2i \
            -Wl,--wrap=glBindTexture \

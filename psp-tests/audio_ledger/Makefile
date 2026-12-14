@@ -3,7 +3,12 @@ BUILD_PRX = 1
 TARGET = audio_ledger
 OBJS = main.o
 CFLAGS = -Wall -O2 -DPLATFORM_PSP -DGRAPHICS_API_OPENGL_11
-LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
+NATIVE ?= 1
+ifeq ($(NATIVE),1)
+LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower
+else
+LIBS = LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
+endif
 EXTRA_TARGETS = EBOOT.PBP
 PSP_EBOOT_TITLE = audio ledger (P9-S4)
 PSP_LARGE_MEMORY = 0

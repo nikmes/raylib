@@ -11,8 +11,13 @@ include ../../Makefile.inc
 PSP_2D_BATCH ?= 1
 CFLAGS += -DPSP_2D_BATCH=$(PSP_2D_BATCH) -I$(CURDIR)/../../../../src/platforms -DSHOWCASE_FRAMES=$(FRAMES) -DSHOWCASE_VSYNC=$(VSYNC) -DSPRITES=$(SPRITES) -DSTARS=$(STARS) -I../../../bunnymark
 CFLAGS += -DWRAP_COUNTERS
+ifeq ($(NATIVE),1)
+CFLAGS += -DWRAP_GU_ONLY
+LDFLAGS += -Wl,--wrap=sceGuDrawArray -Wl,--wrap=eglSwapBuffers
+else
 LDFLAGS += -Wl,--wrap=glBegin -Wl,--wrap=glEnd \
            -Wl,--wrap=glVertex2f -Wl,--wrap=glVertex2i \
            -Wl,--wrap=glBindTexture \
            -Wl,--wrap=glDrawArrays -Wl,--wrap=glDrawElements \
            -Wl,--wrap=eglSwapBuffers
+endif

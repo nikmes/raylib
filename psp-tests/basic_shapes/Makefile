@@ -7,6 +7,7 @@
 BUILD_PRX = 1
 TARGET = basic_shapes
 OBJS = main.o
+NATIVE ?= 1
 
 CFLAGS = -Wall
 
@@ -17,7 +18,7 @@ CFLAGS = -Wall
 LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
 
 # P10-S47 (N1): the native arm links the driver's native archive, not libGL.
-ifdef NATIVE
+ifeq ($(NATIVE),1)
     LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower
 endif
 

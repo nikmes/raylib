@@ -13,7 +13,12 @@ DEMO_LOOPS ?= 2
 
 CFLAGS = -Wall -DDEMO_MUSIC_PATH=\"$(DEMO_MUSIC)\" -DDEMO_LOOPS=$(DEMO_LOOPS)
 
-LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
+NATIVE ?= 1
+ifeq ($(NATIVE),1)
+LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower
+else
+LIBS = LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
+endif
 
 EXTRA_TARGETS = EBOOT.PBP
 PSP_EBOOT_TITLE = audio demo (P9-S8)

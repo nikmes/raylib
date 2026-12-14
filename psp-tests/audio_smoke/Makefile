@@ -122,8 +122,14 @@ else
     ME_AUDIO_LIBS =
 endif
 
+NATIVE ?= 1
+ifeq ($(NATIVE),1)
 PSP_GU_LIB ?= -lpspgu_native
+LIBS = $(RAYLIB_LIB) -lpng -lz $(PSP_GU_LIB) -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower $(ME_AUDIO_LIBS)
+else
+PSP_GU_LIB ?= -lGL
 LIBS = $(RAYLIB_LIB) -lpng -lz $(PSP_GU_LIB) -lpspgum -lpspgu -lpspvfpu $(ME_AUDIO_LIBS)
+endif
 
 EXTRA_TARGETS = EBOOT.PBP
 PSP_EBOOT_TITLE = audio smoke (P9-S5)

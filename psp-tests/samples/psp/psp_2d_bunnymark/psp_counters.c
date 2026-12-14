@@ -15,7 +15,10 @@ void PspCountersReset(void)
     swapCalls = 0;
 }
 
+#include <pspgu.h>
+
 #ifdef WRAP_COUNTERS
+#if !defined(WRAP_GU_ONLY)
 // Provided by libGL.a; the linker redirects these through --wrap.
 extern void __real_glBegin(GLenum mode);
 extern void __real_glEnd(void);
@@ -24,7 +27,18 @@ extern void __real_glVertex2i(GLint x, GLint y);
 extern void __real_glBindTexture(GLenum target, GLuint texture);
 extern void __real_glDrawArrays(GLenum mode, GLint first, GLsizei count);
 extern void __real_glDrawElements(GLenum mode, GLsizei count, GLenum type, const GLvoid *indices);
+#endif
+// P10-S47: the one entry every draw reaches, in both the GL and the native backend. The gl*
+// wrappers cannot see the native path, so submissions are compared on this counter.
+extern void __real_sceGuDrawArray(int prim, int vtype, int count, const void *indices, const void *vertices);
 
+void __wrap_sceGuDrawArray(int prim, int vtype, int count, const void *indices, const void *vertices)
+{
+    pspCounters.guDraws++;
+    __real_sceGuDrawArray(prim, vtype, count, indices, vertices);
+}
+
+#if !defined(WRAP_GU_ONLY)
 void __wrap_glBegin(GLenum mode)
 {
     pspCounters.begins++;
@@ -78,10 +92,12 @@ void __wrap_glDrawElements(GLenum mode, GLsizei count, GLenum type, const GLvoid
     __real_glDrawElements(mode, count, type, indices);
 }
 
+#endif // !WRAP_GU_ONLY
+
 // eglSwapBuffers is wrapped with opaque pointer types on purpose: including
-// GLES/egl.h alongside GL/gl.h risks redefining the same types.
-// NOTE: this lives inside the guard because --wrap requires __real_* to exist at link
-// time, and a WRAP=0 build has no such symbol.
+// GLES/egl.h alongside GL/gl.h risks redefining the same types. P10-S50: outside the
+// WRAP_GU_ONLY guard because the native driver exports eglSwapBuffers and needs the swap
+// term too; WRAP=0 builds compile no wrappers and need no --wrap.
 extern unsigned int __real_eglSwapBuffers(void *dpy, void *surf);
 
 unsigned int __wrap_eglSwapBuffers(void *dpy, void *surf)
@@ -100,8 +116,9 @@ unsigned int PspCountersSwapCalls(void) { return swapCalls; }
 
 void PspCountersDump(const char *tag, int frames)
 {
-    TraceLog(LOG_INFO, "COUNT %s frames=%d begins=%u ends=%u verts=%u binds=%u unbinds=%u arrays=%u arrayVerts=%u",
+    TraceLog(LOG_INFO, "COUNT %s frames=%d begins=%u ends=%u verts=%u binds=%u unbinds=%u arrays=%u arrayVerts=%u gudraws=%u",
              tag, frames, pspCounters.begins, pspCounters.ends, pspCounters.vertices,
              pspCounters.binds, pspCounters.unbinds,
-             pspCounters.drawArrays + pspCounters.drawElements, pspCounters.arrayVertices);
+             pspCounters.drawArrays + pspCounters.drawElements, pspCounters.arrayVertices,
+             pspCounters.guDraws);
 }

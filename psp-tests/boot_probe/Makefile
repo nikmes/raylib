@@ -5,7 +5,12 @@ OBJS = main.o
 CFLAGS = -Wall -O2
 CLOCK_MHZ ?= 0
 CFLAGS += -DCLOCK_MHZ=$(CLOCK_MHZ)
-LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu -lpspaudio -lpthread -latomic -lpsppower
+NATIVE ?= 1
+ifeq ($(NATIVE),1)
+LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower -lpspaudio -lpthread -latomic
+else
+LIBS = LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu -lpspaudio -lpthread -latomic -lpsppower
+endif
 EXTRA_TARGETS = EBOOT.PBP
 PSP_EBOOT_TITLE = boot probe (P11-S8)
 PSP_LARGE_MEMORY = 0
