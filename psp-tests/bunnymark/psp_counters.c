@@ -18,6 +18,7 @@ void PspCountersReset(void)
 #include <pspgu.h>
 
 #ifdef WRAP_COUNTERS
+#if !defined(WRAP_GU_ONLY)
 // Provided by libGL.a; the linker redirects these through --wrap.
 extern void __real_glBegin(GLenum mode);
 extern void __real_glEnd(void);
@@ -26,6 +27,7 @@ extern void __real_glVertex2i(GLint x, GLint y);
 extern void __real_glBindTexture(GLenum target, GLuint texture);
 extern void __real_glDrawArrays(GLenum mode, GLint first, GLsizei count);
 extern void __real_glDrawElements(GLenum mode, GLsizei count, GLenum type, const GLvoid *indices);
+#endif
 // P10-S47: the one entry every draw reaches, in both the GL and the native backend. The gl*
 // wrappers cannot see the native path, so submissions are compared on this counter.
 extern void __real_sceGuDrawArray(int prim, int vtype, int count, const void *indices, const void *vertices);
@@ -36,6 +38,7 @@ void __wrap_sceGuDrawArray(int prim, int vtype, int count, const void *indices, 
     __real_sceGuDrawArray(prim, vtype, count, indices, vertices);
 }
 
+#if !defined(WRAP_GU_ONLY)
 void __wrap_glBegin(GLenum mode)
 {
     pspCounters.begins++;
@@ -103,6 +106,8 @@ unsigned int __wrap_eglSwapBuffers(void *dpy, void *surf)
     swapCalls++;
     return r;
 }
+
+#endif // !WRAP_GU_ONLY
 
 #endif // WRAP_COUNTERS
 

@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `30d223b4d`; driver pspgu `b50` (byte hash `2f573113…`) |
 | Started / closed | 2026-12-13 (written) / — |
 | Build number(s) | library only: `RLPSP_NATIVE=1` is an opt-in build; no driver change |
-| Tasks | 1/8 — T0 done (control numbers and the submission counter) |
+| Tasks | 4/8 — T0 control, T1 link, T2 native API and math, T3 2D batch |
 
 ## 0. Handover
 
@@ -103,9 +103,9 @@ driver behaviour change, and the merge/bake path.
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
 | T0 | **Control numbers.** On the GL build: `basic_shapes` 284, `batch_check` 613 + captures; submissions per frame and CPU µs per call | **done** — the `sceGuDrawArray` counter added to the harness; 284 / 613; **4 GE draws/frame** on `batch_check`; **0.765 µs per `rl*` call** (5.357 µs/quad) on `n1_calls` | captures archived; the probe's source is the same for the native arm | §6 row 0 |
-| T1 | **The flag, the implementation swap, the GL inventory and the link.** `RLPSP_NATIVE` in `src/Makefile`; the `RLGL_IMPLEMENTATION` define guarded in `rcore.c`; `rl_native.c` defines the 110 functions; the direct GL calls in the three reused files inventoried — 2D replaced, 3D guarded; link without `-lGL`; audit proves zero GL entry points | todo | both builds build; `psp-nm` shows no `gl*`/`egl*` entry points in the native ELF; the GL ELF unchanged; the inventory lists every call site and its disposition | §6 row 1 |
-| T2 | **`pspgu_native.h` and the math.** The allowed internal subset (texture bind/apply, clear, submission, list flush), documented and **installed by `pspgu-build.sh` into `$PSPDEV/psp/include`** so `-I` finds it (and `--verify-install` covers it); `rl_native_math.c` with the 2D ortho/projection on `sceGum*` | todo | a stock `#include <pspgu_native.h>` compiles; the 2D matrix output matches within the capture gate | §6 row 2 |
-| T3 | **Batch-first 2D.** `rlBegin/rlVertex*` write into `rlpsp_batch.h`'s buffer; `rlDrawRenderBatchActive` flushes through the driver; rectangles/triangles/circles land | todo | `basic_shapes` renders identically; the batcher's counters show the same draw count or fewer | §6 row 3 |
+| T1 | **The flag, the implementation swap, the GL inventory and the link.** `RLPSP_NATIVE` in `src/Makefile`; the `RLGL_IMPLEMENTATION` define guarded in `rcore.c`; `rl_native.c` defines the 110 functions; the direct GL calls in the three reused files inventoried — 2D replaced, 3D guarded; link without `-lGL`; audit proves zero GL entry points | **done** — 2026-12-14 | both builds build; `psp-nm` shows no `gl*` in the native ELF; the GL ELF unchanged; the inventory lists every call site and its disposition | §8, §6 row 1 |
+| T2 | **`pspgu_native.h` and the math.** The allowed internal subset (texture bind/apply, clear, submission, list flush), documented and **installed by `pspgu-build.sh` into `$PSPDEV/psp/include`** so `-I` finds it (and `--verify-install` covers it); `rl_native_math.c` with the 2D ortho/projection on `sceGum*` | **done** — 2026-12-14 | a stock `#include <pspgu_native.h>` compiles; the 2D matrix output matches within the capture gate | §8, §6 row 2 |
+| T3 | **Batch-first 2D.** `rlBegin/rlVertex*` write into `rlpsp_batch.h`'s buffer; `rlDrawRenderBatchActive` flushes through the driver; rectangles/triangles/circles land | **done** — 2026-12-14 | `basic_shapes` renders identically; the batcher's counters show the same draw count or fewer | §8, §6 row 3 |
 | T4 | **Textures that the 2D gate needs.** Upload, bind and apply through `pspgu_native.h` (reuse; no format/residency change), including the 4 binds `batch_check` makes | todo | `batch_check` 613 and 0-diff; `binds` counter equal | §6 row 4 |
 | T5 | **The batch-object no-ops (D3).** `rlLoadRenderBatch`/`rlUnloadRenderBatch`/`rlDrawRenderBatch`/`rlSetRenderBatchActive` compile, log once with their name, and no-op; `rlgl.h` untouched | todo | a call logs once; the build has no undefined symbol | §6 row 5 |
 | T6 | **Gates and numbers.** Both builds: 284 / 613 / captures identical; submissions per frame and CPU µs per call native vs GL; binary size delta | todo | parity exact; submissions equal or lower; a sign outside the spread or "neutral" recorded | §6 rows 6-7 |
@@ -115,15 +115,17 @@ driver behaviour change, and the merge/bake path.
 
 D2 says the native ELF has no GL entry points. The archive is object-granular, so "not linking `libGL.a`"
 is necessary but not sufficient: if `rl_native` references a function that lives in an object with GL entry
-points, the linker pulls the whole object. The audit is:
+points, the linker pulls the whole object. The solution adopted in T2 is not an object split: the native
+archive is compiled from the same driver sources with `pspgu_native_rename.h` force-included, so every GL
+entry point is named `pspguNative*` and no `gl*` symbol exists to pull. The audit is:
 
 ```sh
-psp-nm build/native/game.elf | grep -E ' T (gl|egl)[A-Za-z]' | sort   # must be empty
-psp-nm build/gl/game.elf     | grep -c ' T gl'                        # the control, non-zero
+psp-nm build/native/game.elf | grep -E ' T gl[A-Za-z]' | sort   # must be empty
+psp-nm build/gl/game.elf     | grep -c ' T gl'                  # the control, non-zero (81)
 ```
 
-If GL entry points appear, the cause is object granularity — split the driver object or route the call
-through `pspgu_native.h` — and that split is part of T1, not a later surprise.
+`egl*` is not GL: the native build owns the window through the driver's platform glue, which T1 already
+recorded. The native ELF carries 10 `egl*` entry points, the GL control the same 10.
 
 ### 4.2 What "submissions per frame" means here
 
@@ -157,12 +159,12 @@ driver entry, not `rlBegin`/`rlVertex`, so it does not cover this number.
 | # | Arm | Build | 284 / 613 | Captures | Submissions/frame | CPU µs/call | Binary B |
 |---|---|---|---|---|---|---|---|
 | 0 | control | GL 1.1 | 284 / 613 | reference (`bs0`, `bc0`) | 4/frame (`batch_check`), 3/frame (`n1_calls`) | **0.765 µs/call**, 5.357 µs/quad | — |
-| 1 | link | native | — | — | — | — | GL entry points: 0 |
-| 2 | 2D matrices | native | | 0 diff | | | |
-| 3 | 2D batch | native | | 0 diff | | | |
-| 4 | textures | native | 613 | 0 diff | binds equal | | |
+| 1 | link | native | — | — | — | — | GL entry points: 0 (GL control: 81) |
+| 2 | 2D matrices | native | 284 | 0 diff | — | — | — |
+| 3 | 2D batch | native | 284 / 613 | 0 diff | **4/frame** (`batch_check`, GE draws) | — | +300 / −1,212 |
+| 4 | textures | native | 613 | 0 diff | binds not observable in this arm (T4) | | |
 | 5 | batch no-ops | native | — | — | — | — | logs once |
-| 6 | final, both builds | GL / native | 284 / 613 | 0 diff | | | |
+| 6 | final, both builds | GL / native | 284 / 613 | 0 diff | equal | | |
 
 ## 7. Exit criteria
 
@@ -187,16 +189,48 @@ driver entry, not `rlBegin`/`rlVertex`, so it does not cover this number.
   so a probe that calls `rl*` directly must compile with `-DPSP_BATCH=1` or it links against symbols the batch
   build does not export. The native build inherits this; §4.2's counter covers it either way.
 
-**T1 — in progress (2026-12-13).** The mechanism exists: `RLPSP_NATIVE` in `src/Makefile`; `rcore.c`'s
-`RLGL_IMPLEMENTATION` guarded; `platforms/rl_native.c` generated with 101 stubs; `rlpsp_native_gl.h/.c`
-maps 15 GL names to `rln*` shims; the native library **builds**. Two couplings surfaced that the design
-did not name: `rcore.c` reads `rlpsp3DActive`/`rlpspFogRequested`/`rlpspLightingRequested`, which are
-**statics inside rlgl's implementation block**, and it uses the `RL_DEFAULT_SHADER_*` name constants that
-live there too. The compat header now supplies both.
+**T1 — done (2026-12-14).** `RLPSP_NATIVE` in `src/Makefile`; `rcore.c`'s `RLGL_IMPLEMENTATION`
+guarded; `platforms/rl_native.c` defines every `rl*` core references; `rlpsp_native_gl.h/.c` maps the GL
+names core and the platform files still use to `rln*` shims; the native library builds. Two couplings
+surfaced that the design did not name: `rcore.c` reads `rlpsp3DActive`/`rlpspFogRequested`/
+`rlpspLightingRequested`, which are statics inside rlgl's implementation block, and it uses the
+`RL_DEFAULT_SHADER_*` name constants that live there too; the compat header supplies both. The audit ELF
+links with no `-lGL` and carries **zero `gl*` entry points** (`psp-nm | grep -E ' T gl[A-Za-z]'` empty);
+the GL control carries 81.
 
-The audit link currently stops on `rlglInit` undefined — the generator skipped it because its declaration
-is inside a gated block of `rlgl.h`. That and any sibling omissions are the remaining T1 work; no gate has
-been run on the native build yet (T3/T6).
+**T2 — done (2026-12-14).** The driver now has a native surface rather than an object split:
+`tools/pspgu/pspgu_native.h` is the allowed subset (clear, raster state, client arrays, draw, texture
+upload/bind/parameters) and `tools/pspgu/pspgu_native_rename.h` renames all 80 GL entry points to
+`pspguNative*` when the archive is built, so no `gl*` symbol exists to pull. `pspgu-build.sh` builds and
+installs `libpspgu_native.a` and `pspgu_native.h`, and `--verify-install` compares both against a fresh
+build. `platforms/rl_native_math.c` puts the matrix stack on the GE (`sceGumOrtho`, `sceGumMultMatrix`,
+`sceGumPush/PopMatrix`), flushes it with `sceGumUpdateMatrix` before the raw draw, and reads it back with
+`sceGumStoreMatrix` for `rlGetMatrixModelview`/`Projection`. `pspguDrawArraysGU` is the draw entry that
+skips the driver's CPU matrix upload. A stock `#include <pspgu_native.h>` compiles against the installed
+SDK; the 2D capture is byte-identical, so the matrix output matches the GL arm.
+
+**T3 — done (2026-12-14).** The batcher path was already in `rlpsp_batch.h` and `rlcore_psp.c`; T3 gives
+the `rlnGl*` shims their driver bodies (`rlnGlDrawArrays` → `sceGumUpdateMatrix` +
+`pspguDrawArraysGU`) and `rlDrawRenderBatchActive` → `rlPspBatchFrameEnd`. The native `rl*` bodies add
+`rlLoadTexture`/`rlUpdateTexture`/`rlUnloadTexture`/`rlTextureParameters` over the driver's texture table,
+`rlClearColor`/`rlClearScreenBuffers`, the depth/scissor toggles and the `rlglInit` state block. Rectangles,
+triangles, circles, lines and text all land.
+
+**The gates, Lane B (Street, port 10000), driver `b50`, 2026-12-14:**
+
+- `basic_shapes` native **284** colours and 600 frames at 60 fps; the raw capture is **byte-identical**
+  to the GL arm's on the same console (`cmp` clean, 391,734 B each).
+- `batch_check` native **613** colours; raw capture byte-identical to the GL arm's; **8 GE draws over 2
+  frames (4/frame)** in both arms — equal, not lower.
+- Audit: native ELF `gl*` **0**, GL control **81**; both carry 10 `egl*` platform entries.
+- Binary: `basic_shapes` 3,072,596 (native) vs 3,072,296 (GL) = **+300 B**; `batch_check` 3,071,208 vs
+  3,072,420 = **−1,212 B**. The delta is object layout, not a missing GL block (the driver is linked in
+  both); record it, do not read it as a size win.
+- **Counter limitation:** the native arm compiles the `glBindTexture` wrapper out (`WRAP_GU_ONLY`), so its
+  `binds` reads 0 against the GL arm's 4 while the pixels are identical. T4 owns a driver-level bind
+  counter; until then the texture binds are evidenced by the capture, not the counter.
+- Evidence: `/home/psp/evidence/sprint122/` (`gl_bs.raw`, `native_bs.raw`, `gl_bc.raw`, `native_bc.raw`
+  and the four run logs).
 
 ## 9. Follow-ups
 

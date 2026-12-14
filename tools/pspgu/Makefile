@@ -9,7 +9,16 @@
 #   make PSPGU_TEXSYNC_FIRST=0 # old TexFlush->TexSync order for the P10-S9 A/B
 
 TARGET_LIB = libGL.a
+NATIVE_LIB = libpspgu_native.a
 OBJS = egl.o gl_state.o gl_matrix.o gl_draw.o gl_texture.o gl_immediate.o gl_query.o
+
+# P10-S47: the native archive. Same sources, same behaviour; every gl* name is renamed by
+# pspgu_native_rename.h (force-included below), so the archive exposes pspguNative* instead
+# and an rl-native ELF links no GL entry point. egl* stays: the native build owns the
+# window through the driver's platform glue.
+NATIVE_DIR = native
+NATIVE_OBJS = $(addprefix $(NATIVE_DIR)/,$(OBJS))
+NATIVE_CFLAGS = -ffunction-sections -fdata-sections -include pspgu_native_rename.h
 
 PSPSDK ?= $(shell psp-config --pspsdk-path)
 
@@ -102,7 +111,7 @@ CFLAGS += -DPSPGU_TEXSYNC_FIRST=$(PSPGU_TEXSYNC_FIRST)
 PSPGU_FB_RESTORE ?= 2
 CFLAGS += -DPSPGU_FB_RESTORE=$(PSPGU_FB_RESTORE)
 
-all: $(TARGET_LIB)
+all: $(TARGET_LIB) $(NATIVE_LIB)
 
 # Vendored from the SDK's libpspvfpu.a. CP2 is unusable without the thread attribute, and
 # setting it is pspvfpu_initcontext's job; keeping the object in this archive means an app
@@ -117,11 +126,19 @@ $(TARGET_LIB): $(OBJS)
 	rm -f $@
 	psp-ar rcs $@ $^ $(VFPU_STAGE)/pspvfpu.o
 
+$(NATIVE_LIB): $(NATIVE_OBJS) $(TARGET_LIB)
+	rm -f $@
+	psp-ar rcs $@ $(NATIVE_OBJS) $(VFPU_STAGE)/pspvfpu.o
+
+$(NATIVE_DIR)/%.o: %.c pspgu_internal.h pspgu_native_rename.h
+	@mkdir -p $(NATIVE_DIR)
+	psp-gcc -c $< -o $@ $(CFLAGS) $(NATIVE_CFLAGS)
+
 %.o: %.c pspgu_internal.h
 	psp-gcc -c $< -o $@ $(CFLAGS)
 
 clean:
-	rm -f $(OBJS) $(TARGET_LIB)
-	rm -rf $(VFPU_STAGE)
+	rm -f $(OBJS) $(TARGET_LIB) $(NATIVE_LIB)
+	rm -rf $(VFPU_STAGE) $(NATIVE_DIR)
 
 .PHONY: all clean

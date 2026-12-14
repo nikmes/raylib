@@ -56,6 +56,10 @@
 #include <GLES/egl.h>
 #include <GLES/gl.h>
 
+#if defined(RLPSP_NATIVE)
+    #include "rlpsp_native_gl_names.h"
+#endif
+
 
 // P11-S7: the direct sceIo arm of LoadFileData. One stat for the size, one allocation, one
 // read loop, no zero-fill and no second buffer. A short read is a failure, not a partial file:

@@ -1,14 +1,29 @@
 /*
  * rl_native.c - P10-S47 (N1): the rl* surface raylib core calls.
  *
- * Generated skeleton: every function core references exists so the native build links,
- * and each logs once when called. The 2D bodies land in T2/T3; the 3D ones in N2. The
- * list is generated from the calls in core and the declarations in rlgl.h; regenerate
- * with the same grep after an upstream merge.
+ * The GL build's rl* bodies live in rlgl.h behind RLGL_IMPLEMENTATION. Under RLPSP_NATIVE
+ * that block is compiled out (rcore.c guards the define) and this file supplies every
+ * function core references, so a missing one is a link error rather than a silent fallback.
+ *
+ * N1 implements the 2D path: matrices on the GE (rl_native_math.c), the batcher's flush
+ * through the driver (pspguDrawArraysGU), clear and the texture upload/bind/parameter calls
+ * the two 2D gates use. The 3D, shader, FBO and instancing entries are explicit stubs that
+ * log once; N2 and N4 own their bodies. The texture path reuses the driver's tables and
+ * residency exactly as T1 recorded.
+ *
+ * The driver is reached through pspgu_native.h (libpspgu.a). No GL entry point is linked.
  */
 #include <stddef.h>
+#include <string.h>
+
+#include <GL/gl.h>
+#include <pspgum.h>
+
 #include "raylib.h"
 #include "rlgl.h"
+
+#include "pspgu_native.h"
+#include "rl_native_math.h"
 
 static int rlNativeWarned = 0;
 static void rlNativeUnimplemented(const char *name)
@@ -18,557 +33,418 @@ static void rlNativeUnimplemented(const char *name)
     TraceLog(LOG_WARNING, "rl-native: %s is not implemented yet (N1 skeleton)", name);
 }
 
-void rlActiveTextureSlot(int slot)
+static int rlNativeFramebufferWidth = 0;
+static int rlNativeFramebufferHeight = 0;
+
+//----------------------------------------------------------------------------------
+// Textures
+//----------------------------------------------------------------------------------
+
+// GL11's mapping of raylib formats; copied from rlGetGlTextureFormats() so the driver is
+// asked for exactly the format/type the GL build asks for.
+static void rlNativeTextureFormats(int format, unsigned int *glInternalFormat,
+                                   unsigned int *glFormat, unsigned int *glType)
 {
-    rlNativeUnimplemented("rlActiveTextureSlot");
+    *glInternalFormat = 0;
+    *glFormat = 0;
+    *glType = 0;
+
+    switch (format)
+    {
+        case RL_PIXELFORMAT_UNCOMPRESSED_GRAYSCALE:
+            *glInternalFormat = GL_LUMINANCE; *glFormat = GL_LUMINANCE; *glType = GL_UNSIGNED_BYTE;
+            break;
+        case RL_PIXELFORMAT_UNCOMPRESSED_GRAY_ALPHA:
+            *glInternalFormat = GL_LUMINANCE_ALPHA; *glFormat = GL_LUMINANCE_ALPHA; *glType = GL_UNSIGNED_BYTE;
+            break;
+        case RL_PIXELFORMAT_UNCOMPRESSED_R5G6B5:
+            *glInternalFormat = GL_RGB; *glFormat = GL_RGB; *glType = GL_UNSIGNED_SHORT_5_6_5;
+            break;
+        case RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8:
+            *glInternalFormat = GL_RGB; *glFormat = GL_RGB; *glType = GL_UNSIGNED_BYTE;
+            break;
+        case RL_PIXELFORMAT_UNCOMPRESSED_R5G5B5A1:
+            *glInternalFormat = GL_RGBA; *glFormat = GL_RGBA; *glType = GL_UNSIGNED_SHORT_5_5_5_1;
+            break;
+        case RL_PIXELFORMAT_UNCOMPRESSED_R4G4B4A4:
+            *glInternalFormat = GL_RGBA; *glFormat = GL_RGBA; *glType = GL_UNSIGNED_SHORT_4_4_4_4;
+            break;
+        case RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8:
+            *glInternalFormat = GL_RGBA; *glFormat = GL_RGBA; *glType = GL_UNSIGNED_BYTE;
+            break;
+        default:
+            TRACELOG(LOG_WARNING, "TEXTURE: Current format not supported (%i)", format);
+            break;
+    }
 }
 
-void rlClearColor(unsigned char r, unsigned char g, unsigned char b, unsigned char a)
+int rlGetPixelDataSize(int width, int height, int format)
 {
-    rlNativeUnimplemented("rlClearColor");
+    int dataSize = 0;
+    int bpp = 0;
+
+    if ((width <= 0) || (height <= 0)) return 0;
+
+    switch (format)
+    {
+        case RL_PIXELFORMAT_UNCOMPRESSED_GRAYSCALE: bpp = 8; break;
+        case RL_PIXELFORMAT_UNCOMPRESSED_GRAY_ALPHA:
+        case RL_PIXELFORMAT_UNCOMPRESSED_R5G6B5:
+        case RL_PIXELFORMAT_UNCOMPRESSED_R5G5B5A1:
+        case RL_PIXELFORMAT_UNCOMPRESSED_R4G4B4A4: bpp = 16; break;
+        case RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8: bpp = 32; break;
+        case RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8: bpp = 24; break;
+        default: break;
+    }
+
+    if (bpp > 0) dataSize = (width*height*bpp) >> 3;
+
+    return dataSize;
 }
 
-void rlClearScreenBuffers(void)
+const char *rlGetPixelFormatName(unsigned int format)
 {
-    rlNativeUnimplemented("rlClearScreenBuffers");
+    switch (format)
+    {
+        case RL_PIXELFORMAT_UNCOMPRESSED_GRAYSCALE: return "GRAYSCALE";
+        case RL_PIXELFORMAT_UNCOMPRESSED_GRAY_ALPHA: return "GRAY_ALPHA";
+        case RL_PIXELFORMAT_UNCOMPRESSED_R5G6B5: return "R5G6B5";
+        case RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8: return "R8G8B8";
+        case RL_PIXELFORMAT_UNCOMPRESSED_R5G5B5A1: return "R5G5B5A1";
+        case RL_PIXELFORMAT_UNCOMPRESSED_R4G4B4A4: return "R4G4B4A4";
+        case RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8: return "R8G8B8A8";
+        default: return "UNKNOWN";
+    }
 }
 
-void rlDisableDepthTest(void)
+unsigned int rlLoadTexture(const void *data, int width, int height, int format, int mipmapCount)
 {
-    rlNativeUnimplemented("rlDisableDepthTest");
+    unsigned int id = 0;
+    int mipWidth = width;
+    int mipHeight = height;
+    const unsigned char *dataPtr = (const unsigned char *)data;
+
+    pspguNativeBindTexture(GL_TEXTURE_2D, 0);
+
+    if (format >= RL_PIXELFORMAT_COMPRESSED_DXT1_RGB)
+    {
+        TRACELOG(LOG_WARNING, "GL: OpenGL 1.1 does not support GPU compressed texture formats");
+        return 0;
+    }
+
+    pspguNativePixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    pspguNativeGenTextures(1, &id);
+    pspguNativeBindTexture(GL_TEXTURE_2D, id);
+
+    for (int i = 0; i < mipmapCount; i++)
+    {
+        unsigned int mipSize = (unsigned int)rlGetPixelDataSize(mipWidth, mipHeight, format);
+        unsigned int glInternalFormat, glFormat, glType;
+
+        rlNativeTextureFormats(format, &glInternalFormat, &glFormat, &glType);
+        if (glInternalFormat != 0)
+            pspguNativeTexImage2D(GL_TEXTURE_2D, i, glInternalFormat, mipWidth, mipHeight, 0,
+                                  glFormat, glType, dataPtr);
+
+        mipWidth /= 2;
+        mipHeight /= 2;
+        if (dataPtr != NULL) dataPtr += mipSize;
+        if (mipWidth < 1) mipWidth = 1;
+        if (mipHeight < 1) mipHeight = 1;
+    }
+
+    pspguNativeTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    pspguNativeTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    pspguNativeTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    pspguNativeTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+
+    pspguNativeBindTexture(GL_TEXTURE_2D, 0);
+
+    if (id > 0) TRACELOG(LOG_INFO, "TEXTURE: [ID %i] Texture loaded successfully (%ix%i | %s | %i mipmaps)",
+                         id, width, height, rlGetPixelFormatName(format), mipmapCount);
+    else TRACELOG(LOG_WARNING, "TEXTURE: Failed to load texture");
+
+    return id;
 }
 
-void rlDisableFramebuffer(void)
+void rlUpdateTexture(unsigned int id, int offsetX, int offsetY, int width, int height, int format, const void *data)
 {
-    rlNativeUnimplemented("rlDisableFramebuffer");
+    unsigned int glInternalFormat, glFormat, glType;
+
+    rlNativeTextureFormats(format, &glInternalFormat, &glFormat, &glType);
+    if (glInternalFormat == 0) return;
+
+    pspguNativeBindTexture(GL_TEXTURE_2D, id);
+    pspguNativeTexSubImage2D(GL_TEXTURE_2D, 0, offsetX, offsetY, width, height, glFormat, glType, data);
+    pspguNativeBindTexture(GL_TEXTURE_2D, 0);
 }
 
-void rlDisableScissorTest(void)
+void rlUnloadTexture(unsigned int id)
 {
-    rlNativeUnimplemented("rlDisableScissorTest");
+    pspguNativeDeleteTextures(1, &id);
 }
 
-void rlDisableShader(void)
+void rlGenTextureMipmaps(unsigned int id, int width, int height, int format, int *mipmaps)
 {
-    rlNativeUnimplemented("rlDisableShader");
+    (void)id; (void)width; (void)height; (void)format;
+    if (mipmaps != NULL) *mipmaps = 1;
 }
 
-void rlDisableStatePointer(int vertexAttribType)
+void *rlReadTexturePixels(unsigned int id, int width, int height, int format)
 {
-    rlNativeUnimplemented("rlDisableStatePointer");
+    (void)id; (void)width; (void)height; (void)format;
+    rlNativeUnimplemented("rlReadTexturePixels");
+    return NULL;
 }
 
-void rlDisableStereoRender(void)
+unsigned char *rlReadScreenPixels(int width, int height)
 {
-    rlNativeUnimplemented("rlDisableStereoRender");
+    (void)width; (void)height;
+    rlNativeUnimplemented("rlReadScreenPixels");
+    return NULL;
+}
+
+void rlTextureParameters(unsigned int id, int param, int value)
+{
+    pspguNativeBindTexture(GL_TEXTURE_2D, id);
+
+    switch (param)
+    {
+        case RL_TEXTURE_WRAP_S:
+        case RL_TEXTURE_WRAP_T:
+        case RL_TEXTURE_MAG_FILTER:
+        case RL_TEXTURE_MIN_FILTER:
+            pspguNativeTexParameteri(GL_TEXTURE_2D, param, value);
+            break;
+        default: break;
+    }
+
+    pspguNativeBindTexture(GL_TEXTURE_2D, 0);
+}
+
+void rlEnableTexture(unsigned int id)
+{
+    pspguNativeEnable(GL_TEXTURE_2D);
+    pspguNativeBindTexture(GL_TEXTURE_2D, id);
 }
 
 void rlDisableTexture(void)
 {
-    rlNativeUnimplemented("rlDisableTexture");
+    pspguNativeDisable(GL_TEXTURE_2D);
+    pspguNativeBindTexture(GL_TEXTURE_2D, 0);
 }
 
-void rlDisableTextureCubemap(void)
+void rlActiveTextureSlot(int slot)
 {
-    rlNativeUnimplemented("rlDisableTextureCubemap");
+    (void)slot;
 }
 
-void rlDisableVertexArray(void)
+void rlEnableTextureCubemap(unsigned int id) { (void)id; rlNativeUnimplemented("rlEnableTextureCubemap"); }
+void rlDisableTextureCubemap(void) { rlNativeUnimplemented("rlDisableTextureCubemap"); }
+unsigned int rlLoadTextureCubemap(const void *data, int size, int format, int mipmapCount)
+{ (void)data; (void)size; (void)format; (void)mipmapCount; rlNativeUnimplemented("rlLoadTextureCubemap"); return 0; }
+unsigned int rlLoadTextureDepth(int width, int height, bool useRenderBuffer)
+{ (void)width; (void)height; (void)useRenderBuffer; rlNativeUnimplemented("rlLoadTextureDepth"); return 0; }
+
+//----------------------------------------------------------------------------------
+// Clear, state and submission
+//----------------------------------------------------------------------------------
+
+void rlClearColor(unsigned char r, unsigned char g, unsigned char b, unsigned char a)
 {
-    rlNativeUnimplemented("rlDisableVertexArray");
+    pspguNativeClearColor(r/255.0f, g/255.0f, b/255.0f, a/255.0f);
 }
 
-void rlDisableVertexAttribute(unsigned int index)
+void rlClearScreenBuffers(void)
 {
-    rlNativeUnimplemented("rlDisableVertexAttribute");
+    pspguNativeClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 }
 
-void rlDisableVertexBuffer(void)
-{
-    rlNativeUnimplemented("rlDisableVertexBuffer");
-}
-
-void rlDisableVertexBufferElement(void)
-{
-    rlNativeUnimplemented("rlDisableVertexBufferElement");
-}
-
-void rlDisableWireMode(void)
-{
-    rlNativeUnimplemented("rlDisableWireMode");
-}
+void rlEnableDepthTest(void) { pspguNativeEnable(GL_DEPTH_TEST); }
+void rlDisableDepthTest(void) { pspguNativeDisable(GL_DEPTH_TEST); }
+void rlEnableScissorTest(void) { pspguNativeEnable(GL_SCISSOR_TEST); }
+void rlDisableScissorTest(void) { pspguNativeDisable(GL_SCISSOR_TEST); }
+void rlScissor(int x, int y, int width, int height) { pspguNativeScissor(x, y, width, height); }
 
 void rlDrawRenderBatchActive(void)
 {
-    rlNativeUnimplemented("rlDrawRenderBatchActive");
+    // Same contract as the GL11 build: emit the batch, then reset the per-frame budget.
+    rlPspBatchFrameEnd();
 }
 
 void rlDrawVertexArray(int offset, int count)
 {
+    (void)offset; (void)count;
     rlNativeUnimplemented("rlDrawVertexArray");
 }
 
 void rlDrawVertexArrayElements(int offset, int count, const void *buffer)
 {
+    (void)offset; (void)count; (void)buffer;
     rlNativeUnimplemented("rlDrawVertexArrayElements");
 }
 
-void rlDrawVertexArrayElementsInstanced(int offset, int count, const void *buffer, int instances)
-{
-    rlNativeUnimplemented("rlDrawVertexArrayElementsInstanced");
-}
-
 void rlDrawVertexArrayInstanced(int offset, int count, int instances)
-{
-    rlNativeUnimplemented("rlDrawVertexArrayInstanced");
-}
+{ (void)offset; (void)count; (void)instances; rlNativeUnimplemented("rlDrawVertexArrayInstanced"); }
 
-void rlEnableDepthTest(void)
-{
-    rlNativeUnimplemented("rlEnableDepthTest");
-}
+void rlDrawVertexArrayElementsInstanced(int offset, int count, const void *buffer, int instances)
+{ (void)offset; (void)count; (void)buffer; (void)instances; rlNativeUnimplemented("rlDrawVertexArrayElementsInstanced"); }
 
-void rlEnableFramebuffer(unsigned int id)
-{
-    rlNativeUnimplemented("rlEnableFramebuffer");
-}
+void rlEnableFramebuffer(unsigned int id) { (void)id; rlNativeUnimplemented("rlEnableFramebuffer"); }
+void rlDisableFramebuffer(void) { rlNativeUnimplemented("rlDisableFramebuffer"); }
+unsigned int rlGetActiveFramebuffer(void) { return 0; }
 
-void rlEnableScissorTest(void)
-{
-    rlNativeUnimplemented("rlEnableScissorTest");
-}
+void rlEnableWireMode(void) { rlNativeUnimplemented("rlEnableWireMode"); }
+void rlDisableWireMode(void) { rlNativeUnimplemented("rlDisableWireMode"); }
 
-void rlEnableShader(unsigned int id)
-{
-    rlNativeUnimplemented("rlEnableShader");
-}
+void rlSetBlendMode(int mode) { (void)mode; }        // GL11's rlSetBlendMode is a no-op too
 
-void rlEnableStatePointer(int vertexAttribType, void *buffer)
-{
-    rlNativeUnimplemented("rlEnableStatePointer");
-}
+void rlSetFramebufferWidth(int width) { rlNativeFramebufferWidth = width; }
+void rlSetFramebufferHeight(int height) { rlNativeFramebufferHeight = height; }
+int rlGetFramebufferWidth(void) { return rlNativeFramebufferWidth; }
+int rlGetFramebufferHeight(void) { return rlNativeFramebufferHeight; }
 
-void rlEnableStereoRender(void)
-{
-    rlNativeUnimplemented("rlEnableStereoRender");
-}
+int rlGetVersion(void) { return RL_OPENGL_11; }
 
-void rlEnableTexture(unsigned int id)
-{
-    rlNativeUnimplemented("rlEnableTexture");
-}
+unsigned int rlGetTextureIdDefault(void) { return 0; }   // GL11 parity: shapes sample texture 0
 
-void rlEnableTextureCubemap(unsigned int id)
-{
-    rlNativeUnimplemented("rlEnableTextureCubemap");
-}
+//----------------------------------------------------------------------------------
+// Matrices
+//----------------------------------------------------------------------------------
 
-bool rlEnableVertexArray(unsigned int vaoId)
-{
-    rlNativeUnimplemented("rlEnableVertexArray");
-    return false;
-}
-
-void rlEnableVertexAttribute(unsigned int index)
-{
-    rlNativeUnimplemented("rlEnableVertexAttribute");
-}
-
-void rlEnableVertexBuffer(unsigned int id)
-{
-    rlNativeUnimplemented("rlEnableVertexBuffer");
-}
-
-void rlEnableVertexBufferElement(unsigned int id)
-{
-    rlNativeUnimplemented("rlEnableVertexBufferElement");
-}
-
-void rlEnableWireMode(void)
-{
-    rlNativeUnimplemented("rlEnableWireMode");
-}
-
-void rlFramebufferAttach(unsigned int id, unsigned int texId, int attachType, int texType, int mipLevel)
-{
-    rlNativeUnimplemented("rlFramebufferAttach");
-}
-
-bool rlFramebufferComplete(unsigned int id)
-{
-    rlNativeUnimplemented("rlFramebufferComplete");
-    return false;
-}
-
-void rlFrustum(float left, float right, float bottom, float top, float znear, float zfar)
-{
-    rlNativeUnimplemented("rlFrustum");
-}
-
-void rlGenTextureMipmaps(unsigned int id, int width, int height, int format, int *mipmaps)
-{
-    rlNativeUnimplemented("rlGenTextureMipmaps");
-}
-
-unsigned int rlGetActiveFramebuffer(void)
-{
-    rlNativeUnimplemented("rlGetActiveFramebuffer");
-    return 0;
-}
-
-float rlGetCullDistanceFar(void)
-{
-    rlNativeUnimplemented("rlGetCullDistanceFar");
-    return 0.0f;
-}
-
-float rlGetCullDistanceNear(void)
-{
-    rlNativeUnimplemented("rlGetCullDistanceNear");
-    return 0.0f;
-}
-
-int rlGetFramebufferHeight(void)
-{
-    rlNativeUnimplemented("rlGetFramebufferHeight");
-    return 0;
-}
-
-int rlGetFramebufferWidth(void)
-{
-    rlNativeUnimplemented("rlGetFramebufferWidth");
-    return 0;
-}
-
-int rlGetLocationAttrib(unsigned int id, const char *attribName)
-{
-    rlNativeUnimplemented("rlGetLocationAttrib");
-    return 0;
-}
-
-int rlGetLocationUniform(unsigned int id, const char *uniformName)
-{
-    rlNativeUnimplemented("rlGetLocationUniform");
-    return 0;
-}
-
-Matrix rlGetMatrixModelview(void)
-{
-    rlNativeUnimplemented("rlGetMatrixModelview");
-    return (Matrix){0};
-}
-
-Matrix rlGetMatrixProjection(void)
-{
-    rlNativeUnimplemented("rlGetMatrixProjection");
-    return (Matrix){0};
-}
-
-Matrix rlGetMatrixProjectionStereo(int eye)
-{
-    rlNativeUnimplemented("rlGetMatrixProjectionStereo");
-    return (Matrix){0};
-}
-
-Matrix rlGetMatrixTransform(void)
-{
-    rlNativeUnimplemented("rlGetMatrixTransform");
-    return (Matrix){0};
-}
-
-Matrix rlGetMatrixViewOffsetStereo(int eye)
-{
-    rlNativeUnimplemented("rlGetMatrixViewOffsetStereo");
-    return (Matrix){0};
-}
-
-int rlGetPixelDataSize(int width, int height, int format)
-{
-    rlNativeUnimplemented("rlGetPixelDataSize");
-    return 0;
-}
-
-unsigned int rlGetShaderIdDefault(void)
-{
-    rlNativeUnimplemented("rlGetShaderIdDefault");
-    return 0;
-}
-
-unsigned int rlGetTextureIdDefault(void)
-{
-    rlNativeUnimplemented("rlGetTextureIdDefault");
-    return 0;
-}
-
-int rlGetVersion(void)
-{
-    rlNativeUnimplemented("rlGetVersion");
-    return 0;
-}
-
-bool rlIsStereoRenderEnabled(void)
-{
-    rlNativeUnimplemented("rlIsStereoRenderEnabled");
-    return false;
-}
-
-unsigned int rlLoadFramebuffer(void)
-{
-    rlNativeUnimplemented("rlLoadFramebuffer");
-    return 0;
-}
-
-void rlLoadIdentity(void)
-{
-    rlNativeUnimplemented("rlLoadIdentity");
-}
-
-unsigned int rlLoadShaderProgram(const char *vsCode, const char *fsCode)
-{
-    rlNativeUnimplemented("rlLoadShaderProgram");
-    return 0;
-}
-
-unsigned int rlLoadTexture(const void *data, int width, int height, int format, int mipmapCount)
-{
-    rlNativeUnimplemented("rlLoadTexture");
-    return 0;
-}
-
-unsigned int rlLoadTextureCubemap(const void *data, int size, int format, int mipmapCount)
-{
-    rlNativeUnimplemented("rlLoadTextureCubemap");
-    return 0;
-}
-
-unsigned int rlLoadTextureDepth(int width, int height, bool useRenderBuffer)
-{
-    rlNativeUnimplemented("rlLoadTextureDepth");
-    return 0;
-}
-
-unsigned int rlLoadVertexArray(void)
-{
-    rlNativeUnimplemented("rlLoadVertexArray");
-    return 0;
-}
-
-unsigned int rlLoadVertexBuffer(const void *buffer, int size, bool dynamic)
-{
-    rlNativeUnimplemented("rlLoadVertexBuffer");
-    return 0;
-}
-
-unsigned int rlLoadVertexBufferElement(const void *buffer, int size, bool dynamic)
-{
-    rlNativeUnimplemented("rlLoadVertexBufferElement");
-    return 0;
-}
-
-void rlMatrixMode(int mode)
-{
-    rlNativeUnimplemented("rlMatrixMode");
-}
-
-void rlMultMatrixf(const float *matf)
-{
-    rlNativeUnimplemented("rlMultMatrixf");
-}
-
+void rlMatrixMode(int mode) { rlpspNativeMatrixMode(mode); }
+void rlLoadIdentity(void) { rlpspNativeLoadIdentity(); }
+void rlPushMatrix(void) { rlpspNativePushMatrix(); }
+void rlPopMatrix(void) { rlpspNativePopMatrix(); }
 void rlOrtho(float left, float right, float bottom, float top, float znear, float zfar)
-{
-    rlNativeUnimplemented("rlOrtho");
-}
+{ rlpspNativeOrtho(left, right, bottom, top, znear, zfar); }
+void rlFrustum(float left, float right, float bottom, float top, float znear, float zfar)
+{ rlpspNativeFrustum(left, right, bottom, top, znear, zfar); }
+void rlTranslatef(float x, float y, float z) { rlpspNativeTranslatef(x, y, z); }
+void rlRotatef(float angle, float x, float y, float z) { rlpspNativeRotatef(angle, x, y, z); }
+void rlScalef(float x, float y, float z) { rlpspNativeScalef(x, y, z); }
+void rlMultMatrixf(const float *matf) { rlpspNativeMultMatrixf(matf); }
+void rlViewport(int x, int y, int width, int height) { rlpspNativeViewport(x, y, width, height); }
 
-void rlPopMatrix(void)
-{
-    rlNativeUnimplemented("rlPopMatrix");
-}
-
-void rlPushMatrix(void)
-{
-    rlNativeUnimplemented("rlPushMatrix");
-}
-
-void rlRotatef(float angle, float x, float y, float z)
-{
-    rlNativeUnimplemented("rlRotatef");
-}
-
-void rlScalef(float x, float y, float z)
-{
-    rlNativeUnimplemented("rlScalef");
-}
-
-void rlScissor(int x, int y, int width, int height)
-{
-    rlNativeUnimplemented("rlScissor");
-}
-
-void rlSetBlendMode(int mode)
-{
-    rlNativeUnimplemented("rlSetBlendMode");
-}
-
-void rlSetFramebufferHeight(int height)
-{
-    rlNativeUnimplemented("rlSetFramebufferHeight");
-}
-
-void rlSetFramebufferWidth(int width)
-{
-    rlNativeUnimplemented("rlSetFramebufferWidth");
-}
+Matrix rlGetMatrixModelview(void) { return rlpspNativeGetMatrixModelview(); }
+Matrix rlGetMatrixProjection(void) { return rlpspNativeGetMatrixProjection(); }
+Matrix rlGetMatrixTransform(void) { return (Matrix){ .m0 = 1.0f, .m5 = 1.0f, .m10 = 1.0f, .m15 = 1.0f }; }
+Matrix rlGetMatrixProjectionStereo(int eye) { (void)eye; return rlGetMatrixTransform(); }
+Matrix rlGetMatrixViewOffsetStereo(int eye) { (void)eye; return rlGetMatrixTransform(); }
 
 void rlSetMatrixModelview(Matrix view)
 {
-    rlNativeUnimplemented("rlSetMatrixModelview");
+    ScePspFMatrix4 gu;
+
+    memcpy(&gu, &view, sizeof(gu));
+    rlpspNativeMatrixMode(RL_MODELVIEW);
+    sceGumLoadMatrix(&gu);
 }
 
 void rlSetMatrixProjection(Matrix proj)
 {
-    rlNativeUnimplemented("rlSetMatrixProjection");
+    ScePspFMatrix4 gu;
+
+    memcpy(&gu, &proj, sizeof(gu));
+    rlpspNativeMatrixMode(RL_PROJECTION);
+    sceGumLoadMatrix(&gu);
 }
 
-void rlSetMatrixProjectionStereo(Matrix right, Matrix left)
-{
-    rlNativeUnimplemented("rlSetMatrixProjectionStereo");
-}
+void rlSetMatrixProjectionStereo(Matrix right, Matrix left) { (void)right; (void)left; rlNativeUnimplemented("rlSetMatrixProjectionStereo"); }
+void rlSetMatrixViewOffsetStereo(Matrix right, Matrix left) { (void)right; (void)left; rlNativeUnimplemented("rlSetMatrixViewOffsetStereo"); }
 
-void rlSetMatrixViewOffsetStereo(Matrix right, Matrix left)
-{
-    rlNativeUnimplemented("rlSetMatrixViewOffsetStereo");
-}
+//----------------------------------------------------------------------------------
+// Shaders, framebuffers, state pointers: N2/N4
+//----------------------------------------------------------------------------------
 
-void rlSetShader(unsigned int id, int *locs)
-{
-    rlNativeUnimplemented("rlSetShader");
-}
-
+void rlDisableShader(void) { rlNativeUnimplemented("rlDisableShader"); }
+void rlEnableShader(unsigned int id) { (void)id; rlNativeUnimplemented("rlEnableShader"); }
+void rlSetShader(unsigned int id, int *locs) { (void)id; (void)locs; rlNativeUnimplemented("rlSetShader"); }
+unsigned int rlLoadShaderProgram(const char *vsCode, const char *fsCode)
+{ (void)vsCode; (void)fsCode; rlNativeUnimplemented("rlLoadShaderProgram"); return 0; }
+void rlUnloadShaderProgram(unsigned int id) { (void)id; rlNativeUnimplemented("rlUnloadShaderProgram"); }
+int rlGetLocationUniform(unsigned int id, const char *uniformName)
+{ (void)id; (void)uniformName; return -1; }
+int rlGetLocationAttrib(unsigned int id, const char *attribName)
+{ (void)id; (void)attribName; return -1; }
 void rlSetUniform(int locIndex, const void *value, int uniformType, int count)
-{
-    rlNativeUnimplemented("rlSetUniform");
-}
+{ (void)locIndex; (void)value; (void)uniformType; (void)count; }
+void rlSetUniformMatrix(int locIndex, Matrix mat) { (void)locIndex; (void)mat; }
+void rlSetUniformMatrices(int locIndex, const Matrix *mat, int count) { (void)locIndex; (void)mat; (void)count; }
+void rlSetUniformSampler(int locIndex, unsigned int textureId) { (void)locIndex; (void)textureId; }
+unsigned int rlGetShaderIdDefault(void) { return 0; }
+int *rlGetShaderLocsDefault(void) { return NULL; }
 
-void rlSetUniformMatrices(int locIndex, const Matrix *mat, int count)
-{
-    rlNativeUnimplemented("rlSetUniformMatrices");
-}
+unsigned int rlLoadFramebuffer(void) { rlNativeUnimplemented("rlLoadFramebuffer"); return 0; }
+void rlFramebufferAttach(unsigned int id, unsigned int texId, int attachType, int texType, int mipLevel)
+{ (void)id; (void)texId; (void)attachType; (void)texType; (void)mipLevel; }
+bool rlFramebufferComplete(unsigned int id) { (void)id; return false; }
+void rlUnloadFramebuffer(unsigned int id) { (void)id; }
 
-void rlSetUniformMatrix(int locIndex, Matrix mat)
-{
-    rlNativeUnimplemented("rlSetUniformMatrix");
-}
+void rlEnableStatePointer(int vertexAttribType, void *buffer)
+{ (void)vertexAttribType; (void)buffer; rlNativeUnimplemented("rlEnableStatePointer"); }
+void rlDisableStatePointer(int vertexAttribType) { (void)vertexAttribType; }
 
-void rlSetUniformSampler(int locIndex, unsigned int textureId)
-{
-    rlNativeUnimplemented("rlSetUniformSampler");
-}
-
-void rlSetVertexAttribute(unsigned int index, int compSize, int type, bool normalized, int stride, int offset)
-{
-    rlNativeUnimplemented("rlSetVertexAttribute");
-}
-
-void rlSetVertexAttributeDefault(int locIndex, const void *value, int attribType, int count)
-{
-    rlNativeUnimplemented("rlSetVertexAttributeDefault");
-}
-
-void rlSetVertexAttributeDivisor(unsigned int index, int divisor)
-{
-    rlNativeUnimplemented("rlSetVertexAttributeDivisor");
-}
-
-void rlTextureParameters(unsigned int id, int param, int value)
-{
-    rlNativeUnimplemented("rlTextureParameters");
-}
-
-void rlTranslatef(float x, float y, float z)
-{
-    rlNativeUnimplemented("rlTranslatef");
-}
-
-void rlUnloadFramebuffer(unsigned int id)
-{
-    rlNativeUnimplemented("rlUnloadFramebuffer");
-}
-
-void rlUnloadShaderProgram(unsigned int id)
-{
-    rlNativeUnimplemented("rlUnloadShaderProgram");
-}
-
-void rlUnloadTexture(unsigned int id)
-{
-    rlNativeUnimplemented("rlUnloadTexture");
-}
-
-void rlUnloadVertexArray(unsigned int vaoId)
-{
-    rlNativeUnimplemented("rlUnloadVertexArray");
-}
-
-void rlUnloadVertexBuffer(unsigned int vboId)
-{
-    rlNativeUnimplemented("rlUnloadVertexBuffer");
-}
-
-void rlUpdateTexture(unsigned int id, int offsetX, int offsetY, int width, int height, int format, const void *data)
-{
-    rlNativeUnimplemented("rlUpdateTexture");
-}
-
+bool rlEnableVertexArray(unsigned int vaoId) { (void)vaoId; return false; }
+void rlDisableVertexArray(void) { }
+void rlEnableVertexAttribute(unsigned int index) { (void)index; }
+void rlDisableVertexAttribute(unsigned int index) { (void)index; }
+void rlEnableVertexBuffer(unsigned int id) { (void)id; }
+void rlDisableVertexBuffer(void) { }
+void rlEnableVertexBufferElement(unsigned int id) { (void)id; }
+void rlDisableVertexBufferElement(void) { }
+unsigned int rlLoadVertexArray(void) { return 0; }
+unsigned int rlLoadVertexBuffer(const void *buffer, int size, bool dynamic)
+{ (void)buffer; (void)size; (void)dynamic; return 0; }
+unsigned int rlLoadVertexBufferElement(const void *buffer, int size, bool dynamic)
+{ (void)buffer; (void)size; (void)dynamic; return 0; }
 void rlUpdateVertexBuffer(unsigned int bufferId, const void *data, int dataSize, int offset)
+{ (void)bufferId; (void)data; (void)dataSize; (void)offset; }
+void rlUnloadVertexArray(unsigned int vaoId) { (void)vaoId; }
+void rlUnloadVertexBuffer(unsigned int vboId) { (void)vboId; }
+void rlSetVertexAttribute(unsigned int index, int compSize, int type, bool normalized, int stride, int offset)
+{ (void)index; (void)compSize; (void)type; (void)normalized; (void)stride; (void)offset; }
+void rlSetVertexAttributeDivisor(unsigned int index, int divisor) { (void)index; (void)divisor; }
+void rlSetVertexAttributeDefault(int locIndex, const void *value, int attribType, int count)
+{ (void)locIndex; (void)value; (void)attribType; (void)count; }
+
+void rlEnableStereoRender(void) { rlNativeUnimplemented("rlEnableStereoRender"); }
+void rlDisableStereoRender(void) { }
+bool rlIsStereoRenderEnabled(void) { return false; }
+
+float rlGetCullDistanceNear(void) { return RL_CULL_DISTANCE_NEAR; }
+float rlGetCullDistanceFar(void) { return RL_CULL_DISTANCE_FAR; }
+
+//----------------------------------------------------------------------------------
+// rlgl lifecycle
+//----------------------------------------------------------------------------------
+
+void rlglInit(int width, int height)
 {
-    rlNativeUnimplemented("rlUpdateVertexBuffer");
+    (void)width; (void)height;
+
+    rlpspNativeMathReset();
+
+    pspguNativeDepthFunc(GL_LEQUAL);
+    pspguNativeDisable(GL_DEPTH_TEST);
+
+    pspguNativeBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    pspguNativeEnable(GL_BLEND);
+
+    pspguNativeCullFace(GL_BACK);
+    pspguNativeFrontFace(GL_CCW);
+    pspguNativeEnable(GL_CULL_FACE);
+
+    pspguNativeShadeModel(GL_SMOOTH);
+
+    pspguNativeClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    pspguNativeClearDepth(1.0);
+    pspguNativeClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+    TRACELOG(LOG_INFO, "RLGL: rl-native default state initialized");
 }
 
-void rlViewport(int x, int y, int width, int height)
+void rlglClose(void)
 {
-    rlNativeUnimplemented("rlViewport");
+    // The driver owns the display and exits with the process.
 }
-
-int *rlGetShaderLocsDefault(void) { rlNativeUnimplemented("rlGetShaderLocsDefault"); return NULL; }
-const char *rlGetPixelFormatName(unsigned int format) { (void)format; rlNativeUnimplemented("rlGetPixelFormatName"); return "unknown"; }
-void *rlReadTexturePixels(unsigned int id, int width, int height, int format)
-{ (void)id; (void)width; (void)height; (void)format; rlNativeUnimplemented("rlReadTexturePixels"); return NULL; }
-unsigned char *rlReadScreenPixels(int width, int height)
-{ (void)width; (void)height; rlNativeUnimplemented("rlReadScreenPixels"); return NULL; }
-
-int rln3DActive = 0;
-int rlnLightingRequested = 0;
-int rlnFogRequested = 0;
-
-/* P10-S47 T1: the driver symbols the platform layer (rcore_psp.c) calls. They are not GL
- * entry points; the native build owns the platform glue, so they live here until T2/T3 give
- * them bodies (the swap and the texture-format calls are the first two the 2D path needs). */
-int eglSwapBuffers(void *dpy, void *surface)
-{ (void)dpy; (void)surface; rlNativeUnimplemented("eglSwapBuffers"); return 1; }
-
-void pspguSetTextureFormat(int format) { (void)format; rlNativeUnimplemented("pspguSetTextureFormat"); }
-int pspguGetTextureFormat(void) { return -1; }
-void pspguSetDepthBias(float metres, float distance) { (void)metres; (void)distance; rlNativeUnimplemented("pspguSetDepthBias"); }
-unsigned int pspguLoadCookedTexture(const void *blob, unsigned int bytes)
-{ (void)blob; (void)bytes; rlNativeUnimplemented("pspguLoadCookedTexture"); return 0; }
-
-struct PspGuResidencyStats;
-void pspguResidencyStats(struct PspGuResidencyStats *out) { (void)out; }
-int eglSwapInterval(void *dpy, int interval) { (void)dpy; (void)interval; return 1; }
-
-void rlglInit(int width, int height) { (void)width; (void)height; rlNativeUnimplemented("rlglInit"); }
-int eglGetError(void) { return 0; }
-
-/* P10-S47 T1: the EGL surface/context calls rcore_psp.c makes. The native backend owns the
- * window; T2/T3 give these their bodies (they must reach the driver's display path). */
-void rlglClose(void) { rlNativeUnimplemented("rlglClose"); }
-void *eglGetDisplay(void *native) { (void)native; return (void *)1; }
-int eglInitialize(void *dpy, int *major, int *minor) { (void)dpy; if (major) *major = 1; if (minor) *minor = 1; return 1; }
-int eglChooseConfig(void *dpy, const int *attribs, void **configs, int n, int *num)
-{ (void)dpy; (void)attribs; if (num) *num = (n > 0)? 1 : 0; if (configs && (n > 0)) configs[0] = (void *)1; return 1; }
-void *eglCreateWindowSurface(void *dpy, void *config, void *win, const int *attribs)
-{ (void)dpy; (void)config; (void)win; (void)attribs; return (void *)1; }
-void *eglCreateContext(void *dpy, void *config, void *share, const int *attribs)
-{ (void)dpy; (void)config; (void)share; (void)attribs; return (void *)1; }
-int eglMakeCurrent(void *dpy, void *draw, void *read, void *ctx) { (void)dpy; (void)draw; (void)read; (void)ctx; return 1; }

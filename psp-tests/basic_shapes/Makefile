@@ -16,6 +16,11 @@ CFLAGS = -Wall
 # basic_shapes build failed and ran a stale binary.
 LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
 
+# P10-S47 (N1): the native arm links the driver's native archive, not libGL.
+ifdef NATIVE
+    LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower
+endif
+
 EXTRA_TARGETS = EBOOT.PBP
 PSP_EBOOT_TITLE = basic shapes (raylib 6.2)
 

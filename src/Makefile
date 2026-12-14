@@ -994,7 +994,7 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
 ifdef RLPSP_NATIVE
     # P10-S47: the native backend supplies the rl* surface; no GL entry points are linked.
     CUSTOM_CFLAGS += -DRLPSP_NATIVE=1
-    OBJS += platforms/rl_native.o platforms/rlpsp_native_gl.o
+    OBJS += platforms/rl_native.o platforms/rl_native_math.o platforms/rlpsp_native_gl.o
 endif
 endif
 
@@ -1100,10 +1100,13 @@ platforms/rlpsp_math.o : platforms/rlpsp_math.c rlpsp_math.h
 	$(CC) -c $< $(CFLAGS) $(INCLUDE_PATHS) -o $@
 
 # P10-S47: the native backend's two units.
-platforms/rl_native.o : platforms/rl_native.c rlgl.h raylib.h
+platforms/rl_native.o : platforms/rl_native.c platforms/rl_native_math.h raylib.h rlgl.h
 	$(CC) -c $< $(CFLAGS) $(INCLUDE_PATHS) -o $@
 
-platforms/rlpsp_native_gl.o : platforms/rlpsp_native_gl.c platforms/rlpsp_native_gl.h
+platforms/rl_native_math.o : platforms/rl_native_math.c platforms/rl_native_math.h
+	$(CC) -c $< $(CFLAGS) $(INCLUDE_PATHS) -o $@
+
+platforms/rlpsp_native_gl.o : platforms/rlpsp_native_gl.c platforms/rlpsp_native_gl.h platforms/rlpsp_native_gl_names.h
 	$(CC) -c $< $(CFLAGS) $(INCLUDE_PATHS) -o $@
 
 # P10-S25 T1: the mesh path has its own translation unit, and its declarations sit in

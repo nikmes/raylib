@@ -1402,7 +1402,9 @@ void pspguSetCleanHint(int on)
     pspgu.cleanHint = (on != 0);
 }
 
-void glDrawArrays(GLenum mode, GLint first, GLsizei count)
+// P10-S47: one body, two entries. The GL entry uploads the driver's CPU matrix stacks;
+// the native entry skips that because the backend keeps its matrices on the GE (sceGum*).
+static void drawArraysImpl(GLenum mode, GLint first, GLsizei count, int uploadMatrices)
 {
     unsigned int prim = guPrimitive(mode);
     unsigned int fmt;
@@ -1410,7 +1412,7 @@ void glDrawArrays(GLenum mode, GLint first, GLsizei count)
 
     if (!pspgu.current || (count <= 0) || (prim == 0)) return;
 
-    pspguUploadMatrices();
+    if (uploadMatrices) pspguUploadMatrices();
 
     fmt = guVertexFormat();
     vertexLayout(fmt, &layout);
@@ -1526,6 +1528,18 @@ void glDrawArrays(GLenum mode, GLint first, GLsizei count)
             done += n;
         }
     }
+}
+
+void glDrawArrays(GLenum mode, GLint first, GLsizei count)
+{
+    drawArraysImpl(mode, first, count, 1);
+}
+
+// P10-S47 (N1): the native 2D entry. GU's matrices are already current (sceGum*), so the
+// driver's GL matrix upload would overwrite them and must not run.
+void pspguDrawArraysGU(GLenum mode, GLint first, GLsizei count)
+{
+    drawArraysImpl(mode, first, count, 0);
 }
 
 // Dedup scratch for index ranges that do not fit the arena. Not read by the GE, so it

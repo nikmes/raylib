@@ -17,12 +17,23 @@ WRAP ?= 1
 CFLAGS += -I../bunnymark
 ifeq ($(WRAP),1)
     CFLAGS += -DWRAP_COUNTERS
+ifndef NATIVE
     LDFLAGS += -Wl,--wrap=glBegin -Wl,--wrap=glEnd \
                -Wl,--wrap=glVertex2f -Wl,--wrap=glVertex2i \
                -Wl,--wrap=glBindTexture \
                -Wl,--wrap=glDrawArrays -Wl,--wrap=glDrawElements \
                -Wl,--wrap=sceGuDrawArray \
                -Wl,--wrap=eglSwapBuffers
+endif
+endif
+
+# P10-S47 (N1): the native arm. pspgu_native replaces libGL; the only counter that can
+# see both backends is sceGuDrawArray, so the GL wrappers are compiled out.
+ifdef NATIVE
+ifeq ($(WRAP),1)
+    CFLAGS += -DWRAP_GU_ONLY
+    LDFLAGS += -Wl,--wrap=sceGuDrawArray
+endif
 endif
 
 # Log every draw call with its vertex count and every texture bind
@@ -53,6 +64,11 @@ endif
 # -lpspgu: the pspgu driver talks to the GE through GU, where pspGL used libpspge
 # directly. The archive supplies the GL symbols; GU comes from the SDK.
 LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
+
+# P10-S47 (N1): the native arm links the driver's native archive, not libGL.
+ifdef NATIVE
+    LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower
+endif
 
 EXTRA_TARGETS = EBOOT.PBP
 PSP_EBOOT_TITLE = batch check (raylib 6.5-dev)

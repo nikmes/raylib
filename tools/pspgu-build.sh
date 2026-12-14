@@ -21,6 +21,8 @@ set -u
 PSPDEV="${PSPDEV:-/home/psp/pspdev}"
 SRC="$(cd "$(dirname "$0")/pspgu" && pwd)"
 LIB="${PSPDEV}/psp/lib/libGL.a"
+NATIVE_LIB="${PSPDEV}/psp/lib/libpspgu_native.a"
+NATIVE_HDR="${PSPDEV}/psp/include/pspgu_native.h"
 BACKUP="${PSPDEV}/psp/lib/libGL.a.pspgl-backup"
 PSPGL_SRC="/home/psp/ref/pspgl-themiriron2"
 export PSPDEV
@@ -79,9 +81,19 @@ build() {
 
     # The Makefile's clean has been observed to leave objects behind on some checkouts;
     # a stale .o silently produces a false A/B (sprint 079 §9). Remove them explicitly.
-    rm -f "$SRC"/*.o "$SRC"/libGL.a
+    rm -f "$SRC"/*.o "$SRC"/libGL.a "$SRC"/libpspgu_native.a
+    rm -rf "$SRC"/native
     make -C "$SRC" clean >/dev/null 2>&1
     make -C "$SRC" "${args[@]}" || return 1
+
+    # P10-S47: the native archive must carry no gl* entry point. pspgu_native_rename.h
+    # is a hand-kept list; a new GL entry point in the driver would otherwise reintroduce
+    # one silently, and the ELF audit would fail at link time with a confusing message.
+    if psp-nm --defined-only "$SRC/libpspgu_native.a" 2>/dev/null | awk '$2=="T" && $3 ~ /^gl/ {found=1} END {exit !found}'; then
+        echo "native archive exports a gl* entry point; update pspgu_native_rename.h" >&2
+        psp-nm --defined-only "$SRC/libpspgu_native.a" 2>/dev/null | awk '$2=="T" && $3 ~ /^gl/ {print "  " $3}' >&2
+        return 1
+    fi
     return 0
 }
 
@@ -94,6 +106,11 @@ install_lib() {
         cp "$LIB" "$BACKUP"
     fi
     cp "$SRC/libGL.a" "$LIB"
+
+    # P10-S47: the native archive and its contract header. The native app links
+    # -lpspgu_native, not -lGL; the header is force-visible through the SDK include path.
+    cp "$SRC/libpspgu_native.a" "$NATIVE_LIB"
+    cp "$SRC/pspgu_native.h" "$NATIVE_HDR"
 }
 
 case "${1---install}" in
@@ -104,6 +121,12 @@ case "${1---install}" in
             echo "content hash: $(content_hash "$(dirname "$LIB")")"
             echo "symbol hash : $(symbol_hash "$(dirname "$LIB")") (legacy, symbols only)"
             psp-nm "$LIB" 2>/dev/null | grep -c "pspgl_" | xargs echo "pspGL objects inside:"
+            if [ -f "$NATIVE_LIB" ]; then
+                echo "native archive: libpspgu_native.a present ($(content_hash "$(dirname "$NATIVE_LIB")" | cut -c1-16)…)"
+            else
+                echo "native archive: libpspgu_native.a MISSING"
+            fi
+            if [ -f "$NATIVE_HDR" ]; then echo "native header : pspgu_native.h installed"; else echo "native header : pspgu_native.h MISSING"; fi
         else
             echo "installed libGL.a is NOT a pspgu build (pspGL or something else)"
             exit 1
@@ -149,6 +172,30 @@ case "${1---install}" in
         else
             echo "installed pspgu is STALE; run $0"; exit 1
         fi
+
+        # P10-S47: the native archive and header are the same contract. A stale header
+        # changes what the backend compiles against without moving libGL.a at all.
+        if [ ! -f "$NATIVE_LIB" ]; then
+            echo "native archive libpspgu_native.a is MISSING; run $0"; exit 1
+        fi
+        tmp="$(mktemp -d)"
+        ( cd "$tmp" && psp-ar x "$NATIVE_LIB" ) || { rm -rf "$tmp"; exit 1; }
+        bad=0
+        for o in $(cd "$SRC/native" && ls *.o); do
+            a="$(sha256sum "$SRC/native/$o" | cut -d' ' -f1)"
+            b="$(sha256sum "$tmp/$o" 2>/dev/null | cut -d' ' -f1)"
+            if [ "$a" != "$b" ]; then echo "DIFF native/$o"; bad=1; fi
+        done
+        rm -rf "$tmp"
+        if [ "$bad" = "0" ]; then
+            echo "installed libpspgu matches a fresh build"
+        else
+            echo "installed libpspgu is STALE; run $0"; exit 1
+        fi
+        if ! cmp -s "$SRC/pspgu_native.h" "$NATIVE_HDR"; then
+            echo "installed pspgu_native.h is STALE; run $0"; exit 1
+        fi
+        echo "installed pspgu_native.h matches the source"
         ;;
     --depth=*)
         build "${1#--depth=}" || exit 1
