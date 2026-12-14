@@ -4,9 +4,9 @@
 |---|---|
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S53 |
-| Branch / base commit | `master` @ `ee72a3cab`; driver pspgu `b57` |
-| Started / closed | 2026-12-14 (written) / — |
-| Build number(s) | driver `b57` (baseline) and later builds; `libraylib` default native (`RLPSP_NATIVE=1`, `NATIVE=1`) |
+| Branch / base commit | `master` @ `4873ba6b0` (source unchanged since `ee72a3cab`); driver pspgu `b57` |
+| Started / closed | 2026-12-14 (written, reviewed) / — |
+| Build number(s) | driver `b57` baseline; bump `PSPGU_BUILD` (`tools/pspgu/pspgu_internal.h:94`) on every driver change; library default native (`RLPSP_NATIVE=1`, `NATIVE=1`) |
 | Tasks | 0/6 done |
 
 ## 0. Handover
@@ -14,7 +14,7 @@
 **Situation.** The native PSPGU backend is the default (`RLPSP_NATIVE=1`, `NATIVE=1`) and finalized on
 driver `b57` (`PSPGU_QUEUE=0`, `PSPGU_VFPU=1`, content hash
 `3a229b0362d500cdee2041cf1ef5556f775b202368a9509ba959665da60fedd8`). All parity gates pass byte-for-byte
-and the 3D instanced showcase holds the panel refresh at ~1500 cubes; 2D bunnymark runs 7,000 sprites
+and the instanced 3D showcase holds the panel refresh at ~1500 cubes; 2D bunnymark runs 7,000 sprites
 at ~59.7 fps. Five optional levers were deliberately left opt-in or unexplored; this sprint measures each
 one and keeps only those that are exact and pay for themselves.
 
@@ -22,53 +22,93 @@ one and keeps only those that are exact and pay for themselves.
 
 1. [Memory map](../memory-map.md) §8 and the `P10-S52` update — the recorded defaults and evidence.
 2. [Sprint 127](127-phase10-thin-instanced-path.md) §6i–§6m — ceiling numbers, the queue prototype,
-   the queue default decision, and the PSPForge 2D review.
-3. `src/platforms/rl_native.c:593` (`rlSetBlendMode`), `tools/pspgu/gl_state.c:160` (`glBlendFunc`),
-   `tools/pspgu/gl_draw.c:1942-2090` (merge/pin slots and the queue copy),
-   `src/platforms/rlpsp_mesh.c:709-1105` (merge slots), `src/platforms/rlpsp_2d.c` (`rlpspDrawTextureQuadsEx`),
-   `tools/psp-texcook.py` (offline CLUT8 cooking).
+   the queue default decision, and the PSPForge 2D review. §6k is the exact queue-copy problem;
+   §6l is the 2D review and the 7.112 ms pinned-bulk reference.
+3. Source, in this order:
+   - `tools/pspgu/egl.c:587-790` (`pspguBeginFrame`/`pspguEndFrame`, two-list rotation, queue
+     enqueue) and `:874-960` (`pspguArenaAlloc`, `pspguArenaRoom`, `pspguArenaReset`);
+   - `tools/pspgu/gl_draw.c:1937-2100` (`pspguMergeSlot`, `pspguDrawSpritesPinned`,
+     `pspguDrawMergedArraysPinned*`, the `PSPGU_QUEUE` arena copy);
+   - `tools/pspgu/pspgu_internal.h:160-220,418-430` (arena/queue defaults, merge flags);
+   - `src/platforms/rlpsp_mesh.c:701-1160` (merge slots, `pspMergeBuild`, `rlpspMergeFlush`);
+   - `src/platforms/rlpsp_2d.c` and `.h` (`rlpspDrawTextureQuadsEx`, `rlpsp2dFrameEnd`);
+   - `src/platforms/rl_native.c:585-600` (`rlSetBlendMode`), `tools/pspgu/gl_state.c:160-195`
+     (`glBlendFunc`), `src/rlgl.h:2398-2432` (`rlSetBlendMode` under GL11);
+   - `tools/psp-texcook.py`, `tools/pspgu/gl_texture.c:1369-1475` (`pspguLoadCookedTexture`),
+     `src/platforms/rcore_psp.c:465-495` (`PSP_LoadTextureCooked`), and
+     `psp-tests/samples/psp/psp_2d_showcase/main.c:65-110` (procedural glow/ring generators);
+   - `src/Makefile:600-670,750-785,1020-1030` (library default flags).
 
-**First action.** Build and confirm the baseline on Lane B with `PSPGU_QUEUE=0`:
-`tools/pspgu-build.sh --check` then run `psp_showcase` at 400 and `psp_2d_bunnymark` MODE=1.
+**First action.** Confirm the installed baseline on Lane B: `./tools/pspgu-build.sh --check` should
+report `content hash: 3a229b03…`; then run the 400-cube merged and 2D bunnymark baselines in §7b.
 
 **Hard rules.**
 
-- **Pixels do not move** on any adopted default. Every gate listed in §7b must stay byte-identical.
+- **Pixels do not move** on any adopted default. Every gate in §7b must stay byte-identical.
 - **One variable per run; one lane, one session.**
   `export PSP_LANE_OWNER=studio-1; /home/psp/raylib-psp/tools/psp-lane.sh --lane b lock --purpose "<task>"`
-  and always unlock. Lane B defaults: `PSPDEV=/home/psp/toolchains/pspdev-street`,
-  root `/home/psp/psp-lanes/street`, port `10000`.
+  and unlock on every exit path. Check status before locking and never share a console.
 - **PSP-gated and PSP-only.** New code lives under `PLATFORM_PSP && GRAPHICS_API_OPENGL_11`; the
-  native ELF keeps zero `gl*` references; `pspgu-build.sh --verify-install` must be clean after every
-  driver change.
+  native ELF keeps zero undefined `gl*` symbols; `pspgu-build.sh --verify-install` must be clean after
+  every driver change. Remember `--verify-install` rebuilds with the current environment, so run it
+  with the same `PSPGU_QUEUE` value as the installed build.
 - **A default flips only with a full gate sweep**, not just the benchmark arm. Unsupported or
   pixel-moving experiments are recorded as rejected with numbers.
 - **No new renderer.** Each task extends the measured driver/raylib seam; do not revive rejected
   levers (alpha test >0, depth-clear skip, 5650 showcase texture, front-to-back ordering,
-  `GU_TRANSFORM_2D` 16-byte vertices).
+  `GU_TRANSFORM_2D` 16-byte vertices, 16-byte s8 positions from 085 T4).
+- **Rebuild flags are part of the measurement.** Defaults are library `PSP_OPT=-O3`,
+  `PSP_BATCH=1`, `PSP_MERGE_DRAWS=1`, `PSP_MERGE_DIRECT=1`, `PSP_INSTANCED_EXACT=0`. Record the
+  `BUILD ... opt=` line and the driver content hash in every result row. Clean stale objects whenever
+  a Makefile variable changes (`rm -f *.o *.elf *.prx`): Make does not track `CFLAGS` changes.
+- **Device access needs approval.** Do not run `pspsh`/`psp-lane.sh run` until the user has approved
+  the session. Do not use `psp-tests/samples/run_sample.sh` on Lane B: it hardcodes
+  `PSPDEV=/home/psp/pspdev` and `HOSTFS=/tmp/s3`.
 
 **Commands.**
 
 ```sh
+# Lane B setup (PSPDEV / HOSTFS / PSP_PORT from the lane tool; street symlink is fine)
 export PSP_LANE_OWNER=studio-1
 L=/home/psp/raylib-psp/tools/psp-lane.sh
 $L --lane b status
 $L --lane b lock --purpose "P10-S53 T1"
-
+eval "$($L --lane b env)"          # PSPDEV=/home/psp/pspdev-street, HOSTFS=/home/psp/psp-lanes/street, PSP_PORT=10000
+export PATH="$PSPDEV/bin:$PATH"
 cd /home/psp/raylib-psp
-export PSPDEV=/home/psp/toolchains/pspdev-street
-tools/pspgu-build.sh --check
-tools/pspgu-build.sh                 # default: PSPGU_QUEUE=0 PSPGU_VFPU=1
-PSPGU_QUEUE=1 tools/pspgu-build.sh   # queue arm
-tools/pspgu-build.sh --verify-install
 
-make -C psp-tests/samples/psp/psp_showcase   PLATFORM=PLATFORM_PSP
-make -C psp-tests/samples/psp/psp_2d_showcase PLATFORM=PLATFORM_PSP
-make -C psp-tests/samples/psp/psp_2d_bunnymark PLATFORM=PLATFORM_PSP MODE=1 QB_ARM=1
+# Driver baseline / arms
+./tools/pspgu-build.sh --check
+./tools/pspgu-build.sh                       # default: PSPGU_QUEUE=0 PSPGU_VFPU=1
+PSPGU_QUEUE=1 ./tools/pspgu-build.sh         # queue arm
+PSPGU_QUEUE=1 ./tools/pspgu-build.sh --verify-install
+
+# Library rebuild + stage when library sources change
+(cd src && rm -f *.o platforms/*.o libraylib.a && make PLATFORM=PLATFORM_PSP -j8) \
+  | tee /tmp/lib-build.log                   # record the "BUILD ... opt=" line
+cp src/libraylib.a "$PSPDEV/psp/lib/libraylib.a"
+cp src/raylib.h src/rlgl.h src/raymath.h src/rcamera.h "$PSPDEV/psp/include/"
+cp -r src/platforms "$PSPDEV/psp/include/" # rlgl.h/rlpsp_2d.h include "platforms/..."
+
+# Build, run, capture one sample or probe (PRX must be in the lane host root)
+rm -f psp-tests/samples/psp/psp_showcase/*.o psp-tests/samples/psp/psp_showcase/*.elf \
+      psp-tests/samples/psp/psp_showcase/*.prx
+make -C psp-tests/samples/psp/psp_showcase PSP_INSTANCED=1 COLS=20 ROWS=75 FRAMES=1000 VSYNC=1
+cp psp-tests/samples/psp/psp_showcase/psp_showcase.prx "$HOSTFS/psp_showcase.prx"
+$L --lane b run psp_showcase.prx 35           # after DONE, app sleeps and framebuffer stays
+# Capture only after the log says DONE (size must be 391734 B):
+timeout 15 pspsh -p "$PSP_PORT" -e "scrshot host0:/p10s53_shot.raw"
+cmp -s a.raw b.raw && echo identical
 ```
 
+`psp-bench.sh` is optional for timing rows (`PSP_DEVICE_APPROVED=1`, `HOSTFS=/home/psp/psp-lanes/street`,
+`PORT=10000`, `--driver pspgu --keep-driver`), but it rebuilds the driver and hard-codes sample frame
+counts, so it cannot run the 1500-cube/instanced or MODE=6 arms. Use the explicit commands above for
+all table rows and gates.
+
 **Do not touch.** Other phases, the public desktop ABI, audio, input, the merged-vs-instanced
-decision, and any already-rejected lever in §6i/§6l.
+decision, the exact guard-band default (`PSP_INSTANCED_EXACT=0`), and any already-rejected lever in
+§6i/§6l.
 
 ## 1. Objective
 
@@ -89,177 +129,450 @@ leaves Phase 10 with no known unmeasured defaults.
 
 ## 3. Scope
 
-**In:** zero-copy pinned merge runs under `PSPGU_QUEUE`; the queue-default decision; public exposure
-and integration of the pinned bulk 2D path; an exact CLUT8 2D texture-cooking measurement; native
-`rlSetBlendMode` mapping with a pixel gate; bounded 3D GE-ceiling experiments; close-out gates and
-docs.
+**In:** zero-copy pinned merge runs under `PSPGU_QUEUE` using the existing per-list arena; the
+queue-default decision; public exposure and integration of the pinned bulk 2D path; an exact
+RGBA-preserving CLUT8 cooking measurement on the 2D fill path; native `rlSetBlendMode` mapping with a
+pixel gate; bounded 3D GE-ceiling experiments; close-out gates and docs.
 
 **Out:** new texture compression formats, mipmaps, `DrawMeshInstanced` redesign, per-object path
 changes, 2D `GU_TRANSFORM_2D`/16-byte vertices, changes to the exact guard-band default
 (`PSP_INSTANCED_EXACT=0` stays), and any change that moves default pixels.
 
+## 3b. Preconditions
+
+- [ ] Clean tree at the base commit; no uncommitted source changes.
+- [ ] Lane B free; lock held; `usbhostfs_pc` serving `-b 10000` with root
+      `/home/psp/psp-lanes/street`; `tools/psp-lane.sh --lane b check` clean (no attached pspsh).
+- [ ] `./tools/pspgu-build.sh --check` reports pspgu driver content hash `3a229b03…` (b57) and both
+      `libGL.a` and `libpspgu_native.a` installed; `libraylib.a` matches the default native build.
+- [ ] Installed headers staged in `$PSPDEV/psp/include` including `platforms/` (`rlpsp_2d.h`,
+      `rlpsp_batch.h`, `rlpsp_native_gl.h`, ...), `pspgu_native.h`, `pspgu_baked.h`.
+- [ ] Lane B assets present in `$HOSTFS`: `textures/bunnymark/wabbit_alpha.png`, `cook7.psptck`,
+      `gl_bs.raw`, `t4_gl_bc.raw`; reference captures for the §7b gates saved under
+      `build/gates/p10s53/` before any code change.
+- [ ] User has approved the device session (`PSP_DEVICE_APPROVED=1` where scripts require it).
+
 ## 4. Tasks
 
 | ID | task | status | verification | evidence |
 |---|---|---|---|---|
-| T1 | Zero-copy per-run pinned merge buffers under `PSPGU_QUEUE`, then the queue-default decision | `todo` | queue 400-cube merged work ≤ direct 21.073 ms (+2 % max) with instanced gains retained (1500 work ≤ 9.7 ms, borderline edge ≥ ~1540); full self-check gates identical → flip `PSPGU_QUEUE` default to 1 and record | — |
-| T2 | Public bulk 2D sprite API: expose `rlpspDrawTextureQuadsEx` in an installed PSP header and wire it into the regular 2D batch seam | `todo` | `qb_probe` builds/runs on default native; 7,000 sprites MODE=6 `QB_ARM=1` ≤ 7.5 ms CPU, `PIN2D mismatches=0`, capture byte-identical to the `DrawTexturePro` loop | — |
-| T3 | Exact CLUT8 cooking on the 2D fill path | `todo` | `psp_2d_showcase` with cooked CLUT8 glow/ring/bunny: capture diff 0 vs 8888; measure avg/work vs 19.622 ms (4444 reference 16.949 ms); adopt only if exact and faster | — |
-| T4 | Native 2D `rlSetBlendMode` correctness | `todo` | new `blend_gate` probe: ALPHA unchanged, ADDITIVE and ADD_COLORS match CPU expected within 1 LSB; existing gates identical | — |
-| T5 | 3D GE ceiling levers | `todo` | bounded experiments against 1500-cube baseline (work 12.398 direct / 9.622 queue, avg 16.697); adopt only pixel-identical ≥5 % ceiling/work gain, else record negative | — |
+| T1 | Zero-copy per-run pinned merge buffers under `PSPGU_QUEUE` via the driver's per-list arena, then the queue-default decision | `todo` | queue 400-cube merged work ≤ 21.48 ms (+2 % of 21.073) with instanced gains retained (1500 work ≤ 9.7 ms, borderline edge ≥ 1540 cubes), `MERGEHZ mismatches=0`, `arena_overflows=0`, full §7b gates identical → flip `PSPGU_QUEUE` default to 1 and record | — |
+| T2 | Public bulk 2D sprite API: install/document `rlpspDrawTextureQuadsEx`, fix `qb_probe`, make MODE=6 a true parity arm | `todo` | `qb_probe` builds against installed headers and runs on default native; 7,000 sprites MODE=6 `QB_ARM=1` ≤ 8.0 ms CPU (7.112 uniform-tint reference), `PIN2D draws=200 mismatches=0 fallbacks=0`, capture byte-identical to MODE=1 | — |
+| T3 | Exact RGBA-preserving CLUT8 cooking on the 2D fill path | `todo` | `psp_2d_showcase` CLUT arm capture diff 0 vs 8888; measure avg/work vs 19.622 ms (4444 reference 16.949 ms); adopt only if exact and faster | — |
+| T4 | Native 2D `rlSetBlendMode` correctness | `todo` | new `blend_gate` probe: ALPHA unchanged, ADDITIVE/ADD_COLORS/ALPHA_PREMULTIPLY match CPU expected within 1 LSB; unsupported modes log once and keep state; existing gates identical | — |
+| T5 | 3D GE ceiling levers | `todo` | bounded pixel-identical experiments against the instanced 1500-cube baseline (work 12.398 direct / 9.622 queue, avg 16.697); adopt only ≥5 % ceiling or ≥0.5 ms work gain with all 4 hashes unchanged, else record negative | — |
 | T6 | Close: full default gate sweep, docs, install, commit/push | `todo` | §7b full matrix on the shipped defaults; docs strict build; `--verify-install`; memory-map updated | — |
 
 ### Task log (append-only)
 
 - 2026-12-14 — sprint written, all tasks `todo`
+- 2026-12-14 — implementation-readiness review folded in: T1 design fixed to per-list arena reuse;
+  T2 MODE=6 tint parity and installed-header path; T3 RGBA/POT cooking constraints; T4 blend flush
+  and driver pair table; T5 baselines separated; §7b made runnable.
 
 ### T1 — Queue default via zero-copy per-run merge buffers
 
 **Problem.** Under `PSPGU_QUEUE=1`, `pspguDrawMergedArraysPinned*` (`tools/pspgu/gl_draw.c:2073-2100`)
 copies each merged run into the per-list arena because a queued list is read at `pspguEndFrame()` while
 raylib's `pspMergeVerts[2]`/`pspMergeIdx[2]` (`src/platforms/rlpsp_mesh.c:757-761`) hold one run per
-list slot and the next run in the same frame overwrites it. The copy costs +18 % work on the merged
-path (400 cubes: queue 24.832 vs direct 21.073 ms, VSYNC=0 100f). The instanced path uses
-`pspguDrawBakedBatch` and does not copy, so it gains 22–40 % (400 4.976→3.470, 700 7.210→4.881,
-800 7.881→5.350, 1500 12.398→9.622 ms).
+list slot and the next run in the same frame overwrites it. The 400-cube showcase has two runs (cool
+and warm, ~200 cubes each: 4,800 verts × 32 B = 153.6 KiB + 7,200 indices × 2 B = 14.4 KiB, ~336 KiB
+for both) and the copy costs +18 % work on the merged path (400 cubes: queue 24.832 vs direct
+21.073 ms, VSYNC=0 100f). The instanced path uses `pspguDrawBakedBatch`, does not copy, and gains
+22–40 % (400 4.976→3.470, 700 7.210→4.881, 800 7.881→5.350, 1500 12.398→9.622 ms).
 
-**Approach.** Mirror the 2D pinned layout (`rlpsp_2d.c`), which already appends per-list runs with a
-per-frame used offset:
+**Design (decided — reuse the driver's per-list arena, do not add buffers).** The driver already owns
+a 512 KiB arena per list (`PSP_GU_ARENA_BYTES`, `tools/pspgu/egl.c:330-355`), reset and guarded by
+the same two-frame rotation as the list (`pspguBeginFrame` waits for the list's previous GE run
+before reusing it). That arena already holds the current copy; write the run there directly instead
+of copying:
 
-- give each driver list slot a per-frame ring/slab of merge runs, reset at frame end, so every run in
-  the frame occupies its own range and remains untouched until that list's previous GE run completes;
-- either the driver hands raylib the destination pointers (`pspguMergeAlloc(vb, ib)` returning a
-  run token + `void*`) and raylib builds directly there (true zero copy), or raylib owns per-list
-  run rings sized from the measured worst frame and passes the run token to the pinned entry;
-- keep the arena-copy path as fallback when the slab/ring is full; keep the weak-symbol contract so a
-  stale driver still links and degrades to the copying entry;
-- memory must be accounted in the doc (current static merge buffers are
-  2 × (8192×32 + 24576×2) = 622,592 B); do not grow the footprint without recording the delta.
+1. **Driver (`tools/pspgu/gl_draw.c`, `pspgu_internal.h`, `pspgu_native.h`):**
+   - add `void *pspguMergeAlloc(unsigned int bytes)`: under `PSPGU_QUEUE` call `pspguBeginFrame()`
+     then return `pspguArenaAlloc(bytes)`; under `PSPGU_QUEUE=0` return `NULL` so the direct path and
+     its baseline stay untouched;
+   - add flag `PSPGU_MERGED_LIST_OWNED 2u`; in `drawMergedArraysPinnedImpl`, when the flag is set,
+     skip the `pspguArenaAlloc`/`memcpy` block and draw from the caller's pointers after
+     `pspguWriteback(verts, vb)` and `pspguWriteback(indices, ib)`. Keep the existing copy path when
+     the flag is absent (old raylib/new driver compatibility);
+   - export `pspguMergeAlloc` from both archives (it is `pspgu*`, so the native rename header leaves
+     its name alone); declare it in `pspgu_native.h` (installed contract, `--verify-install` checks
+     the header) and in raylib as a weak extern so an older driver still links and falls back;
+   - bump `PSPGU_BUILD` in `pspgu_internal.h:94`.
+2. **Raylib (`src/platforms/rlpsp_mesh.c`):**
+   - in `rlpspMergeFlush`, when `pspMergeDirectAvailable()` and the new weak symbol exists, allocate
+     `vb = instances*vc*PSP_MERGE_STRIDE` and `ib = instances*ic*2` via `pspguMergeAlloc` (vertices
+     first, then indices; both 64-byte aligned from the arena), build the run directly into those
+     pointers, and pass the new flag. Refactor `pspMergeBuild` to take explicit vertex/index
+     pointers instead of indexing `pspMergeVerts[slot]`/`pspMergeIdx[slot]`;
+   - **disable the slot index-reuse cache for arena buffers**: the existing `lastSrc/lastInstances`
+     cache is keyed to the persistent slot buffer; a fresh arena range each frame must rebuild its
+     indices. Keep the cache for the static-buffer path. Measure the index-write cost (it is ~29 KiB
+     per 400-cube frame);
+   - fallback order when `pspguMergeAlloc` returns `NULL` (arena full or old driver): use the current
+     static-buffer + pinned copy entry; if that also returns 0, `pspMergeReplay` runs per object. Keep
+     the static buffers as the fallback (net static RAM delta **0 B**; the arena is already
+     allocated);
+   - ordering: `pspguMergeAlloc` opens the list; call it before `pspguMergeSlot()` and assert the
+     slot equals `pspgu.listIndex` via the existing `MERGEHZ` mismatch counter.
+3. **Capacity/lifetime checks:** the 400-cube scene uses ~336 KiB of the 512 KiB arena (leaving room
+   for the ground/HUD and other arena draws). In all runs check the driver's `lists:` line for
+   `arena_overflows=0` and the `MERGEHZ slots=<n> mismatches=0` line (printed at 200 flushes; two
+   runs/frame means ≥100 frames). `scene_3d` multiple-run arms exercise the same overwrite case that
+   the queue copy fixed in §6k.
 
-**Decision rule.** Run the full §7b gates with `PSPGU_QUEUE=1` after the change, plus the merged-path
-A/B at 400 cubes vs direct. If gates are byte-identical and the merged path is within +2 % of direct,
-flip `PSPGU_QUEUE ?= 1` in `tools/pspgu/Makefile`, rebuild, update `environment.md` (driver build/hash)
-and the sprint-127 follow-up; otherwise keep `0` and record the remaining gap.
+**Files.** `tools/pspgu/gl_draw.c`, `tools/pspgu/pspgu_internal.h`, `tools/pspgu/pspgu_native.h`,
+`tools/pspgu-build.sh` (only if header install/verify needs a line), `src/platforms/rlpsp_mesh.c`,
+`src/platforms/rlpsp_mesh.h` if the weak declaration belongs there.
+
+**Measurement protocol.** Same lane/session, alternating builds, clean objects between arms:
+- merged control: `psp_showcase` **without** `PSP_INSTANCED`, `COLS=20 ROWS=20 FRAMES=100 VSYNC=0`;
+  record `SPLIT work` and `MERGEPROBE`/`MERGEHZ`. Baseline: direct 21.073, queue 24.832.
+- instanced: `PSP_INSTANCED=1 COLS=20 ROWS=75 FRAMES=1000 VSYNC=1` (work 12.398 direct, 9.622
+  queue; avg 16.697); borderline sweep 1540/1560/1600 with 1000 frames to confirm the edge stays
+  ≥ 1540.
+- gates: the full §7b matrix on the queue arm.
+
+**Decision rule.** If gates are byte-identical, `mismatches=0`, `arena_overflows=0`, queue merged work
+≤ 21.48 ms, and instanced gains hold, flip `PSPGU_QUEUE ?= 1` in `tools/pspgu/Makefile`, rebuild,
+run the §7b matrix on the new default, update `environment.md` and [memory-map](../memory-map.md) §8
+with the new driver build/hash, and record the result. Otherwise leave `0`, record the measured gap,
+and keep the queue opt-in.
 
 ### T2 — Public bulk 2D sprite API
 
 `rlpspDrawTextureQuadsEx` (`src/platforms/rlpsp_2d.c:59`, header `src/platforms/rlpsp_2d.h`) renders
 7,000 sprites at 7.112 ms CPU / 4.355 ms GE wait (`PIN2D draws=200 mismatches=0`) versus 13.304 ms for
-the `DrawTexturePro` loop, but its header still carries the sprint-100 "unresolved trap" note and the
-header is not part of the installed include tree unless staged. Tasks:
+the `DrawTexturePro` loop. Its header still carries the stale sprint-100 "unresolved trap" note; the
+test `psp_2d_bunnymark` MODE=6 uses a uniform tint instead of the MODE=1 per-bunny colour; and
+`qb_probe` still links the GL libraries. Work:
 
-- update the stale header comment (the b57 matrix fix resolved the black-screen path); keep it
-  PSP-gated and additive;
-- ensure the header is installed (`pspgu-build.sh` or the raylib install step) and `qb_probe` builds
-  against the installed headers on the default native library (current `qb_probe/Makefile` links
-  `-lglut -lGLU -lGL -lpspgu -lpspvfpu`; trim to what default native needs);
-- verify the call ordering contract with the regular batch: pinned draws flush pending batch runs
-  first, restore `rlpsp.mode`, and integrate frame-end reset (`rlpsp2dFrameEnd`);
-- decide whether `DrawTextureQuads` (raylib-style naming) should be the documented wrapper; do not
-  break the existing internal name used by tests;
-- benchmark `psp_2d_bunnymark` MODE=6 `QB_ARM=1` VSYNC=0 and VSYNC=1, and diff its capture against
-  the MODE=1 loop; gate on `mismatches=0` and byte-identical pixels.
+1. **Header (decided: additive platform API, no `raylib.h` change).**
+   `src/platforms/rlpsp_2d.h` is the public PSP header; it is installed with the rest of
+   `src/platforms/` at `$PSPDEV/psp/include/platforms/rlpsp_2d.h` and documented as
+   `#include "platforms/rlpsp_2d.h"`. Rewrite the stale status block: the b57 native pinned-2D matrix
+   fix (`sceGumUpdateMatrix` under `PSPGU_NATIVE_BUILD`) resolved the black-frame path; describe the
+   contract (axis-aligned, unmirrored, one texture; `src` NULL = full texture; `tints` NULL = single
+   tint; `count` chunked on the fallback path) and the flush/ordering behavior. Update internal
+   consumers (`psp_2d_showcase`, `psp_2d_bunnymark`, `qb_probe`) to include `"platforms/rlpsp_2d.h"`
+   and drop the `-I.../src/platforms` dependency for that header.
+2. **`qb_probe` (`psp-tests/qb_probe/Makefile`).** Add `NATIVE ?= 1`; use the default native link line
+   from `psp-tests/samples/Makefile.inc` (`-lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu
+   -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower -lpspaudio -lpthread -latomic`); remove the
+   direct-GL `-lglut -lGLU -lGL` line; build against installed headers (no local `src/platforms`
+   include, and remove the `-I../../src` / `-I../../src/platforms` paths) so it proves the installed
+   API. It should log `QB begin`, `QB after first draw`, `QB ok`.
+3. **Parity arm in `psp-tests/samples/psp/psp_2d_bunnymark/main.c`.** MODE=6 currently passes
+   `(Color){200,200,200,255}` with `tints = NULL`, so it cannot be pixel-identical to MODE=1, which
+   uses per-bunny `bc[i]`. Add `static Color btint[COUNT]`, fill `btint[i]` from `bc[i]` in the loop,
+   and call `rlpspDrawTextureQuadsEx(tex, NULL, qdst, btint, COUNT, WHITE)`. Update the stale
+   "PARKED: traps on device" comment. Keep the call guarded by `QB_ARM`.
+4. **Integration check.** Confirm the existing frame-end reset path (`rlPspBatchFrameEnd` in
+   `src/platforms/rcore_psp.c:1495` calls `rlpsp2dFrameEnd` before `SwapScreenBuffer`) works for two
+   pinned calls/frames and that `rlpspDrawTextureQuadsEx` flushes a pending `RLPspBatch` run before
+   binding/drawing, restores `rlpsp.mode = RLPSP_GL_SPRITES` and leaves `rlpsp.boundTex`/`pendingTex`
+   coherent for following `DrawText`/`DrawRectangle` calls.
+5. **Benchmark + gate.** MODE=6 `QB_ARM=1` VSYNC=0 200f work target ≤ 8.0 ms CPU (per-sprite tints
+   add one read per channel over the 7.112 ms uniform-tint reference); VSYNC=1 FRAMES=1000 avg
+   ~16.78 ms; log `PIN2D draws=200 mismatches=0 fallbacks=0`. For parity, build MODE=1 and MODE=6
+   with `FRAMES=2 VSYNC=0`, run, capture after DONE, and `cmp` the raws (same scene, same frame).
+
+**Files.** `src/platforms/rlpsp_2d.h` (comment/API), `psp-tests/qb_probe/Makefile`,
+`psp-tests/samples/psp/psp_2d_bunnymark/main.c` (+ Makefile only if include path changes),
+`psp-tests/samples/psp/psp_2d_showcase/main.c` (include path only).
 
 ### T3 — Exact CLUT8 on the 2D fill path
 
-The 2D showcase is GE fill/texture-fetch bound: default 8888 avg 19.622 ms / 51.0 fps; uploading glow
-and ring as 4444 drops to 16.949 ms / 59.0 fps but quantises colour. All showcase 2D demo textures
-have ≤256 unique RGBA colours (bunny 15, glow 186, ring 231), and sprint 109 showed offline CLUT8 is
-pixel-identical to 8888 at 5,120 vs 8,192 B. Measure CLUT8 fetch on this fill path:
+The 2D showcase is GE fill/texture-fetch bound: default 8888 avg 19.622 ms / 51.0 fps; `TEXFMT=4444`
+drops it to 16.949 ms / 59.0 fps but quantises colour. The showcase assets are **procedural**, not
+PNG files: `genGlow(96)` (white with alpha ramp) and `genRing(128)` (white with alpha ring), with
+unique RGBA counts **186** and **231** respectively; bunnymark's `wabbit_alpha.png` 32×32 has **15**
+unique RGBA colours. Two facts block the naive plan:
 
-- cook showcase textures with `tools/psp-texcook.py` (CLUT8, exact palette) and load them through the
-  existing cooked path; keep 8888 as the library default;
-- compare capture diff (must be 0), avg/work/display-wait, and 4444 reference;
-- if CLUT8 does not beat 8888 meaningfully (expectation from the sprint 109 3D arm: no GE gain), record
-  a negative result; if it matches 4444 speed exactly, decide with the user whether exact-offline
-  cooking becomes the recommended asset path for the showcase (policy stays offline).
+- `tools/psp-texcook.py` currently calls `img.convert("RGB")` and writes palette alpha 255 — it
+  **drops alpha**. It also rejects non-power-of-two sizes, and glow is 96×96 (not POT).
+- The driver's cooked loader accepts a 256-entry RGBA8888 palette (`GU_PSM_T8`) and pre-swizzled
+  levels; it cannot take a 96-wide swizzled CLUT block directly.
+
+Work:
+
+1. **Cooker (`tools/psp-texcook.py`):** add an exact RGBA palette path: when the image has
+   ≤ `entries` unique RGBA colours, build the palette from those exact RGBA values (deterministic
+   order) and map every texel with zero error; keep the existing median-cut path for opaque images
+   with >256 colours and report the max channel error (including alpha). Update the docstring/CLI
+   description to match the implementation (`<in.png> <out.psptck> [--levels N] [--verify]`), and
+   have `--verify` re-read the blob and ideally confirm the RGBA round trip.
+2. **Showcase assets:** add a reproducible host generator step (a small script under
+   `psp-tests/samples/psp/psp_2d_showcase/` using the same formulas as `genGlow`/`genRing`, or a
+   `tools/` helper) that writes `glow128.png` (the 96×96 glow drawn at top-left of a 128×128 canvas
+   padded with transparent black; POT) and `ring128.png`; cook both with
+   `tools/psp-texcook.py --levels 1 --verify` into `glow.psptck` / `ring.psptck` staged in `$HOSTFS`.
+   Glow must be sampled with a `{0,0,96,96}` source rectangle so the padded border is never sampled;
+   confirm the normalized UVs give identical nearest samples to the 96×96 8888 upload (add a
+   `Rectangle bsrc[]` array filled with `{0,0,96,96}` for the bulk call; ring is 128×128 full).
+3. **Showcase CLUT arm:** add a build switch (`CLUT=1`, default off) that loads the two cooked
+   textures with `PSP_LoadTextureCooked` instead of generating them, leaving the default 8888 arm
+   (and the 4444 arm) unchanged. Verify the cooked path works on the default native library
+   (`PSP_LoadTextureCooked` calls `pspguLoadCookedTexture` directly; nearest filter matches default
+   uploads).
+4. **Measure:** build default (`TEXFMT=8888`), `TEXFMT=4444`, and `CLUT=1` showcase arms at the same
+   `FRAMES=300 VSYNC=1` settings; capture each after DONE. Requirements: default vs CLUT capture
+   **diff 0** (byte-identical); record avg/work/swap and VRAM if logged. If CLUT8 is not faster than
+   8888 (the sprint 109 3D arm showed no GE gain), record the negative result; if it matches the 4444
+   speed without moving pixels, record it as the recommended offline asset path for the showcase and
+   leave the library runtime default 8888. Do not change the default showcase arm in this sprint
+   without an explicit decision recorded in §8.
+
+**Files.** `tools/psp-texcook.py`, `psp-tests/samples/psp/psp_2d_showcase/main.c` + `Makefile`, new
+asset generator (host script) and generated PNGs/`.psptck` staged to `$HOSTFS`.
 
 ### T4 — Native `rlSetBlendMode`
 
-`rl_native.c:593` is a no-op, and `rlgl.h`'s `rlSetBlendMode` is compiled only for GL33/ES2, so
-`BeginBlendMode(BLEND_ADDITIVE)` never changes the GE blend factors even though `glBlendFunc` in
-`tools/pspgu/gl_state.c:160-193` supports `(SRC_ALPHA, ONE)` and `(ONE, ONE)` via `GU_FIX`.
+`rl_native.c:593` is a no-op and `rlgl.h`'s `rlSetBlendMode` is compiled only for GL33/ES2, so
+`BeginBlendMode(BLEND_ADDITIVE)` never changes the GE blend factors even though the driver's
+`glBlendFunc` (`tools/pspgu/gl_state.c:160-195`) supports `(SRC_ALPHA, ONE)` and `(ONE, ONE)` via
+`GU_FIX`. Also, a pending 2D batch is emitted later with the *current* blend state, so changing the
+blend mode must flush pending batch vertices and merged 3D runs before changing factors.
 
-- implement the `rlBlendMode` mapping in the native shim (and keep the GL11/native behavior in step):
-  `RL_BLEND_ALPHA` → `GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA`; `RL_BLEND_ADDITIVE` →
-  `GL_SRC_ALPHA, GL_ONE`; `RL_BLEND_ADD_COLORS` → `GL_ONE, GL_ONE`; `RL_BLEND_ALPHA_PREMULTIPLY` →
-  `GL_ONE, GL_ONE_MINUS_SRC_ALPHA`; unsupported modes (`MULTIPLIED`, `SUBTRACT_COLORS`, custom
-  equations) log once and stay alpha (no fake support);
-- ensure the change flushes pending merged/batch runs first (`RLN_MERGE_FLUSH`, same as today);
-- add `psp-tests/blend_gate`: draw known 8888/5650/4444 quads over a fixed background under ALPHA and
-  ADDITIVE and compare sample pixels against a CPU model within 1 LSB; record ALPHA before/after and
-  confirm existing gates unchanged.
+Work:
+
+1. **Driver (`tools/pspgu/gl_state.c`):** add the premultiplied pair `(ONE, ONE_MINUS_SRC_ALPHA)`:
+   `src = GU_FIX, srcfix = 0xFFFFFFFF; dst = GU_ONE_MINUS_SRC_ALPHA` (the same fixed-one encoding
+   already used for `GL_ONE`). Keep the existing `(SRC_ALPHA, ONE_MINUS_SRC_ALPHA)`, `(SRC_ALPHA,
+   ONE)` and `(ONE, ONE)` branches; unknown pairs should not silently pretend — log once and use the
+   alpha default as today.
+2. **Native shim (`src/platforms/rl_native.c:593`):** implement the `rlBlendMode` mapping using
+   `pspguNativeBlendFunc` (never `glBlendFunc` — the native ELF must keep zero `gl*` symbols). Flush
+   first: pending 2D batch via `rlPspBatchFlush()` (when `RLPSP_BATCH_ENABLED`) and merged runs via
+   `RLN_MERGE_FLUSH()`. Mapping: `RL_BLEND_ALPHA` → `(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)`;
+   `RL_BLEND_ADDITIVE` → `(GL_SRC_ALPHA, GL_ONE)`; `RL_BLEND_ADD_COLORS` → `(GL_ONE, GL_ONE)`;
+   `RL_BLEND_ALPHA_PREMULTIPLY` → `(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)`. Unsupported modes
+   (`MULTIPLIED`, `SUBTRACT_COLORS`, `CUSTOM`, `CUSTOM_SEPARATE`) log once (`TraceLog` warning) and
+   leave the current factors unchanged. Note `rlSetBlendFactors*`/`rlSetBlendEquation*` remain no-ops
+   under GL11 and are out of scope.
+3. **GL11 parity (`src/rlgl.h:2398-2432`):** add the same PSP-only switch under
+   `PLATFORM_PSP && GRAPHICS_API_OPENGL_11` calling `glBlendFunc` (flush the 2D batch first; the
+   function already calls `RLPSP_MERGE_FLUSH()`), keeping the native and GL11 builds in step.
+4. **Probe (`psp-tests/blend_gate/`):** new Makefile patterned on `psp-tests/colour_gate/Makefile`
+   (`NATIVE ?= 1`, native libs) and `main.c` patterned on colour_gate: draw a fixed background quad,
+   then overlapping quads under `BLEND_ALPHA`, `BLEND_ADDITIVE`, `BLEND_ADD_COLORS`,
+   `BLEND_ALPHA_PREMULTIPLY`, and one unsupported mode. Use 5650-representable base colours (as
+   colour_gate does: 248/0/0 etc.) and read pixels with `LoadImageFromScreen()`; compare each result
+   against the CPU model within 1 LSB, verify `EndBlendMode()` restores alpha within the same frame,
+   and log `BLEND <mode> PASS|FAIL` plus `BLENDGATE PASS|FAIL` and `DONE`.
+5. **Trap to record:** the default `psp_2d_showcase` arm (`PSP_2D_BATCH=1`) never calls
+   `BeginBlendMode` (only `EndBlendMode` at line 278), so fixing `rlSetBlendMode` does not move its
+   pixels. The `PSP_2D_BATCH=0` arm does call `BeginBlendMode(BLEND_ADDITIVE)` and will now actually
+   render additive; treat that as the intended correctness fix and archive its new capture; do not
+   silently change the default arm's pixels.
+
+**Files.** `tools/pspgu/gl_state.c`, `src/platforms/rl_native.c`, `src/rlgl.h`, `psp-tests/blend_gate/`
+(new `Makefile`, `main.c`), `tools/pspgu/pspgu_internal.h` (`PSPGU_BUILD` bump).
 
 ### T5 — 3D GE ceiling
 
-Baseline: showcase 1500 300f avg 16.899 / work 15.254 / swap 1.644 on final default; instanced culled
-1500 1000f avg 16.697 (queue work 9.622, direct 12.398), clean ceiling ~1500, borderline ~1520 direct
-/ ~1560 queue; beyond that GE/display bound. Test only pixel-identical levers, each as a single
-variable on Lane B:
+Baselines (driver `b57`, default native library, lane B; keep the arms distinct):
 
-- GE-side state/draw overhead at the 1500-cube scene (e.g. whether the per-instance `sceGuSetMatrix`
-  command block can be compacted without touching pixels, and whether the GE list size/spin partition
-  helps);
-- vertex-format compaction (the bake is 20 B/vertex with `GU_NORMAL_8BIT`; position/normal format
-  variants must keep the scene_3d arms identical);
-- overdraw/texture-fetch reductions that preserve output exactly (none: front-to-back ordering was
-  already rejected for hash movement; 5650 rejected);
-- any candidate must show either ≥5 % higher clean cube ceiling or ≥0.5 ms work reduction with hashes
-  `c548ce27/2e7b0b17/ba894810` (400), `2d3f1de2/4e498809/e46549f6` (700), `d4aab169/baf36316/7c095832`
-  (800), `f8ce38c7/dbe347bf/c56011ff` (1500) unchanged. Otherwise drop with the measured number.
+- **Instanced culled** (`PSP_INSTANCED=1 COLS=20 ROWS=75 FRAMES=1000 VSYNC=1`): avg **16.697 ms**,
+  work **12.398 ms**, swap 4.299 ms; `PSPGU_QUEUE=1`: work **9.622 ms**, avg 16.697 ms. Clean 60 fps
+  ceiling **~1500 cubes**; borderline 1520 direct / ~1560 queue; 1600 avg 16.781 (~5 misses), 1700
+  avg 17.364. §6m's 300-frame CHECKSUM arm read avg 16.899 / work 15.254 / swap 1.644 (different
+  arm; do not compare across arms).
+- **Merged** (`no PSP_INSTANCED`, `COLS=20 ROWS=20 FRAMES=100 VSYNC=0`): work 21.073 ms direct
+  (queue 24.832 before T1).
+- Frame hashes (instanced culling, `CHECKSUM=1 VSYNC=0`): 400 `c548ce27/2e7b0b17/ba894810`, 700
+  `2d3f1de2/4e498809/e46549f6`, 800 `d4aab169/baf36316/7c095832`, 1500
+  `f8ce38c7/dbe347bf/c56011ff`. Merged 400: `86b1e3c2/c4b13eb4/670d502c`.
+
+Test only pixel-identical levers, one variable per run, at most three candidates (drop a candidate
+that cannot beat the noise and record its number):
+
+1. **Exact frustum culling in `psp_showcase`** (app-side, `src` change): replace the conservative
+   bounding sphere (`radius 0.9*s`) with a tight 8-corner/AABB frustum test for each cube. Culling
+   an instance whose box is fully outside the frustum cannot change any pixel, so hashes must stay
+   identical; measure the reduced instance count and re-sweep 1400–1700 at 1000 frames VSYNC=1.
+   This is the most likely pixel-identical ceiling gain.
+2. **GE-side command/state compaction** in `pspguDrawBakedBatch` (`tools/pspgu/gl_draw.c`): check
+   whether the per-instance `sceGuSetMatrix(GU_MODEL)` + `sceGuDrawArray` command stream can be
+   compacted or issued without redundant state, measuring GE time and list bytes at 1500 (queue).
+   Do not retry front-to-back ordering or 5650; both were rejected for pixel movement.
+3. **Vertex/format ideas only if a new format is proven pixel-identical on a probe first**; do not
+   retry the rejected 16-byte s8 position layout (085 T4: renders nothing) or `GU_TRANSFORM_2D`.
+   Record a negative result rather than adopting a moving-pixel arm.
+
+**Adoption rule.** Adopt only with all four instanced hashes and the merged 400 hash unchanged, full
+§7b gates passing, and either a ≥5 % higher clean cube ceiling (≥1575 cubes at panel refresh, two
+consecutive 1000-frame runs) or ≥0.5 ms less work at 1500. Otherwise drop with the measured number.
 
 ### T6 — Close
 
-Restore the shipped defaults, clean rebuild `libraylib.a` + driver, re-stage headers, `--verify-install`,
-run the full §7b matrix, record results in §7 and §9, update `environment.md`, `recipes/benchmarking.md`
-if build/run defaults change, and [memory-map](../memory-map.md) §8. Commit and push.
+Restore the shipped defaults (including any T1 queue default decision), bump `PSPGU_BUILD`, clean
+rebuild `libraylib.a` + driver, re-stage headers, `--verify-install`, run the full §7b matrix on the
+shipped default, record results in §7 and §8, update `environment.md`,
+`recipes/benchmarking.md` if build/run defaults change, [memory-map](../memory-map.md) §8, and the
+Phase 10 sprint table status. Commit and push.
 
 ## 5. Budgets
 
 | budget | limit | measured | tag |
 |---|---|---|---|
-| 2D 7,000 sprites frame | ≤ 16.7 ms (60 fps) | 16.749 ms default (59.7 fps) | `[measured: device]` |
-| 3D 1500 cubes frame | ≤ 16.7 ms at panel refresh | 16.697 ms instanced culled | `[measured: device]` |
-| merge-path work regression under queue | ≤ +2 % vs direct | +18 % at 400 cubes today | `[measured: device]` |
-| static RAM delta from pinned runs | ≤ +64 KiB | — | — |
+| 2D 7,000 sprites frame | ≤ 16.7 ms (60 fps) | 16.749 ms MODE=1 (59.7 fps); 7.112 ms MODE=6 CPU | `[measured: device]` |
+| 3D 1500 cubes frame | ≤ 16.7 ms at panel refresh | 16.697 ms instanced culled, work 12.398 | `[measured: device]` |
+| merge-path work regression under queue | ≤ +2 % vs direct 21.073 ms (≤ 21.48 ms) | +18 % today (24.832) | `[measured: device]` |
+| static RAM delta from pinned runs | ≤ 0 B (reuse per-list arena; keep fallback buffers) | — | — |
+
+## 5b. Risks
+
+- **Queue buffer lifetime:** zero-copy buffers must live in the driver's per-list arena and be written
+  back; never point a queued list at a raylib static buffer that a later run overwrites. Validate
+  with `MERGEHZ mismatches=0`, `arena_overflows=0`, and all multi-run `scene_3d` arms.
+- **Stale index cache:** `pspMergeBuild`'s `lastSrc/lastInstances` reuse is keyed to the persistent
+  slot; a fresh arena range needs rebuilt indices. A stale cache shows up as scrambled geometry with
+  unchanged command counts.
+- **Pending-batch blend state:** changing blend factors without flushing the pending 2D batch/merged
+  runs recolours already-submitted quads; T4 must flush before the driver call.
+- **Cooker alpha/POT:** the current cooker drops alpha and rejects 96×96; T3 needs exact RGBA palettes
+  and a padded POT canvas with a matching source rectangle or the capture will differ or sample the
+  wrong texels.
+- **Build hygiene:** Make does not track `CFLAGS`; always clean between arm switches. Never run
+  `psp-bench.sh` without noting it rebuilds/restores the driver and cannot pass instanced/MODE=6
+  flags. `--verify-install` uses the current environment's `PSPGU_QUEUE`.
 
 ## 6. Measurements
 
-Record every run with lane, driver build/hash, `opt=`, frame count, and `VSYNC`. Control → change →
-control for each lever. Use the existing `psp-tests` harnesses:
+Record every run with lane, driver build/content hash, library `BUILD ... opt=` line, frame count,
+cube grid / arm (`PSP_INSTANCED`, `PSP_2D_BATCH`, `MODE`, `QB_ARM`, `TEXFMT`, `CLUT`), and `VSYNC`.
+Control → change → control on the same lane. Use the exact commands in §7b.
 
-- 3D: `psp-tests/samples/psp/psp_showcase` at 400/700/800/1500, VSYNC=1 and VSYNC=0, plus merged
-  400 VSYNC=0 100f for T1;
-- 2D: `psp_2d_bunnymark` MODE=1 and MODE=6 `QB_ARM=1`, `psp_2d_showcase` default, `TEXFMT=4444`,
-  and CLUT8;
-- parity: the §7b gate commands.
+- 3D merged: `psp_showcase` no `PSP_INSTANCED`, `COLS=20 ROWS=20 FRAMES=100 VSYNC=0` (direct vs
+  queue control/change, T1).
+- 3D instanced: `PSP_INSTANCED=1 COLS=20 ROWS=75 FRAMES=1000 VSYNC=1` (and the 1400–1700 sweep for
+  T5; 400/700/800 for work and hashes).
+- 2D: `psp_2d_bunnymark` MODE=1 and MODE=6 `QB_ARM=1` at VSYNC=0/1; `psp_2d_showcase` default 8888,
+  `TEXFMT=4444`, and `CLUT=1`.
+- Parity: §7b.
 
 ## 7. Exit criteria
 
 - [ ] each of T1–T5 is `done` with either an adopted change and full gates, or a recorded negative
 - [ ] final default build passes the full §7b matrix
-- [ ] `tools/pspgu-build.sh --verify-install` clean; content hash and build number recorded
+- [ ] `tools/pspgu-build.sh --verify-install` clean; `PSPGU_BUILD` and content hash recorded
 - [ ] `mkdocs build --strict` passes; sprint, environment and memory-map updated
 - [ ] Lane B unlocked
 
 ### 7b. Verification
 
-Mandatory on any change that enters a default:
+Run on Lane B with the environment from §0 (`eval "$($L --lane b env)"`; use
+`timeout 15 pspsh -p "$PSP_PORT" -e "scrshot host0:/<name>.raw"` only after the log says `DONE`; raw
+captures are 391,734 bytes; `cmp -s` proves byte identity).
 
 ```sh
-# gates (Lane B, default native library)
-psp-tests/basic_shapes/main      -> 284, diff 0 vs gl_bs.raw
-psp-tests/batch_check/main       -> 613, diff 0 vs t4_gl_bc.raw
-psp-tests/colour_gate/main       -> UNLIT/LIT/HUD/TEXTURED/COLOURGATE PASS
-psp-tests/scene_3d/main          -> 9 arms: both/flat/tex/LIGHT=ge/FOG=linear/TEXENV replace/decal/add/TEX5650=1, all 0 diff
-psp-tests/rtt_probe/main         -> six modes direct/rtt/readback/depth/churn/size, 0 diff (readback diff=1088, churn created=12 delta=0)
-psp-tests/texture_pattern/main   -> 0 diff
-psp-tests/cooked_probe/main      -> trilinear c4228525 / 54523
-psp_showcase 400/700/800/1500    -> c548ce27/2e7b0b17/ba894810, 2d3f1de2/4e498809/e46549f6,
-                                    d4aab169/baf36316/7c095832, f8ce38c7/dbe347bf/c56011ff
-psp_2d_bunnymark MODE=1 7000     -> capture identical to reference; MODE=6 PIN2D mismatches=0
-native ELFs                    -> zero undefined gl* symbols (nm -u)
+# --- basic_shapes: expect capture unique colours = 284, diff 0 vs $HOSTFS/gl_bs.raw
+rm -f psp-tests/basic_shapes/*.o psp-tests/basic_shapes/*.elf psp-tests/basic_shapes/*.prx
+make -C psp-tests/basic_shapes NATIVE=1
+cp psp-tests/basic_shapes/basic_shapes.prx "$HOSTFS/"
+$L --lane b run basic_shapes.prx 14
+timeout 15 pspsh -p "$PSP_PORT" -e "scrshot host0:/p10s53_bs.raw"
+python3 - "$HOSTFS/p10s53_bs.raw" <<'PY'
+import sys
+d=open(sys.argv[1],'rb').read()
+b=d[len(d)-480*272*3:]
+print('unique colours', len({b[i:i+3] for i in range(0,len(b),3)}))   # expect 284
+PY
+cmp -s "$HOSTFS/p10s53_bs.raw" "$HOSTFS/gl_bs.raw" && echo "bs identical"
+
+# --- batch_check: expect 613 colours, diff 0 vs $HOSTFS/t4_gl_bc.raw
+rm -f psp-tests/batch_check/*.o psp-tests/batch_check/*.elf psp-tests/batch_check/*.prx
+make -C psp-tests/batch_check NATIVE=1
+cp psp-tests/batch_check/batch_check.prx "$HOSTFS/"
+$L --lane b run batch_check.prx 14
+timeout 15 pspsh -p "$PSP_PORT" -e "scrshot host0:/p10s53_bc.raw"
+# unique colours 613; cmp -s "$HOSTFS/p10s53_bc.raw" "$HOSTFS/t4_gl_bc.raw"
+
+# --- colour_gate: log must contain UNLIT/LIT/HUD/TEXTURED/COLOURGATE all PASS
+rm -f psp-tests/colour_gate/*.o psp-tests/colour_gate/*.elf psp-tests/colour_gate/*.prx
+make -C psp-tests/colour_gate NATIVE=1
+cp psp-tests/colour_gate/colour_gate.prx "$HOSTFS/"
+$L --lane b run colour_gate.prx 20
+
+# --- scene_3d: nine arms; each build must be cleaned first; capture after DONE and compare
+#     against the pre-change reference stored under build/gates/p10s53/scene_<arm>.raw.
+#     arms: "both", "flat", "tex", LIGHT=ge, FOG=linear, TEXENV=replace/decal/add, TEX5650=1
+for arm in both flat tex light fog treplace tdecal tadd tex5650; do
+  case $arm in
+    both)    vars="SCENE=both";;
+    flat)    vars="SCENE=flat";;
+    tex)     vars="SCENE=tex";;
+    light)   vars="SCENE=both LIGHT=ge";;
+    fog)     vars="SCENE=both FOG=linear";;
+    treplace)vars="SCENE=tex TEXENV=replace";;
+    tdecal)  vars="SCENE=tex TEXENV=decal";;
+    tadd)    vars="SCENE=tex TEXENV=add";;
+    tex5650) vars="SCENE=tex TEX5650=1";;
+  esac
+  rm -f psp-tests/scene_3d/*.o psp-tests/scene_3d/*.elf psp-tests/scene_3d/*.prx
+  make -C psp-tests/scene_3d NATIVE=1 $vars
+  cp psp-tests/scene_3d/scene_3d.prx "$HOSTFS/"
+  $L --lane b run scene_3d.prx 16
+  timeout 15 pspsh -p "$PSP_PORT" -e "scrshot host0:/p10s53_scene_${arm}.raw"
+  cmp -s "$HOSTFS/p10s53_scene_${arm}.raw" "build/gates/p10s53/scene_${arm}.raw" && echo "$arm identical"
+done
+
+# --- rtt_probe: six modes; log readback diff=1088, churn created=12 delta=0; captures identical
+for mode in direct rtt readback depth churn size; do
+  rm -f psp-tests/rtt_probe/*.o psp-tests/rtt_probe/*.elf psp-tests/rtt_probe/*.prx
+  make -C psp-tests/rtt_probe NATIVE=1 MODE=$mode
+  cp psp-tests/rtt_probe/rtt_probe.prx "$HOSTFS/"
+  $L --lane b run rtt_probe.prx 16
+  timeout 15 pspsh -p "$PSP_PORT" -e "scrshot host0:/p10s53_rtt_${mode}.raw"
+  cmp -s "$HOSTFS/p10s53_rtt_${mode}.raw" "build/gates/p10s53/rtt_${mode}.raw" && echo "rtt $mode identical"
+done
+
+# --- texture_pattern: diff 0
+rm -f psp-tests/texture_pattern/*.o psp-tests/texture_pattern/*.elf psp-tests/texture_pattern/*.prx
+make -C psp-tests/texture_pattern NATIVE=1
+cp psp-tests/texture_pattern/texture_pattern.prx "$HOSTFS/"
+$L --lane b run texture_pattern.prx 16
+timeout 15 pspsh -p "$PSP_PORT" -e "scrshot host0:/p10s53_pattern.raw"
+
+# --- cooked_probe: requires $HOSTFS/cook7.psptck; trilinear hash c4228525 / nonblack 54523
+rm -f psp-tests/cooked_probe/*.o psp-tests/cooked_probe/*.elf psp-tests/cooked_probe/*.prx
+make -C psp-tests/cooked_probe NATIVE=1
+cp psp-tests/cooked_probe/cooked_probe.prx "$HOSTFS/"
+$L --lane b run cooked_probe.prx 16
+
+# --- psp_showcase hashes (CHECKSUM=1 FRAMES=241 VSYNC=0; clean before each rebuild)
+# merged 400 (no PSP_INSTANCED, COLS=20 ROWS=20): 86b1e3c2 / c4b13eb4 / 670d502c
+# instanced: 400 COLS=20 ROWS=20 -> c548ce27 / 2e7b0b17 / ba894810
+#            700 COLS=20 ROWS=35 -> 2d3f1de2 / 4e498809 / e46549f6
+#            800 COLS=20 ROWS=40 -> d4aab169 / baf36316 / 7c095832
+#           1500 COLS=20 ROWS=75 -> f8ce38c7 / dbe347bf / c56011ff
+# build: make -C psp-tests/samples/psp/psp_showcase CHECKSUM=1 FRAMES=241 VSYNC=0 \
+#        [PSP_INSTANCED=1] COLS=20 ROWS=<N>
+# run:   expect three FBHASH lines at frames 60/120/240 and DONE frames 241
+
+# --- timing arms
+# 400 merged:   CHECKSUM/FRAMES not set; COLS=20 ROWS=20 FRAMES=100 VSYNC=0
+# 1500 instanced: PSP_INSTANCED=1 COLS=20 ROWS=75 FRAMES=1000 VSYNC=1
+# 2D bunnymark: MODE=1 / MODE=6 QB_ARM=1, FRAMES=2 VSYNC=0 for capture parity,
+#               FRAMES=200 VSYNC=0 for work, FRAMES=1000 VSYNC=1 for frame rate;
+#               expect PIN2D draws=200 mismatches=0 fallbacks=0 in MODE=6 200f logs
+# 2D showcase: FRAMES=300 VSYNC=1 default 8888, TEXFMT=4444, CLUT=1; compare CLUT raw vs 8888 raw
+
+# --- native ELF audit: zero undefined gl* references
+for f in psp-tests/basic_shapes/basic_shapes.elf psp-tests/batch_check/batch_check.elf \
+         psp-tests/rtt_probe/rtt_probe.elf psp-tests/texture_pattern/texture_pattern.elf \
+         psp-tests/cooked_probe/cooked_probe.elf psp-tests/scene_3d/scene_3d.elf \
+         psp-tests/samples/psp/psp_showcase/psp_showcase.elf \
+         psp-tests/samples/psp/psp_2d_showcase/psp_2d_showcase.elf \
+         psp-tests/samples/psp/psp_2d_bunnymark/psp_2d_bunnymark.elf; do
+  n=$(psp-nm -u "$f" | awk '$2 ~ /^gl/ {n++} END{print n+0}'); echo "$f undefined-gl=$n"
+done
 ```
+
+Reference captures for the gate loop should be created at the start of the session (before code
+changes) by running the same capture commands into `build/gates/p10s53/`; the recorded finalization
+values are in sprint 127 §6m. `build/gates/` is ignored output and must not be committed.
 
 ## 8. Result
 
