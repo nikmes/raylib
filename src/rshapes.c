@@ -621,15 +621,41 @@ void DrawRectanglePro(Rectangle rec, Vector2 origin, float rotation, Color color
 {
 #if defined(PLATFORM_PSP) && defined(PSP_CULL) && (PSP_CULL == 1)
     // Sprint 021: same off-screen rule as DrawTexturePro. This is the solid rectangle
-    // path; it already submits as a 2-vertex sprite through the batcher.
+    // path; it already submits as a 2-vertex sprite through the batcher. Cached bounds and
+    // the shared FBO flag keep it free of calls on the per-rectangle path.
     if ((rotation == 0.0f) && (rec.width > 0.0f) && (rec.height > 0.0f) &&
-        (rlGetActiveFramebuffer() == 0))
+        (rlpspActiveFbo == 0))
     {
+        static int pspCullW = 0, pspCullH = 0;
         float cx = rec.x - origin.x;
         float cy = rec.y - origin.y;
 
-        if ((cx + rec.width <= 0.0f) || (cx >= (float)GetScreenWidth()) ||
-            (cy + rec.height <= 0.0f) || (cy >= (float)GetScreenHeight())) return;
+        if (pspCullW == 0) { pspCullW = GetScreenWidth(); pspCullH = GetScreenHeight(); }
+        if ((cx + rec.width <= 0.0f) || (cx >= (float)pspCullW) ||
+            (cy + rec.height <= 0.0f) || (cy >= (float)pspCullH)) return;
+    }
+#endif
+
+#if defined(PLATFORM_PSP) && defined(RLPSP_BATCH_ENABLED) && defined(GRAPHICS_API_OPENGL_11) && (RLPSP_FAST_QUAD == 1)
+    // P10-S52: axis-aligned solid rectangles take the same one-call batched sprite path
+    // as DrawTexturePro instead of the four-corner staging sequence.
+    if ((rotation == 0.0f) && (rec.width > 0.0f) && (rec.height > 0.0f))
+    {
+        float x = rec.x - origin.x;
+        float y = rec.y - origin.y;
+        rlpspDrawQuad(texShapes.id, texShapesRec.x, texShapesRec.y,
+                      texShapesRec.width, texShapesRec.height,
+                      (float)texShapes.width, (float)texShapes.height,
+                      x, y, x + rec.width, y + rec.height,
+                      color.r, color.g, color.b, color.a);
+        // Mirror the batch-state side effects of the generic rlBegin/rlColor/rlTexCoord
+        // sequence: following raw line primitives reuse the last UV and colour state.
+        rlpsp.u = (texShapesRec.x + texShapesRec.width)/texShapes.width;
+        rlpsp.v = texShapesRec.y/texShapes.height;
+        rlpsp.r = color.r; rlpsp.g = color.g; rlpsp.b = color.b; rlpsp.a = color.a;
+        rlpsp.quads = 1;
+        rlpsp.quadN = 0;
+        return;
     }
 #endif
 

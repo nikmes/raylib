@@ -684,6 +684,9 @@ RLAPI void rlEnableShader(unsigned int id);             // Enable shader program
 RLAPI void rlDisableShader(void);                       // Disable shader program
 
 // Framebuffer state
+#if defined(PLATFORM_PSP) && defined(GRAPHICS_API_OPENGL_11)
+extern unsigned int rlpspActiveFbo;                     // PSP: active FBO, 0 = screen (cheap read)
+#endif
 RLAPI void rlEnableFramebuffer(unsigned int id);        // Enable render texture (fbo)
 RLAPI void rlDisableFramebuffer(void);                  // Disable render texture (fbo), return to default framebuffer
 RLAPI unsigned int rlGetActiveFramebuffer(void);        // Get the currently active render texture (fbo), 0 for default framebuffer
@@ -1980,7 +1983,7 @@ extern void glBindRenderbuffer(GLenum target, GLuint id) __attribute__((weak));
 extern void glRenderbufferStorage(GLenum target, GLenum format, GLsizei width, GLsizei height) __attribute__((weak));
 
 static int rlpspFboReady(void) { return glGenFramebuffers != NULL; }
-static unsigned int rlpspActiveFbo = 0;
+unsigned int rlpspActiveFbo = 0;
 #endif
 
 // Enable rendering to texture (fbo)

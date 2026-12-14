@@ -606,6 +606,8 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     # Sprint 021: API-level off-screen culling and the 3-vertex triangle path.
     PSP_CULL ?= 1
     CUSTOM_CFLAGS += -DPSP_CULL=$(PSP_CULL)
+    PSP_BATCH_CAP ?= 4096
+    CUSTOM_CFLAGS += -DRLPSP_BATCH_CAP=$(PSP_BATCH_CAP)
     PSP_TRI_FAST ?= 1
     CUSTOM_CFLAGS += -DPSP_TRI_FAST=$(PSP_TRI_FAST)
 

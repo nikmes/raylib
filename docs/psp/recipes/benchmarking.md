@@ -187,7 +187,10 @@ non-instanced path is 18 % slower under it. The earlier merged baseline (2026-11
 at 60 fps, 700 at 30 fps** — the copying build before it read 270 / 610.
 
 The **pair** was re-taken the same day on samples built at `-O2`: **33.44 ms (3D, 29.9 fps)** and **29.41 ms (2D,
-34.0 fps)**. Numbers recorded before that change (50.08 / 33.58) came from app code compiled at `-O0` and are not
+34.0 fps)**. 2D baselines after the §6l fast-path work: `psp_2d_bunnymark` 7,000 sprites (DrawTexturePro loop,
+VSYNC=1, 1000f) **avg 16.749 ms / ~59.7 fps**, uncapped work 13.304 ms; `psp_2d_showcase` 8888 avg 19.622 ms /
+51.0 fps, with opt-in `TEXFMT=4444` **avg 16.949 ms / 59.0 fps**. The pinned bulk path (`MODE=6 QB_ARM=1`)
+runs 7,000 sprites at 7.112 ms CPU / avg 16.780 ms at VSYNC=1. Numbers recorded before that change (50.08 / 33.58) came from app code compiled at `-O0` and are not
 comparable.
 
 - One cube at 30 fps is ~57 µs of work, so a change worth less than that cannot be seen here — measure the pair or

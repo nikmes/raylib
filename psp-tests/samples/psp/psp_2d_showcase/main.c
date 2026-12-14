@@ -113,6 +113,20 @@ int main(void)
 #endif
     SetTargetFPS(0);
 
+#ifndef SHOWCASE_TEXFMT
+    #define SHOWCASE_TEXFMT 8888
+#endif
+#if SHOWCASE_TEXFMT == 4444
+    #define SHOWCASE_GU_TEXFMT PSP_TEXTURE_4444
+#elif SHOWCASE_TEXFMT == 5551
+    #define SHOWCASE_GU_TEXFMT PSP_TEXTURE_5551
+#elif SHOWCASE_TEXFMT == 5650
+    #define SHOWCASE_GU_TEXFMT PSP_TEXTURE_5650
+#else
+    #define SHOWCASE_GU_TEXFMT PSP_TEXTURE_8888
+#endif
+    PSP_SetTextureFormat(SHOWCASE_GU_TEXFMT);
+
     Image glowImg = genGlow(GLOW_SIZE);
     Texture2D glow = LoadTextureFromImage(glowImg);
     UnloadImage(glowImg);
@@ -120,6 +134,8 @@ int main(void)
     Image ringImg = genRing(128);
     Texture2D ring = LoadTextureFromImage(ringImg);
     UnloadImage(ringImg);
+
+    PSP_SetTextureFormat(PSP_TEXTURE_8888);
 
     // Per-particle setup, fixed once: position on a spiral, speed, size, hue.
     static float px[SPRITES], py[SPRITES], pr[SPRITES], pa[SPRITES], ps[SPRITES];

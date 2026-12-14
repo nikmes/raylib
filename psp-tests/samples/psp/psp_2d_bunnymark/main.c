@@ -140,6 +140,7 @@ int main(void)
     double sum = 0.0;
 
     InitWindow(480, 272, "bunnymark");
+    PSP_SetVsync(VSYNC);
     SetTargetFPS(VSYNC? 60 : 0);
 
     Texture2D tex = LoadTexture("host0:/textures/bunnymark/wabbit_alpha.png");

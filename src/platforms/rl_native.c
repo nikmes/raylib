@@ -77,7 +77,7 @@ static void rlNativeBatchNoop(const char *name, unsigned int bit)
 
 static int rlNativeFramebufferWidth = 0;
 static int rlNativeFramebufferHeight = 0;
-static unsigned int rlNativeActiveFbo = 0;
+unsigned int rlpspActiveFbo = 0;     // shared with rtextures.c cull; 0 = screen
 
 // The 3D scoping flags live in rlpsp_native_gl.c on this build; the GL build keeps them
 // inside rlgl's implementation block. rlpspEnableLighting/Fog must read the same ones.
@@ -576,16 +576,16 @@ void rlDrawVertexArrayElementsInstanced(int offset, int count, const void *buffe
 void rlEnableFramebuffer(unsigned int id)
 {
     pspguNativeBindFramebuffer(GL_FRAMEBUFFER, id);
-    rlNativeActiveFbo = id;
+    rlpspActiveFbo = id;
 }
 
 void rlDisableFramebuffer(void)
 {
     pspguNativeBindFramebuffer(GL_FRAMEBUFFER, 0);
-    rlNativeActiveFbo = 0;
+    rlpspActiveFbo = 0;
 }
 
-unsigned int rlGetActiveFramebuffer(void) { return rlNativeActiveFbo; }
+unsigned int rlGetActiveFramebuffer(void) { return rlpspActiveFbo; }
 
 void rlEnableWireMode(void) { rlNativeUnimplemented("rlEnableWireMode"); }
 void rlDisableWireMode(void) { rlNativeUnimplemented("rlDisableWireMode"); }
@@ -713,10 +713,10 @@ void rlUnloadFramebuffer(unsigned int id)
 {
     // GL11 parity: the depth renderbuffer's VRAM is not freed here in either build; the
     // framebuffer object is deleted and the tracker is cleared if it pointed at this id.
-    if (rlNativeActiveFbo == id)
+    if (rlpspActiveFbo == id)
     {
         pspguNativeBindFramebuffer(GL_FRAMEBUFFER, 0);
-        rlNativeActiveFbo = 0;
+        rlpspActiveFbo = 0;
     }
 
     pspguNativeDeleteFramebuffers(1, &id);

@@ -787,6 +787,65 @@ merged run pays the arena copy. Making the queue the default needs zero-copy per
 (or a merged-path variant that owns multiple pinned runs); that is the next step if the queue is to
 ship on by default. Until then `PSPGU_QUEUE=1 tools/pspgu-build.sh` selects it explicitly.
 
+
+### 6l. 2D render path review against PSPForge (2026-12-14)
+
+PSPForge's 2D path uses a bulk sprite batch (`forge_sprite_batch_begin/add/end`), 16-byte
+`GU_TRANSFORM_2D` uv+xyz vertices with `TFX_REPLACE` (no per-sprite colour), alpha test > 0 and
+depth test off, NEAREST filtering, and `sceGuGetMemory` list vertices fed by cooked
+small-format/palettized textures. Ours goes `DrawTexturePro` -> `rlpspDrawQuad` -> `RLPspBatch`
+(24-byte uv+colour+xyz, 4096-vertex batches) -> `glDrawArrays` -> driver arena copy/writeback.
+
+**What was changed in raylib (all PSP-only, pixel-preserving):**
+
+- `PSP_CULL` in `DrawTexturePro`/`DrawRectanglePro` now reads cached screen bounds and the shared
+  `rlpspActiveFbo` flag instead of calling `GetScreenWidth/Height` and
+  `rlGetActiveFramebuffer` per sprite. Control `PSP_CULL=0` had read 16.498 ms work at 7000
+  sprites versus 18.029 ms with the old checks, showing the per-sprite calls cost more than the
+  ~7 % of offscreen sprites they saved.
+- `rlpspDrawQuad` caches `1/texW`, `1/texH` (two float divides per sprite removed).
+- `DrawTexturePro` is split into a lean axis-aligned/non-mirrored fast path and an out-of-line
+  generic path (`DrawTextureProGeneric`), and `rlpspDrawQuad` into a call-free inline fast path and
+  an out-of-line slow path. The compiler no longer saves/restores twelve FP registers and a
+  120-byte stack frame per sprite.
+- `DrawRectanglePro` takes the same one-call batched-sprite fast path; it mirrors the generic
+  path's UV/colour/quads state so following raw `RL_LINES` primitives (for example
+  `DrawRectangleLines`) behave identically.
+
+**bunnymark 7,000 sprites, MODE=1 (DrawTexturePro loop), uncapped work (VSYNC=0, 200f):**
+18.029 ms original -> 16.438 ms (cached cull + reciprocal) -> 14.011 ms (`DrawTexturePro` split)
+-> **13.304 ms** (`rlpspDrawQuad` split). With VSYNC=1, 1000 frames: **avg 16.749 ms / 59.7 fps,
+median 16.698, p95 16.725, work 14.081, worst 30.088 ms** (one PSPLink spike; the previous
+baseline was avg 33.432 ms / 29.9 fps, work 17.91). The benchmark Makefile now passes
+`-DFRAMES=$(FRAMES)` and `PSP_SetVsync(VSYNC)` so the uncapped arm really disables vblank.
+
+**Bulk pinned path (`rlpspDrawTextureQuadsEx`, MODE=6 QB_ARM=1):** now works after the b57 matrix
+fix and renders 7,000 sprites in **7.112 ms CPU** (VSYNC=0, avg 11.466 ms, GE/display wait
+4.355 ms; `PIN2D draws=200 mismatches=0`). At VSYNC=1 it averages 16.780 ms. This is the
+PSPForge-style batch-equivalent and the candidate for a public bulk 2D API.
+
+**Texture fetch width:** the showcase is GE pixel-bound. Uploading its glow/ring textures as
+16-bit 4444 via the existing `PSP_SetTextureFormat` (new opt-in `TEXFMT=4444` arm in
+`psp_2d_showcase`) drops avg from **19.622 ms / 51.0 fps to 16.949 ms / 59.0 fps** (display wait
+5.6 -> 4.3 ms; a driver-global 4444 build read the same 16.954 ms with 2.6 ms display wait).
+4444 quantises colour/alpha and is not the default; all demo textures have <= 256 unique RGBA
+colours, so exact offline CLUT8 is also possible, but sprint 109's policy is offline cooking and
+its earlier 3D CLUT fetch arm showed no gain; CLUT8 fetch was not tested on this 2D fill path.
+
+**Rejected / no-gain experiments:** alpha test > 0 at boot gave no timing change on the showcase
+(avg 19.619 ms, display wait 5.73 ms) and moved 23,159 bytes, so it was removed; skipping the
+depth clear changed nothing (19.622 ms); raising `RLPSP_BATCH_CAP` to 16384 saved only 0.21 ms
+work (13.801 vs 14.011) and stays opt-in behind `PSP_BATCH_CAP` (default 4096).
+`PSPGU_QUEUE=1` was also measured on both 2D benchmarks earlier (no meaningful gain, ~6 draws per
+frame).
+
+**Gates on the final library:** `basic_shapes` 284 and `batch_check` 613 captures byte-identical
+to the GL references; `rtt_probe` direct/rtt/readback captures identical (`diff=1088`);
+`texture_pattern` identical; `colour_gate` all PASS; `scene_3d both` capture identical; showcase
+capture matches outside the dynamic HUD text region. Updated headers (`raylib.h`, `rlgl.h`,
+`raymath.h`, `rcamera.h`, `platforms/`) were staged into `$PSPDEV/psp/include`. Driver stays `b57`
+with `PSPGU_QUEUE=0`; `pspgu-build.sh --verify-install` clean.
+
 ## 9. Follow-ups
 
 - The merged path's CPU expansion (55 µs/cube) remains the other lever if uniform runs stay the default.
@@ -796,6 +855,10 @@ ship on by default. Until then `PSPGU_QUEUE=1 tools/pspgu-build.sh` selects it e
   instanced showcase (1500: 12.398 -> 9.622 ms) and the borderline ceiling edge moves 1520 -> ~1560, with
   all gates byte-identical. It stays opt-in because the merged pinned path pays an arena copy (+18 % work
   at 400 cubes); zero-copy per-run pinned merge buffers are the prerequisite for a default flip.
+- 2D path (§6l): `DrawTexturePro` fast-path splitting and cached cull/reciprocals took 7,000-sprite
+  bunnymark from 29.9 fps to ~59.7 fps (uncapped work 18.0 -> 13.3 ms). Next: expose the pinned bulk sprite
+  entry as a public API (7.1 ms CPU at 7,000) and consider exact offline CLUT8/16-bit texture cooking for
+  fill-bound 2D; `GU_TRANSFORM_2D`/16-byte vertices were not adopted (vertex count is not the bottleneck).
 - Per-backend `PSP_OPT` is decided: `-O3` is faster on the default native fast batch too (700 work 9.142 vs 13.152 ms at `-O2`), so the default stays `-O3`.
 - The instanced fast batch's guard-band contract (trust GE clip, M3D's model) is measured at 700 frame
   120; the optional exact-classifier mode is `PSP_INSTANCED_EXACT=1` (default `0`), pixel-identical to the

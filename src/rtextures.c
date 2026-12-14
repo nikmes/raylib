@@ -4946,164 +4946,131 @@ void DrawTextureRec(Texture2D texture, Rectangle rec, Vector2 position, Color ti
 
 // Draw a part of a texture (defined by a rectangle) with 'pro' parameters
 // NOTE: origin is relative to destination rectangle size
+__attribute__((noinline))
+static void DrawTextureProGeneric(Texture2D texture, Rectangle srcrec, Rectangle dstrec, Vector2 origin, float rotation, Color tint)
+{
+    float width = (float)texture.width;
+    float height = (float)texture.height;
+
+    bool flipX = false;
+
+    if (srcrec.width < 0) { flipX = true; srcrec.width *= -1; }
+    if (srcrec.height < 0) srcrec.y -= srcrec.height;
+
+    if (dstrec.width < 0) dstrec.width *= -1;
+    if (dstrec.height < 0) dstrec.height *= -1;
+
+    Vector2 topLeft = { 0 };
+    Vector2 topRight = { 0 };
+    Vector2 bottomLeft = { 0 };
+    Vector2 bottomRight = { 0 };
+
+    // Only calculate rotation if needed
+    if (rotation == 0.0f)
+    {
+        float x = dstrec.x - origin.x;
+        float y = dstrec.y - origin.y;
+        topLeft = (Vector2){ x, y };
+        topRight = (Vector2){ x + dstrec.width, y };
+        bottomLeft = (Vector2){ x, y + dstrec.height };
+        bottomRight = (Vector2){ x + dstrec.width, y + dstrec.height };
+    }
+    else
+    {
+#if defined(PLATFORM_PSP) && defined(PSP_VFPU_SINCOS) && (PSP_VFPU_SINCOS == 1)
+        float sinRotation, cosRotation;
+        rlpsp_vfpu_init();
+        rlpsp_sincosf(rotation*DEG2RAD, &sinRotation, &cosRotation);
+#else
+        float sinRotation = sinf(rotation*DEG2RAD);
+        float cosRotation = cosf(rotation*DEG2RAD);
+#endif
+        float x = dstrec.x;
+        float y = dstrec.y;
+        float dx = -origin.x;
+        float dy = -origin.y;
+
+        topLeft.x = x + dx*cosRotation - dy*sinRotation;
+        topLeft.y = y + dx*sinRotation + dy*cosRotation;
+
+        topRight.x = x + (dx + dstrec.width)*cosRotation - dy*sinRotation;
+        topRight.y = y + (dx + dstrec.width)*sinRotation + dy*cosRotation;
+
+        bottomLeft.x = x + dx*cosRotation - (dy + dstrec.height)*sinRotation;
+        bottomLeft.y = y + dx*sinRotation + (dy + dstrec.height)*cosRotation;
+
+        bottomRight.x = x + (dx + dstrec.width)*cosRotation - (dy + dstrec.height)*sinRotation;
+        bottomRight.y = y + (dx + dstrec.width)*sinRotation + (dy + dstrec.height)*cosRotation;
+    }
+
+    rlSetTexture(texture.id);
+    rlBegin(RL_QUADS);
+
+        rlColor4ub(tint.r, tint.g, tint.b, tint.a);
+        rlNormal3f(0.0f, 0.0f, 1.0f);                          // Normal vector pointing towards viewer
+
+        // Top-left corner for texture and quad
+        if (flipX) rlTexCoord2f((srcrec.x + srcrec.width)/width, srcrec.y/height);
+        else rlTexCoord2f(srcrec.x/width, srcrec.y/height);
+        rlVertex2f(topLeft.x, topLeft.y);
+
+        // Bottom-left corner for texture and quad
+        if (flipX) rlTexCoord2f((srcrec.x + srcrec.width)/width, (srcrec.y + srcrec.height)/height);
+        else rlTexCoord2f(srcrec.x/width, (srcrec.y + srcrec.height)/height);
+        rlVertex2f(bottomLeft.x, bottomLeft.y);
+
+        // Bottom-right corner for texture and quad
+        if (flipX) rlTexCoord2f(srcrec.x/width, (srcrec.y + srcrec.height)/height);
+        else rlTexCoord2f((srcrec.x + srcrec.width)/width, (srcrec.y + srcrec.height)/height);
+        rlVertex2f(bottomRight.x, bottomRight.y);
+
+        // Top-right corner for texture and quad
+        if (flipX) rlTexCoord2f(srcrec.x/width, srcrec.y/height);
+        else rlTexCoord2f((srcrec.x + srcrec.width)/width, srcrec.y/height);
+        rlVertex2f(topRight.x, topRight.y);
+
+    rlEnd();
+    rlSetTexture(0);
+}
+
 void DrawTexturePro(Texture2D texture, Rectangle srcrec, Rectangle dstrec, Vector2 origin, float rotation, Color tint)
 {
     // Check if texture is valid
     if (texture.id > 0)
     {
-        float width = (float)texture.width;
-        float height = (float)texture.height;
-
-        bool flipX = false;
-
-        if (srcrec.width < 0) { flipX = true; srcrec.width *= -1; }
-        if (srcrec.height < 0) srcrec.y -= srcrec.height;
-
-        if (dstrec.width < 0) dstrec.width *= -1;
-        if (dstrec.height < 0) dstrec.height *= -1;
-
-#if defined(PLATFORM_PSP) && defined(PSP_CULL) && (PSP_CULL == 1)
-        // Sprint 021: an unrotated axis-aligned sprite wholly outside the screen cannot
-        // contribute a pixel. Reject it before the corner math and vertex generation.
-        // Render targets are phase 10; never cull when one is active.
-        if ((rotation == 0.0f) && (dstrec.width > 0.0f) && (dstrec.height > 0.0f) &&
-            (rlGetActiveFramebuffer() == 0))
-        {
-            float cx = dstrec.x - origin.x;
-            float cy = dstrec.y - origin.y;
-
-            if ((cx + dstrec.width <= 0.0f) || (cx >= (float)GetScreenWidth()) ||
-                (cy + dstrec.height <= 0.0f) || (cy >= (float)GetScreenHeight())) return;
-        }
-#endif
-
 #if defined(PLATFORM_PSP) && defined(RLPSP_BATCH_ENABLED) && defined(GRAPHICS_API_OPENGL_11) && (RLPSP_FAST_QUAD == 1)
-        // P10-S30: the common 2D case in one call. The corners are axis-aligned and share a
-        // tint, which is exactly the two-vertex GE sprite; raylib's own sequence reaches the
-        // same batcher through twelve calls and a four-corner staging array (measured 3.5 us
-        // per sprite, sprint 100). Every other case falls through to the generic path below.
-        if ((rotation == 0.0f) && (srcrec.width > 0.0f) && (srcrec.height > 0.0f))
+        // P10-S30: the common axis-aligned, non-mirrored sprite in one call. Keeping this
+        // independent of the generic path stops the compiler from saving twelve FP
+        // registers and a 120-byte frame on every sprite call just to serve the rare
+        // rotated/mirrored branch.
+        if ((rotation == 0.0f) && (srcrec.width > 0.0f) && (srcrec.height > 0.0f) &&
+            (dstrec.width > 0.0f) && (dstrec.height > 0.0f))
         {
+#if defined(PLATFORM_PSP) && defined(PSP_CULL) && (PSP_CULL == 1)
+            // Sprint 021: an unrotated axis-aligned sprite wholly outside the screen cannot
+            // contribute a pixel. Reject it before the corner math and vertex generation.
+            // Render targets are phase 10; never cull when one is active. The cull reads
+            // cached screen bounds and the shared FBO flag directly (no calls per sprite).
+            if (rlpspActiveFbo == 0)
+            {
+                static int pspCullW = 0, pspCullH = 0;
+                float cx = dstrec.x - origin.x;
+                float cy = dstrec.y - origin.y;
+
+                if (pspCullW == 0) { pspCullW = GetScreenWidth(); pspCullH = GetScreenHeight(); }
+                if ((cx + dstrec.width <= 0.0f) || (cx >= (float)pspCullW) ||
+                    (cy + dstrec.height <= 0.0f) || (cy >= (float)pspCullH)) return;
+            }
+#endif
             rlpspDrawQuad(texture.id, srcrec.x, srcrec.y, srcrec.width, srcrec.height,
-                          width, height,
+                          (float)texture.width, (float)texture.height,
                           dstrec.x - origin.x, dstrec.y - origin.y,
                           dstrec.x - origin.x + dstrec.width, dstrec.y - origin.y + dstrec.height,
                           tint.r, tint.g, tint.b, tint.a);
             return;
         }
 #endif
-
-        Vector2 topLeft = { 0 };
-        Vector2 topRight = { 0 };
-        Vector2 bottomLeft = { 0 };
-        Vector2 bottomRight = { 0 };
-
-        // Only calculate rotation if needed
-        if (rotation == 0.0f)
-        {
-            float x = dstrec.x - origin.x;
-            float y = dstrec.y - origin.y;
-            topLeft = (Vector2){ x, y };
-            topRight = (Vector2){ x + dstrec.width, y };
-            bottomLeft = (Vector2){ x, y + dstrec.height };
-            bottomRight = (Vector2){ x + dstrec.width, y + dstrec.height };
-        }
-        else
-        {
-#if defined(PLATFORM_PSP) && defined(PSP_VFPU_SINCOS) && (PSP_VFPU_SINCOS == 1)
-            float sinRotation, cosRotation;
-            rlpsp_vfpu_init();
-            rlpsp_sincosf(rotation*DEG2RAD, &sinRotation, &cosRotation);
-#else
-            float sinRotation = sinf(rotation*DEG2RAD);
-            float cosRotation = cosf(rotation*DEG2RAD);
-#endif
-            float x = dstrec.x;
-            float y = dstrec.y;
-            float dx = -origin.x;
-            float dy = -origin.y;
-
-            topLeft.x = x + dx*cosRotation - dy*sinRotation;
-            topLeft.y = y + dx*sinRotation + dy*cosRotation;
-
-            topRight.x = x + (dx + dstrec.width)*cosRotation - dy*sinRotation;
-            topRight.y = y + (dx + dstrec.width)*sinRotation + dy*cosRotation;
-
-            bottomLeft.x = x + dx*cosRotation - (dy + dstrec.height)*sinRotation;
-            bottomLeft.y = y + dx*sinRotation + (dy + dstrec.height)*cosRotation;
-
-            bottomRight.x = x + (dx + dstrec.width)*cosRotation - (dy + dstrec.height)*sinRotation;
-            bottomRight.y = y + (dx + dstrec.width)*sinRotation + (dy + dstrec.height)*cosRotation;
-        }
-
-        rlSetTexture(texture.id);
-        rlBegin(RL_QUADS);
-
-            rlColor4ub(tint.r, tint.g, tint.b, tint.a);
-            rlNormal3f(0.0f, 0.0f, 1.0f);                          // Normal vector pointing towards viewer
-
-            // Top-left corner for texture and quad
-            if (flipX) rlTexCoord2f((srcrec.x + srcrec.width)/width, srcrec.y/height);
-            else rlTexCoord2f(srcrec.x/width, srcrec.y/height);
-            rlVertex2f(topLeft.x, topLeft.y);
-
-            // Bottom-left corner for texture and quad
-            if (flipX) rlTexCoord2f((srcrec.x + srcrec.width)/width, (srcrec.y + srcrec.height)/height);
-            else rlTexCoord2f(srcrec.x/width, (srcrec.y + srcrec.height)/height);
-            rlVertex2f(bottomLeft.x, bottomLeft.y);
-
-            // Bottom-right corner for texture and quad
-            if (flipX) rlTexCoord2f(srcrec.x/width, (srcrec.y + srcrec.height)/height);
-            else rlTexCoord2f((srcrec.x + srcrec.width)/width, (srcrec.y + srcrec.height)/height);
-            rlVertex2f(bottomRight.x, bottomRight.y);
-
-            // Top-right corner for texture and quad
-            if (flipX) rlTexCoord2f(srcrec.x/width, srcrec.y/height);
-            else rlTexCoord2f((srcrec.x + srcrec.width)/width, srcrec.y/height);
-            rlVertex2f(topRight.x, topRight.y);
-
-        rlEnd();
-        rlSetTexture(0);
-
-        // NOTE: Vertex position can be transformed using matrices
-        // but the process is way more costly than calculating
-        // the vertex positions manually, like done above
-        // Old implementation is left here for educational purposes,
-        // in case someone wants to do some performance test
-        /*
-        rlSetTexture(texture.id);
-        rlPushMatrix();
-            rlTranslatef(dstrec.x, dstrec.y, 0.0f);
-            if (rotation != 0.0f) rlRotatef(rotation, 0.0f, 0.0f, 1.0f);
-            rlTranslatef(-origin.x, -origin.y, 0.0f);
-
-            rlBegin(RL_QUADS);
-                rlColor4ub(tint.r, tint.g, tint.b, tint.a);
-                rlNormal3f(0.0f, 0.0f, 1.0f);                          // Normal vector pointing towards viewer
-
-                // Bottom-left corner for texture and quad
-                if (flipX) rlTexCoord2f((srcrec.x + srcrec.width)/width, srcrec.y/height);
-                else rlTexCoord2f(srcrec.x/width, srcrec.y/height);
-                rlVertex2f(0.0f, 0.0f);
-
-                // Bottom-right corner for texture and quad
-                if (flipX) rlTexCoord2f((srcrec.x + srcrec.width)/width, (srcrec.y + srcrec.height)/height);
-                else rlTexCoord2f(srcrec.x/width, (srcrec.y + srcrec.height)/height);
-                rlVertex2f(0.0f, dstrec.height);
-
-                // Top-right corner for texture and quad
-                if (flipX) rlTexCoord2f(srcrec.x/width, (srcrec.y + srcrec.height)/height);
-                else rlTexCoord2f((srcrec.x + srcrec.width)/width, (srcrec.y + srcrec.height)/height);
-                rlVertex2f(dstrec.width, dstrec.height);
-
-                // Top-left corner for texture and quad
-                if (flipX) rlTexCoord2f(srcrec.x/width, srcrec.y/height);
-                else rlTexCoord2f((srcrec.x + srcrec.width)/width, srcrec.y/height);
-                rlVertex2f(dstrec.width, 0.0f);
-            rlEnd();
-        rlPopMatrix();
-        rlSetTexture(0);
-        */
+        DrawTextureProGeneric(texture, srcrec, dstrec, origin, rotation, tint);
     }
 }
 

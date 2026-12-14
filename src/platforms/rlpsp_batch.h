@@ -41,6 +41,8 @@ typedef struct {
     unsigned int tex;               // Texture the buffered vertices belong to
     unsigned int pendTex;           // Texture the following vertices will use
     unsigned int boundTex;          // Texture currently bound by the batch (0xFFFFFFFF = unknown)
+    float cacheTexW, cacheTexH;     // Last texture dimensions whose reciprocals are cached
+    float invTexW, invTexH;         // 1/cacheTexW, 1/cacheTexH (P10-S52: no divide per sprite)
     float u, v;                     // Current texture coordinate
     unsigned char r, g, b, a;       // Current vertex color
 } RLPspBatch;
@@ -247,7 +249,12 @@ static inline void rlPspPushVertex(float x, float y, float z)
 // raylib's DrawTexturePro builds the same two vertices through rlBegin/rlVertex2f; this
 // takes the four corners it already has and writes the pair once. The triangle fallback
 // keeps the alternation budget honest for scenes that mix rotated quads.
-static inline void rlpspDrawQuad(unsigned int tex, float sx, float sy, float sw, float sh,
+//
+// P10-S52: the steady case (same texture/mode, room in the batch) is inline and makes no
+// calls, so the compiler keeps the hot path free of the callee-saved register traffic the
+// flush branches would force. Everything else goes to the out-of-line slow entry.
+static inline __attribute__((noinline)) void rlpspDrawQuadSlow(unsigned int tex,
+                                 float sx, float sy, float sw, float sh,
                                  float texW, float texH,
                                  float x0, float y0, float x1, float y1,
                                  unsigned char r, unsigned char g, unsigned char b, unsigned char a)
@@ -255,18 +262,17 @@ static inline void rlpspDrawQuad(unsigned int tex, float sx, float sy, float sw,
     RLPspVertex *v;
     float u0, v0, u1, v1;
 
-    // One reciprocal here instead of four divisions at the call site: DrawTexturePro divides
-    // srcrec.x, srcrec.y, and both edges by the texture size on every sprite, and a float
-    // division on this CPU is not free (sprint 100's residual 1.8 us/sprite).
+    if (texW != rlpsp.cacheTexW) { rlpsp.cacheTexW = texW; rlpsp.invTexW = 1.0f/texW; }
+    if (texH != rlpsp.cacheTexH) { rlpsp.cacheTexH = texH; rlpsp.invTexH = 1.0f/texH; }
     {
-        float invW = 1.0f/texW;
-        float invH = 1.0f/texH;
+        float invW = rlpsp.invTexW;
+        float invH = rlpsp.invTexH;
 
         u0 = sx*invW;  v0 = sy*invH;
         u1 = (sx + sw)*invW;  v1 = (sy + sh)*invH;
     }
 
-    rlpsp.pendTex = tex;                    // rlPspReserve settles it (and flushes if it changed)
+    rlpsp.pendTex = tex;
 
     if (rlpsp.alternations < RLPSP_ALTERNATION_BUDGET)
     {
@@ -286,6 +292,37 @@ static inline void rlpspDrawQuad(unsigned int tex, float sx, float sy, float sw,
         v[4] = v[2];
         v[5] = (RLPspVertex){ u1, v0, r, g, b, a, x1, y0, 0.0f };   // top-right
     }
+}
+
+static inline void rlpspDrawQuad(unsigned int tex, float sx, float sy, float sw, float sh,
+                                 float texW, float texH,
+                                 float x0, float y0, float x1, float y1,
+                                 unsigned char r, unsigned char g, unsigned char b, unsigned char a)
+{
+    if ((rlpsp.tex == tex) && (rlpsp.mode == RLPSP_GL_SPRITES) &&
+        (rlpsp.count + 2 <= RLPSP_BATCH_CAP) &&
+        (rlpsp.alternations < RLPSP_ALTERNATION_BUDGET))
+    {
+        RLPspVertex *v;
+
+        rlpsp.pendTex = tex;
+        if (texW != rlpsp.cacheTexW) { rlpsp.cacheTexW = texW; rlpsp.invTexW = 1.0f/texW; }
+        if (texH != rlpsp.cacheTexH) { rlpsp.cacheTexH = texH; rlpsp.invTexH = 1.0f/texH; }
+
+        v = &rlpsp.verts[rlpsp.count];
+        rlpsp.count += 2;
+        v[0].u = sx*rlpsp.invTexW;
+        v[0].v = sy*rlpsp.invTexH;
+        v[0].r = r; v[0].g = g; v[0].b = b; v[0].a = a;
+        v[0].x = x0; v[0].y = y0; v[0].z = 0.0f;
+        v[1].u = (sx + sw)*rlpsp.invTexW;
+        v[1].v = (sy + sh)*rlpsp.invTexH;
+        v[1].r = r; v[1].g = g; v[1].b = b; v[1].a = a;
+        v[1].x = x1; v[1].y = y1; v[1].z = 0.0f;
+        return;
+    }
+
+    rlpspDrawQuadSlow(tex, sx, sy, sw, sh, texW, texH, x0, y0, x1, y1, r, g, b, a);
 }
 
 static inline void rlVertex3f(float x, float y, float z) { rlPspPushVertex(x, y, z); }
