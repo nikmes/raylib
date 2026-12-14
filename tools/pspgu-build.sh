@@ -72,6 +72,7 @@ build() {
     [ -n "${PSPGU_VRAM_FLOOR_KB:-}" ] && args+=("PSPGU_VRAM_FLOOR_KB=${PSPGU_VRAM_FLOOR_KB}")
     [ -n "${PSPGU_VFPU_CLIP:-}" ] && args+=("PSPGU_VFPU_CLIP=${PSPGU_VFPU_CLIP}")
     [ -n "${PSPGU_REPLAY:-}" ] && args+=("PSPGU_REPLAY=${PSPGU_REPLAY}")
+    [ -n "${PSPGU_QUEUE:-}" ] && args+=("PSPGU_QUEUE=${PSPGU_QUEUE}")
     [ -n "${PSPGU_LIST_VERTICES:-}" ] && args+=("PSPGU_LIST_VERTICES=${PSPGU_LIST_VERTICES}")
     [ -n "${PSPGU_SUBMIT:-}" ] && args+=("PSPGU_SUBMIT=${PSPGU_SUBMIT}")
     [ -n "${PSPGU_CLEAN_HINT:-}" ] && args+=("PSPGU_CLEAN_HINT=${PSPGU_CLEAN_HINT}")

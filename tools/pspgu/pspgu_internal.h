@@ -91,7 +91,7 @@
     #define PSPGU_VRAM_FLOOR_KB 0
 #endif
 
-#define PSPGU_BUILD "b55"   // P10-S52: thin baked-mesh entry (pspguDrawBakedMesh)
+#define PSPGU_BUILD "b56"   // P10-S52 follow-up: opt-in PSPGU_QUEUE async GU_SEND arm
 
 // P11-S4: the per-frame clip statistics line. Off in every shipped and every benchmark
 // build; =1 for the diagnostic build that watches the classifier.
@@ -199,6 +199,13 @@
     #define PSPGU_SUBMIT_SINGLE 0
 #endif
 
+// P10-S52 follow-up: asynchronous queued submission. 1 = build each frame as a GU_SEND
+// list and enqueue it once at endFrame (two lists in flight, no per-draw
+// sceGeListUpdateStallAddr syscall); 0 = the GU_DIRECT control.
+#ifndef PSPGU_QUEUE
+    #define PSPGU_QUEUE 0
+#endif
+
 // Room left for commands when the vertex block is reserved from the list. The demos
 // measured 1.5-4.7 KiB of commands per fill; 16 KiB is headroom, not a limit.
 #ifndef PSPGU_LIST_COMMAND_HEADROOM
@@ -294,6 +301,7 @@ typedef struct {
     float clearDepth;
     int depthBiasUnits;                     // 111: requested per-draw depth offset (GE units)
     int depthBiasSent;                      // last value emitted into the list
+    int scissorEnabled;                     // GL_SCISSOR_TEST state (libgu caches it per context)
     unsigned int enableBits;                // GL_* enable bits, mirrored for the draw path
     unsigned int clientBits;                // GL_*_ARRAY bits from glEnableClientState
     unsigned char cr, cg, cb, ca;           // Current colour: what GL11 uses when GL_COLOR_ARRAY is off

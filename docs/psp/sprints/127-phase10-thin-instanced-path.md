@@ -4,9 +4,9 @@
 |---|---|
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S52 |
-| Branch / base commit | `master` @ the P10-S52 review commit (after `4adfe14ad`); driver pspgu `b55` |
+| Branch / base commit | `master` @ the P10-S52 review commit (after `4adfe14ad`); driver pspgu `b56` |
 | Started / closed | 2026-12-14 (written, reviewed) / 2026-12-14 |
-| Build number(s) | driver `b55` (thin entry + `pspguDrawBakedBatch` + installed header); `PSP_THIN_DRAW` is the library control |
+| Build number(s) | driver `b56` (thin entry + `pspguDrawBakedBatch` + installed header; b56 adds the opt-in `PSPGU_QUEUE` async `GU_SEND` arm); `PSP_THIN_DRAW` is the library control |
 | Tasks | 6/6 (T1, T2, T4, T5 done; T3 measured and rejected; T6 close; the instanced fast batch in §6e holds 700 cubes at panel refresh) |
 
 ## 0. Handover
@@ -707,12 +707,79 @@ overlap the 6.35 ms build with the 10.4 ms GE, a projected ~11 ms frame at 1500 
 beyond the current 60 fps ceiling. The driver was restored to the default `GU_DIRECT` b55 build
 (`--verify-install` clean).
 
+
+### 6k. Async queued submission (`PSPGU_QUEUE`), 2026-12-14
+
+The §6j floor was attacked with a new driver arm, `PSPGU_QUEUE=1` (default `0`): the frame is built
+as a `GU_SEND` list in cached RAM and enqueued once in `pspguEndFrame()` with `sceGeListEnQueue`; two
+lists remain in flight and list reuse keeps the existing two-frame-old `sceGeListSync`. Default
+`GU_DIRECT` remains the shipped control.
+
+**What the prototype exposed and fixed (each was caught by a gate, not by eye alone):**
+
+1. **Framebuffer commands.** `sceGuStart(GU_SEND)` does not emit the frame-buffer pointer/stride
+   commands `GU_DIRECT` emits, so every queued frame rendered into buffer 0 while the display rotated
+   buffers 0/1/2 (the observed flicker). The queued path now calls `sceGuDrawBufferList(...)` after
+   each `GU_SEND` start (including arena resets). List writeback is unnecessary: libgu writes the list
+   through its uncached alias (`list | 0x40000000`), so the queued path does not flush the cached
+   alias over it.
+2. **Per-context libgu state.** `gu_contexts[]` is indexed by context type (`GU_DIRECT=0`,
+   `GU_SEND=2`). Setters such as `sceGuScissor` and `sceGuDepthOffset` read cached state from the
+   current context: the `GU_SEND` context starts at the PSPSDK defaults (scissor disabled, depth range
+   0..1) rather than the state configured under `GU_DIRECT`. That made FBO scissor changes no-ops and
+   `sceGuClear` use the 480x272 display extent for a 256x256 target (RTT `rtt`/`churn` showed a
+   288-byte strip, `readback` diff 1184 instead of 1088). The driver now tracks `scissorEnabled` and
+   re-syncs scissor bounds/enable and depth range (`sceGuDepthRange(65535, 0)` + current
+   `sceGuDepthOffset`) at every queued list start. RTT and all decal/depth-bias arms then matched.
+3. **Pinned merged-run buffer.** `pspguDrawMergedArraysPinned` borrows raylib's one-per-list-slot
+   merge buffer, which raylib rewrites for the next merge run in the same frame. `GU_DIRECT` consumed
+   the first run before the overwrite; a queued list defers GE reads to `endFrame`, so the second run
+   replaced the first (missing flat cube in `scene_3d both/LIGHT/FOG`). Under `PSPGU_QUEUE` the pinned
+   driver entry now copies the run into the per-list arena, giving each run list-owned memory.
+
+**Gate results on driver `b56` with `PSPGU_QUEUE=1` (Lane B, Street):** `basic_shapes` 284 and
+`batch_check` 613 captures byte-identical to the GL controls (`gl_bs.raw`, `t4_gl_bc.raw`);
+`colour_gate` UNLIT/LIT/HUD/TEXTURED/COLOURGATE all PASS; `scene_3d` all 9 arms (both/flat/tex/
+LIGHT=ge/FOG=linear/TEXENV replace/decal/add/TEX5650=1) byte-identical; `rtt_probe` all six modes
+byte-identical with readback `diff=1088` and `TARGETCHURN created=12 ... delta=0`; `texture_pattern`
+byte-identical; `cooked_probe` trilinear `c4228525 / 54523`; showcase checksums unchanged at 400
+`c548ce27/2e7b0b17/ba894810`, 700 `2d3f1de2/4e498809/e46549f6`, 800
+`d4aab169/baf36316/7c095832`, 1500 `f8ce38c7/dbe347bf/c56011ff`; final 1500 capture byte-identical.
+Default driver `b56` (queued off) re-verified with `basic_shapes` 284 diff 0 and `batch_check` 613
+diff 0; `pspgu-build.sh --verify-install` clean, content hash `1fde1aa9…`. The exact guard-band
+library switch was not combined with `PSPGU_QUEUE` in this pass.
+
+**Performance (queue vs default direct, same lane/console):**
+
+| run | direct work | queue work | queue avg |
+|---|---|---|---|
+| showcase 400, 250f VSYNC=1 | 4.976 | **3.470** | 16.672 |
+| showcase 700, 250f VSYNC=1 | 7.210 | **4.881** | 16.740 |
+| showcase 800, 250f VSYNC=1 | 7.881 | **5.350** | 16.740 |
+| showcase 1500, 1000f VSYNC=1 | 12.398 | **9.622** | 16.697 (both) |
+
+**60 fps ceiling (queue, 1000 frames VSYNC=1):** 1500 avg 16.697 (clean), 1540/1560 avg 16.714
+(~1 miss), 1600 avg 16.781 (~5 misses), 1700 17.364, 1740 17.531, 1800 17.565. 300-frame sweep:
+2000 19.067, 2200 20.507, 2400 21.736, 2600 21.846, 2800 21.847. The clean ceiling stays **~1500**
+and the borderline edge moves from 1520 (direct) to ~1560; beyond that the scene is
+GE/display-bound even with the CPU work removed.
+
+**Default decision: `PSPGU_QUEUE` stays opt-in (`0`).** The queue arm cuts showcase CPU work 22-40 %
+and extends the borderline edge by ~40 cubes, but the non-instanced merged path at 400 cubes
+(VSYNC=0, 100f) reads **24.832 ms work under queue vs 21.073 ms direct (+18 %)** because every
+merged run pays the arena copy. Making the queue the default needs zero-copy per-run pinned buffers
+(or a merged-path variant that owns multiple pinned runs); that is the next step if the queue is to
+ship on by default. Until then `PSPGU_QUEUE=1 tools/pspgu-build.sh` selects it explicitly.
+
 ## 9. Follow-ups
 
 - The merged path's CPU expansion (55 µs/cube) remains the other lever if uniform runs stay the default.
 - The list-splice idea (copying a prebuilt GE command block) is superseded by §6j: the driver floor is the
-  per-draw `sceGeListUpdateStallAddr` syscall in `GU_DIRECT`, not command writes. Double-buffered
-  asynchronous `GU_SEND` is the next lever (~6.35 ms CPU build vs 10.4 ms GE at 1500 cubes).
+  per-draw `sceGeListUpdateStallAddr` syscall in `GU_DIRECT`, not command writes.
+- Async queued submission is implemented as opt-in `PSPGU_QUEUE=1` (§6k): CPU work falls 22-40 % on the
+  instanced showcase (1500: 12.398 -> 9.622 ms) and the borderline ceiling edge moves 1520 -> ~1560, with
+  all gates byte-identical. It stays opt-in because the merged pinned path pays an arena copy (+18 % work
+  at 400 cubes); zero-copy per-run pinned merge buffers are the prerequisite for a default flip.
 - Per-backend `PSP_OPT` is decided: `-O3` is faster on the default native fast batch too (700 work 9.142 vs 13.152 ms at `-O2`), so the default stays `-O3`.
 - The instanced fast batch's guard-band contract (trust GE clip, M3D's model) is measured at 700 frame
   120; the optional exact-classifier mode is `PSP_INSTANCED_EXACT=1` (default `0`), pixel-identical to the

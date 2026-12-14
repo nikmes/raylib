@@ -105,7 +105,7 @@ void glEnable(GLenum cap)
         case GL_BLEND:          sceGuEnable(GU_BLEND); break;
         case GL_DEPTH_TEST:     if (pspgu.depthOffset) sceGuEnable(GU_DEPTH_TEST); break;
         case GL_CULL_FACE:      sceGuEnable(GU_CULL_FACE); break;
-        case GL_SCISSOR_TEST:   sceGuEnable(GU_SCISSOR_TEST); break;
+        case GL_SCISSOR_TEST:   pspgu.scissorEnabled = 1; sceGuEnable(GU_SCISSOR_TEST); break;
         case GL_TEXTURE_2D:     pspgu.texEnabled = 1; sceGuEnable(GU_TEXTURE_2D); break;
         case GL_LIGHTING:       pspgu.lighting = 1; sceGuEnable(GU_LIGHTING); break;
         case GL_LIGHT0:
@@ -139,7 +139,7 @@ void glDisable(GLenum cap)
         case GL_BLEND:          sceGuDisable(GU_BLEND); break;
         case GL_DEPTH_TEST:     sceGuDisable(GU_DEPTH_TEST); break;
         case GL_CULL_FACE:      sceGuDisable(GU_CULL_FACE); break;
-        case GL_SCISSOR_TEST:   sceGuDisable(GU_SCISSOR_TEST); break;
+        case GL_SCISSOR_TEST:   pspgu.scissorEnabled = 0; sceGuDisable(GU_SCISSOR_TEST); break;
         case GL_TEXTURE_2D:     pspgu.texEnabled = 0; sceGuDisable(GU_TEXTURE_2D); break;
         case GL_LIGHTING:       pspgu.lighting = 0; sceGuDisable(GU_LIGHTING); break;
         case GL_LIGHT0:

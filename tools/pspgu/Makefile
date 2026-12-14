@@ -41,6 +41,11 @@ ifdef PSPGU_REPLAY
     CFLAGS += -DPSPGU_REPLAY=1
 endif
 
+# P10-S52 follow-up: asynchronous queued submission (GU_SEND, enqueue once per frame,
+# two lists in flight). Default 0 is the GU_DIRECT control.
+PSPGU_QUEUE ?= 0
+CFLAGS += -DPSPGU_QUEUE=$(PSPGU_QUEUE)
+
 # P11-S4: compile in the per-frame clip statistics line (diagnostic builds only).
 ifdef PSPGU_CLIP_STATS
     CFLAGS += -DPSPGU_CLIP_STATS=$(PSPGU_CLIP_STATS)

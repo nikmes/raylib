@@ -444,6 +444,7 @@ static void pspguInitGu(void)
     // screen state to return to (a zero viewport/scissor would clip everything).
     pspgu.vpX = 2048; pspgu.vpY = 2048; pspgu.vpW = PSP_GU_WIDTH; pspgu.vpH = PSP_GU_HEIGHT;
     pspgu.scX = 0; pspgu.scY = 0; pspgu.scW = PSP_GU_WIDTH; pspgu.scH = PSP_GU_HEIGHT;
+    pspgu.scissorEnabled = 1;
     pspgu.drawPsm = GU_PSM_5650;
     sceGuEnable(GU_SCISSOR_TEST);
 
@@ -549,6 +550,9 @@ static void pspguInitGu(void)
 #ifdef PSPGU_REPLAY
     pspguLog("REPLAY MODE: frames are queued (GU_SEND) and waited for; GE and build time are logged per 50 frames");
 #endif
+#if PSPGU_QUEUE
+    pspguLog("QUEUE MODE: frames are GU_SEND lists, enqueued once per frame");
+#endif
 
 #if PSPGU_LIST_VERTICES == 1
     pspguLog("VERTEX MEMORY: mode=1 reserve %u KiB in the list, arena is the fallback",
@@ -617,7 +621,13 @@ void pspguBeginFrame(void)
     pspgu.listIndex = next;
     pspgu.arenaUsed[next] = 0;
 
-#ifdef PSPGU_REPLAY
+#if PSPGU_QUEUE
+    // Async queued mode: build the whole frame as a GU_SEND list; the driver enqueues it
+    // once in pspguEndFrame().
+    int res = sceGuStart(GU_SEND, pspgu.listMem[next]);
+    (void)res;
+    pspgu.listQid[next] = -1;
+#elif defined(PSPGU_REPLAY)
     // A queued list is submitted by pspguEndFrame(); the CPU build window opens here.
     int res = sceGuStart(GU_SEND, pspgu.listMem[next]);
     pspgu.listQid[next] = -1;
@@ -627,6 +637,21 @@ void pspguBeginFrame(void)
     pspgu.listQid[next] = (res >= 0)? ge_list_executed[0] : -1;
 #endif
     pspgu.listOpen = 1;
+
+#if PSPGU_QUEUE
+    // GU_SEND does not emit the framebuffer pointer/stride commands that GU_DIRECT's
+    // sceGuStart does, and libgu keeps its cached state (scissor enable, near/far planes)
+    // per context type: GU_SEND starts at the PSPSDK defaults instead of the state the
+    // driver set up under GU_DIRECT. Re-sync both so mid-list FBO redirects and clear
+    // extents match the per-object path.
+    sceGuDrawBufferList(pspgu.drawPsm? pspgu.drawPsm : GU_PSM_5650, pspgu.drawOffset, pspgu.stride);
+    sceGuScissor(pspgu.scX, pspgu.scY, pspgu.scW, pspgu.scH);
+    if (pspgu.scissorEnabled) sceGuEnable(GU_SCISSOR_TEST);
+    else sceGuDisable(GU_SCISSOR_TEST);
+    sceGuDepthRange(65535, 0);
+    sceGuDepthOffset((unsigned int)pspgu.depthBiasUnits);
+    pspgu.depthBiasSent = pspgu.depthBiasUnits;
+#endif
 
 #if PSPGU_LIST_VERTICES == 1
     // Mode 1: one reserve per list, sized from the list rather than fixed, so the commands
@@ -651,6 +676,21 @@ void pspguEndFrame(void)
 
     unsigned int used = sceGuFinish();
 
+#if PSPGU_QUEUE
+    {
+        // libgu builds the list through its uncached alias (sceGuStart ORs 0x40000000),
+        // so its stores are already visible to the GE; a cache writeback of the cached
+        // alias could only replay stale lines over them.
+        PspGeListArgs args;
+        memset(&args, 0, sizeof(args));
+        args.size = sizeof(args);
+
+        int qid = sceGeListEnQueue(pspgu.listMem[pspgu.listIndex], NULL, -1, &args);
+        pspgu.listQid[pspgu.listIndex] = qid;
+        if (qid < 0) pspguLog("QUEUE: sceGeListEnQueue failed (%d)", qid);
+    }
+#endif
+
 #if PSPGU_SUBMIT_SINGLE
     // P10-S18: the single-buffer model's only lifetime guarantee. This runs inside
     // pspguEndFrame, which the platform calls from eglSwapBuffers, so the wait is counted
@@ -659,7 +699,7 @@ void pspguEndFrame(void)
         sceGeListSync(pspgu.listQid[pspgu.listIndex], PSP_GE_LIST_DONE);
 #endif
 
-#ifdef PSPGU_REPLAY
+#if defined(PSPGU_REPLAY) && !PSPGU_QUEUE
     {
         // The list is built with cached CPU stores; the GE reads it from RAM.
         unsigned long long built = pspguNowUs();
@@ -735,9 +775,9 @@ void pspguFinishAndWait(void)
 {
     if (!pspgu.current || !pspgu.listOpen) return;
 
-    int qid = pspgu.listQid[pspgu.listIndex];
-
     pspguEndFrame();
+
+    int qid = pspgu.listQid[pspgu.listIndex];
     if (qid >= 0) sceGeListSync(qid, PSP_GE_LIST_DONE);
 }
 
@@ -909,15 +949,21 @@ int pspguArenaReset(void)
 
     if (!pspgu.current || (i < 0) || !pspgu.listOpen) return 0;
 
-    int qid = pspgu.listQid[i];
-
     pspguEndFrame();
+
+    int qid = pspgu.listQid[i];
     if (qid >= 0) sceGeListSync(qid, PSP_GE_LIST_DONE);
 
     pspgu.arenaUsed[i] = 0;
 
+#if PSPGU_QUEUE
+    sceGuStart(GU_SEND, pspgu.listMem[i]);
+    pspgu.listQid[i] = -1;
+    sceGuDrawBufferList(pspgu.drawPsm? pspgu.drawPsm : GU_PSM_5650, pspgu.drawOffset, pspgu.stride);
+#else
     int res = sceGuStart(GU_DIRECT, pspgu.listMem[i]);
     pspgu.listQid[i] = (res >= 0)? ge_list_executed[0] : -1;
+#endif
     pspgu.listOpen = 1;
     pspgu.arenaOverflows++;
 

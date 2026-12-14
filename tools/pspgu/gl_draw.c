@@ -2033,6 +2033,24 @@ static int drawMergedArraysPinnedImpl(GLenum mode, GLsizei indexCount, const GLv
     ib = (unsigned int)indexCount*2;
 
     pspguBeginFrame();
+
+#if PSPGU_QUEUE
+    {
+        // A queued list is not read by the GE until endFrame, but the caller's pinned
+        // buffer is one per list slot and is rewritten by the next merge run in the same
+        // frame. Copy this run into the per-list arena, whose lifetime the list owns.
+        unsigned char *blk = (unsigned char *)pspguArenaAlloc(vb + ib);
+        if (blk == NULL) return 0;
+
+        memcpy(blk, verts, vb);
+        memcpy(blk + vb, indices, ib);
+        pspguWriteback(blk, vb + ib);
+        applyGlobalColor(fmt);
+
+        drawFmt = fmt | GU_INDEX_16BIT;
+        sceGuDrawArray(prim, drawFmt, indexCount, blk + vb, blk);
+    }
+#else
     // Two separate ranges: raylib's buffers are not the arena's contiguous block.
     pspguWriteback((const void *)verts, vb);
     pspguWriteback(indices, ib);
@@ -2040,6 +2058,7 @@ static int drawMergedArraysPinnedImpl(GLenum mode, GLsizei indexCount, const GLv
 
     drawFmt = fmt | GU_INDEX_16BIT;
     sceGuDrawArray(prim, drawFmt, indexCount, (void *)indices, (void *)verts);
+#endif
 
     return 1;
 }
