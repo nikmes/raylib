@@ -5,9 +5,9 @@
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S52 |
 | Branch / base commit | `master` @ the P10-S52 review commit (after `4adfe14ad`); driver pspgu `b55` |
-| Started / closed | 2026-12-14 (written, reviewed) / — |
-| Build number(s) | driver `b55` (new entry + installed header); `PSP_THIN_DRAW` is the library control |
-| Tasks | 5/6 (T1, T2, T4, T5 gates done; T3 measured and rejected; T6 close) |
+| Started / closed | 2026-12-14 (written, reviewed) / 2026-12-14 |
+| Build number(s) | driver `b55` (thin entry + `pspguDrawBakedBatch` + installed header); `PSP_THIN_DRAW` is the library control |
+| Tasks | 6/6 (T1, T2, T4, T5 done; T3 measured and rejected; T6 close; the instanced fast batch in §6e holds 700 cubes at panel refresh) |
 
 ## 0. Handover
 
@@ -191,11 +191,14 @@ Desktop builds see no change: the new code sits inside the PSP/GL11 block, and `
 | File | Change |
 |---|---|
 | `src/platforms/rlpsp_mesh.h` | `PspGeMesh` fields; new prototypes |
-| `src/platforms/rlpsp_mesh.c` | bake fills idx/fmt/layout/sphere; free in `pspGeRemove`; weak extern; sphere test; `rlpspDrawBakedMesh*` |
-| `src/rmodels.c` | `DrawMesh` baked branch routes to the thin entry; PSP branch of `DrawMeshInstanced`; `PSP_THIN_DRAW` control |
-| `tools/pspgu/pspgu_baked.h` | **new**, installed header with `PspGuBakedDraw` |
-| `tools/pspgu/pspgu_internal.h` | driver version `b55`; entry declaration |
-| `tools/pspgu/gl_draw.c` | `pspguDrawBakedMesh` body (shared by both archives) |
+| `src/platforms/rlpsp_mesh.c` | bake fills idx/fmt/layout/sphere; free in `pspGeRemove`; weak externs; sphere test; `rlpspDrawThinBaked*`; native chunked `rlpspDrawBakedBatch` with the composed modelview |
+| `src/rmodels.c` | `DrawMesh` baked branch routes to the thin entry; PSP branch of `DrawMeshInstanced` calls the batched native loop; `PSP_THIN_DRAW` control |
+| `tools/pspgu/pspgu_baked.h` | **new**, installed header with `PspGuBakedDraw` (`model` field) and `pspguDrawBakedBatch` |
+| `tools/pspgu/pspgu_internal.h` | driver version `b55`; entry declarations |
+| `tools/pspgu/gl_draw.c` | `pspguDrawBakedMesh` and `pspguDrawBakedBatch` bodies (shared by both archives); native batch uses direct aligned `sceGuSetMatrix(GU_MODEL)` |
+| `tools/pspgu/gl_matrix.c` | `pspguLoadModelview` for the GL archive's model field |
+| `src/platforms/rlpsp_mesh.h` | batch prototype, `pspGeClassifyMeshPV` |
+| `psp-tests/samples/psp/psp_showcase/Makefile` | `-G0` for the 25.6 KiB `instMats` array; `PSP_INSTANCED` define |
 | `tools/pspgu/pspgu_native.h` | declaration for callers that include it (both archives export the symbol) |
 | `tools/pspgu-build.sh` | install `pspgu_baked.h`; extend `--verify-install` to it |
 | `psp-tests/samples/psp/psp_showcase/main.c` | `PSP_INSTANCED` arm |
@@ -237,7 +240,7 @@ Desktop builds see no change: the new code sits inside the PSP/GL11 block, and `
 | Baked indices outlive a mesh update | stale or scrambled geometry | `pspGeRemove` frees them on UpdateMeshBuffer/UnloadMesh; checksum arm exercises it | Planned |
 | Stale driver (no `b55`) | link failure or silent fallback | weak symbol + old-path fallback; exercise with a b54 archive | Planned |
 | Texture bound behind the cache | wrong texture on the first instance | texture stays on the raylib side; `rlEnableTexture` cache is the only binder | Planned |
-| `DrawMeshInstanced` semantics differ from GL33 | apps expect one GPU instanced draw | document the CPU-loop semantics on the PSP branch; same pixels | Planned |
+| `DrawMeshInstanced` semantics differ from GL33 | apps expect one GPU instanced draw; the native fast batch trusts the GE clip like M3D, so a guard-band vertex loses the software clip | documented; exact per-object `DrawMesh` stays the classifier arm; measured at 700 cube frame 120 (`4e498809` vs `5cff0d61`), 400/800 hashes identical | **measured** |
 | State leaks between batches | wrong colour on the first instance | driver colour cache compared per draw; batch sets material once | Planned |
 | Merge regresses | the shipped default gets slower | merge is untouched; merged hashes and work re-run | Planned |
 | Driver stale install | false A/B (P10-S51 recorded one) | `--verify-install` on both arms before any comparison | Planned |
@@ -368,6 +371,65 @@ all clean) and matched-pair frame (same tree, only `PSP_CULL_LINEAR` differs, 25
   object. That is a product decision (drop the software clip for objects inside the guard band
   or not), not an arithmetic one.
 
+
+### 6e. The instanced fast batch and 700 cubes at panel refresh
+
+The native `DrawMeshInstanced` arm no longer re-enters the driver per instance for its state
+work. `rlpspDrawBakedBatch` composes the combined GUM modelview (`pgModel^T * (transform^T * view)`)
+into a 64-instance, 16-byte-aligned static chunk and calls the new weak driver entry
+`pspguDrawBakedBatch` (driver `b55`); the driver runs `pspguBeginFrame`, format, colour and depth
+bias once per chunk and per instance only `sceGuSetMatrix(GU_MODEL)` (aligned model pointer passed
+directly, copy only when unaligned) plus `sceGuDrawArray`. The batch **trusts the GE clip** (M3D's
+model: no per-instance classifier call); an older driver without the batch symbol falls back to
+the single-instance `pspguDrawBakedMesh` loop, and a chunk the driver declines replays through exact
+`DrawMesh`. The official per-object `DrawMesh` arm keeps the exact AABB classifier.
+
+**Attribution (Lane B, Street, driver `b55`, native `-O2` merge=0).** `PHASE_PROBE` with the
+transform-loop split reads `xf=7.1 ms` and `inst=7.1 ms` at 700 cubes; the app-side microbench
+(`sinf=0.557`, `cosf=0.555`, `rotY=0.554`, full transform `2.024` ms for 700 calls) shows most of
+`xf` is newlib `sinf`/`cosf` in the demo, not the renderer. The driver batch entry cut the
+700-cube work from 15.775 ms (250-frame VSYNC=1 run before the entry) to **14.551 ms** in the first
+post-change run (-1.2 ms); later builds of the same tree read 15.45 ms (the scene's documented
+build-layout spread).
+
+| # | Arm / build (250 frames, VSYNC=0, no checksum) | 400 work | 700 work | 800 work |
+|---|---|---|---|---|
+| A | native per-object thin, exact classifier (checksum builds, 400/700/800) | 21.396 | 32.864 | 36.550 |
+| B | native `DrawMeshInstanced` fast batch | **9.324** | **15.575** | **17.740** |
+
+**700 cubes with vsync on (FRAMES=1000, two runs, identical to 1 µs):**
+
+| run | avg | fps | work | swap |
+|---|---|---|---|---|
+| 1 | 16.698 | 59.9 | 15.448 | 1.250 |
+| 2 | 16.698 | 59.9 | 15.449 | 1.249 |
+
+The panel is 59.94 Hz (steady-state period 16.6835 ms). Excluding the single slow frame (frame 1,
+29.4 ms: the library's `PAD stats polls=1` `TraceLog` written over PSPLink) the remaining **999 of
+1000 frames are locked at 16.6835 ms = 59.94 fps**, with work 0.9–1.3 ms inside the 16.683 ms
+budget and no missed vblanks in steady state. The reported 59.9 is the average over the one
+PSPLink log frame; a free-running build has no such frame.
+
+**Frame hashes (CHECKSUM=1, VSYNC=0, frames 60/120/240):**
+
+| cubes | arm | hashes | vs reference |
+|---|---|---|---|
+| 400 | instanced batch | `c548ce27 / 2e7b0b17 / ba894810` | identical to per-object |
+| 700 | instanced batch | `2d3f1de2 / 4e498809 / e46549f6` | frame 120 differs (per-object `5cff0d61`) |
+| 800 | instanced batch | `d4aab169 / baf36316 / 7c095832` | identical to per-object |
+
+The 700-frame-120 difference is the recorded guard-band contract: the batch trusts the GE clip
+(no per-instance classification), so an instance crossing the 4096 guard band at that pose draws
+the GE's clip instead of the software clip. 400 and 800 match the exact per-object classifier on
+all three recorded frames.
+
+**Gates (final tree, native `-O2` then default merged GL `-O3` restored in the SDK):**
+`basic_shapes` **284** and `batch_check` **613** on both builds, captures byte-identical to
+`gl_bs.raw` / `t4_gl_bc.raw`; merged GL 400 hashes `86b1e3c2 / c4b13eb4 / 670d502c`; non-instanced
+native 400 per-object hashes `c548ce27 / 2e7b0b17 / ba894810`; `clip_probe MESH3D` EDGE
+150/4095/5000/12000 byte-identical to `clip.E1.*`; `pspgu-build.sh --verify-install` clean for
+both archives and both installed headers.
+
 ## 7. Exit criteria
 
 - The thin entry is default on PSP (`PSP_THIN_DRAW=1`) with pixels unchanged and per-call ≤ 20 µs.
@@ -398,10 +460,11 @@ What landed:
   `rlDisableStatePointer` calls no longer run after a thin draw.
 - `DrawMesh`'s baked branch uses it for classified-clean instances; `PSP_THIN_DRAW=0` restores the
   pre-change behaviour exactly (24.932 ms control, same pixels).
-- `DrawMeshInstanced` has a PSP branch: one material/texture setup per batch, one thin call and one
-  matrix multiply per clean instance, `DrawMesh` fallback for anything the classifier cannot prove
-  clean. It is neutral in time and identical in pixels, and is the documented API for repeated
-  meshes.
+- `DrawMeshInstanced` has a PSP branch: on the native backend the batched fast path composes the
+  modelview and calls `pspguDrawBakedBatch` once per 64 instances, trusting the GE clip like M3D;
+  an older driver falls back to one thin call per instance, a declined chunk replays through exact
+  `DrawMesh`, and the GL backend keeps its per-instance `DrawMesh` loop. It is the documented API
+  for repeated meshes; its guard-band pixel caveat is recorded in §6e.
 - The thin code is compiled out of merge builds; the exact AABB classifier and the merge engine are
   unchanged.
 
@@ -417,12 +480,19 @@ between `PSPGU_CLEAN_HINT=0` and the default driver. The clip probe needed its o
 back its malloc'ed vertices for the GE's DMA read and had been passing by cache luck; it now calls
 `sceKernelDcacheWritebackRange` explicitly. The same-session 400/700/800 A/B is above.
 
-**What is left:** the per-call split is cull ~15, driver 7.8, matrix 8.8, residual ~8. The
-classifier decision is resolved in §6d: legacy AABB with word-compare PV cache kept, the fused
-linear form left as an arm (faster in isolation, layout-noise-confounded in the frame), branchless
-and view-cache arms removed. The only bigger lever is the no-classify product mode (9.15 / 15.08 /
-16.56 ms at 400 / 700 / 800, 60 fps at 700, pixels differ at the guard band). The default move to
-per-object thin (and the `PSP_OPT=-O2` question it raises for 2D) is the follow-up.
+**700 cubes at 60 fps:** the instanced fast batch (§6e) holds the panel's **59.94 Hz refresh for
+999 of 1000 frames** at 700 cubes (the one outlier is the first-frame PAD stats `TraceLog` over
+PSPLink; steady period 16.6835 ms, work 15.45 ms). The per-object exact-classifier arm reads
+32.864 ms at 700; the fast batch reads 15.575 ms. The guard-band contract is explicit: the batch
+trusts the GE clip, so 700 frame 120 differs from the exact per-object classifier by the
+guard-band object (`4e498809` vs `5cff0d61`); 400 and 800 match on all recorded frames.
+
+**What is left:** the classifier decision is resolved in §6d: legacy AABB with word-compare PV
+cache kept, the fused linear form left as an arm (faster in isolation, layout-noise-confounded in
+the frame), branchless and view-cache arms removed. The instanced fast batch is adopted on the
+native backend; the per-object thin default and the global `PSP_OPT=-O2` question for 2D stay
+follow-ups. The demo's app-side transform loop (~6-7 ms at 700, mostly newlib `sinf`/`cosf`) is
+not renderer cost and belongs to the showcase, not the library.
 
 **2D:** not affected. The batcher, its texture cache and `rlpspDrawTextureQuadsEx` are untouched, so
 bunnymark has no change from this sprint.
@@ -433,3 +503,6 @@ bunnymark has no change from this sprint.
 - A list-splice variant (copying a prebuilt GE command block per instance) is only worth measuring if the
   thin entry leaves ≥5 µs of submission cost.
 - Per-backend `PSP_OPT` (`-O2` for native, `-O3` for GL) is a separate build decision.
+- The instanced fast batch's guard-band contract (trust GE clip, M3D's model) is measured at 700 frame
+  120; adding an optional exact-classifier mode to `DrawMeshInstanced` is a product decision if callers
+  need pixel identity with per-object clipping at the guard band.

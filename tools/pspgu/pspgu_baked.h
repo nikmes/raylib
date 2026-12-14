@@ -19,9 +19,15 @@ typedef struct {
     const unsigned short *idx;     // 0-based indices, written back; NULL = plain list
     int                   count;   // indices when idx != NULL, else vertices
     unsigned int          fmt;     // GU_* format word of the baked layout
+    const float          *model;   // optional: full modelview (16 floats) to load for this draw
 } PspGuBakedDraw;
 
 // Returns 1 when the draw was submitted, 0 when the entry could not (no frame, empty draw).
 int pspguDrawBakedMesh(const PspGuBakedDraw *d);
+
+// Multi-instance form: one state/colour/depth-bias setup for count draws of the same baked
+// geometry, each with its own 16-float row-major modelview in `models` (d->model is ignored).
+// Returns count when submitted, 0 when nothing could be submitted.
+int pspguDrawBakedBatch(const PspGuBakedDraw *d, const float *models, int count);
 
 #endif

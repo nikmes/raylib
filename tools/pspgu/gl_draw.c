@@ -1556,9 +1556,22 @@ int pspguDrawBakedMesh(const PspGuBakedDraw *d)
     pspguBeginFrame();
 
 #if defined(PSPGU_NATIVE_BUILD)
-    // libgum only sends the stacks when asked; the raylib side has just updated the model.
-    sceGumUpdateMatrix();
+    // libgum only sends the stacks when asked. With d->model the batch precomputed the
+    // combined modelview in GUM's row-major layout; hand it straight to the GE and leave
+    // GUM's stack untouched (the batch's single push/pop owns the save/restore). Without
+    // it the caller's GUM stack is already current.
+    if (d->model != NULL)
+    {
+        ScePspFMatrix4 gu;
+        memcpy(&gu, d->model, sizeof(gu));
+        sceGuSetMatrix(GU_MODEL, &gu);
+    }
+    else
+    {
+        sceGumUpdateMatrix();
+    }
 #else
+    if (d->model != NULL) pspguLoadModelview(d->model);
     pspguUploadMatrices();
 #endif
 
@@ -1578,6 +1591,48 @@ int pspguDrawBakedMesh(const PspGuBakedDraw *d)
     sceGuDrawArray(GU_TRIANGLES, fmt, d->count, d->idx, d->verts);
 
     return 1;
+}
+
+// P10-S52: the instanced form of pspguDrawBakedMesh. The frame check, format, colour and
+// depth-bias state are shared across the batch; the per-instance work is the modelview
+// command and the draw command only. Returns count, or 0 when the batch cannot be drawn.
+int pspguDrawBakedBatch(const PspGuBakedDraw *d, const float *models, int count)
+{
+    if ((d == NULL) || (d->verts == NULL) || (d->count <= 0) || (d->fmt == 0)) return 0;
+    if ((models == NULL) || (count <= 0) || !pspgu.current) return 0;
+
+    pspguBeginFrame();
+
+    unsigned int fmt = d->fmt | ((d->idx != NULL)? GU_INDEX_16BIT : 0u);
+    emitDepthBias();
+
+    unsigned int col = ((unsigned int)pspgu.ca << 24) | ((unsigned int)pspgu.cb << 16) |
+                       ((unsigned int)pspgu.cg << 8) | (unsigned int)pspgu.cr;
+    if (col != appliedColor) applyGlobalColor(fmt);
+
+    for (int i = 0; i < count; i++)
+    {
+        const float *m = models + (size_t)i*16;
+
+#if defined(PSPGU_NATIVE_BUILD)
+        if ((((unsigned int)m) & 15u) == 0u)
+        {
+            sceGuSetMatrix(GU_MODEL, (const ScePspFMatrix4 *)(const void *)m);
+        }
+        else
+        {
+            ScePspFMatrix4 gu;
+            memcpy(&gu, m, sizeof(gu));
+            sceGuSetMatrix(GU_MODEL, &gu);
+        }
+#else
+        pspguLoadModelview(m);
+        pspguUploadMatrices();
+#endif
+        sceGuDrawArray(GU_TRIANGLES, fmt, d->count, d->idx, d->verts);
+    }
+
+    return count;
 }
 
 // P10-S47 (N1): the native 2D entry. GU's matrices are already current (sceGum*), so the

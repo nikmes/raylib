@@ -139,6 +139,14 @@ void glMatrixMode(GLenum mode)
     // GL_TEXTURE has no GE equivalent and nothing in the 2D path uses it
 }
 
+// P10-S52: replace the current modelview without pushing; used by the baked batch entry.
+// Under the native archive the driver's CPU stack is not what the GE uses, so the entry
+// loads GUM instead (gl_draw.c).
+void pspguLoadModelview(const float *m)
+{
+    memcpy(currentMatrix()->m, m, sizeof(PspGuMatrix));
+}
+
 void glLoadIdentity(void)
 {
     PspGuMatrix *m = currentMatrix();

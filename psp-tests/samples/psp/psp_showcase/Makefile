@@ -17,6 +17,10 @@ LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lps
 endif
 
 # The shared file assigns CFLAGS and LDFLAGS, so the demo's own switches come after it.
+# P10-S52: the instanced arm keeps a 400-entry Matrix array (25.6 KiB) in .bss; with the
+# default small-data section that pushes library globals past gp's 16-bit offset and the
+# link fails with R_MIPS_GPREL16, so the demo opts out of gp-relative data.
+CFLAGS += -G0
 CFLAGS += -DSHOWCASE_FRAMES=$(FRAMES) -I../../../bunnymark -DWRAP_COUNTERS
 CFLAGS += -DSHOWCASE_VSYNC=$(VSYNC)
 ifdef CHECKSUM
@@ -51,6 +55,9 @@ CFLAGS += -DPHASE_PROBE
 endif
 ifdef CULL_BENCH
 CFLAGS += -DCULL_BENCH
+endif
+ifdef PSP_INSTANCED
+CFLAGS += -DPSP_INSTANCED=1
 endif
 ifdef COLS
 CFLAGS += -DCOLS=$(COLS) -DROWS=$(ROWS)

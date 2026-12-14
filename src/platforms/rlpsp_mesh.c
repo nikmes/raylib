@@ -34,11 +34,15 @@
 #endif
 #include "raymath.h"
 
-// P10-S52: weak so a raylib built once still links against a b54 driver; the DrawMesh
-// baked branch falls back to the client-array path when this is NULL.
-extern int pspguDrawBakedMesh(const PspGuBakedDraw *d) __attribute__((weak));
+static void mat4Mul(float out[16], const float a[16], const float b[16]);
 
-int rlpspDrawThinBaked(PspGeMesh *pg)
+// P10-S52: weak so a raylib built once still links against a b54 driver; the DrawMesh
+// baked branch falls back to the client-array path when this is NULL. The batch entry is
+// weaker still: an older b55 archive without it falls back to the per-instance entry.
+extern int pspguDrawBakedMesh(const PspGuBakedDraw *d) __attribute__((weak));
+extern int pspguDrawBakedBatch(const PspGuBakedDraw *d, const float *models, int count) __attribute__((weak));
+
+int rlpspDrawThinBakedM(PspGeMesh *pg, const float *model)
 {
 #if PSP_THIN_DRAW
     PspGuBakedDraw d;
@@ -50,10 +54,130 @@ int rlpspDrawThinBaked(PspGeMesh *pg)
     d.idx = pg->idx;
     d.count = (pg->idx != NULL)? pg->idxCount : pg->vertCount;
     d.fmt = pg->fmt;
+    d.model = model;
 
     return pspguDrawBakedMesh(&d);
 #else
-    (void)pg;
+    (void)pg; (void)model;
+    return 0;
+#endif
+}
+
+int rlpspDrawThinBaked(PspGeMesh *pg)
+{
+    return rlpspDrawThinBakedM(pg, NULL);
+}
+
+// P10-S52: the combined GUM modelview for one instance is pgModel^T * (transform^T * view).
+// pgModel is scale+translate, so the left multiply is one scale+add per row; the transform
+// multiply is the only full 4x4.
+static inline void rlpspComposeModel(float out[16], const float *tm, const float *vw,
+                                     float sc, float tx, float ty, float tz)
+{
+    float x16[16];
+
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 4; c++)
+        {
+            float acc = 0.0f;
+            for (int k = 0; k < 4; k++) acc += tm[k*4 + r] * vw[k*4 + c];
+            x16[r*4 + c] = acc;
+        }
+
+    for (int c = 0; c < 4; c++)
+    {
+        float r3 = x16[3*4 + c];
+        out[0*4 + c] = sc*x16[0*4 + c] + tx*r3;
+        out[1*4 + c] = sc*x16[1*4 + c] + ty*r3;
+        out[2*4 + c] = sc*x16[2*4 + c] + tz*r3;
+        out[3*4 + c] = r3;
+    }
+}
+
+#define RLPSP_BATCH_CHUNK 64
+
+// P10-S52: DrawMeshInstanced's PSP loop. One texture/colour setup per batch, one camera
+// read per batch, and per instance one composed modelview loaded by the driver (no
+// per-instance push/multiply/pop through rlgl, no per-instance classification: the batch
+// trusts the GE clip like M3D, so screen-edge instances rely on the guard-band limit).
+// Instances the driver cannot submit fall back to DrawMesh with the modelview reset to view.
+int rlpspDrawBakedBatch(Mesh *mesh, Material *material, const Matrix *transforms, int instances)
+{
+#if PSP_THIN_DRAW && defined(RLPSP_NATIVE)
+    if ((mesh == NULL) || (material == NULL) || (transforms == NULL) || (instances <= 0)) return 0;
+    if ((pspguDrawBakedBatch == NULL) && (pspguDrawBakedMesh == NULL)) return 0;
+
+    PspGeMesh *pg = pspGeFind(pspGeKey(mesh));
+    if ((pg == NULL) || (pg->verts == NULL)) return 0;
+
+    Matrix viewMat = rlGetMatrixModelview();
+    const float *vw = (const float *)&viewMat;      // GUM row-major rows of the view
+    const float *pm = pg->model;                    // bake matrix rows: row3 = translation
+    float sc = pm[0], tx = pm[12], ty = pm[13], tz = pm[14];
+
+    rlPspBatchFlush();
+
+    if ((mesh->texcoords != NULL) && (material->maps[MATERIAL_MAP_DIFFUSE].texture.id > 0))
+        rlEnableTexture(material->maps[MATERIAL_MAP_DIFFUSE].texture.id);
+
+    Color col = material->maps[MATERIAL_MAP_DIFFUSE].color;
+    glColor4ub(col.r, col.g, col.b, col.a);
+
+    rlPushMatrix();
+
+    if (pspguDrawBakedBatch != NULL)
+    {
+        // The chunked batch keeps one driver call per 64 instances; the scratch is static
+        // because the draw path is single-threaded and a 4 KiB frame temp is not worth the
+        // stack on this platform.
+        static float models[RLPSP_BATCH_CHUNK*16] __attribute__((aligned(16)));
+        PspGuBakedDraw d;
+        d.verts = pg->verts;
+        d.idx = pg->idx;
+        d.count = (pg->idx != NULL)? pg->idxCount : pg->vertCount;
+        d.fmt = pg->fmt;
+        d.model = NULL;
+
+        int n = 0;
+        for (int i = 0; i < instances; i++)
+        {
+            rlpspComposeModel(models + n*16, (const float *)&transforms[i], vw, sc, tx, ty, tz);
+            n++;
+            if ((n == RLPSP_BATCH_CHUNK) || (i == instances - 1))
+            {
+                if (pspguDrawBakedBatch(&d, models, n) != n)
+                {
+                    for (int j = i - n + 1; j <= i; j++)
+                    {
+                        rlLoadIdentity();
+                        rlMultMatrixf((const float *)&viewMat);
+                        DrawMesh(*mesh, *material, transforms[j]);
+                    }
+                }
+                n = 0;
+            }
+        }
+    }
+    else
+    {
+        for (int i = 0; i < instances; i++)
+        {
+            float out[16];
+            rlpspComposeModel(out, (const float *)&transforms[i], vw, sc, tx, ty, tz);
+
+            if (!rlpspDrawThinBakedM(pg, out))
+            {
+                rlLoadIdentity();
+                rlMultMatrixf((const float *)&viewMat);
+                DrawMesh(*mesh, *material, transforms[i]);
+            }
+        }
+    }
+
+    rlPopMatrix();
+    return 1;
+#else
+    (void)mesh; (void)material; (void)transforms; (void)instances;
     return 0;
 #endif
 }
@@ -278,7 +402,7 @@ static inline float pspBoxMax4(float a0, float a1, float a2, float a3,
 // 2 = drawn but crossing a guard-band plane (or no AABB: stay on the per-object path).
 // The six clip planes are linear in clip coordinates, so testing the 8 corners proves the
 // property for every vertex of the mesh -- that is what makes a merged run safe.
-int pspGeClassifyMesh(Mesh *mesh, Matrix transform)
+int pspGeClassifyMeshPV(Mesh *mesh, Matrix transform, const float *P, const float *V)
 {
     if (!rlpspCulling) return 2;
 
@@ -303,18 +427,6 @@ int pspGeClassifyMesh(Mesh *mesh, Matrix transform)
     }
 #endif
 
-    GLfloat P[16], V[16];
-#if defined(RLPSP_NATIVE)
-    {
-        Matrix nativeP = rlGetMatrixProjection();
-        Matrix nativeV = rlGetMatrixModelview();
-        memcpy(P, &nativeP, sizeof(P));
-        memcpy(V, &nativeV, sizeof(V));
-    }
-#else
-    glGetFloatv(GL_PROJECTION_MATRIX, P);
-    glGetFloatv(GL_MODELVIEW_MATRIX, V);
-#endif
     if (P[11] == 0.0f) return 2;                 // ortho/2D: not a 3D frustum
 
     float M[16];
@@ -329,8 +441,8 @@ int pspGeClassifyMesh(Mesh *mesh, Matrix transform)
 #endif
     {
         mat4Mul(pspCullPV, P, V);
-        memcpy(pspCullP, P, sizeof(P));
-        memcpy(pspCullV, V, sizeof(V));
+        memcpy(pspCullP, P, 16*sizeof(float));
+        memcpy(pspCullV, V, 16*sizeof(float));
         pspCullPVValid = 1;
     }
 
@@ -461,6 +573,23 @@ int pspGeClassifyMesh(Mesh *mesh, Matrix transform)
     return clean? 1 : 2;
 }
 
+int pspGeClassifyMesh(Mesh *mesh, Matrix transform)
+{
+    GLfloat P[16], V[16];
+#if defined(RLPSP_NATIVE)
+    {
+        Matrix nativeP = rlGetMatrixProjection();
+        Matrix nativeV = rlGetMatrixModelview();
+        memcpy(P, &nativeP, sizeof(P));
+        memcpy(V, &nativeV, sizeof(V));
+    }
+#else
+    glGetFloatv(GL_PROJECTION_MATRIX, P);
+    glGetFloatv(GL_MODELVIEW_MATRIX, V);
+#endif
+    return pspGeClassifyMeshPV(mesh, transform, P, V);
+}
+
 // P10-S52: the thin per-object clean test. A model-space sphere is conservative in both
 // directions: if the sphere is fully outside one clip plane the mesh is too, and if its
 // projected bound is inside 7.9 of the guard band every vertex is. One mat-vec plus four row
@@ -490,8 +619,8 @@ int pspGeSphereClassify(PspGeMesh *pg, Matrix transform)
     if (!pspCullPVValid || (memcmp(P, pspCullP, sizeof(P)) != 0) || (memcmp(V, pspCullV, sizeof(V)) != 0))
     {
         mat4Mul(pspCullPV, P, V);
-        memcpy(pspCullP, P, sizeof(P));
-        memcpy(pspCullV, V, sizeof(V));
+        memcpy(pspCullP, P, 16*sizeof(float));
+        memcpy(pspCullV, V, 16*sizeof(float));
         pspCullPVValid = 1;
     }
 

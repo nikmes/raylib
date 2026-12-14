@@ -58,6 +58,8 @@ typedef struct {
 
 void rlpspEnableCulling(int enable);
 int rlpspDrawThinBaked(PspGeMesh *pg);
+int rlpspDrawThinBakedM(PspGeMesh *pg, const float *model);
+int rlpspDrawBakedBatch(Mesh *mesh, Material *material, const Matrix *transforms, int instances);
 void pspSetCleanHint(int on);
 
 unsigned int *pspGeKey(Mesh *mesh);
@@ -69,6 +71,7 @@ void pspGePack(Mesh *mesh, bool dynamic);
 
 int pspGeClassifyMesh(Mesh *mesh, Matrix transform);
 int pspGeSphereClassify(PspGeMesh *pg, Matrix transform);   // P10-S52 thin clean test
+int pspGeClassifyMeshPV(Mesh *mesh, Matrix transform, const float *P, const float *V);
 
 int pspMergeEligible(Mesh *mesh, Material *material, Matrix transform);
 int pspMergeRoom(Mesh *mesh);

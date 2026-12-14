@@ -465,6 +465,7 @@ void pspguInitTextures(void);
 // Matrices (gl_matrix.c): the draw path pushes both before it emits vertices
 void pspguResetMatrices(void);
 void pspguUploadMatrices(void);
+void pspguLoadModelview(const float *m);
 
 // 111: per-draw depth bias. The offset is emitted once per change, before the next draw.
 void pspguSetDepthBias(float metres, float distance);

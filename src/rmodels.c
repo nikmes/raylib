@@ -1912,44 +1912,14 @@ void DrawMesh(Mesh mesh, Material material, Matrix transform)
 void DrawMeshInstanced(Mesh mesh, Material material, const Matrix *transforms, int instances)
 {
 #if defined(PLATFORM_PSP) && defined(GRAPHICS_API_OPENGL_11) && PSP_THIN_DRAW
-    // P10-S52: on PSP this is a CPU loop over the thin baked entry. Texture and material
-    // colour are set once for the batch; every clean instance is one matrix multiply and
-    // one GE draw. An instance the classifier cannot prove clean falls back to DrawMesh,
-    // which keeps the software clip.
+    // P10-S52: on PSP the native backend runs the batched thin loop (one texture/colour
+    // setup and one driver call per chunk, trusting the GE clip like M3D); the GL backend
+    // and anything the batch declines fall back to DrawMesh with the exact classifier.
     if ((transforms == NULL) || (instances <= 0)) return;
 
-    PspGeMesh *pg = pspGeFind(pspGeKey(&mesh));
+    if (rlpspDrawBakedBatch(&mesh, &material, transforms, instances)) return;
 
-    if ((pg == NULL) || (pg->verts == NULL))
-    {
-        for (int i = 0; i < instances; i++) DrawMesh(mesh, material, transforms[i]);
-        return;
-    }
-
-    if ((mesh.texcoords != NULL) && (material.maps[MATERIAL_MAP_DIFFUSE].texture.id > 0))
-        rlEnableTexture(material.maps[MATERIAL_MAP_DIFFUSE].texture.id);
-
-    glColor4ub(material.maps[MATERIAL_MAP_DIFFUSE].color.r,
-               material.maps[MATERIAL_MAP_DIFFUSE].color.g,
-               material.maps[MATERIAL_MAP_DIFFUSE].color.b,
-               material.maps[MATERIAL_MAP_DIFFUSE].color.a);
-
-    for (int i = 0; i < instances; i++)
-    {
-        int cls = pspGeClassifyMesh(&mesh, transforms[i]);
-
-        if (cls == 0) continue;
-        if (cls != 1) { DrawMesh(mesh, material, transforms[i]); continue; }
-
-        Matrix pspModel;
-        memcpy(&pspModel, pg->model, sizeof(pspModel));
-        Matrix drawMat = MatrixMultiply(pspModel, transforms[i]);
-
-        rlPushMatrix();
-        rlMultMatrixf(MatrixToFloat(drawMat));
-        rlpspDrawThinBaked(pg);
-        rlPopMatrix();
-    }
+    for (int i = 0; i < instances; i++) DrawMesh(mesh, material, transforms[i]);
 #elif defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
     // Instancing required variables
     float16 *instanceTransform = NULL;
