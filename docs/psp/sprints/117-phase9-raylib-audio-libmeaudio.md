@@ -212,8 +212,10 @@ aliases/`UpdateSound`, AudioStream and Music, refuses callbacks/processors with 
 library now publishes idle silence (one-shot Sounds end with 0 underruns).
 
 Street evidence: `sound` 0 underruns, `api` 2 startup, `stream` 0, `musicmix` 0 (time 5.03/6.00);
-CPU arm (miniaudio) 0 underruns. Lane A was locked by `studio-1`; desktop and the 300 s soak remain
-before §7 can pass. The CPU path remains the shipped default.
+300 s musicmix: 26,028 blocks, 0 underruns, 0 clips. PSP-1000 musicmix: 956 blocks, 0 underruns.
+CPU arm (miniaudio) lifecycle 10/10. The meaudio arm is one session per boot by design. Desktop is
+blocked by the current `rlgl.h` (`RLPSP_FLUSH`/`rlglData`), pre-existing graphics work. The CPU
+path remains the shipped default until the desktop check is unblocked.
 
 ## 9. Follow-ups
 
