@@ -846,6 +846,46 @@ capture matches outside the dynamic HUD text region. Updated headers (`raylib.h`
 `raymath.h`, `rcamera.h`, `platforms/`) were staged into `$PSPDEV/psp/include`. Driver stays `b57`
 with `PSPGU_QUEUE=0`; `pspgu-build.sh --verify-install` clean.
 
+
+### 6m. Finalization pass (2026-12-14)
+
+Clean rebuild from the final tree: `libraylib.a` rebuilt and installed, headers (`raylib.h`, `rlgl.h`,
+`raymath.h`, `rcamera.h`, `platforms/`) re-staged into `$PSPDEV/psp/include`; driver `b57` rebuilt
+with default settings (`PSPGU_QUEUE=0`, `PSPGU_VFPU=1`), `pspgu-build.sh --verify-install` clean,
+content hash `3a229b0362d500cdee2041cf1ef5556f775b202368a9509ba959665da60fedd8`.
+
+**Final gate matrix on the default native build (Lane B, Street):**
+
+- `basic_shapes` **284** and `batch_check` **613**, captures byte-identical to `gl_bs.raw` / `t4_gl_bc.raw`.
+- `colour_gate`: UNLIT/LIT/HUD/TEXTURED/COLOURGATE all PASS.
+- `rtt_probe` all six modes (`direct`, `rtt`, `readback`, `depth`, `churn`, `size`) captures
+  byte-identical to the recorded references; readback `diff=1088`, churn
+  `TARGETCHURN created=12 free_before=515584 free_after=515584 delta=0`.
+- `scene_3d` all 9 arms (`both`, `flat`, `tex`, `LIGHT=ge`, `FOG=linear`, `TEXENV=replace/decal/add`,
+  `TEX5650=1`) captures byte-identical.
+- `texture_pattern` capture byte-identical; `cooked_probe` trilinear `c4228525 / 54523` (bilinear
+  remains unstable as documented).
+- `psp_showcase` checksums: 400 `c548ce27 / 2e7b0b17 / ba894810`, 700 `2d3f1de2 / 4e498809 /
+  e46549f6`, 800 `d4aab169 / baf36316 / 7c095832`, 1500 `f8ce38c7 / dbe347bf / c56011ff`; 1500
+  300-frame avg 16.899 ms, work 15.254, swap 1.644.
+- 2D: `psp_2d_bunnymark` 7,000 sprites MODE=1 1000-frame VSYNC=1 avg **16.749 ms / ~59.7 fps**
+  (median 16.698, p95 16.725, work 14.081); `psp_2d_showcase` default 8888 avg 19.622 ms / 51.0
+  fps, `TEXFMT=4444` avg **16.949 ms / 59.0 fps**; pinned bulk `MODE=6 QB_ARM=1` 7.000-sprites
+  VSYNC=0 work **7.112 ms**, avg 11.466 ms (VSYNC=1 avg 16.780, `PIN2D draws=200 mismatches=0`).
+- Build sweep: all 79 sample Makefiles build on default native except the three documented
+  direct-GL samples (`shapes/rectangle_advanced`, `textures/polygon_drawing`,
+  `textures/textured_curve`); all non-GL top-level probes build (the ten GL-only probes remain
+  `clear_probe`, `clip_probe`, `gu_state_probe`, `normal8_probe`, `qb_probe`, `tex_residency`,
+  `texture_residency`, `triangle_probe`, `upload_wait`, `launcher`).
+- Native ELF audit: zero undefined `gl*` references in `basic_shapes`, `batch_check`, `rtt_probe`,
+  `texture_pattern`, `cooked_probe`, `scene_3d`, `psp_showcase`, `psp_2d_showcase` and
+  `psp_2d_bunnymark`.
+
+**Final defaults:** native PSPGU backend (`RLPSP_NATIVE=1`, `NATIVE=1`), driver `b57` in
+`GU_DIRECT`, `PSPGU_QUEUE=0` opt-in, `PSP_INSTANCED_EXACT=0` opt-in, 2D textures 8888 by default
+(`TEXFMT=4444` opt-in in the showcase), `PSP_BATCH_CAP=4096`. Docs strict build passes. The optional
+next levers are carried by Sprint 128.
+
 ## 9. Follow-ups
 
 - The merged path's CPU expansion (55 µs/cube) remains the other lever if uniform runs stay the default.

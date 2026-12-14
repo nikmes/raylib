@@ -36,7 +36,7 @@ Two numbers from different compiler flags are two different engines. For every A
 | GL, per-object | **25.772 ms** | 31.038 ms |
 
   The flag flips by arm and by backend: `-O3` is 21 % better for merged GL and 11 % worse for merged native.
-  On the current default native fast-batch build (driver b55 + `PSPGU_VFPU=1`, 250 frames, `VSYNC=0`), measured
+  On the current default native fast-batch build (driver b57 + `PSPGU_VFPU=1`, 250 frames, `VSYNC=0`), measured
   2026-12-14: `-O3` **6.071 / 9.142 ms** work vs `-O2` 6.872 / 13.152 ms at 400 / 700 cubes — `-O3` wins.
   The library default stays `PSP_OPT=-O3` (`src/Makefile`), and a per-backend default is a build decision that
   must be made on a same-lane A/B, not assumed from one row.
@@ -173,7 +173,7 @@ make MODE=scene PROBE=0 COUNT=250 FRAMES=200    # PROBE=0 keeps the instrument o
 
 `COUNT` cubes in a 10-wide grid, `STAT` giving min/median/p95/worst and `SPLIT` the work. A point **holds** when the
 median is at the period *and* p95 shows no drops; the ceiling is the last passing count with the next integer failing,
-both stable across two runs. Current shipped baseline (2026-12-14, **default native** build, driver b56 +
+both stable across two runs. Current shipped baseline (2026-12-14, **default native** build, driver b57 +
 `PSPGU_VFPU=1`, `-O3` merge=1, `psp_showcase FRAMES=1000 VSYNC=1 PSP_INSTANCED=1 COLS=20 ROWS=N`, including
 the showcase frustum culling): **~1500 cubes at a clean 60 fps** (20x75; 1000-frame avg 16.697 ms, work
 12.398 ms, swap 4.299 ms). 1400/1420/1440/1460/1500 hold clean; 1480/1520 read 16.714–16.715 (borderline,

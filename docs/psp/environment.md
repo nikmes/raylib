@@ -151,10 +151,10 @@ cp -r src/platforms $PSPDEV/psp/include/     # rlgl.h includes platforms/rlpsp_b
   `/home/psp/libraylib-psp62-validated.a.bak`.
 - Staged at the time of writing: the default **native `-O3`** 6.5-dev build, `sha256 7602564c…`, headers
   `RAYLIB_VERSION "6.5-dev"`.
-- **pspgu is the installed `libGL.a` / `libpspgu_native.a`.** The in-tree driver (`tools/pspgu`, version **b55**)
-  is installed with `tools/pspgu-build.sh`; `PSPGU_VFPU` now defaults to `1` (`PSPGU_VFPU=0` restores the scalar
-  clip/matrix path). `--check` reports a **content hash over the archive's object bytes** (b55 with
-  `PSPGU_VFPU=1` = `3f08811c…`) and, on a second line, the **legacy symbol hash** that b43–b48 records quote — the
+- **pspgu is the installed `libGL.a` / `libpspgu_native.a`.** The in-tree driver (`tools/pspgu`, version **b57**)
+  is installed with `tools/pspgu-build.sh`; `PSPGU_VFPU` defaults to `1` (`PSPGU_VFPU=0` restores the scalar
+  clip/matrix path), `PSPGU_QUEUE` defaults to `0`, and the final install verifies clean with content hash
+  `3a229b03…`. `--check` reports a **content hash over the archive's object bytes** and, on a second line, the **legacy symbol hash** that b43–b48 records quote — the
   two are not comparable. `--verify-install` compares the installed objects with a fresh build. pspGL is kept at
   `$PSPDEV/psp/lib/libGL.a.pspgl-backup`; `--restore` puts it back. Another session can switch this library: run
   `--check` before any renderer gate build.
