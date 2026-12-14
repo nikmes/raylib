@@ -1028,6 +1028,21 @@ void BeginMode3D(Camera camera)
     float aspect = (float)CORE.Window.currentFbo.width/(float)CORE.Window.currentFbo.height;
 
     // NOTE: zNear and zFar values are important when computing depth buffer values
+#if defined(PLATFORM_PSP) && defined(RLPSP_NATIVE)
+    // P10-S48 (N2): the native backend composes the perspective on the GE instead of
+    // building a CPU frustum matrix. Orthographic keeps the GL-shaped path.
+    if (camera.projection == CAMERA_PERSPECTIVE)
+    {
+        rlpspSetPerspective(camera.fovy, aspect, rlGetCullDistanceNear(), rlGetCullDistanceFar());
+    }
+    else if (camera.projection == CAMERA_ORTHOGRAPHIC)
+    {
+        float top = camera.fovy/2.0f;
+        float right = top*aspect;
+
+        rlOrtho(-right, right, -top, top, rlGetCullDistanceNear(), rlGetCullDistanceFar());
+    }
+#else
     if (camera.projection == CAMERA_PERSPECTIVE)
     {
         // Setup perspective projection
@@ -1044,6 +1059,7 @@ void BeginMode3D(Camera camera)
 
         rlOrtho(-right, right, -top,top, rlGetCullDistanceNear(), rlGetCullDistanceFar());
     }
+#endif
 
     rlMatrixMode(RL_MODELVIEW);     // Switch back to modelview matrix
     rlLoadIdentity();               // Reset current matrix (modelview)

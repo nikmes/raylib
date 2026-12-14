@@ -26,6 +26,10 @@
 // rlgl.h defines TRACELOG as a no-op, and this file may include it before config.h: use the
 // TraceLog function directly or every instrument here silently disappears (found in 098).
 #include "rlgl.h"
+#if defined(RLPSP_NATIVE)
+    #include "rlpsp_native_gl.h"     // P10-S48: the GL names this file still calls
+    #include "rl_native_math.h"      // P10-S48: flush the GUM stack before a GU draw
+#endif
 #include "raymath.h"
 
 #if defined(PLATFORM_PSP) && defined(GRAPHICS_API_OPENGL_11)
@@ -237,8 +241,17 @@ int pspGeClassifyMesh(Mesh *mesh, Matrix transform)
 #endif
 
     GLfloat P[16], V[16];
+#if defined(RLPSP_NATIVE)
+    {
+        Matrix nativeP = rlGetMatrixProjection();
+        Matrix nativeV = rlGetMatrixModelview();
+        memcpy(P, &nativeP, sizeof(P));
+        memcpy(V, &nativeV, sizeof(V));
+    }
+#else
     glGetFloatv(GL_PROJECTION_MATRIX, P);
     glGetFloatv(GL_MODELVIEW_MATRIX, V);
+#endif
     if (P[11] == 0.0f) return 2;                 // ortho/2D: not a 3D frustum
 
     float M[16];
@@ -369,6 +382,22 @@ extern int pspguDrawMergedArraysPinned(GLenum mode, GLsizei indexCount, const GL
                                        unsigned int flags) __attribute__((weak));
 extern void pspguMergeSlotStats(unsigned int *calls, unsigned int *mismatches) __attribute__((weak));
 
+// P10-S48 (N2): the native build uses the GU variants, which skip the driver's CPU matrix
+// upload and leave the GUM matrices current.
+#if defined(RLPSP_NATIVE)
+extern int pspguDrawMergedArraysGU(GLenum mode, GLsizei indexCount, const GLvoid *indices,
+                                   GLsizei vertexCount, const GLvoid *verts,
+                                   unsigned int flags) __attribute__((weak));
+extern int pspguDrawMergedArraysPinnedGU(GLenum mode, GLsizei indexCount, const GLvoid *indices,
+                                         GLsizei vertexCount, const GLvoid *verts, int slot,
+                                         unsigned int flags) __attribute__((weak));
+#define PSP_DRAW_MERGED_ARRAYS        pspguDrawMergedArraysGU
+#define PSP_DRAW_MERGED_ARRAYS_PINNED pspguDrawMergedArraysPinnedGU
+#else
+#define PSP_DRAW_MERGED_ARRAYS        pspguDrawMergedArrays
+#define PSP_DRAW_MERGED_ARRAYS_PINNED pspguDrawMergedArraysPinned
+#endif
+
 typedef struct {
     Mesh mesh;
     unsigned int tex;
@@ -490,7 +519,14 @@ void pspMergeAppend(Mesh *mesh, Material *material, Matrix transform)
         r->mesh = *mesh;
         r->tex = tex;
         r->color = color;
+#if defined(RLPSP_NATIVE)
+        {
+            Matrix view = rlGetMatrixModelview();
+            memcpy(r->view, &view, sizeof(r->view));
+        }
+#else
         glGetFloatv(GL_MODELVIEW_MATRIX, r->view);
+#endif
     }
 
     r->xf[r->instances++] = transform;
@@ -655,10 +691,20 @@ void rlpspMergeFlush(void)
 
     // The run's vertices are world space; drawing them under a different modelview than the
     // one the instances were submitted under would move every instance in the run.
-    glGetFloatv(GL_MODELVIEW_MATRIX, mv);
-
-    if ((memcmp(mv, r->view, sizeof(mv)) == 0) && (pspguDrawMergedArrays != NULL))
+#if defined(RLPSP_NATIVE)
     {
+        Matrix view = rlGetMatrixModelview();
+        memcpy(mv, &view, sizeof(mv));
+    }
+#else
+    glGetFloatv(GL_MODELVIEW_MATRIX, mv);
+#endif
+
+    if ((memcmp(mv, r->view, sizeof(mv)) == 0) && (PSP_DRAW_MERGED_ARRAYS != NULL))
+    {
+#if defined(PSP_MERGE_DIAG)
+        TraceLog(LOG_INFO, "MERGEFLUSH inst=%d tex=%u viewmatch=1", r->instances, r->tex);
+#endif
 #if defined(PSP_CALL_PROBE)
         SceInt64 _b0 = rlpspProbeNow();
 #endif
@@ -683,6 +729,12 @@ void rlpspMergeFlush(void)
         glColor4ub((unsigned char)(r->color & 0xFF), (unsigned char)((r->color >> 8) & 0xFF),
                    (unsigned char)((r->color >> 16) & 0xFF), (unsigned char)((r->color >> 24) & 0xFF));
 
+#if defined(RLPSP_NATIVE)
+        // The GU entry skips the driver's CPU matrix upload, so the GUM matrices set in
+        // BeginMode3D must be sent now or the run draws under the last 2D ortho.
+        rlpspNativeMathFlush();
+#endif
+
         glEnableClientState(GL_VERTEX_ARRAY);
         glVertexPointer(3, GL_FLOAT, PSP_MERGE_STRIDE, pspMergeVerts[slot] + 20);
         glEnableClientState(GL_TEXTURE_COORD_ARRAY);
@@ -697,15 +749,18 @@ void rlpspMergeFlush(void)
 #endif
         if (direct)
         {
-            merged = pspguDrawMergedArraysPinned(GL_TRIANGLES, r->instances*ic, pspMergeIdx[slot],
-                                                 r->instances*vc, pspMergeVerts[slot], slot,
-                                                 PSP_MERGE_FLAGS);
+            merged = PSP_DRAW_MERGED_ARRAYS_PINNED(GL_TRIANGLES, r->instances*ic, pspMergeIdx[slot],
+                                                   r->instances*vc, pspMergeVerts[slot], slot,
+                                                   PSP_MERGE_FLAGS);
         }
         else
         {
-            merged = pspguDrawMergedArrays(GL_TRIANGLES, r->instances*ic, pspMergeIdx[slot],
-                                           r->instances*vc, pspMergeVerts[slot], PSP_MERGE_FLAGS);
+            merged = PSP_DRAW_MERGED_ARRAYS(GL_TRIANGLES, r->instances*ic, pspMergeIdx[slot],
+                                            r->instances*vc, pspMergeVerts[slot], PSP_MERGE_FLAGS);
         }
+#if defined(PSP_MERGE_DIAG)
+        TraceLog(LOG_INFO, "MERGEFLUSH drawn=%d direct=%d slot=%d", merged, direct, slot);
+#endif
         #undef PSP_MERGE_FLAGS
 
         // P10-S28: the ordering guard. A non-zero count means the build ran into a list the
@@ -868,7 +923,7 @@ void pspGePack(Mesh *mesh, bool dynamic)
     #include <pspkernel.h>
     SceInt64 rlpspProbeNow(void) { return sceKernelGetSystemTimeWide(); }
 #endif
-#if defined(PLATFORM_PSP) && defined(PSP_MATRIX_PROBE)
+#if defined(PLATFORM_PSP) && (defined(PSP_MATRIX_PROBE) || defined(PSP_CALL_PROBE))
     unsigned long long rlpspProbeComposeUs;
     unsigned long long rlpspProbeMultUs;
     unsigned long long rlpspProbeCullUs;

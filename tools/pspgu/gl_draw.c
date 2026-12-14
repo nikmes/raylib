@@ -1561,7 +1561,10 @@ static void *arenaAllocHard(unsigned int bytes)
     return p;
 }
 
-void glDrawElements(GLenum mode, GLsizei count, GLenum type, const GLvoid *indices)
+// P10-S48: one body, two entries. The GL entry uploads the driver's CPU matrix stacks;
+// the native entry skips that because the backend keeps its matrices on the GE (sceGum*).
+static void drawElementsImpl(GLenum mode, GLsizei count, GLenum type, const GLvoid *indices,
+                             int uploadMatrices)
 {
     unsigned int prim = guPrimitive(mode);
     unsigned int fmt;
@@ -1582,7 +1585,7 @@ void glDrawElements(GLenum mode, GLsizei count, GLenum type, const GLvoid *indic
         return;
     }
 
-    pspguUploadMatrices();
+    if (uploadMatrices) pspguUploadMatrices();
     fmt = guVertexFormat();
     vertexLayout(fmt, &layout);
 
@@ -1747,6 +1750,16 @@ void glDrawElements(GLenum mode, GLsizei count, GLenum type, const GLvoid *indic
     }
 }
 
+void glDrawElements(GLenum mode, GLsizei count, GLenum type, const GLvoid *indices)
+{
+    drawElementsImpl(mode, count, type, indices, 1);
+}
+
+void pspguDrawElementsGU(GLenum mode, GLsizei count, GLenum type, const GLvoid *indices)
+{
+    drawElementsImpl(mode, count, type, indices, 0);
+}
+
 //------------------------------------------------------------------------------------
 // Sprint 078 (P10-S11): merged clean runs
 //------------------------------------------------------------------------------------
@@ -1755,8 +1768,9 @@ void glDrawElements(GLenum mode, GLsizei count, GLenum type, const GLvoid *indic
 // (12), stride 32. The modelview is the camera's, so the GE applies the same view and
 // projection it applies per object. Both arrays are copied into this list's arena: the
 // run buffer belongs to the caller and is rewritten next frame.
-int pspguDrawMergedArrays(GLenum mode, GLsizei indexCount, const GLvoid *indices,
-                          GLsizei vertexCount, const GLvoid *verts, unsigned int flags)
+static int drawMergedArraysImpl(GLenum mode, GLsizei indexCount, const GLvoid *indices,
+                                GLsizei vertexCount, const GLvoid *verts, unsigned int flags,
+                                int uploadMatrices)
 {
     unsigned int prim = guPrimitive(mode);
     unsigned int fmt, drawFmt;
@@ -1768,7 +1782,7 @@ int pspguDrawMergedArrays(GLenum mode, GLsizei indexCount, const GLvoid *indices
     if ((indices == NULL) || (verts == NULL)) return 0;
     if (!arraysSupported()) return 0;
 
-    pspguUploadMatrices();
+    if (uploadMatrices) pspguUploadMatrices();
     fmt = guVertexFormat();
     vertexLayout(fmt, &layout);
 
@@ -1803,6 +1817,18 @@ int pspguDrawMergedArrays(GLenum mode, GLsizei indexCount, const GLvoid *indices
     sceGuDrawArray(prim, drawFmt, indexCount, blk + vb, blk);
 
     return 1;
+}
+
+int pspguDrawMergedArrays(GLenum mode, GLsizei indexCount, const GLvoid *indices,
+                          GLsizei vertexCount, const GLvoid *verts, unsigned int flags)
+{
+    return drawMergedArraysImpl(mode, indexCount, indices, vertexCount, verts, flags, 1);
+}
+
+int pspguDrawMergedArraysGU(GLenum mode, GLsizei indexCount, const GLvoid *indices,
+                            GLsizei vertexCount, const GLvoid *verts, unsigned int flags)
+{
+    return drawMergedArraysImpl(mode, indexCount, indices, vertexCount, verts, flags, 0);
 }
 
 // P10-S28: the list this frame is filling. raylib builds its merged run into the slot with
@@ -1865,9 +1891,9 @@ void pspguMergeSlotStats(unsigned int *calls, unsigned int *mismatches)
     if (mismatches != NULL) *mismatches = mergeSlotMismatches;
 }
 
-int pspguDrawMergedArraysPinned(GLenum mode, GLsizei indexCount, const GLvoid *indices,
-                                GLsizei vertexCount, const GLvoid *verts, int slot,
-                                unsigned int flags)
+static int drawMergedArraysPinnedImpl(GLenum mode, GLsizei indexCount, const GLvoid *indices,
+                                      GLsizei vertexCount, const GLvoid *verts, int slot,
+                                      unsigned int flags, int uploadMatrices)
 {
     unsigned int prim = guPrimitive(mode);
     unsigned int fmt, drawFmt;
@@ -1881,7 +1907,7 @@ int pspguDrawMergedArraysPinned(GLenum mode, GLsizei indexCount, const GLvoid *i
     mergeSlotCalls++;
     if (slot != pspgu.listIndex) { mergeSlotMismatches++; return 0; }
 
-    pspguUploadMatrices();
+    if (uploadMatrices) pspguUploadMatrices();
     fmt = guVertexFormat();
     vertexLayout(fmt, &layout);
 
@@ -1911,4 +1937,18 @@ int pspguDrawMergedArraysPinned(GLenum mode, GLsizei indexCount, const GLvoid *i
     sceGuDrawArray(prim, drawFmt, indexCount, (void *)indices, (void *)verts);
 
     return 1;
+}
+
+int pspguDrawMergedArraysPinned(GLenum mode, GLsizei indexCount, const GLvoid *indices,
+                                GLsizei vertexCount, const GLvoid *verts, int slot,
+                                unsigned int flags)
+{
+    return drawMergedArraysPinnedImpl(mode, indexCount, indices, vertexCount, verts, slot, flags, 1);
+}
+
+int pspguDrawMergedArraysPinnedGU(GLenum mode, GLsizei indexCount, const GLvoid *indices,
+                                  GLsizei vertexCount, const GLvoid *verts, int slot,
+                                  unsigned int flags)
+{
+    return drawMergedArraysPinnedImpl(mode, indexCount, indices, vertexCount, verts, slot, flags, 0);
 }

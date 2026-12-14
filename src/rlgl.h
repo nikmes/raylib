@@ -717,6 +717,7 @@ RLAPI void rlpspMaterial(unsigned int ambient, unsigned int diffuse, unsigned in
 RLAPI void rlpspEnableFog(int enable);
 RLAPI void rlpspFog(float start, float end, unsigned int color);
 RLAPI void rlpspTexEnv(int mode, unsigned int color);   // GL_MODULATE/REPLACE/DECAL/ADD/BLEND
+RLAPI void rlpspSetPerspective(float fovy, float aspect, float znear, float zfar); // native 3D camera
 RLAPI void rlpspEnableCulling(int enable);              // object frustum culling in DrawMesh
 RLAPI void pspguSetCleanHint(int on) __attribute__((weak)); // P10-S20: driver-side clip hint (absent on pspGL)
 #endif

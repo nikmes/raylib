@@ -27,6 +27,12 @@ extern "C" {
 // native backend keeps its matrices on the GE (sceGum*), so it calls this entry instead.
 // The caller must have flushed the GUM stack (sceGumUpdateMatrix) before drawing.
 void pspguDrawArraysGU(GLenum mode, GLint first, GLsizei count);
+void pspguDrawElementsGU(GLenum mode, GLsizei count, GLenum type, const GLvoid *indices);
+int pspguDrawMergedArraysGU(GLenum mode, GLsizei indexCount, const GLvoid *indices,
+                            GLsizei vertexCount, const GLvoid *verts, unsigned int flags);
+int pspguDrawMergedArraysPinnedGU(GLenum mode, GLsizei indexCount, const GLvoid *indices,
+                                  GLsizei vertexCount, const GLvoid *verts, int slot,
+                                  unsigned int flags);
 
 // Framebuffer and raster state
 void pspguNativeClearColor(GLclampf red, GLclampf green, GLclampf blue, GLclampf alpha);
@@ -65,6 +71,17 @@ void pspguNativeTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint y
                               GLsizei width, GLsizei height, GLenum format, GLenum type,
                               const GLvoid *pixels);
 void pspguNativeTexParameteri(GLenum target, GLenum pname, GLint param);
+
+// Lighting, fog and texture environment (T1 of N2)
+void pspguNativeLightfv(GLenum light, GLenum pname, const GLfloat *params);
+void pspguNativeLightf(GLenum light, GLenum pname, GLfloat param);
+void pspguNativeLightModelfv(GLenum pname, const GLfloat *params);
+void pspguNativeMaterialfv(GLenum face, GLenum pname, const GLfloat *params);
+void pspguNativeMaterialf(GLenum face, GLenum pname, GLfloat param);
+void pspguNativeFogf(GLenum pname, GLfloat param);
+void pspguNativeFogfv(GLenum pname, const GLfloat *params);
+void pspguNativeTexEnvi(GLenum target, GLenum pname, GLint param);
+void pspguNativeTexEnvfv(GLenum target, GLenum pname, const GLfloat *params);
 
 // T4: the driver's bind count, independent of the backend. The userland --wrap counter
 // sees only the GL entry points; this counts the binds the native path also makes.

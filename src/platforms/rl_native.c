@@ -46,6 +46,22 @@ static void rlNativeBatchNoop(const char *name, unsigned int bit)
 static int rlNativeFramebufferWidth = 0;
 static int rlNativeFramebufferHeight = 0;
 
+// The 3D scoping flags live in rlpsp_native_gl.c on this build; the GL build keeps them
+// inside rlgl's implementation block. rlpspEnableLighting/Fog must read the same ones.
+extern int rln3DActive;
+extern int rlnLightingRequested;
+extern int rlnFogRequested;
+
+// Declared inside rlgl's implementation block in the GL build; the native build includes
+// rlgl.h for declarations only, so the merge flush needs its own extern here. With
+// PSP_MERGE_DRAWS=0 the function is not compiled at all.
+#if defined(PSP_MERGE_DRAWS) && (PSP_MERGE_DRAWS == 1)
+void rlpspMergeFlush(void);
+#define RLN_MERGE_FLUSH() rlpspMergeFlush()
+#else
+#define RLN_MERGE_FLUSH()
+#endif
+
 //----------------------------------------------------------------------------------
 // Textures
 //----------------------------------------------------------------------------------
@@ -257,6 +273,116 @@ unsigned int rlLoadTextureDepth(int width, int height, bool useRenderBuffer)
 { (void)width; (void)height; (void)useRenderBuffer; rlNativeUnimplemented("rlLoadTextureDepth"); return 0; }
 
 //----------------------------------------------------------------------------------
+// PSP fixed-function lighting, fog and texture environment (N2/T1)
+//----------------------------------------------------------------------------------
+
+static void rlNativeToFloats(unsigned int c, GLfloat *f)
+{
+    f[0] = (GLfloat)(c & 0xFF)/255.0f;
+    f[1] = (GLfloat)((c >> 8) & 0xFF)/255.0f;
+    f[2] = (GLfloat)((c >> 16) & 0xFF)/255.0f;
+    f[3] = (GLfloat)((c >> 24) & 0xFF)/255.0f;
+}
+
+void rlpspEnableLighting(int enable)
+{
+    rlnLightingRequested = (enable != 0)? 1 : 0;
+
+    if (rln3DActive)
+    {
+        if (enable) pspguNativeEnable(GL_LIGHTING);
+        else pspguNativeDisable(GL_LIGHTING);
+    }
+}
+
+void rlpspLight(int index, int directional, float x, float y, float z,
+                unsigned int diffuse, unsigned int specular,
+                float att0, float att1, float att2)
+{
+    GLfloat pos[4] = { x, y, z, (directional != 0)? 0.0f : 1.0f };
+    GLfloat col[4];
+
+    if ((index < 0) || (index > 3)) return;
+
+    rlNativeToFloats(diffuse, col);
+    pspguNativeLightfv(GL_LIGHT0 + index, GL_DIFFUSE, col);
+    rlNativeToFloats(specular, col);
+    pspguNativeLightfv(GL_LIGHT0 + index, GL_SPECULAR, col);
+    pspguNativeLightfv(GL_LIGHT0 + index, GL_POSITION, pos);
+    pspguNativeLightf(GL_LIGHT0 + index, GL_CONSTANT_ATTENUATION, att0);
+    pspguNativeLightf(GL_LIGHT0 + index, GL_LINEAR_ATTENUATION, att1);
+    pspguNativeLightf(GL_LIGHT0 + index, GL_QUADRATIC_ATTENUATION, att2);
+
+    if (directional == 0) pspguNativeLightf(GL_LIGHT0 + index, GL_SPOT_CUTOFF, 180.0f);
+    pspguNativeEnable(GL_LIGHT0 + index);
+}
+
+void rlpspLightSpot(int index, float x, float y, float z, float exponent, float cutoff)
+{
+    GLfloat dir[3] = { x, y, z };
+
+    if ((index < 0) || (index > 3)) return;
+
+    pspguNativeLightfv(GL_LIGHT0 + index, GL_SPOT_DIRECTION, dir);
+    pspguNativeLightf(GL_LIGHT0 + index, GL_SPOT_EXPONENT, exponent);
+    pspguNativeLightf(GL_LIGHT0 + index, GL_SPOT_CUTOFF, cutoff);
+}
+
+void rlpspLightAmbient(unsigned int color)
+{
+    GLfloat f[4];
+
+    rlNativeToFloats(color, f);
+    pspguNativeLightModelfv(GL_LIGHT_MODEL_AMBIENT, f);
+}
+
+void rlpspMaterial(unsigned int ambient, unsigned int diffuse, unsigned int specular,
+                   unsigned int emissive, float shininess)
+{
+    GLfloat f[4];
+
+    rlNativeToFloats(ambient, f);  pspguNativeMaterialfv(GL_FRONT_AND_BACK, GL_AMBIENT, f);
+    rlNativeToFloats(diffuse, f);  pspguNativeMaterialfv(GL_FRONT_AND_BACK, GL_DIFFUSE, f);
+    rlNativeToFloats(specular, f); pspguNativeMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, f);
+    rlNativeToFloats(emissive, f); pspguNativeMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, f);
+    pspguNativeMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, shininess);
+}
+
+void rlpspEnableFog(int enable)
+{
+    rlnFogRequested = (enable != 0)? 1 : 0;
+
+    if (rln3DActive)
+    {
+        if (enable) pspguNativeEnable(GL_FOG);
+        else pspguNativeDisable(GL_FOG);
+    }
+}
+
+void rlpspFog(float start, float end, unsigned int color)
+{
+    GLfloat f[4];
+
+    pspguNativeFogf(GL_FOG_START, start);
+    pspguNativeFogf(GL_FOG_END, end);
+    rlNativeToFloats(color, f);
+    pspguNativeFogfv(GL_FOG_COLOR, f);
+}
+
+void rlpspTexEnv(int mode, unsigned int color)
+{
+    GLfloat f[4];
+
+    pspguNativeTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, mode);
+
+    if ((color >> 24) != 0)
+    {
+        rlNativeToFloats(color, f);
+        pspguNativeTexEnvfv(GL_TEXTURE_ENV, GL_TEXTURE_ENV_COLOR, f);
+    }
+}
+
+//----------------------------------------------------------------------------------
 // Clear, state and submission
 //----------------------------------------------------------------------------------
 
@@ -270,16 +396,19 @@ void rlClearScreenBuffers(void)
     pspguNativeClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 }
 
-void rlEnableDepthTest(void) { pspguNativeEnable(GL_DEPTH_TEST); }
-void rlDisableDepthTest(void) { pspguNativeDisable(GL_DEPTH_TEST); }
+void rlEnableDepthTest(void) { RLN_MERGE_FLUSH(); pspguNativeEnable(GL_DEPTH_TEST); }
+void rlDisableDepthTest(void) { RLN_MERGE_FLUSH(); pspguNativeDisable(GL_DEPTH_TEST); }
 void rlEnableScissorTest(void) { pspguNativeEnable(GL_SCISSOR_TEST); }
 void rlDisableScissorTest(void) { pspguNativeDisable(GL_SCISSOR_TEST); }
 void rlScissor(int x, int y, int width, int height) { pspguNativeScissor(x, y, width, height); }
 
 void rlDrawRenderBatchActive(void)
 {
-    // Same contract as the GL11 build: emit the batch, then reset the per-frame budget.
+    // Same contract as the GL11 build: emit the batch, reset the per-frame budget, then
+    // emit any merged 3D run that is still buffered. EndMode3D and EndDrawing both come
+    // through here, and the merge flush is what keeps a single-cube scene from vanishing.
     rlPspBatchFrameEnd();
+    RLN_MERGE_FLUSH();
 }
 
 rlRenderBatch rlLoadRenderBatch(int numBuffers, int bufferElements)
@@ -309,14 +438,20 @@ void rlSetRenderBatchActive(rlRenderBatch *batch)
 
 void rlDrawVertexArray(int offset, int count)
 {
-    (void)offset; (void)count;
-    rlNativeUnimplemented("rlDrawVertexArray");
+    rlPspBatchFlush();
+    sceGumUpdateMatrix();
+    pspguDrawArraysGU(GL_TRIANGLES, offset, count);
 }
 
 void rlDrawVertexArrayElements(int offset, int count, const void *buffer)
 {
-    (void)offset; (void)count; (void)buffer;
-    rlNativeUnimplemented("rlDrawVertexArrayElements");
+    const unsigned short *bufferPtr = (const unsigned short *)buffer;
+
+    if (offset > 0) bufferPtr += offset;
+
+    rlPspBatchFlush();
+    sceGumUpdateMatrix();
+    pspguDrawElementsGU(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, bufferPtr);
 }
 
 void rlDrawVertexArrayInstanced(int offset, int count, int instances)
@@ -332,7 +467,7 @@ unsigned int rlGetActiveFramebuffer(void) { return 0; }
 void rlEnableWireMode(void) { rlNativeUnimplemented("rlEnableWireMode"); }
 void rlDisableWireMode(void) { rlNativeUnimplemented("rlDisableWireMode"); }
 
-void rlSetBlendMode(int mode) { (void)mode; }        // GL11's rlSetBlendMode is a no-op too
+void rlSetBlendMode(int mode) { (void)mode; RLN_MERGE_FLUSH(); } // GL11's rlSetBlendMode is a no-op too
 
 void rlSetFramebufferWidth(int width) { rlNativeFramebufferWidth = width; }
 void rlSetFramebufferHeight(int height) { rlNativeFramebufferHeight = height; }
@@ -417,8 +552,25 @@ bool rlFramebufferComplete(unsigned int id) { (void)id; return false; }
 void rlUnloadFramebuffer(unsigned int id) { (void)id; }
 
 void rlEnableStatePointer(int vertexAttribType, void *buffer)
-{ (void)vertexAttribType; (void)buffer; rlNativeUnimplemented("rlEnableStatePointer"); }
-void rlDisableStatePointer(int vertexAttribType) { (void)vertexAttribType; }
+{
+    // Mirrors the GL11 body exactly: sizes and types are what the driver's converter and
+    // the baked 20-byte layout expect.
+    if (buffer != NULL) pspguNativeEnableClientState(vertexAttribType);
+
+    switch (vertexAttribType)
+    {
+        case GL_VERTEX_ARRAY: pspguNativeVertexPointer(3, GL_FLOAT, 0, buffer); break;
+        case GL_TEXTURE_COORD_ARRAY: pspguNativeTexCoordPointer(2, GL_FLOAT, 0, buffer); break;
+        case GL_NORMAL_ARRAY: if (buffer != NULL) pspguNativeNormalPointer(GL_FLOAT, 0, buffer); break;
+        case GL_COLOR_ARRAY: if (buffer != NULL) pspguNativeColorPointer(4, GL_UNSIGNED_BYTE, 0, buffer); break;
+        default: break;
+    }
+}
+
+void rlDisableStatePointer(int vertexAttribType)
+{
+    pspguNativeDisableClientState(vertexAttribType);
+}
 
 bool rlEnableVertexArray(unsigned int vaoId) { (void)vaoId; return false; }
 void rlDisableVertexArray(void) { }

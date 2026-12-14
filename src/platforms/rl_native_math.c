@@ -74,6 +74,13 @@ void rlpspNativeOrtho(float left, float right, float bottom, float top, float zn
     sceGumOrtho(left, right, bottom, top, znear, zfar);
 }
 
+// P10-S48 (N2): BeginMode3D's perspective, on the GE instead of a CPU frustum matrix.
+// fovy is degrees, as raylib's Camera carries it.
+void rlpspSetPerspective(float fovy, float aspect, float znear, float zfar)
+{
+    sceGumPerspective(fovy, aspect, znear, zfar);
+}
+
 void rlpspNativeFrustum(float left, float right, float bottom, float top, float znear, float zfar)
 {
     // libgum has no frustum entry; build the GL matrix and multiply the current stack.

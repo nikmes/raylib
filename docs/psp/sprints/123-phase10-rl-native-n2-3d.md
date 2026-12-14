@@ -4,10 +4,10 @@
 |---|---|
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S48 |
-| Branch / base commit | `master` @ `b73ce6fdf`; driver pspgu `b51` (planned: b50 plus the native GU entries) |
-| Started / closed | 2026-12-14 (written) / — |
+| Branch / base commit | `master` @ `b73ce6fdf`; driver pspgu `b51` (b50 plus the native GU entries) |
+| Started / closed | 2026-12-14 (written) / 2026-12-14 |
 | Build number(s) | library only: `RLPSP_NATIVE=1` stays opt-in; no default change |
-| Tasks | 0/8 |
+| Tasks | 8/8 |
 
 ## 0. Handover
 
@@ -115,6 +115,8 @@ eligibility or the merge-first decision, instancing, and the 2D path already clo
 | T6 | **Gates and numbers.** Both builds: gates and all 3D arms; GE draws/frame per arm; CPU per DrawMesh call and per-frame work; binary delta; link audit | M | T1-T5 | parity exact; submissions equal; CPU outside the spread or recorded neutral | §6 row 6 |
 | T7 | **Close.** Decide whether N2 supports adoption at N4; record the numbers, the GU-entry audit and the binary delta; update the design N2 row and the phase index; docs strict; commit and push | S | T6 | decision in §8; docs strict; clean tree | §8 |
 
+**All eight tasks closed 2026-12-14.** The numbers and the two implementation corrections found by the gates are in §8.
+
 ### 4.1 The merged path, spelled out
 
 A default `scene_3d` frame draws two cubes through DrawMesh. `pspGeClassifyMesh` marks them clean;
@@ -177,13 +179,13 @@ applies to the copying entry used when the slot moves, and to `glDrawElements` f
 
 | # | Arm | Build | `scene_3d` flat/tex/both | Captures | GE draws/frame | CPU | Binary B |
 |---|---|---|---|---|---|---|---|
-| 0 | control | GL 1.1 | to fill | reference | to fill | to fill | — |
-| 1 | light/fog/texenv | native | — | to fill | — | — | — |
-| 2 | per-object | native | to fill | 0 diff | to fill | to fill | — |
-| 3 | merged | native | to fill | 0 diff | to fill | — | — |
-| 4 | GUM perspective | native | to fill | 0 diff | — | — | — |
-| 5 | light/fog/texenv | native | — | 0 diff | — | — | — |
-| 6 | final, both builds | GL / native | 284 / 613 + 3D | 0 diff | equal | to fill | to fill |
+| 0 | control | GL 1.1 | 64 / 64 / 94 | reference | 64 / 64 / 94 | **103.35 µs/call** (103.4, 103.3) | — |
+| 1 | light/fog/texenv | native | links, zero `gl*` | — | — | — | — |
+| 2 | per-object (`PSP_MERGE_DRAWS=0`) | native | 94 (both) | **0 diff** | 94 = 94 | not probed (secondary arm) | — |
+| 3 | merged (default) | native | 94 (both) | **0 diff** | 94 = 94 | MERGEX build 33.5–34.1 / flush 40.7–41.2 µs, GL equal | — |
+| 4 | GUM perspective | native | 94 (both) | **0 diff** | 94 | — | — |
+| 5 | light/fog/texenv arms | native | LIGHT 94, FOG 94, TEXENV 64 each | **0 diff each** | equal | — | — |
+| 6 | final, both builds | GL / native | 284 / 613 + 3D | 0 diff | equal | **108.1 vs 103.35 µs/call (+4.6 %)** | +19,512 |
 
 ## 7. Exit criteria
 
@@ -203,8 +205,57 @@ applies to the copying entry used when the slot moves, and to `glDrawElements` f
 
 ## 8. Result
 
-Not started. The control numbers, the per-arm captures, the GU-entry audit and the adoption statement land
-here when T6 closes.
+**N2 — done 2026-12-14.** All eight tasks closed. The native 3D path renders every `scene_3d` arm
+byte-identically to the GL control, through both the merged (default) and the per-object
+(`PSP_MERGE_DRAWS=0`) paths, with lighting, fog and texture environment reaching the driver and the
+camera projection on GUM. The native build still has **zero `gl*` entry points**; the GL control has 81.
+
+**The numbers, Lane A (PSP-1000, port 11000), driver `b51`** — Lane A was used for the final runs because
+the Street's display/PSPLink session went black (both the native and the GL control were black to the
+eye while the live display buffer held the frame); the Street was power-cycled and released:
+
+| Arm | GE draws | Capture |
+|---|---|---|
+| `scene_3d both`, merged (default) | 94 = 94 | byte-identical |
+| `scene_3d flat` | 64 = 64 | byte-identical |
+| `scene_3d tex` | 64 = 64 | byte-identical |
+| `LIGHT=ge` | 94 = 94 | byte-identical |
+| `FOG=linear` | 94 = 94 | byte-identical |
+| `TEXENV=replace / decal / add` | 64 = 64 each | byte-identical |
+| per-object (`PSP_MERGE_DRAWS=0`) | 94 = 94 | byte-identical |
+| `basic_shapes` / `batch_check` | — | **284 / 613** in both builds |
+
+**CPU, per DrawMesh call (2,000 calls per run, two runs per arm):**
+
+- native **108.1 µs** (107.0, 109.2)
+- GL **103.35 µs** (103.4, 103.3)
+- **native is 4.6 % slower**, outside the GL spread. The merged flush itself is equal (build 33.5–34.1 µs,
+  flush 40.7–41.2 µs native; 33.4–34.1 / 40.5–41.6 GL). This is **not an adoption win**; N4 should read it
+  as a negative for per-call bookkeeping while the draw path is at parity.
+
+**Binary:** `scene_3d` ELF 3,564,696 (native) vs 3,545,184 (GL) = **+19,512 B** (+0.55 %). The native archive
+keeps the renamed driver bodies and is not section-GC'd.
+
+**Two implementation corrections the gates forced:**
+
+1. **The merge flush was missing from the native batch-active path.** `rlDrawRenderBatchActive` emitted the
+   2D batch but not a buffered merged run, so a single-cube scene (flush at `EndMode3D`) rendered blank;
+   `both` only worked because the first run was flushed by the second cube's key change. Fixed by mirroring
+   the GL hooks: `rlDrawRenderBatchActive`, `rlEnable/DisableDepthTest` and `rlSetBlendMode` now call
+   `rlpspMergeFlush`.
+2. **A GU draw under GUM needs an explicit matrix flush.** The driver's `*GU` entries skip the CPU matrix
+   upload, so the merged flush calls `rlpspNativeMathFlush()` (GUM update) before `pspguDrawMergedArrays*GU`;
+   without it the run drew under the last 2D ortho.
+
+**One shared-code attempt was rejected by the pixel gate.** Replacing the classify/append/flush
+`glGetFloatv` reads with `rlGetMatrixModelview`/`Projection` in the shared merge code broke the **GL**
+arm's culling (blank captures) while the native arm was fine. The GL build keeps the direct reads and the
+native build uses the GUM queries (`#if defined(RLPSP_NATIVE)` at the three reads); the gate, not the
+convenience, decided.
+
+**Decision:** N2 is complete and `RLPSP_NATIVE` remains **opt-in**. The 3D path is at pixel and submission
+parity but 4.6 % slower per DrawMesh call, so there is no case for flipping the default here; N3 (textures)
+and N4 (adoption) carry on with this result. Evidence: `/home/psp/evidence/sprint123/`.
 
 ## 9. Follow-ups
 

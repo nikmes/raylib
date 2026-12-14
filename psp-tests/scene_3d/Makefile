@@ -91,14 +91,24 @@ endif
 WRAP ?= 1
 ifeq ($(WRAP),1)
     CFLAGS += -DWRAP_COUNTERS
+ifndef NATIVE
     LDFLAGS += -Wl,--wrap=glBegin -Wl,--wrap=glEnd \
                -Wl,--wrap=glVertex2f -Wl,--wrap=glVertex2i \
                -Wl,--wrap=glBindTexture \
                -Wl,--wrap=glDrawArrays -Wl,--wrap=glDrawElements \
                -Wl,--wrap=eglSwapBuffers
 endif
+    # P10-S47: the one entry both backends reach.
+    LDFLAGS += -Wl,--wrap=sceGuDrawArray
+endif
 
-LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
+# P10-S48 (N2): the native arm links the driver's native archive, not libGL.
+ifdef NATIVE
+    CFLAGS += -DWRAP_GU_ONLY
+    LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower
+else
+    LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
+endif
 
 EXTRA_TARGETS = EBOOT.PBP
 PSP_EBOOT_TITLE = scene 3d (raylib 6.5-dev)

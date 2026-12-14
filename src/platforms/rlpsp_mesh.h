@@ -55,7 +55,7 @@ extern unsigned int rlpspClassCull;
     #include <pspkernel.h>
     long long rlpspProbeNow(void);
 #endif
-#if defined(PSP_MATRIX_PROBE)
+#if defined(PSP_MATRIX_PROBE) || defined(PSP_CALL_PROBE)
 extern unsigned long long rlpspProbeComposeUs;
 extern unsigned long long rlpspProbeMultUs;
 extern unsigned long long rlpspProbeCullUs;

@@ -17,6 +17,7 @@ void rlpspNativeLoadIdentity(void);
 void rlpspNativePushMatrix(void);
 void rlpspNativePopMatrix(void);
 void rlpspNativeOrtho(float left, float right, float bottom, float top, float znear, float zfar);
+void rlpspSetPerspective(float fovy, float aspect, float znear, float zfar);
 void rlpspNativeFrustum(float left, float right, float bottom, float top, float znear, float zfar);
 void rlpspNativeTranslatef(float x, float y, float z);
 void rlpspNativeRotatef(float angle, float x, float y, float z);

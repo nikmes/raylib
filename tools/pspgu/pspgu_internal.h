@@ -91,7 +91,7 @@
     #define PSPGU_VRAM_FLOOR_KB 0
 #endif
 
-#define PSPGU_BUILD "b50"   // P10-S46: EDRAM vertex fetch measured 13 % slower; placement removed
+#define PSPGU_BUILD "b51"   // P10-S48: native GU entry points (elements, merged, pinned); no GL path change
 
 // P11-S4: the per-frame clip statistics line. Off in every shipped and every benchmark
 // build; =1 for the diagnostic build that watches the classifier.
