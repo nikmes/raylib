@@ -4,7 +4,7 @@
 |---|---|
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S49 |
-| Branch / base commit | `master` @ `07aed3ad7`; driver pspgu `b52` (`b51` plus `pspguSetClipMVP`) |
+| Branch / base commit | `master` @ `07aed3ad7`; driver pspgu `b53` (`b52` clip MVP, `b53` depth-unload fix) |
 | Started / closed | 2026-12-14 (written) / 2026-12-14 |
 | Build number(s) | library only: `RLPSP_NATIVE=1` stays opt-in; no default change |
 | Tasks | 7/7 |
@@ -100,10 +100,10 @@ N3 proves the runtime `PSP_SetTextureFormat` policy, not a second driver build.
   full gate set, and is recorded as such.
 - `rlGetActiveFramebuffer` currently returns `0`; `EndMode2D` uses it to decide whether to apply the
   screen scale, so the tracker is a correctness requirement, not bookkeeping.
-- **A pre-existing unload gap, recorded not fixed:** raylib's `UnloadRenderTexture` expects
+- **A pre-existing unload gap, found and fixed post-close:** raylib's `UnloadRenderTexture` expects
   `rlUnloadFramebuffer` to delete the depth renderbuffer, but the GL11 PSP branch only deletes the
-  framebuffer and the driver's `glDeleteFramebuffers` does not free the renderbuffer's VRAM. The native
-  wrapper must mirror the GL behaviour exactly; the leak is a follow-up for both builds, not an N3 edit.
+  framebuffer and the driver's `glDeleteFramebuffers` did not free the renderbuffer's VRAM. The native
+  wrapper mirrors GL; the leak was then fixed in the driver (`b53`) with a `TARGETCHURN` gate — see §8.
 - **No sub-sprint split.** The audit found a complete driver FBO implementation and thin wrappers on the
   native side; T3/T4 are independent gate arms. The only split point is real risk, not size: if T2 finds
   that the driver's FBO path needs a code change, the stop/go below turns that into a driver sprint
@@ -202,7 +202,7 @@ full gate set.
 | Readback row order or alpha differs | `MODE=readback` fails despite correct pixels | use the driver's GL-convention readback; compare the exact rows and alpha fields | Planned |
 | Cooked path assumed broken when it is not | wasted work or a false fix | cook the blob and run the probe first; only change code if the hash/diff differs | Planned |
 | Depth renderbuffer format | depth arm loses the near cube | use the driver's renderbuffer path exactly as the GL build does | Planned |
-| Depth renderbuffer VRAM is not freed on unload (present in both builds) | a churn arm can exhaust VRAM | mirror GL11; measure the ledger in `MODE=churn`; follow-up fix is a driver/raylib change, not silent here | Accepted |
+| Depth renderbuffer VRAM is not freed on unload (present in both builds) | a churn arm can exhaust VRAM | **fixed in `b53`**: `glDeleteFramebuffers` frees the attached renderbuffer; `TARGETCHURN` gate | Fixed |
 | Showcase checksum is weak on the native build | gate passes falsely | the hash comes from the driver, not the GL layer; also compare the capture | Planned |
 
 ## 6. Measurements
@@ -283,6 +283,15 @@ holds Lane B.
 400-cube frame time, so adoption still has a performance question to answer. Evidence:
 `/home/psp/evidence/sprint124/`.
 
+**Post-close (2026-12-14): the depth-renderbuffer unload leak, fixed in `b53`.** The audit's recorded leak
+was confirmed and closed. `rtt_probe MODE=churn` now creates and unloads 12 render targets — more than the
+driver's 8 renderbuffer slots — and reads the VRAM ledger around the cycle. Against `b52`, both builds
+failed at the ninth target and the ledger fell by **260,096 B** (`created=-1`,
+`free_before=515584 free_after=255488`). `glDeleteFramebuffers` now frees the attached depth renderbuffer
+(VRAM and slot). Against `b53`, both builds report `created=12`, `free_before=free_after=515584`,
+`delta=0`. The churn and `rtt` captures remain byte-identical after the change. Driver `b53` is installed
+on Lane A; the Street SDK is still `b51` under the other session's lane lock.
+
 ## 9. Follow-ups
 
 - **N4** takes the adoption decision with N1-N3: parity is complete; the 400-cube frame time (41.9 vs
@@ -290,10 +299,9 @@ holds Lane B.
 - **Bilinear in-frame hash:** the cooked probe reads the screen inside the first frame of the bilinear arm;
   the number varies on both builds. The trilinear hold is the gate. If the bilinear path needs its own
   instrument, read back the target through `MODE=readback` instead of the screen.
-- **The depth renderbuffer unload leak** is pre-existing in both builds (`rlUnloadFramebuffer` deletes the
-  FBO only). Fix it as a driver/raylib change with a VRAM-ledger gate, not silently here.
-- **Driver `b52`** adds `pspguSetClipMVP` and the `const float *mvp` argument on the GU draw entries. The
-  Street SDK is left at `b51` until the other session releases Lane B; rebuild/install there before
-  measuring on the Street.
+- **The depth renderbuffer unload leak** is fixed in driver `b53`; `TARGETCHURN` in `rtt_probe MODE=churn`
+  is the gate. Keep it in the RTT set so a future FBO change cannot reintroduce it.
+- **Driver `b53`** is installed on Lane A; the Street SDK is left at `b51` until the other session releases
+  Lane B. Rebuild/install there before measuring on the Street.
 - Texture readback of a texture (not the screen) stays unsupported in both builds; if a later workload
   needs it, the driver grows one entry and both backends call it.

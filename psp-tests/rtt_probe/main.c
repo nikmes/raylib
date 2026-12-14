@@ -123,6 +123,28 @@ int main(void)
                 UnloadImage(img);
             }
             TraceLog(LOG_INFO, "CHURN created and deleted 4 textures");
+
+            // P10-S49 follow-up: more create/unload cycles than the driver has renderbuffer
+            // slots. Pre-fix, UnloadRenderTexture leaked the depth renderbuffer, so depth.id
+            // went 0 after 8 cycles and the VRAM ledger never returned. Post-fix all 12
+            // succeed and free_after == free_before.
+            {
+                extern unsigned int pspguVramFreeBytes(void) __attribute__((weak));
+                unsigned int free0 = (pspguVramFreeBytes != NULL)? pspguVramFreeBytes() : 0;
+                int created = 0;
+
+                for (int i = 0; i < 12; i++)
+                {
+                    RenderTexture2D rt = LoadRenderTexture(64, 64);
+                    if ((rt.id == 0) || (rt.depth.id == 0)) { created = -1; break; }
+                    UnloadRenderTexture(rt);
+                    created++;
+                }
+
+                unsigned int free1 = (pspguVramFreeBytes != NULL)? pspguVramFreeBytes() : 0;
+                TraceLog(LOG_INFO, "TARGETCHURN created=%d free_before=%u free_after=%u delta=%d",
+                         created, free0, free1, (int)free1 - (int)free0);
+            }
 #endif
         }
 

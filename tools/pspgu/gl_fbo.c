@@ -50,6 +50,7 @@ typedef struct {
 } PspGuRb;
 
 void glBindFramebuffer(GLenum target, GLuint id);
+void glDeleteRenderbuffers(GLsizei n, const GLuint *ids);
 
 static PspGuFbo fbos[PSPGU_MAX_FBO];
 static PspGuRb rbs[PSPGU_MAX_RB];
@@ -117,6 +118,18 @@ void glDeleteFramebuffers(GLsizei n, const GLuint *ids)
         if (f == NULL) continue;
         if (boundFbo == ids[i]) glBindFramebuffer(GL_FRAMEBUFFER, 0);
         if (f->colorTex != 0) pspguTextureMarkDirty(f->colorTex);
+
+        // P10-S49: raylib's UnloadRenderTexture relies on the framebuffer delete to remove
+        // the depth attachment (rlgl's GL33 path queries and deletes it; the PSP path does
+        // not). The driver owns both objects on this platform, so free the renderbuffer
+        // here: otherwise its VRAM and its slot leak on every unload.
+        if (f->depthRb != 0)
+        {
+            GLuint rb = f->depthRb;
+            f->depthRb = 0;
+            glDeleteRenderbuffers(1, &rb);
+        }
+
         f->used = 0;
     }
 }

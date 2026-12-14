@@ -91,7 +91,7 @@
     #define PSPGU_VRAM_FLOOR_KB 0
 #endif
 
-#define PSPGU_BUILD "b52"   // P10-S49: pspguSetClipMVP for the native backend's clipped draws
+#define PSPGU_BUILD "b53"   // P10-S49: glDeleteFramebuffers frees the attached depth renderbuffer
 
 // P11-S4: the per-frame clip statistics line. Off in every shipped and every benchmark
 // build; =1 for the diagnostic build that watches the classifier.
