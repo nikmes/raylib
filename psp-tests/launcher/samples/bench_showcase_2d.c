@@ -5,28 +5,23 @@
 *
 *   About 2,300 additive sprites (a nebula of glowing particles plus a star field) over a
 *   banded backdrop, with a ring of a second texture in the middle so the frame exercises
-*   texture runs as well as vertex throughput, and a 2D HUD on top.
+*   texture runs as well as vertex throughput, and a 2D HUD on top. This launcher fork
+*   mirrors psp-tests/samples/psp/psp_2d_showcase/main.c: the bulk 2D path
+*   (rlpspDrawTextureQuadsEx, public platforms/rlpsp_2d.h header) for the whole particle
+*   field in one call.
 *
 *   It is meant as a benchmark next to the 3D showcase: the animation is driven by the
 *   FRAME INDEX, not by wall time, so frame N draws exactly the same scene on every run and
 *   on every build. Compare STAT/SPLIT between builds and the counters between drivers.
 *
-*   Build:
-*       make                        runs until power-off
-*       make FRAMES=900             stops, prints statistics, sleeps (capture build)
-*       make SPRITES=3000 STARS=0   sweep the load
-*
 *   Controls: none.
 *
 ********************************************************************************************/
 
-#include <pspkernel.h>
 #include <stdio.h>
 #include <math.h>
 
 #include "raylib.h"
-#include "rlgl.h"
-
 
 #ifndef SHOWCASE_FRAMES
     #define SHOWCASE_FRAMES 300
@@ -37,6 +32,21 @@
 #ifndef STARS
     #define STARS 250
 #endif
+#ifndef PSP_2D_BATCH
+    #define PSP_2D_BATCH 1
+#endif
+#ifndef SHOWCASE_CLUT
+    #define SHOWCASE_CLUT 0
+#endif
+#if (PSP_2D_BATCH == 1)
+#include "platforms/rlpsp_2d.h"     // one call for the whole additive particle field (P10-S53 public header)
+static Rectangle bdst[SPRITES + STARS + 160];
+static Color btint[SPRITES + STARS + 160];
+#if SHOWCASE_CLUT
+static Rectangle bsrc[SPRITES + STARS + 160];
+#endif
+#endif
+#include "rlgl.h"
 
 #define GLOW_SIZE 96
 
@@ -91,9 +101,37 @@ static Image genRing(int size)
     return img;
 }
 
+#if (PSP_2D_BATCH == 0)
+// Draw one glow sprite. The CLUT arm uses a 128x128 padded texture and samples the
+// original 96x96 region; the default upload is 96x96 and uses the whole texture.
+static void drawGlow(Texture2D tex, float cx, float cy, float s, Color tint)
+{
+#if SHOWCASE_CLUT
+    DrawTexturePro(tex, (Rectangle){ 0.0f, 0.0f, (float)GLOW_SIZE, (float)GLOW_SIZE },
+                   (Rectangle){ cx - s*0.5f, cy - s*0.5f, s, s }, (Vector2){ 0.0f, 0.0f }, 0.0f, tint);
+#else
+    DrawTextureEx(tex, (Vector2){ cx - s*0.5f, cy - s*0.5f }, 0.0f, s/GLOW_SIZE, tint);
+#endif
+}
+#endif
+
 void sample_bench_showcase_2d(void)
 {
     SetTargetFPS(0);
+
+#ifndef SHOWCASE_TEXFMT
+    #define SHOWCASE_TEXFMT 8888
+#endif
+#if SHOWCASE_TEXFMT == 4444
+    #define SHOWCASE_GU_TEXFMT PSP_TEXTURE_4444
+#elif SHOWCASE_TEXFMT == 5551
+    #define SHOWCASE_GU_TEXFMT PSP_TEXTURE_5551
+#elif SHOWCASE_TEXFMT == 5650
+    #define SHOWCASE_GU_TEXFMT PSP_TEXTURE_5650
+#else
+    #define SHOWCASE_GU_TEXFMT PSP_TEXTURE_8888
+#endif
+    PSP_SetTextureFormat(SHOWCASE_GU_TEXFMT);
 
     Image glowImg = genGlow(GLOW_SIZE);
     Texture2D glow = LoadTextureFromImage(glowImg);
@@ -102,6 +140,13 @@ void sample_bench_showcase_2d(void)
     Image ringImg = genRing(128);
     Texture2D ring = LoadTextureFromImage(ringImg);
     UnloadImage(ringImg);
+
+    PSP_SetTextureFormat(PSP_TEXTURE_8888);
+
+#if (PSP_2D_BATCH == 1) && SHOWCASE_CLUT
+    for (int i = 0; i < SPRITES + STARS + 160; i++)
+        bsrc[i] = (Rectangle){ 0.0f, 0.0f, (float)GLOW_SIZE, (float)GLOW_SIZE };
+#endif
 
     // Per-particle setup, fixed once: position on a spiral, speed, size, hue.
     static float px[SPRITES], py[SPRITES], pr[SPRITES], pa[SPRITES], ps[SPRITES];
@@ -152,6 +197,50 @@ void sample_bench_showcase_2d(void)
                                        (unsigned char)(16 + 34*k), 255 });
             }
 
+#if (PSP_2D_BATCH == 1)
+{
+    // Stars, nebula and core: one texture, one blend mode, one call.
+    int n = 0;
+
+    for (int i = 0; i < STARS; i++)
+    {
+        float x = sx[i] + sinf(t*0.12f + i*0.7f)*6.0f;
+        float y = sy[i] + cosf(t*0.09f + i*0.3f)*4.0f;
+        float s = ss[i];
+        bdst[n] = (Rectangle){ x - s*0.5f, y - s*0.5f, s, s };
+        btint[n] = (Color){ 170, 195, 255, 150 };
+        n++;
+    }
+    for (int i = 0; i < SPRITES; i++)
+    {
+        float wobble = sinf(t*0.9f + i*0.13f);
+        float a = pa[i] + t*0.55f*(1.0f + 12.0f/pr[i]);
+        float r = pr[i] + 10.0f*wobble;
+        float s = ps[i]*(0.85f + 0.15f*wobble);
+        px[i] = 240.0f + cosf(a)*r;
+        py[i] = 136.0f + sinf(a)*r*0.62f;
+        bdst[n] = (Rectangle){ px[i] - s*0.5f, py[i] - s*0.5f, s, s };
+        btint[n] = (Color){ pc[i][0], pc[i][1], pc[i][2], 255 };
+        n++;
+    }
+    for (int i = 0; i < 160; i++)
+    {
+        float a = t*1.7f + (float)i*0.3927f + sinf((float)i)*0.5f;
+        float r = 6.0f + 26.0f*fabsf(sinf((float)i*0.37f));
+        float s = 3.0f + 5.0f*fabsf(cosf((float)i*0.21f));
+        bdst[n] = (Rectangle){ 240.0f + cosf(a)*r - s*0.5f,
+                               136.0f + sinf(a)*r*0.8f - s*0.5f, s, s };
+        btint[n] = (Color){ 210, 240, 255, 255 };
+        n++;
+    }
+
+#if SHOWCASE_CLUT
+    rlpspDrawTextureQuadsEx(glow, bsrc, bdst, btint, n, WHITE);
+#else
+    rlpspDrawTextureQuadsEx(glow, NULL, bdst, btint, n, WHITE);
+#endif
+}
+#else
             // Stars: dim additive dots, slow drift.
             BeginBlendMode(BLEND_ADDITIVE);
                 for (int i = 0; i < STARS; i++)
@@ -159,8 +248,7 @@ void sample_bench_showcase_2d(void)
                     float x = sx[i] + sinf(t*0.12f + i*0.7f)*6.0f;
                     float y = sy[i] + cosf(t*0.09f + i*0.3f)*4.0f;
                     float s = ss[i];
-                    DrawTextureEx(glow, (Vector2){ x - s*0.5f, y - s*0.5f }, 0.0f, s/GLOW_SIZE,
-                                  (Color){ 170, 195, 255, 150 });
+                    drawGlow(glow, x, y, s, (Color){ 170, 195, 255, 150 });
                 }
 
                 // Nebula: three rotating arms of glowing particles.
@@ -174,8 +262,7 @@ void sample_bench_showcase_2d(void)
                     px[i] = 240.0f + cosf(a)*r;
                     py[i] = 136.0f + sinf(a)*r*0.62f;
 
-                    DrawTextureEx(glow, (Vector2){ px[i] - s*0.5f, py[i] - s*0.5f }, 0.0f, s/GLOW_SIZE,
-                                  (Color){ pc[i][0], pc[i][1], pc[i][2], 255 });
+                    drawGlow(glow, px[i], py[i], s, (Color){ pc[i][0], pc[i][1], pc[i][2], 255 });
                 }
 
                 // Hot core: 160 small, near-white particles hugging the centre.
@@ -184,10 +271,11 @@ void sample_bench_showcase_2d(void)
                     float a = t*1.7f + (float)i*0.3927f + sinf((float)i)*0.5f;
                     float r = 6.0f + 26.0f*fabsf(sinf((float)i*0.37f));
                     float s = 3.0f + 5.0f*fabsf(cosf((float)i*0.21f));
-                    DrawTextureEx(glow, (Vector2){ 240.0f + cosf(a)*r - s*0.5f,
-                                                   136.0f + sinf(a)*r*0.8f - s*0.5f }, 0.0f, s/GLOW_SIZE,
-                                  (Color){ 210, 240, 255, 255 });
+                    drawGlow(glow, 240.0f + cosf(a)*r, 136.0f + sinf(a)*r*0.8f, s,
+                             (Color){ 210, 240, 255, 255 });
                 }
+            EndBlendMode();
+#endif
 
                 // A second texture in the middle: 16 rings, and one extra texture run.
                 for (int i = 0; i < 16; i++)
@@ -199,7 +287,6 @@ void sample_bench_showcase_2d(void)
                                                    136.0f + sinf(a)*r - s*0.5f }, 0.0f, s/128.0f,
                                   (Color){ 120, 220, 255, 200 });
                 }
-            EndBlendMode();
 
             // HUD: untextured plate, then text (one more texture run).
             DrawRectangle(8, 8, 244, 56, (Color){ 2, 4, 10, 190 });
@@ -218,7 +305,6 @@ void sample_bench_showcase_2d(void)
     }
 
     double avg = (frames > 0)? (sum/frames)*1000.0 : 0.0;
-
     double swapAvg = 0.0;
 
     TraceLog(LOG_INFO, "STAT n=%d avg=%.3f fps=%.1f", frames, avg, (avg > 0.0)? 1000.0/avg : 0.0);

@@ -9,7 +9,7 @@ CFLAGS_EXTRA = -DLAUNCHER_NATIVE=1
 endif
 OBJS = main.o raygui_impl.o $(patsubst samples/%.c,samples/%.o,$(SAMPLE_SRCS))
 
-CFLAGS = -Wall -I. -I../samples -DPLATFORM_PSP -DGRAPHICS_API_OPENGL_11 -DPSP_BATCH=1 $(CFLAGS_EXTRA)
+CFLAGS = -Wall -O2 -I. -I../samples -DPLATFORM_PSP -DGRAPHICS_API_OPENGL_11 -DPSP_BATCH=1 $(CFLAGS_EXTRA)
 ifdef AUTOLAUNCH
     CFLAGS += -DLAUNCHER_AUTOLAUNCH
 endif
