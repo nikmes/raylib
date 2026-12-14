@@ -641,6 +641,22 @@ Sprint closed 2026-12-14; final defaults: native library `-O3`, driver **`b59`**
   12 native ELFs have zero undefined `gl*`; `pspgu-build.sh --verify-install` clean; library
   `BUILD opt=-O3`; staged headers include `platforms/rlpsp_2d.h`; docs strict build passes.
 
+**Post-close follow-up — bunnymark 60 fps ceiling sweep (b59 default, Lane B, `psp_2d_bunnymark
+VSYNC=1`):**
+
+- **MODE=1 (DrawTexturePro loop):** 8,100 sprites, 1000f: avg **16.847 ms**, median 16.684,
+  p95 16.741, worst 33.342, work 15.562, swap 1.285. 8,150 (300f) still holds the period
+  (avg 16.948, p95 16.744); 8,200 drops (p95 **33.352**, avg 18.732) and 8,500/9,000 sit at half
+  rate. **Ceiling ≈ 8,150 sprites.**
+- **MODE=6 (bulk `rlpspDrawTextureQuadsEx`, `QB_ARM=1`):** 7,000 holds (avg 16.780). The exact
+  8,192-sprite pinned-slot case is a single-draw cliff: avg **33.410**, work 16.746, swap 16.664
+  (`PIN2D 200/0/0`) — it just exceeds the 16.68 ms period and locks to 2 frames. Above
+  `RLPSP2D_MAX_SPRITES=8192` the call uses the chunked batcher fallback and is faster again:
+  9,000 avg 16.896; 9,400 1000f avg **16.897** (median 16.684, p95 16.744, worst 33.373, work
+  15.941, swap 0.956); 9,450/9,500 (300f) hold the period (avg 17.174/17.231, p95 16.751/16.749);
+  9,600 drops (p95 **33.064**, avg 18.233). **Ceiling ≈ 9,500 sprites** through the fallback
+  path; the pinned single-call optimum is ~7,000–8,000 before the 8,192 cliff.
+
 ## 9. Follow-ups
 
 - Carried from Sprint 127 §9: per-object path remains opt-in (`PSP_MERGE_DRAWS=0`), exact guard-band
