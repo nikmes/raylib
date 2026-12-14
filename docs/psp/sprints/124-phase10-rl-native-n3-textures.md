@@ -213,7 +213,7 @@ full gate set.
 | 1 | FBO surface | native | target id=1, texture=3, depth=1 (both builds); zero `gl*` | — | — | — |
 | 2 | RTT direct/rtt/depth/churn/size | native | all six native==GL | **0 diff** | — | — |
 | 3 | RTT readback | native | `diff=1088`, alpha `00`, black rows 0 — **same as GL** | — | — | — |
-| 4 | cooked + format policy | native | trilinear 674446c5 / 54528 both; 5650 and pattern identical; bilinear in-frame hash unstable on both | **0 diff** | — | — |
+| 4 | cooked + format policy | native | trilinear `c4228525 / 54523` both (corrected 2026-12-14 from the white-control `674446c5 / 54528`); 5650 and pattern identical; bilinear in-frame hash unstable on both | **0 diff** | — | — |
 | 5 | showcase FBHASH | native | 16: fa0b8eb3/d5417740; 400: 86b1e3c2/c4b13eb4/670d502c — **all equal** | **0 diff** | — | — |
 | 6 | final, both builds | GL / native | 284 / 613; `scene_3d both` identical | 0 diff | equal | **+26,144** |
 
@@ -249,11 +249,14 @@ captures are **byte-identical native vs GL**. `MODE=readback` produces the same 
 GL control too; it is an instrument offset, not a parity failure. `direct` and `rtt` are not byte-compared
 because the sampled target is drawn on a black background while `direct` clears to RAYWHITE.)
 
-**Cooked and format policy.** `cooked_probe`'s trilinear arm is exact on both builds: hash `674446c5`,
-non-black 54528; after the trilinear hold the final capture is **byte-identical**. The bilinear arm's
-in-frame hash is **unstable on both builds** (GL gave `1e79342f` / `3c41465c` / `5c68c87f` across runs;
-native gave `5dc48bdd` / `b0c767b3`), so it is recorded and not gated. `scene_3d TEX5650=1` and
-`texture_pattern` captures are byte-identical.
+**Cooked and format policy.** `cooked_probe`'s trilinear arm is exact on both builds; after the trilinear
+hold the final capture is **byte-identical**. **Correction (2026-12-14, sprint 127 §6i):** the recorded
+`674446c5 / 54528` was an untextured white control artifact: `rlTextureParameters` ended with
+`glBindTexture(GL_TEXTURE_2D, 0)` without clearing `rlpsp.boundTex`, so the 2D batch skipped rebinding the
+cooked texture. After adding `RLPSP_BOUND_TEX(0)`, native and GL both read **`c4228525`**, non-black
+**`54523`**, final capture byte-identical. The bilinear arm's in-frame hash is **unstable on both builds**
+(GL gave `1e79342f` / `3c41465c` / `5c68c87f` across runs; native gave `5dc48bdd` / `b0c767b3`), so it is
+recorded and not gated. `scene_3d TEX5650=1` and `texture_pattern` captures are byte-identical.
 
 **Showcase checksum.** 16 cubes: `fa0b8eb3` / `d5417740` at frames 60/120 on both builds, capture
 byte-identical. 400 cubes: `86b1e3c2` / `c4b13eb4` / `670d502c` at 60/120/240 on both builds, capture

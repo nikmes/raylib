@@ -174,13 +174,14 @@ make MODE=scene PROBE=0 COUNT=250 FRAMES=200    # PROBE=0 keeps the instrument o
 `COUNT` cubes in a 10-wide grid, `STAT` giving min/median/p95/worst and `SPLIT` the work. A point **holds** when the
 median is at the period *and* p95 shows no drops; the ceiling is the last passing count with the next integer failing,
 both stable across two runs. Current shipped baseline (2026-12-14, **default native** build, driver b55 +
-`PSPGU_VFPU=1`, `-O3` merge=1, `psp_showcase FRAMES=1000 VSYNC=1 PSP_INSTANCED=1 COLS=20 ROWS=N`, after the
-app transform-loop optimization): **1040 cubes at a clean 60 fps** (20x52; avg 16.697 ms, work 12.544 ms,
-zero steady-state missed vblanks in 1000 frames). 1000/1020 also hold clean (avg 16.696/16.698, work
-12.785/12.681); 1060 is the GE-bound edge (avg 16.831, 59.4 fps) and 1100+ drops. Before the transform-loop
-optimization the clean ceiling was 880 cubes. The one-time startup PAD-log frame over PSPLink adds ~0.013 ms
-to a 1000-frame average (clean locked average 16.696–16.698 ms). The earlier merged baseline (2026-11-28,
-after 098) was **290 at 60 fps, 700 at 30 fps** — the copying build before it read 270 / 610.
+`PSPGU_VFPU=1`, `-O3` merge=1, `psp_showcase FRAMES=1000 VSYNC=1 PSP_INSTANCED=1 COLS=20 ROWS=N`, including
+the showcase frustum culling): **~1500 cubes at a clean 60 fps** (20x75; 1000-frame avg 16.697 ms, work
+12.398 ms, swap 4.299 ms). 1400/1420/1440/1460/1500 hold clean; 1480/1520 read 16.714–16.715 (borderline,
+layout variance); 1540 reads 16.780 and 1560 drops. Without the showcase frustum culling the clean ceiling
+was **1040** (20x52; avg 16.697, work 12.544; 1060 GE-bound), and before the app transform-loop optimization
+it was 880. The one-time startup PAD-log frame over PSPLink adds ~0.013 ms to a 1000-frame average (clean
+locked average 16.696–16.698 ms). The earlier merged baseline (2026-11-28, after 098) was **290 at 60 fps,
+700 at 30 fps** — the copying build before it read 270 / 610.
 
 The **pair** was re-taken the same day on samples built at `-O2`: **33.44 ms (3D, 29.9 fps)** and **29.41 ms (2D,
 34.0 fps)**. Numbers recorded before that change (50.08 / 33.58) came from app code compiled at `-O0` and are not

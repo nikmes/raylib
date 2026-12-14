@@ -58,6 +58,45 @@ extern int pspGeClassifyMesh(Mesh *mesh, Matrix transform);
 extern unsigned int rlpspClassClean, rlpspClassDirty, rlpspClassCull;
 #endif
 
+#if defined(PSP_INSTANCED)
+typedef struct { Vector3 n; float d; } FrustumPlane;
+typedef struct { FrustumPlane p[6]; } Frustum;
+static void buildFrustum(const Camera *cam, Frustum *fr)
+{
+    Vector3 pos = cam->position;
+    Vector3 f = Vector3Normalize(Vector3Subtract(cam->target, pos));
+    Vector3 r = Vector3Normalize(Vector3CrossProduct(f, cam->up));
+    Vector3 u = Vector3CrossProduct(r, f);
+    float aspect = 480.0f/272.0f;
+    float tanV = tanf(cam->fovy*0.5f*DEG2RAD);
+    float tanH = tanV*aspect;
+    float nearP = rlGetCullDistanceNear();
+    float farP = rlGetCullDistanceFar();
+    Vector3 raw[6];
+    float off[6];
+    raw[0] = Vector3Subtract(Vector3Scale(f, tanH), r); off[0] = 0.0f;
+    raw[1] = Vector3Add(Vector3Scale(f, tanH), r);      off[1] = 0.0f;
+    raw[2] = Vector3Subtract(Vector3Scale(f, tanV), u); off[2] = 0.0f;
+    raw[3] = Vector3Add(Vector3Scale(f, tanV), u);      off[3] = 0.0f;
+    raw[4] = f;                                         off[4] = -nearP;
+    raw[5] = Vector3Negate(f);                          off[5] = farP;
+    for (int i = 0; i < 6; i++)
+    {
+        float len = sqrtf(Vector3DotProduct(raw[i], raw[i]));
+        Vector3 n = Vector3Scale(raw[i], 1.0f/len);
+        fr->p[i].n = n;
+        fr->p[i].d = -Vector3DotProduct(n, pos) + off[i];
+    }
+}
+static int sphereInFrustum(const Frustum *fr, float x, float y, float z, float radius)
+{
+    Vector3 c = { x, y, z };
+    for (int i = 0; i < 6; i++)
+        if (Vector3DotProduct(fr->p[i].n, c) + fr->p[i].d < -radius) return 0;
+    return 1;
+}
+#endif
+
 int main(void)
 {
     InitWindow(480, 272, "psp showcase");
@@ -161,6 +200,9 @@ int main(void)
     // Frame statistics for the capture log.
     int frames = 0;
     double sum = 0.0;
+#if defined(PSP_INSTANCED)
+    Frustum liveFrustum;
+#endif
 #if defined(PHASE_PROBE)
     // 0 HUD/clear, 1 BeginMode3D, 2 3D body, 3 EndMode3D, 4 EndDrawing
     double phase[7] = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
@@ -181,6 +223,9 @@ int main(void)
         float a = t*0.18f;
 
         cam.position = (Vector3){ sinf(a)*17.0f, 7.5f + 2.5f*sinf(t*0.25f), cosf(a)*17.0f };
+#if defined(PSP_INSTANCED)
+        buildFrustum(&cam, &liveFrustum);
+#endif
 
         BeginDrawing();
             ClearBackground((Color){ 10, 14, 28, 255 });
@@ -280,6 +325,8 @@ int main(void)
                         float py = 1.1f + 0.75f*wave;
                         float s = 0.62f + 0.16f*sinf((t11 + g->x02) - g->z25);
                         float angle = (t09 + g->x02) + g->z015;
+                        if (!sphereInFrustum(&liveFrustum, g->px, py, g->pz, 0.9f*s))
+                            continue;
                         float cosres = cosf(angle);
                         float sinres = sinf(angle);
 

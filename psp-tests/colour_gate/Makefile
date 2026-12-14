@@ -13,9 +13,9 @@ CFLAGS = -Wall -O2 -DPLATFORM_PSP -DGRAPHICS_API_OPENGL_11 -DPSP_BATCH=1
 RAYLIB_LIB ?= -lraylib
 NATIVE ?= 1
 ifeq ($(NATIVE),1)
-LIBS = LIBS = $(RAYLIB_LIB) -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower
+LIBS = $(RAYLIB_LIB) -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower
 else
-LIBS = LIBS = $(RAYLIB_LIB) -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
+LIBS = $(RAYLIB_LIB) -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
 endif
 
 EXTRA_TARGETS = EBOOT.PBP

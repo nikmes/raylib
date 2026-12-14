@@ -176,6 +176,7 @@ cp -r src/platforms $PSPDEV/psp/include/     # rlgl.h includes platforms/rlpsp_b
 | `RLPSP_NATIVE` | **default `1`**: native PSPGU backend (`-DRLPSP_NATIVE=1`); `RLPSP_NATIVE=0` builds the GL 1.1 control archive |
 | `NATIVE` | app/sample switch, **default `1`** in the raylib sample/probe Makefiles: links `libpspgu_native.a` and the native libs; `NATIVE=0` links `-lGL`. Direct-GL probes keep the GL default |
 | `PSPGU_VFPU` | driver build switch, **default `1`** since 2026-12-14: enables the VFPU clip/matrix helpers in `gl_draw.c`; `PSPGU_VFPU=0` restores the scalar path |
+| `PSP_INSTANCED_EXACT` | library switch, **default `0`**: `1` selects the exact guard-band classifier in `DrawMeshInstanced` (per-instance AABB classify/cull and `DrawMesh` fallback, pixel parity with the per-object reference; 700 cubes work 21.769 ms); `0` is the fast batch that trusts the GE clip |
 | `PSP_BATCH=1` / `0` | **`1` is the default since sprint 009**: one static 4,096-vertex buffer, one `glDrawArrays` per texture run, 2-vertex sprites for axis-aligned quads. `0` is the immediate GL11 path — one `glBegin`/`glEnd` per primitive — kept as the reference arm |
 | `PSP_BATCH_NO_SPRITES=1` | forces the two-triangle quad path inside the batch, so the `GL_SPRITES_PSP` primitive can be A/B'd at one optimisation level |
 | `PSP_BATCH_TRACE=1` | logs every `rlPspBatchFlush` (texture, mode, vertex count, sprites emitted) and every deferred texture switch — the only way to see what a wrong frame actually submitted |

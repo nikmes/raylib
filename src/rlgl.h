@@ -1883,6 +1883,7 @@ void rlTextureParameters(unsigned int id, int param, int value)
     }
 
     glBindTexture(GL_TEXTURE_2D, 0);
+    RLPSP_BOUND_TEX(0);
 }
 
 // Set cubemap parameters (wrap mode/filter mode)

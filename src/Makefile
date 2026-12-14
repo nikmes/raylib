@@ -654,6 +654,10 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     CUSTOM_CFLAGS += -DPSP_THIN_CULL=$(PSP_THIN_CULL)
     PSP_THIN_NOCULL ?= 0
     CUSTOM_CFLAGS += -DPSP_THIN_NOCULL=$(PSP_THIN_NOCULL)
+    # P10-S52: DrawMeshInstanced exact classifier arm (default 0 = trust the GE clip like
+    # M3D; 1 = per-instance AABB classify/fallback, identical pixels to the per-object arm).
+    PSP_INSTANCED_EXACT ?= 0
+    CUSTOM_CFLAGS += -DPSP_INSTANCED_EXACT=$(PSP_INSTANCED_EXACT)
     PSP_CULL_LINEAR ?= 0
     CUSTOM_CFLAGS += -DPSP_CULL_LINEAR=$(PSP_CULL_LINEAR)
     PSP_CULL_WORDCMP ?= 1

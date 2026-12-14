@@ -773,6 +773,19 @@ bool rlIsStereoRenderEnabled(void) { return false; }
 float rlGetCullDistanceNear(void) { return RL_CULL_DISTANCE_NEAR; }
 float rlGetCullDistanceFar(void) { return RL_CULL_DISTANCE_FAR; }
 
+void rlEnableBackfaceCulling(void) { pspguNativeEnable(GL_CULL_FACE); }
+void rlDisableBackfaceCulling(void) { pspguNativeDisable(GL_CULL_FACE); }
+
+void rlSetCullFace(int mode)
+{
+    switch (mode)
+    {
+        case RL_CULL_FACE_BACK: pspguNativeCullFace(GL_BACK); break;
+        case RL_CULL_FACE_FRONT: pspguNativeCullFace(GL_FRONT); break;
+        default: break;
+    }
+}
+
 //----------------------------------------------------------------------------------
 // rlgl lifecycle
 //----------------------------------------------------------------------------------

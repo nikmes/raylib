@@ -629,12 +629,93 @@ MatrixTranslate)` (same arithmetic order, bit-identical fields). Verified:
 GE/display budget (~1060 crossing, matching the ~1100 static-transform estimate), not the
 app transform loop.
 
+
+### 6i. Default-native gate sweep, exact guard-band mode, and GE ceiling levers (2026-12-14)
+
+**Build-all sweep and fixes.** All 76 samples and every non-exception top-level probe build cleanly
+against the default native library. Two link-level gaps surfaced and were fixed: `rl_native.c` lacked
+the native culling API (`rlEnableBackfaceCulling` / `rlDisableBackfaceCulling` / `rlSetCullFace`),
+which broke `colour_gate` and `decal_probe`; 13 probe Makefiles carried a duplicate `LIBS = LIBS =`
+assignment left by the default flip. The GL control also exposed a latent bind-cache defect:
+`rlTextureParameters` ended with `glBindTexture(GL_TEXTURE_2D, 0)` without clearing `rlpsp.boundTex`,
+so the 2D batch skipped rebinding the cooked texture and drew it white. Adding `RLPSP_BOUND_TEX(0)`
+fixed it. Direct-GL probes remain GL-only: `clip_probe`, `clear_probe`, `triangle_probe`,
+`normal8_probe`, `gu_array_probe`, `gu_state_probe`, `qb_probe`, `texture_residency`,
+`tex_residency`, `upload_wait`, `launcher`, plus samples `shapes/rectangle_advanced`,
+`textures/polygon_drawing` and `textures/textured_curve`.
+
+**Gate sweep on the default native build (Lane B).** `basic_shapes` 284 and `batch_check` 613,
+captures byte-identical to the GL controls (`gl_bs.raw`, `t4_gl_bc.raw`); `colour_gate`
+UNLIT/LIT/HUD/TEXTURED/COLOURGATE all PASS; showcase 16 `fa0b8eb3 / d5417740` (240 `e2d7da68`) and
+400 `86b1e3c2 / c4b13eb4 / 670d502c`; `scene_3d` 9 arms (both/flat/tex/LIGHT=ge/FOG=linear/TEXENV
+replace/decal/add/TEX5650=1) all identical to evidence; `rtt_probe` six modes
+(direct/rtt/readback/depth/churn/size) identical, `TARGETCHURN created=12 ... delta=0`;
+`texture_pattern` identical. `cooked_probe`: with the bind-cache fix, native and GL trilinear both
+read hash `c4228525`, non-black `54523`, final capture byte-identical (the earlier
+`674446c5 / 54528` in sprint 124 was the untextured white control artifact; corrected there).
+Bilinear remains unstable on both builds as recorded. Native ELFs for `basic_shapes`, `batch_check`,
+`rtt_probe`, `texture_pattern` and `psp_showcase` contain zero `gl*` references.
+
+**Exact guard-band contract (opt-in).** The fast batch still trusts the GE clip (M3D's model), so an
+object inside the guard band can differ from the per-object classifier (700 frame 120 `4e498809` vs
+`5cff0d61`). The exact arm is now a library switch, `PSP_INSTANCED_EXACT=1` (default `0`): it
+classifies each instance with the conservative AABB test, skips culled instances, and lets dirty
+instances take `DrawMesh`'s software clip; clean instances follow the old per-object path. At 700
+cubes the exact build reads hashes `2d3f1de2 / 5cff0d61 / e46549f6` (matching the per-object
+reference) with work 21.769 ms / avg 21.847 ms. The default library was restored with
+`PSP_INSTANCED_EXACT=0` after the run. Latent `rlMultMatrixf((const float *)&viewMat)` fallbacks in
+the batch were corrected to `MatrixToFloat(viewMat)`.
+
+**GE-side ceiling levers** (app-side, default native library, `PSP_INSTANCED=1`, VSYNC=1):
+
+- **Frustum culling (adopted in `psp_showcase`).** Six-plane frustum from the camera, sphere test at
+  radius `0.9*s`; culls ~6 % at 400 cubes and ~580 of 1500 per frame. Hashes unchanged at 400
+  `c548ce27 / 2e7b0b17 / ba894810`, 700 `2d3f1de2 / 4e498809 / e46549f6`, 800
+  `d4aab169 / baf36316 / 7c095832`, and 1500 `f8ce38c7 / dbe347bf / c56011ff` (the final
+  culling-only rebuild matches). 1000-frame sweep: 1400/1420/1440/1460/1500 avg 16.697 ms
+  (1500 work 12.398, swap 4.299), 1480 16.715, 1520 16.714 (~1 miss), 1540 16.780, 1560 drops;
+  300-frame sweep 1600 avg 20.953. **Clean 60 fps ceiling ~1500 cubes** (from 1040, +44 %);
+  layout variance makes 1480/1520 borderline.
+- **5650 texture (rejected).** 1500 300f avg 19.843 / work 15.427 vs the culled arm, and it moves
+  pixels.
+- **Front-to-back depth ordering (rejected).** 32-bin stable counting sort by forward depth, 1500
+  300f avg 16.897 / work 13.843 (vs 15.340 unsorted, ~1.5 ms work saved) but frame-120 hash
+  `dbe347bf` → `bd756fb6`; final frame raw byte-identical (0 diff). Rejected because tie resolution
+  at 16-bit depth breaks pixel-hash parity with the per-object/GL reference.
+
+**Static-transform upper bound** (recorded earlier): 880 work 6.007 / avg 14.50; 1200 work 8.235 /
+avg 17.217.
+
+### 6j. Driver submission-floor attribution (2026-12-14)
+
+Temporary instrumentation of `rlpspDrawBakedBatch` at 1500 cubes (culled, ~920 instances/frame,
+300 frames VSYNC=1):
+
+- `rlpspComposeModel`: **1.840 ms/frame** ≈ 2.0 µs/instance.
+- driver `pspguDrawBakedBatch` (`sceGuSetMatrix` + `sceGuDrawArray` per instance): **6.165 ms/frame**
+  ≈ 6.7 µs/instance — the dominant per-instance cost; `DrawMeshInstanced` total 8.25 ms/frame.
+
+Root cause: in the PSPSDK `libpspgu` used in `GU_DIRECT` mode, `sceGuDrawArray` tail-calls
+`sceGeListUpdateStallAddr` (a kernel syscall) after every draw; `sceGuSetMatrix` only writes the
+matrix command words and makes no syscall. This is the same ~7.8 µs/draw floor noted in §6b.
+
+`PSPGU_REPLAY=1` (`GU_SEND`, queued list with CPU cache writeback) removes the per-draw syscall:
+REPLAY logs `build=6.35 ms GE=10.38 ms` at 1500 cubes (steady), but the current replay implementation
+syncs immediately after enqueue, so the frame averages 33.247 ms (30.1 fps) and serializes CPU build
+with GE. A double-buffered asynchronous `GU_SEND` submission (queue frame N, wait frame N-2) would
+overlap the 6.35 ms build with the 10.4 ms GE, a projected ~11 ms frame at 1500 cubes and headroom
+beyond the current 60 fps ceiling. The driver was restored to the default `GU_DIRECT` b55 build
+(`--verify-install` clean).
+
 ## 9. Follow-ups
 
 - The merged path's CPU expansion (55 µs/cube) remains the other lever if uniform runs stay the default.
-- A list-splice variant (copying a prebuilt GE command block per instance) is only worth measuring if the
-  thin entry leaves ≥5 µs of submission cost.
+- The list-splice idea (copying a prebuilt GE command block) is superseded by §6j: the driver floor is the
+  per-draw `sceGeListUpdateStallAddr` syscall in `GU_DIRECT`, not command writes. Double-buffered
+  asynchronous `GU_SEND` is the next lever (~6.35 ms CPU build vs 10.4 ms GE at 1500 cubes).
 - Per-backend `PSP_OPT` is decided: `-O3` is faster on the default native fast batch too (700 work 9.142 vs 13.152 ms at `-O2`), so the default stays `-O3`.
 - The instanced fast batch's guard-band contract (trust GE clip, M3D's model) is measured at 700 frame
-  120; adding an optional exact-classifier mode to `DrawMeshInstanced` is a product decision if callers
-  need pixel identity with per-object clipping at the guard band.
+  120; the optional exact-classifier mode is `PSP_INSTANCED_EXACT=1` (default `0`), pixel-identical to the
+  per-object reference at 700 cubes (§6i).
+- Showcase frustum culling is adopted in the `PSP_INSTANCED` path (hashes unchanged, ceiling ~1500 cubes);
+  front-to-back ordering and the 5650 texture were measured and rejected (§6i).

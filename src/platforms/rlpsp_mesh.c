@@ -125,6 +125,33 @@ int rlpspDrawBakedBatch(Mesh *mesh, Material *material, const Matrix *transforms
 
     rlPushMatrix();
 
+#if defined(PSP_INSTANCED_EXACT) && (PSP_INSTANCED_EXACT == 1)
+    // Exact guard-band arm: classify each instance with the AABB test, skip culled ones,
+    // and let dirty instances take DrawMesh's software clip. Pixels match the per-object
+    // DrawMesh arm; the default fast batch skips this classifier and trusts the GE clip.
+    for (int i = 0; i < instances; i++)
+    {
+        int cls = pspGeClassifyMesh(mesh, transforms[i]);
+        if (cls == 0) continue;
+
+        if (cls != 1)
+        {
+            rlLoadIdentity();
+            rlMultMatrixf(MatrixToFloat(viewMat));
+            DrawMesh(*mesh, *material, transforms[i]);
+            continue;
+        }
+
+        Matrix pspModel;
+        memcpy(&pspModel, pg->model, sizeof(pspModel));
+        Matrix drawMat = MatrixMultiply(pspModel, transforms[i]);
+
+        rlPushMatrix();
+        rlMultMatrixf(MatrixToFloat(drawMat));
+        rlpspDrawThinBaked(pg);
+        rlPopMatrix();
+    }
+#else
     if (pspguDrawBakedBatch != NULL)
     {
         // The chunked batch keeps one driver call per 64 instances; the scratch is static
@@ -150,7 +177,7 @@ int rlpspDrawBakedBatch(Mesh *mesh, Material *material, const Matrix *transforms
                     for (int j = i - n + 1; j <= i; j++)
                     {
                         rlLoadIdentity();
-                        rlMultMatrixf((const float *)&viewMat);
+                        rlMultMatrixf(MatrixToFloat(viewMat));
                         DrawMesh(*mesh, *material, transforms[j]);
                     }
                 }
@@ -168,11 +195,12 @@ int rlpspDrawBakedBatch(Mesh *mesh, Material *material, const Matrix *transforms
             if (!rlpspDrawThinBakedM(pg, out))
             {
                 rlLoadIdentity();
-                rlMultMatrixf((const float *)&viewMat);
+                rlMultMatrixf(MatrixToFloat(viewMat));
                 DrawMesh(*mesh, *material, transforms[i]);
             }
         }
     }
+#endif
 
     rlPopMatrix();
     return 1;
