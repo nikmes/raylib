@@ -1,0 +1,284 @@
+# Sprint 129 (P10-S54) — PSPGU ceiling levers
+
+| | |
+|---|---|
+| Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
+| Sprint | P10-S54 |
+| Branch / base commit | `master` @ `a4d8dde0a`; driver pspgu `b59` |
+| Started / closed | 2026-12-14 (written) / — |
+| Build number(s) | driver `b59` baseline; bump `PSPGU_BUILD` (`tools/pspgu/pspgu_internal.h:94`) on driver changes; library default native `-O3` |
+| Tasks | 0/8 done |
+
+## 0. Handover
+
+**Situation.** Native PSPGU with driver `b59` is the default
+(`RLPSP_NATIVE=1`, `NATIVE=1`, `PSPGU_QUEUE=1`, `PSPGU_VFPU=1`, library `-O3`). Measured ceilings at
+P10-S53 close: **~1500 cubes clean @60 fps** (`psp_showcase` instanced, 20×N, frustum culling;
+~1540 borderline), **~8,150 bunnies @60 fps** via the per-sprite `DrawTexturePro` loop, and
+**~9,500 bunnies @60 fps** via the bulk `rlpspDrawTextureQuadsEx` path. Seven further levers were
+identified as untested or only partially tested; this sprint measures each one and adopts only
+pixel-identical wins.
+
+**Baselines to compare against (b59, Lane B, final default):**
+
+- 3D instanced: `PSP_INSTANCED=1 COLS=20 ROWS=75 FRAMES=1000 VSYNC=1` → avg 16.697–16.798 ms,
+  work 9.709–11.233 ms (session spread); 1540 avg 16.714 ms; 1600 misses. Hashes:
+  400 `c548ce27/2e7b0b17/ba894810`, 700 `2d3f1de2/4e498809/e46549f6`,
+  800 `d4aab169/baf36316/7c095832`, 1500 `f8ce38c7/dbe347bf/c56011ff`; merged 400
+  `86b1e3c2/c4b13eb4/670d502c`.
+- 2D bunnymark (padded benchmark arrays `BUNNY_PAD 16`): MODE=1 7,000 work 13.702 ms, 60 fps
+  ceiling ~8,150 (8,180 drops); MODE=6 7,000 work 7.734 ms, 8,192 holds avg 16.753 / work
+  11.433, 9,500 avg 17.229 / p95 16.751, 9,600 drops; MODE=1 vs MODE=6 capture diff 147 px all
+  inside the HUD mode text (0 outside).
+
+**Read before acting:**
+
+1. [Sprint 128 §8](128-phase10-pspgu-follow-ups.md) — final defaults, bunnymark sweep and
+   array-aliasing correction; [Sprint 127](127-phase10-thin-instanced-path.md) §6h–§6j (transform
+   loop, instanced path, submission floor).
+2. `src/platforms/rlpsp_2d.c` (`RLPSP2D_MAX_SPRITES`, `rlpsp2dSlots`, pinned branch and
+   fallback), `tools/psp-texcook.py` (RGBA-exact CLUT8), `psp-tests/samples/psp/psp_2d_showcase`
+   (CLUT arm pattern).
+3. `psp-tests/samples/psp/psp_showcase/main.c` (frustum helpers, checker texture, instanced loop
+   with 4 trig calls per cube), `src/rlpsp_math.h:32-108` (`rlpsp_sincosf`, VFPU context),
+   `tools/pspgu/gl_draw.c:1599-1636` (`pspguDrawBakedBatch`), `tools/pspgu/gl_texture.c:1369-1475`
+   (cooked textures).
+4. `docs/psp/recipes/benchmarking.md` — lane/session protocol and checksum rules.
+
+**Hard rules.**
+
+- **Pixel parity is the gate.** Any adopted default keeps the §7b matrix byte-identical; for
+  hash-checked scenes the four instanced hashes and merged 400 hash must not move.
+- **One variable per run; one lane, one session.** Lock Lane B with
+  `PSP_LANE_OWNER=studio-1 /home/psp/raylib-psp/tools/psp-lane.sh --lane b lock --purpose "<id>"`,
+  `eval "$(… env)"`, and unlock on every exit path. The driver is statically linked into every PRX:
+  rebuild the sample after every driver arm; clean stale objects after every flag/arm change.
+- **No regressions to the shipped defaults.** `PSPGU_QUEUE=1`, `PSPGU_VFPU=1`, `PSP_OPT=-O3`,
+  `RLPSP_NATIVE=1` stay unless a same-session A/B and full gate sweep justify a change.
+- **32 MB profile matters.** Any static RAM increase must be measured on the PSP-1000 lane A
+  (32 MB) as well as Street lane B; do not make a default that fails boot/loads or starves the heap
+  on the 32 MB profile.
+- **Do not retry rejected pixel-moving levers:** 5650 showcase texture, front-to-back ordering,
+  alpha-test >0, depth-clear skip, 16-byte s8 positions, OBB frustum culling (T5 here is only the
+  zero-cost exact circumsphere radius).
+
+**Commands.**
+
+```sh
+export PSP_LANE_OWNER=studio-1
+L=/home/psp/raylib-psp/tools/psp-lane.sh
+$L --lane b status && $L --lane b lock --purpose "P10-S54 T1"
+eval "$($L --lane b env)"; export PATH="$PSPDEV/bin:$PATH"
+cd /home/psp/raylib-psp
+./tools/pspgu-build.sh --check
+# library rebuild + stage when library changes
+(cd src && rm -f *.o platforms/*.o libraylib.a && make PLATFORM=PLATFORM_PSP -j8) | tee /tmp/p10s54_lib.log
+cp src/libraylib.a "$PSPDEV/psp/lib/libraylib.a"
+cp src/raylib.h src/rlgl.h src/raymath.h src/rcamera.h "$PSPDEV/psp/include/"
+cp -r src/platforms "$PSPDEV/psp/include/"
+# sample/probe: clean, build, copy PRX to $HOSTFS, reset+sleep 6, run, capture after DONE
+```
+
+**Do not touch.** Unrelated audio work in the tree, the merged-vs-instanced decision, the exact
+guard-band default (`PSP_INSTANCED_EXACT=0`), and any already-rejected lever above.
+
+## 1. Objective
+
+For each of the seven remaining ceiling candidates — pinned 2D capacity, cheaper bulk 2D vertex
+emission, MODE=1 call-floor audit, app-side VFPU/table trig, exact circumsphere culling, exact CLUT8
+3D texture fetch, and GE command/state compaction — run one bounded same-session A/B and either
+adopt a pixel-identical, measured win or record a negative result with its number.
+
+## 2. Scope
+
+**In:** the seven experiments, their probes/arms, the memory ledger for any larger static buffer,
+the final close-out gate sweep and docs.
+
+**Out:** changes to the driver submission model, new renderers, quality-losing texture formats,
+pixel-moving culling/order changes, audio work, and speculative rewrites not tied to one of the
+seven tasks.
+
+## 3. Preconditions
+
+- [ ] Clean tree for our files; driver `b59` content hash `c2485ef9…` installed;
+  `./tools/pspgu-build.sh --check` and `--verify-install` clean.
+- [ ] Lane B free; `usbhostfs_pc -b 10000` serving `/home/psp/psp-lanes/street`; assets
+  `textures/bunnymark/wabbit_alpha.png`, `cook7.psptck`, `glow.psptck`, `ring.psptck` staged.
+- [ ] Lane A available for the 32 MB memory check (`PSP_LANE_OWNER`, lane a lock, toolchain
+  `/home/psp/pspdev`); stop if another owner holds it.
+- [ ] Recorded baseline captures from P10-S53 under `$HOSTFS` (`fin_scene_*`, `queue3_rtt_*`,
+  `gl_bs.raw`, `t4_gl_bc.raw`) and the checksum baselines in §0.
+- [ ] User approval for device use; one lane/session per timing row.
+
+## 4. Tasks
+
+| ID | task | status | verification → expected | evidence |
+|---|---|---|---|---|
+| T1 | Pinned bulk 2D capacity above 8,192 | `todo` | test `RLPSP2D_MAX_SPRITES` 12,288 / 16,384; MODE=6 captures diff 0 vs old fallback at 9,000–12,000 (outside HUD), `PIN2D mismatches=0 fallbacks=0`; ceiling rises above 9,500; PSP-1000 32 MB boot/heap ok; record BSS delta | — |
+| T2 | Cheaper per-sprite vertex emission in the bulk 2D path | `todo` | first prove any 16/20-byte or through-mode candidate pixel-identical on a one-quad probe; then ≥0.5 ms less work at 7,000/9,000 or higher ceiling with capture parity; else drop | — |
+| T3 | MODE=1 call-floor audit and bulk recommendation | `todo` | MODE=1 vs MODE=5 seam at 7,000 quantifies remaining per-call overhead; try at most one library-side reduction; gate capture parity; document bulk API threshold if no gain | — |
+| T4 | App-side trig: VFPU sincos or table in instanced showcase | `todo` | hashes `c548…/2d3f…/d4aa…/f8ce…` and merged 400 unchanged; measure work/ceiling (4 trig calls/cube); adopt only exact + ≥0.5 ms or ≥5 % ceiling, else drop | — |
+| T5 | Exact circumsphere culling radius `sqrt(3)/2*s` | `todo` | replace `0.9*s` with exact `0.8660254*s` only (no box test); hashes unchanged; 1500/1540/1600 sweep; adopt if measurable win, else record | — |
+| T6 | Exact CLUT8 3D showcase checker texture | `todo` | cook the 64×64 two-colour checker to PSPTCK1 CLUT8; 8888 vs CLUT capture diff 0 and hashes identical; measure work/GE wait/ceiling; adopt only if exact and faster | — |
+| T7 | GE command/state compaction for `pspguDrawBakedBatch` | `todo` | instrument per-instance list bytes and GE time at 1500; bounded compaction candidates preserving pixels; adopt only ≥0.5 ms work or ≥5 % ceiling with hashes unchanged, else record negative | — |
+| T8 | Close: full default gate sweep, memory ledger, docs, install, commit/push | `todo` | all adopted changes full §7b matrix; 32 MB check if RAM changed; strict docs; `--verify-install`; memory-map updated | — |
+
+### Task log (append-only)
+
+- 2026-12-14 — sprint written, all tasks `todo`
+
+### T1 — Pinned bulk 2D capacity above 8,192
+
+**Current.** `RLPSP2D_MAX_SPRITES 8192` (`src/platforms/rlpsp_2d.c:29-33`) sizes two static slots
+(`2 × 16,384 × 24 B = 768 KiB` BSS). One call above 8,192 falls to the chunked batcher (the
+9,000–9,500 path); pinned at 8,192 holds 60 fps at 11.433 ms work while the fallback at 9,500 is
+~16.0 ms.
+
+**Work.** Make the capacity a build override (`RLPSP2D_MAX_SPRITES`) rather than editing constants
+per arm if practical; test 12,288 and 16,384 (BSS deltas relative to 768 KiB: +384 KiB /
++768 KiB). Measure MODE=6 `COUNT=9000/10000/11000/12000` at VSYNC=1, `PIN2D` counters, and capture
+parity against the old-capacity fallback at the same count (build old control PRX first). Check
+free heap/load on Lane A 32 MB (`PSP_LARGE_MEMORY=0`, log partition/free memory) and Lane B.
+Adopted default must keep `PSP_2D` entries with `count <= 8192` unchanged and only raise the cap
+if the memory fits both profiles; otherwise make the higher cap opt-in and record the numbers.
+
+### T2 — Cheaper per-sprite vertex emission
+
+**Current.** `RLPspVertex` is 24 B (uv 2f, colour 8888, xyz 3f) and `rlpspDrawTextureQuadsEx`
+fills two vertices per sprite in C. Candidate levers: (a) 16-byte `GU_TRANSFORM_2D` through-mode
+vertex (uv 16-bit + colour + screen xy) — must first prove one-quad pixel parity and confirm
+TexScale/UV semantics on hardware; (b) a tighter 24-byte fill loop (pointer increments, wide
+stores, hoisted constants) with the same layout. One candidate at a time; reject any change that
+moves a pixel even if faster. Threshold: ≥0.5 ms less work at 7,000 or 9,000 sprites, or a higher
+60 fps ceiling, with MODE=1/MODE=6 parity outside HUD. Files: `src/platforms/rlpsp_2d.c`,
+`src/platforms/rlpsp_batch.h`, `psp-tests/qb_probe` (one-quad probe), driver if through-mode
+needs format support.
+
+### T3 — MODE=1 call-floor audit and bulk recommendation
+
+**Current.** Per-sprite `DrawTexturePro` reaches ~8,150 @60 fps; MODE=6 bulk reaches ~9,500. The
+seam-only `MODE=5` arm (direct `rl*` calls without raylib's per-sprite body) isolates what is left
+in the raylib call. Run MODE=1 and MODE=5 at 7,000 sprites, 200f, VSYNC=0 on the same build and
+record the difference. If the per-call residual is ≥0.5 ms at 7,000 and a library-side fast-path
+change is possible without changing the public API, try at most one candidate (e.g., further guard
+hoisting in `DrawTexturePro`/`rlpspDrawQuad`) with capture parity. If the residual is the API call
+itself, record it and update the recipe: >8,000 sprites use `rlpspDrawTextureQuadsEx`. No change
+to the per-sprite semantics. Files: `src/rtextures.c`, `src/platforms/rlpsp_batch.h`,
+`psp-tests/samples/psp/psp_2d_bunnymark/main.c`, `docs/psp/recipes/benchmarking.md`.
+
+### T4 — App-side trig replacement
+
+**Current.** `psp_showcase` instanced loop calls `sinf`/`cosf` four times per cube (wave, scale,
+rotation sin/cos) — ~6,000 calls at 1500 cubes/frame — and the app link uses libm. Existing
+`rlpsp_sincosf` (`src/rlpsp_math.h:72-108`, `PSP_VFPU_SINCOS=1`) uses VFPU `vrot.p` with
+`rlpsp_vfpu_init()` context; a precomputed table is the scalar alternative. Test in the showcase
+`PSP_INSTANCED` loop only; verify the four instanced FBHASH sets and merged 400 stay
+byte-identical (trig precision can move edge pixels — if any hash moves, drop or record). Measure
+work at 1500 and the 60 fps sweep; adopt only if exact and ≥0.5 ms work or ≥5 % ceiling. Files:
+`psp-tests/samples/psp/psp_showcase/main.c` (and `src/rlpsp_math.h` only if a helper fix is
+needed).
+
+### T5 — Exact circumsphere culling radius
+
+**Current.** `sphereInFrustum(..., 0.9f*s)` at `psp_showcase/main.c:328`; the cube is inside
+radius `(sqrt(3)/2)*s = 0.8660254*s`. T5 in Sprint 128 tested an oriented-box test and it was
+slower; only this zero-cost constant change is in scope here. Verify all four instanced hashes and
+merged 400 unchanged, sweep 1400–1600 at 1000f VSYNC=1, and adopt if work or clean ceiling improves
+measurably (even a small exact gain, since no extra work is added); otherwise record.
+
+### T6 — Exact CLUT8 3D showcase texture
+
+**Current.** The showcase creates a 64×64 two-colour checker
+(`GenImageChecked(64,64,8,8,(236,242,255),(176,192,226))`) and uploads 8888. `PSP_LoadTextureCooked`
+and `tools/psp-texcook.py` now support exact RGBA palettes. Add a build arm (e.g.
+`CLUT_TEX=1`) that loads a cooked `showcase_checker.psptck` (generate the PNG + cook offline,
+stage on `$HOSTFS`) instead of `LoadTextureFromImage`, keeping the non-CLUT default unchanged.
+Compare 8888 vs CLUT captures (diff 0) and all four instanced hashes; measure work/GE wait at
+1500 and the ceiling sweep; adopt only if exact and ≥0.5 ms work or higher ceiling. The runtime
+default texture format stays 8888 unless the user explicitly chooses otherwise.
+
+### T7 — GE command/state compaction for `pspguDrawBakedBatch`
+
+**Current.** `pspguDrawBakedBatch` (`tools/pspgu/gl_draw.c:1599-1636`) emits per instance one
+`sceGuSetMatrix(GU_MODEL)` (aligned pointer path) and one `sceGuDrawArray`; queue mode removes the
+per-draw syscall. Instrument per-instance command bytes and the 1500-cube build/GE split (the
+existing `PSPGU_REPLAY`/phase/counter instrumentation), then test bounded candidates: compacting
+the per-instance command sequence, ensuring the aligned matrix path is taken for every chunk, and
+reducing redundant per-chunk state. Do not change vertex contract, hashes, or output order. Adopt
+only with all hashes unchanged and ≥0.5 ms work or ≥5 % ceiling; otherwise record the negative
+(e.g. if command bytes are already tiny relative to GE fill). Files: `tools/pspgu/gl_draw.c`,
+`src/platforms/rlpsp_mesh.c` (`rlpspDrawBakedBatch` chunk composition), `psp-tests/samples/psp/psp_showcase`.
+
+### T8 — Close
+
+Restore defaults, clean rebuild `libraylib.a` + driver, bump `PSPGU_BUILD` if the driver changed,
+stage headers, `--verify-install`, run the full §7b matrix plus the new arm captures, record the
+memory ledger (BSS/heap on PSP-1000 and Street), update `environment.md`, `recipes/benchmarking.md`
+if thresholds/defaults change, [memory-map](../memory-map.md) §8 and the Phase 10 table; strict
+docs; commit and push.
+
+## 5. Budgets
+
+| budget | limit | measured | tag |
+|---|---|---|---|
+| 2D bunnymark 60 fps ceiling | improve over 9,500 (MODE=6) / 8,150 (MODE=1) only via parity-safe means | 9,500 / 8,150 | `[measured: device]` |
+| 3D instanced 60 fps ceiling | improve over ~1500 clean cubes only with exact hashes | ~1500 clean | `[measured: device]` |
+| pinned slot BSS | report delta; must boot on PSP-1000 32 MB | 768 KiB current | `[measured: device]` |
+| per-experiment adoption bar | ≥0.5 ms work or ≥5 % ceiling; hashes/captures exact | — | `[practice]` |
+
+## 6. Measurements
+
+Record lane, driver build/content hash, library `BUILD … opt=-O3`, arm flags, frame count, and
+`VSYNC` for every row. Control → change → control in one session. For 2D: MODE=1/5/6 at 7,000 and
+9,000–12,000; captures after `DONE`; compare outside HUD panel (`x 4..240, y 4..20` for
+bunnymark's HUD; `x 8..252, y 8..64` for 2D showcase). For 3D: `psp_showcase` instanced at
+400/700/800/1500 hashes and 1400–1600 timing sweep; scene checksum hashes are deterministic only
+with `CHECKSUM=1 VSYNC=0 FRAMES=241`.
+
+## 7. Exit criteria
+
+- [ ] each of T1–T7 is `done` with an adopted change + full gates, or a recorded negative
+- [ ] all shipped defaults still pass the full §7b matrix
+- [ ] any static RAM change measured on PSP-1000 32 MB and Street
+- [ ] `tools/pspgu-build.sh --verify-install` clean; docs strict; memory-map/phase table updated
+- [ ] Lane A/B unlocked
+
+### 7b. Verification
+
+Run the Sprint 128 §7b matrix on the final shipped default (driver `b59` or successor):
+
+```sh
+# gates (Lane B, default native queue build)
+basic_shapes  -> 284, diff 0 vs gl_bs.raw
+batch_check   -> 613, diff 0 vs t4_gl_bc.raw
+colour_gate   -> UNLIT/LIT/HUD/TEXTURED/COLOURGATE PASS
+scene_3d      -> 9 arms: both/flat/tex/LIGHT=ge/FOG=linear/TEXENV replace/decal/add,
+                 TEX5650=1 on SCENE=both; all identical to fin_scene_*.raw
+rtt_probe     -> direct/rtt/readback/depth/churn/size identical to queue3_rtt_*.raw;
+                 readback diff=1088, churn created=12 delta=0
+texture_pattern -> identical to gd_pattern.raw
+cooked_probe  -> c4228525 / 54523, capture identical to gd_cooked_native2.raw
+psp_showcase  -> merged 400 86b1e3c2/c4b13eb4/670d502c;
+                 instanced 400 c548ce27/2e7b0b17/ba894810,
+                 700 2d3f1de2/4e498809/e46549f6,
+                 800 d4aab169/baf36316/7c095832,
+                 1500 f8ce38c7/dbe347bf/c56011ff
+psp_2d_bunnymark -> MODE=1/MODE=6 capture diff only HUD (0 outside HUD);
+                    MODE=6 PIN2D draws=200 mismatches=0 fallbacks=0
+native ELFs   -> zero undefined gl* symbols
+```
+
+For any new CLUT/through-mode/capacity arm, capture both arms at the same frame and compare raw
+bytes; for 3D hashes use `CHECKSUM=1 VSYNC=0 FRAMES=241` with clean rebuilds between ROWS values.
+Lane A memory check: boot the largest-BSS sample with `PSP_LARGE_MEMORY=0`, log partition free /
+module load, and run one full bunnymark frame loop before adopting a RAM increase.
+
+## 8. Result
+
+_To be written on close._
+
+## 9. Follow-ups
+
+- Any negative result stays recorded with its number; do not re-open without a new mechanism.
+- Carried from Sprint 128: runtime 2D texture default 8888, CLUT recommended as offline asset path,
+  `PSP_BATCH_CAP=4096`, `PSP_INSTANCED_EXACT=0`.
