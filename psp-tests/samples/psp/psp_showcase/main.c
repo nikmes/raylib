@@ -123,6 +123,41 @@ int main(void)
              (unsigned int)(cool.maps[MATERIAL_MAP_DIFFUSE].color.r << 16 | cool.maps[MATERIAL_MAP_DIFFUSE].color.g << 8 | cool.maps[MATERIAL_MAP_DIFFUSE].color.b),
              (unsigned int)(warm.maps[MATERIAL_MAP_DIFFUSE].color.r << 16 | warm.maps[MATERIAL_MAP_DIFFUSE].color.g << 8 | warm.maps[MATERIAL_MAP_DIFFUSE].color.b));
 
+#if defined(PSP_INSTANCED)
+    // P10-S52: the per-cube transform construction was ~52 % of the 700-cube frame.
+    // Static grid terms are computed once here; each frame keeps the original arithmetic
+    // order for the phase arguments and builds the TRS matrix directly (bit-compatible
+    // with MatrixMultiply(MatrixMultiply(MatrixScale(s,s,s), MatrixRotateY(a)),
+    // MatrixTranslate(px,py,pz))).
+    typedef struct {
+        float px, pz;
+        float x042, z031;
+        float x02, z25, z015;
+    } CubeGeom;
+    enum { CUBE_PASS_MAX = (COLS*ROWS + 1)/2 };
+    static CubeGeom cubeGeom[2][CUBE_PASS_MAX];
+    int cubeCount[2] = { 0, 0 };
+
+    for (int pass = 0; pass < 2; pass++)
+    {
+        for (int z = 0; z < ROWS; z++)
+        {
+            for (int x = 0; x < COLS; x++)
+            {
+                if (((x + z) & 1) != pass) continue;
+                CubeGeom *g = &cubeGeom[pass][cubeCount[pass]++];
+                g->px = ((float)x - (COLS - 1)*0.5f)*SPACING;
+                g->pz = ((float)z - (ROWS - 1)*0.5f)*SPACING;
+                g->x042 = (float)x*0.42f;
+                g->z031 = (float)z*0.31f;
+                g->x02 = (float)x*0.2f;
+                g->z25 = (float)z*0.25f;
+                g->z015 = (float)z*0.15f;
+            }
+        }
+    }
+#endif
+
     // Frame statistics for the capture log.
     int frames = 0;
     double sum = 0.0;
@@ -233,8 +268,31 @@ int main(void)
 #if defined(PSP_INSTANCED)
                     static Matrix instMats[COLS*ROWS];
                     int instCount = 0;
-#endif
+                    const CubeGeom *g = cubeGeom[pass];
+                    const int gn = cubeCount[pass];
+                    const float t15 = t*1.5f;
+                    const float t11 = t*1.1f;
+                    const float t09 = t*0.9f;
 
+                    for (int i = 0; i < gn; i++, g++)
+                    {
+                        float wave = sinf((t15 + g->x042) + g->z031);
+                        float py = 1.1f + 0.75f*wave;
+                        float s = 0.62f + 0.16f*sinf((t11 + g->x02) - g->z25);
+                        float angle = (t09 + g->x02) + g->z015;
+                        float cosres = cosf(angle);
+                        float sinres = sinf(angle);
+
+                        Matrix m;
+                        m.m0 = s*cosres;    m.m4 = 0.0f; m.m8 = 0.0f + s*sinres; m.m12 = g->px;
+                        m.m1 = 0.0f;        m.m5 = s;    m.m9 = 0.0f;             m.m13 = py;
+                        m.m2 = s*(-sinres); m.m6 = 0.0f; m.m10 = s*cosres;        m.m14 = g->pz;
+                        m.m3 = 0.0f;        m.m7 = 0.0f; m.m11 = 0.0f;            m.m15 = 1.0f;
+                        instMats[instCount++] = m;
+                    }
+
+                    DrawMeshInstanced(cube, mat, instMats, instCount);
+#else
                     for (int z = 0; z < ROWS; z++)
                     {
                         for (int x = 0; x < COLS; x++)
@@ -252,16 +310,9 @@ int main(void)
                                                MatrixRotateY(t*0.9f + x*0.2f + z*0.15f)),
                                 MatrixTranslate(px, py, pz));
 
-#if defined(PSP_INSTANCED)
-                            instMats[instCount++] = m;
-#else
                             DrawMesh(cube, mat, m);
-#endif
                         }
                     }
-
-#if defined(PSP_INSTANCED)
-                    DrawMeshInstanced(cube, mat, instMats, instCount);
 #endif
                 }
 

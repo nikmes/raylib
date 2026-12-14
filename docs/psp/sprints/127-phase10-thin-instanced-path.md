@@ -555,10 +555,11 @@ frame: avg 16.696-16.698):
 | 980 (20x49) | 300 | 24.183 | 41.4 | 16.431 | 7.752 | half-vblank step |
 | 1000 (20x50) | 300 | 26.684 | 37.5 | 16.562 | 10.122 | fails |
 
-**Ceiling: 880 cubes at a clean 60 Hz** (last 20-column grid with zero steady-state
-missed vblanks in 1000 frames); 900 is the edge (~59.8 fps with 1-2 misses per 1000)
-and 920+ loses frames. Work at 900+ (15.1-16.4 ms) is still under the 16.68 ms period,
-so the first losses are jitter/GE-budget crossings, not raw CPU work alone.
+**Ceiling before the §6h app transform-loop optimization: 880 cubes at a clean 60 Hz**
+(last 20-column grid with zero steady-state missed vblanks in 1000 frames); 900 was the
+edge (~59.8 fps with 1-2 misses per 1000) and 920+ lost frames. Work at 900+ (15.1-16.4 ms)
+was still under the 16.68 ms period, so the first losses were jitter/GE-budget crossings,
+not raw CPU work alone. After §6h the clean ceiling is **1040 cubes**.
 
 The comparison to §6e's `-O2` merge=0 opt-in build (15.575 ms work at 700 VSYNC=0) is a
 default-build comparison (`-O3` + merge=1 + VFPU driver), not an isolated `-O3` claim.
@@ -578,6 +579,55 @@ scene, while the library's scalar math remains the floor for the app-side transf
 (~6–7 ms at 700 cubes, mostly newlib `sinf`/`cosf`). Enabling VFPU in the library thread has
 the measured context-switch cost recorded in §6b and sprint 074; `libpspgum_vfpu.a` remains
 opt-in.
+
+### 6h. App transform-loop optimization (2026-12-14)
+
+The per-frame `psp_showcase` transform loop was the largest remaining CPU block. Split
+with `PHASE_PROBE`/`PHASEX` (VSYNC=0, 250 frames, native default):
+
+| cubes | total work | app transform loop | DrawMeshInstanced (compose + driver) |
+|---|---|---|---|
+| 700 | 9.6 ms | **4.99 ms** | **3.1-3.55 ms** |
+| 880 | 11.56 ms | **6.33 ms** | **3.5-4.0 ms** |
+
+Tests of the levers before adopting a change:
+
+- **VFPU trig arm (rejected):** replacing the cube `sinf`/`cosf` calls with inline `vrot.p`
+  saved only 0.20 ms at 700 cubes (work 9.150 → 8.949 ms; avg 11.343 → 12.291) and moved
+  the frame-120 checksum (`4e498809` → `f247212a`). VFPU truncation and the context cost
+  make it a poor trade.
+- **PAD-log interference (ruled out):** rebuilding the library with
+  `PSP_PAD_STATS_INTERVAL=0` and running 900 cubes / 1000 frames still read avg 16.715 ms
+  (work 14.999), essentially the same as the default 16.714/16.729 — the boundary misses
+  are real frame overruns, not host logging.
+- **Render-only upper bound:** caching the transform matrices once (no per-frame app math)
+  read 880 work 6.007 ms / avg 14.500 and 1200 work 8.235 ms / avg **17.217** — so the
+  renderer/GE ceiling of this scene is around ~1,100 cubes, and the pre-optimization 880
+  ceiling was CPU-transform-limited.
+
+**Adopted:** precompute per-cube static grid/phase terms once, and build the TRS matrix
+directly instead of chaining `MatrixMultiply(MatrixMultiply(MatrixScale, MatrixRotateY),
+MatrixTranslate)` (same arithmetic order, bit-identical fields). Verified:
+
+- 400/700/800 checksum hashes unchanged: `c548ce27/2e7b0b17/ba894810`,
+  `2d3f1de2/4e498809/e46549f6`, `d4aab169/baf36316/7c095832`.
+- Transform phase: 4.99 → **2.89 ms** at 700, 6.33 → **3.71 ms** at 880.
+- VSYNC=0 work: 400/700/800/880 = **4.049 / 8.721 / 9.746 / 10.631 ms**
+  (previously 6.071 / 9.142 / 10.231 / ~11.5+).
+- Ceiling sweep, 20xN grid, VSYNC=1, 1000 frames (clean locked avg 16.696-16.698):
+
+| cubes | avg | fps | work | swap | result |
+|---|---|---|---|---|---|
+| 1000 (20x50) | 16.696 | 59.9 | 12.785 | 3.911 | holds |
+| 1020 (20x51) | 16.698 | 59.9 | 12.681 | 4.016 | holds |
+| **1040 (20x52)** | **16.697** | **59.9** | **12.544** | **4.153** | **clean ceiling** |
+| 1060 (20x53) | 16.831 | 59.4 | 12.369 | 4.462 | drops (GE-bound) |
+| 1100 (20x55, 300f) | 16.950 | 59.0 | 12.448 | 4.502 | drops |
+| 1160 (20x58, 300f) | 18.396 | 54.4 | 13.679 | 4.717 | drops |
+
+**Ceiling: 1040 cubes at a clean 60 Hz** (from 880, +18 %). The bottleneck is now the
+GE/display budget (~1060 crossing, matching the ~1100 static-transform estimate), not the
+app transform loop.
 
 ## 9. Follow-ups
 
