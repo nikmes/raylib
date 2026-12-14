@@ -47,6 +47,14 @@ typedef struct {
 #ifndef PSP_THIN_NOCULL
     #define PSP_THIN_NOCULL 0
 #endif
+// P10-S52: exact clean/cull test by linear forms over the AABB (no 8-corner loop).
+#ifndef PSP_CULL_LINEAR
+    #define PSP_CULL_LINEAR 0
+#endif
+// P10-S52: 16-float word compare for the PV cache check (memcmp is a byte loop on MIPS).
+#ifndef PSP_CULL_WORDCMP
+    #define PSP_CULL_WORDCMP 1
+#endif
 
 void rlpspEnableCulling(int enable);
 int rlpspDrawThinBaked(PspGeMesh *pg);

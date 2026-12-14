@@ -654,6 +654,10 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     CUSTOM_CFLAGS += -DPSP_THIN_CULL=$(PSP_THIN_CULL)
     PSP_THIN_NOCULL ?= 0
     CUSTOM_CFLAGS += -DPSP_THIN_NOCULL=$(PSP_THIN_NOCULL)
+    PSP_CULL_LINEAR ?= 0
+    CUSTOM_CFLAGS += -DPSP_CULL_LINEAR=$(PSP_CULL_LINEAR)
+    PSP_CULL_WORDCMP ?= 1
+    CUSTOM_CFLAGS += -DPSP_CULL_WORDCMP=$(PSP_CULL_WORDCMP)
     # PSP_MERGE_HINT=0 makes the driver clip-scan the merged run instead of trusting the
     # per-instance AABB proof: the A/B arm for the known-clean flag (sprint 078 T3).
     PSP_MERGE_HINT ?= 1

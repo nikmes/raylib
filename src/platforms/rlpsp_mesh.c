@@ -186,6 +186,16 @@ extern int pspguMat4MulVfpu(float *out, const float *a, const float *b) __attrib
 extern int pspguTransformPointsVfpu(const float *m, const float *in, float *out, int count) __attribute__((weak));
 static float pspCullP[16], pspCullV[16], pspCullPV[16];
 static int pspCullPVValid = 0;
+
+// P10-S52: memcmp() on MIPS is a byte loop; the 16-float compare is a word loop.
+static inline int pspMat16Eq(const float *a, const float *b)
+{
+    const unsigned int *x = (const unsigned int *)a;
+    const unsigned int *y = (const unsigned int *)b;
+    unsigned int d = 0;
+    for (int i = 0; i < 16; i++) d |= x[i] ^ y[i];
+    return d == 0;
+}
 #endif
 
 // Margins for the guard-band classification (see pspGeClassifyMesh). The clip-space Z
@@ -237,6 +247,32 @@ static PspGeBounds *pspMergeBoundsFor(Mesh *mesh)
 }
 #endif
 
+
+// P10-S52: exact clean/cull test without an 8-corner loop. Each plane test is a linear
+// form f(c) = a.x + b.y + c.z + d over the mesh AABB; its extremes are attained at the
+// corner selected by the coefficient signs, so eight corners collapse into one min or max
+// evaluation per plane. The rows of MVP and the three scaled w-rows are formed once, so a
+// form is four adds and one box evaluation.
+static inline float pspBoxMin4(float a0, float a1, float a2, float a3,
+                               const float *lo, const float *hi)
+{
+    float m = a3;
+    m += (a0 >= 0.0f)? a0*lo[0] : a0*hi[0];
+    m += (a1 >= 0.0f)? a1*lo[1] : a1*hi[1];
+    m += (a2 >= 0.0f)? a2*lo[2] : a2*hi[2];
+    return m;
+}
+
+static inline float pspBoxMax4(float a0, float a1, float a2, float a3,
+                               const float *lo, const float *hi)
+{
+    float m = a3;
+    m += (a0 >= 0.0f)? a0*hi[0] : a0*lo[0];
+    m += (a1 >= 0.0f)? a1*hi[1] : a1*lo[1];
+    m += (a2 >= 0.0f)? a2*hi[2] : a2*lo[2];
+    return m;
+}
+
 // Object classification, not just a cull: 0 = all 8 corners outside one NDC plane (skip),
 // 1 = the whole AABB is inside the guard band (its vertices cannot need the clipper),
 // 2 = drawn but crossing a guard-band plane (or no AABB: stay on the per-object path).
@@ -286,7 +322,11 @@ int pspGeClassifyMesh(Mesh *mesh, Matrix transform)
 
     // P*V changes at most once per frame and M per mesh, so cache the composed pair by
     // value (two 64-byte compares) and pay one multiply per draw instead of two.
+#if PSP_CULL_WORDCMP
+    if (!pspCullPVValid || !pspMat16Eq(P, pspCullP) || !pspMat16Eq(V, pspCullV))
+#else
     if (!pspCullPVValid || (memcmp(P, pspCullP, sizeof(P)) != 0) || (memcmp(V, pspCullV, sizeof(V)) != 0))
+#endif
     {
         mat4Mul(pspCullPV, P, V);
         memcpy(pspCullP, P, sizeof(P));
@@ -297,6 +337,54 @@ int pspGeClassifyMesh(Mesh *mesh, Matrix transform)
     float MVP[16];
 
     if ((pspguMat4MulVfpu == NULL) || !pspguMat4MulVfpu(MVP, pspCullPV, M)) mat4Mul(MVP, pspCullPV, M);
+
+
+#if PSP_CULL_LINEAR
+    {
+        const float *lo = b->bmin, *hi = b->bmax;
+        // Column-major MVP: row i, column k is MVP[k*4 + i].
+        const float r00 = MVP[0],  r01 = MVP[4],  r02 = MVP[8],  r03 = MVP[12];
+        const float r10 = MVP[1],  r11 = MVP[5],  r12 = MVP[9],  r13 = MVP[13];
+        const float r20 = MVP[2],  r21 = MVP[6],  r22 = MVP[10], r23 = MVP[14];
+        const float r30 = MVP[3],  r31 = MVP[7],  r32 = MVP[11], r33 = MVP[15];
+        const float kxy = PSP_MERGE_CLEAN_XY;
+        const float kn = PSP_MERGE_CLEAN_NEAR;
+        const float kf = 1.0f - PSP_MERGE_CLEAN_FAR;
+
+        // Cull first: the guard band is wider than the frustum, so a box entirely outside a
+        // clip plane can still be inside the guard band (clean). The cull answer has priority.
+        if (fromUpload &&
+            (pspBoxMax4(r00 + r30, r01 + r31, r02 + r32, r03 + r33, lo, hi) < 0.0f ||  // x + w < 0
+             pspBoxMax4(r30 - r00, r31 - r01, r32 - r02, r33 - r03, lo, hi) < 0.0f ||  // w - x < 0
+             pspBoxMax4(r10 + r30, r11 + r31, r12 + r32, r13 + r33, lo, hi) < 0.0f ||  // y + w < 0
+             pspBoxMax4(r30 - r10, r31 - r11, r32 - r12, r33 - r13, lo, hi) < 0.0f ||  // w - y < 0
+             pspBoxMax4(r20 + r30, r21 + r31, r22 + r32, r23 + r33, lo, hi) < 0.0f ||  // z + w < 0
+             pspBoxMax4(r30 - r20, r31 - r21, r32 - r22, r33 - r23, lo, hi) < 0.0f))   // w - z < 0
+        {
+            static unsigned int culled = 0;
+            culled++;
+            if ((culled % 1000) == 1) TraceLog(LOG_INFO, "CULL total=%u", culled);
+            rlpspClassCull++;
+            return 0;
+        }
+
+        const float w0 = kxy*r30, w1 = kxy*r31, w2 = kxy*r32, w3 = kxy*r33;
+        const float n0 = kn*r30,  n1 = kn*r31,  n2 = kn*r32,  n3 = kn*r33;
+        const float f0 = kf*r30,  f1 = kf*r31,  f2 = kf*r32,  f3 = kf*r33;
+
+        int clean = (pspBoxMin4(r30, r31, r32, r33, lo, hi) > 0.0f &&                  // w > 0
+                     pspBoxMin4(w0 + r00, w1 + r01, w2 + r02, w3 + r03, lo, hi) >= 0.0f &&
+                     pspBoxMin4(w0 - r00, w1 - r01, w2 - r02, w3 - r03, lo, hi) >= 0.0f &&
+                     pspBoxMin4(w0 + r10, w1 + r11, w2 + r12, w3 + r13, lo, hi) >= 0.0f &&
+                     pspBoxMin4(w0 - r10, w1 - r11, w2 - r12, w3 - r13, lo, hi) >= 0.0f &&
+                     pspBoxMin4(r20 + n0, r21 + n1, r22 + n2, r23 + n3, lo, hi) >= 0.0f &&
+                     pspBoxMin4(f0 - r20, f1 - r21, f2 - r22, f3 - r23, lo, hi) >= 0.0f);
+
+        if (clean) rlpspClassClean++; else rlpspClassDirty++;
+        return clean? 1 : 2;
+    }
+#endif
+
 
     float c[8][4] = {
         { b->bmin[0], b->bmin[1], b->bmin[2], 1.0f }, { b->bmax[0], b->bmin[1], b->bmin[2], 1.0f },

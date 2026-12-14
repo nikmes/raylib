@@ -52,6 +52,12 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 #define PSP_HUD_CACHE 1
 #endif
 
+#if defined(CULL_BENCH)
+#include <pspkernel.h>
+extern int pspGeClassifyMesh(Mesh *mesh, Matrix transform);
+extern unsigned int rlpspClassClean, rlpspClassDirty, rlpspClassCull;
+#endif
+
 int main(void)
 {
     InitWindow(480, 272, "psp showcase");
@@ -183,6 +189,26 @@ int main(void)
             double pB = GetTime();
 #endif
             BeginMode3D(cam);
+#if defined(CULL_BENCH)
+            {
+                static int done = 0;
+                if (!done)
+                {
+                    done = 1;
+                    SceInt64 t0 = sceKernelGetSystemTimeWide();
+                    int acc = 0;
+                    for (int i = 0; i < 20000; i++)
+                    {
+                        float fx = (float)(i & 63) - 32.0f;
+                        float fz = (float)((i >> 6) & 31) - 16.0f;
+                        Matrix m = MatrixMultiply(MatrixScale(0.7f, 0.7f, 0.7f), MatrixTranslate(fx*0.3f, 1.1f, fz*0.5f));
+                        acc += pspGeClassifyMesh(&cube, m);
+                    }
+                    SceInt64 t1 = sceKernelGetSystemTimeWide();
+                    TraceLog(LOG_INFO, "CULLBENCH us=%.3f acc=%d", (double)(t1 - t0)/20000.0, acc);
+                }
+            }
+#endif
 #if defined(PHASE_PROBE)
             double pC = GetTime();
 #endif
@@ -323,6 +349,9 @@ int main(void)
     TraceLog(LOG_INFO, "SPLIT n=%d work=%.3f swap=%.3f", frames, avg - swapAvg, swapAvg);
     PspCountersDump("SCENE", frames);
     PspRegressDump("SCENE", frames);
+#if defined(CULL_BENCH)
+    TraceLog(LOG_INFO, "CLASS clean=%u dirty=%u cull=%u", rlpspClassClean, rlpspClassDirty, rlpspClassCull);
+#endif
     TraceLog(LOG_INFO, "DONE frames %d cubes %d", frames, COLS*ROWS);
     sceKernelSleepThread();
 

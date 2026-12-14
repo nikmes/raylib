@@ -49,6 +49,9 @@ endif
 ifdef PHASE_PROBE
 CFLAGS += -DPHASE_PROBE
 endif
+ifdef CULL_BENCH
+CFLAGS += -DCULL_BENCH
+endif
 ifdef COLS
 CFLAGS += -DCOLS=$(COLS) -DROWS=$(ROWS)
 endif

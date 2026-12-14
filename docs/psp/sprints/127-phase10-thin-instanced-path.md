@@ -336,6 +336,38 @@ Probed inside `pspguDrawBakedMesh` (native, 2000-draw windows):
   not the lever; the classifier is. `PSP_BAKE_ALIGN` is kept as the build knob (default 64).
 
 
+### 6d. The classifier decision
+
+Isolated microbenchmark (`CULL_BENCH` in the showcase: 20,000 classifications, fixed camera,
+all clean) and matched-pair frame (same tree, only `PSP_CULL_LINEAR` differs, 250 frames,
+400 cubes):
+
+| variant | µs/call (isolated) | 400-cube frame | counts / pixels |
+|---|---|---|---|
+| legacy 8-corner + `memcmp` | 10.05 | 16.596 | reference |
+| legacy + word-compare PV cache (`PSP_CULL_WORDCMP=1`) | 9.553 | 16.596 | identical |
+| fused linear-form test (`PSP_CULL_LINEAR=1`) | **7.337** | 20.032 | identical counts/pixels |
+| branchless sign accumulation | — | 18.153 | identical pixels, cull probe 17.8 µs |
+| clean-first 8-corner | — | — | **wrong**: 568 culled objects dropped per 20 frames |
+| native view-epoch cache | — | — | cull probe unchanged (15.4 µs) |
+
+- **Kept:** `PSP_CULL_WORDCMP=1` (the 16-float PV cache check as a word loop instead of
+  `memcmp`, which is a byte loop on MIPS): 0.5 µs/call isolated, exact.
+- **Not adopted:** the fused linear-form test is 23 % faster in isolation with identical counts
+  and pixels, but on a matched-pair frame it reads 20.03 vs 16.60 ms. The scene's documented
+  build-to-build layout sensitivity (±2-5 ms on unchanged counters) is larger than the
+  ~0.9 ms the classifier can save, so it stays an arm (`PSP_CULL_LINEAR=0`).
+- **Semantics recorded:** the guard band (7.9w) is wider than the frustum (w), so an object
+  entirely outside a clip plane can still be inside the guard band. Clean and cull overlap and
+  the cull answer has priority; a clean-first test stopped culling 28 cubes per frame.
+- **Removed:** the branchless, clean-first and view-cache arms, all measured without a win.
+- **The remaining classifier cost is the scalar FPU** (VFPU is off under PSPLink, measured
+  slower when enabled): 9.5 µs/call for PV*M plus the box tests. The only larger lever is not
+  classifying per instance at all — the `PSP_THIN_NOCULL=1` model at 9.147 / 15.080 / 16.559 ms
+  for 400 / 700 / 800 cubes, which holds 60 fps at 700 and moves pixels only for the guard-band
+  object. That is a product decision (drop the software clip for objects inside the guard band
+  or not), not an arithmetic one.
+
 ## 7. Exit criteria
 
 - The thin entry is default on PSP (`PSP_THIN_DRAW=1`) with pixels unchanged and per-call ≤ 20 µs.
@@ -385,10 +417,12 @@ between `PSPGU_CLEAN_HINT=0` and the default driver. The clip probe needed its o
 back its malloc'ed vertices for the GE's DMA read and had been passing by cache luck; it now calls
 `sceKernelDcacheWritebackRange` explicitly. The same-session 400/700/800 A/B is above.
 
-**What is left:** the per-call split is cull 16.4, driver 7.8, matrix 8.8, residual 11.0. The
-classifier and the per-instance matrix readback are the next levers; the sphere test is not the
-answer, and a view-epoch cache regressed and was reverted. The default move to per-object thin (and
-the `PSP_OPT=-O2` question it raises for 2D) is the follow-up.
+**What is left:** the per-call split is cull ~15, driver 7.8, matrix 8.8, residual ~8. The
+classifier decision is resolved in §6d: legacy AABB with word-compare PV cache kept, the fused
+linear form left as an arm (faster in isolation, layout-noise-confounded in the frame), branchless
+and view-cache arms removed. The only bigger lever is the no-classify product mode (9.15 / 15.08 /
+16.56 ms at 400 / 700 / 800, 60 fps at 700, pixels differ at the guard band). The default move to
+per-object thin (and the `PSP_OPT=-O2` question it raises for 2D) is the follow-up.
 
 **2D:** not affected. The batcher, its texture cache and `rlpspDrawTextureQuadsEx` are untouched, so
 bunnymark has no change from this sprint.
