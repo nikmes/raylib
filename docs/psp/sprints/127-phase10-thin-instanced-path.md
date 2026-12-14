@@ -318,6 +318,20 @@ Probed inside `pspguDrawBakedMesh` (native, 2000-draw windows):
   and reads **9.147 ms** at 400 cubes, but the guard-band object loses the software clip
   (hashes `d4350b41 / 9bce1a63 / b2976922`). The classifier costs ~15 µs/cube; it is the
   largest remaining lever and the one that carries pixels.
+### 6c. Alignment: M3D versus ours
+
+- **M3D:** model vertex buffers come from newlib `calloc` (`AMG_Model.cpp:309-337`), so 8-byte
+  aligned at best; the TCNV vertex is 28 bytes (uv 8 + colour 4 + normal 3 + pad 1 + position
+  12). No explicit vertex alignment; only its matrices carry `aligned(16)`/`aligned(64)` for
+  VFPU. Its `sceGuGetMemory` blocks (effects/2D) are 4-byte aligned, as libgu always is.
+- **Ours:** baked vertices and indices `memalign(64)`, driver lists and arenas `memalign(64)`,
+  arena chunks 64-byte aligned (`egl.c`), merge buffers and 2D pinned slots `aligned(64)`.
+  libgu's command blocks are 4-byte aligned; vertex-from-`sceGuGetMemory` is
+  `PSPGU_LIST_VERTICES`, already measured slower in P10-S19 and off.
+- **Measured:** bake alignment 64 / 16 / 4 at 400 cubes reads 15.110 / 14.974 / 14.973 ms with
+  identical pixels — the GE-transform path is not alignment-sensitive (stride 20 already
+  crosses 16-byte boundaries, and the base alignment does not move the frame). Alignment is
+  not the lever; the classifier is. `PSP_BAKE_ALIGN` is kept as the build knob (default 64).
 
 
 ## 7. Exit criteria

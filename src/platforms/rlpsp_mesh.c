@@ -949,6 +949,9 @@ void pspGePack(Mesh *mesh, bool dynamic)
 // CPU list build unchanged, pixels identical. The raylib-level work time is not
 // an instrument on that scene (bistable across sessions). PSP_BAKE_NORMAL8=0
 // keeps the f32 layout as the control.
+#ifndef PSP_BAKE_ALIGN
+    #define PSP_BAKE_ALIGN 64
+#endif
 #ifndef PSP_BAKE_NORMAL8
     #define PSP_BAKE_NORMAL8 1
 #endif
@@ -963,7 +966,7 @@ void pspGePack(Mesh *mesh, bool dynamic)
     // sceKernelDcacheWritebackRange. calloc() gives 8-byte alignment, so the first writeback
     // shares a 64-byte line with unrelated data; align the start to the cache line instead.
     size_t vertsBytes = (size_t)mesh->vertexCount*stride;
-    unsigned char *verts = (unsigned char *)memalign(64, vertsBytes);
+    unsigned char *verts = (unsigned char *)memalign(PSP_BAKE_ALIGN, vertsBytes);
     if (verts == NULL) return;
     memset(verts, 0, vertsBytes);
 
@@ -1013,7 +1016,7 @@ void pspGePack(Mesh *mesh, bool dynamic)
     if ((mesh->indices != NULL) && (mesh->triangleCount > 0))
     {
         unsigned int count = (unsigned int)mesh->triangleCount*3;
-        idx = (unsigned short *)memalign(64, count*sizeof(unsigned short));
+        idx = (unsigned short *)memalign(PSP_BAKE_ALIGN, count*sizeof(unsigned short));
         if (idx == NULL) { free(verts); return; }
         memcpy(idx, mesh->indices, count*sizeof(unsigned short));
         sceKernelDcacheWritebackRange(idx, count*sizeof(unsigned short));
