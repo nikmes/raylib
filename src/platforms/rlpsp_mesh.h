@@ -42,6 +42,11 @@ typedef struct {
 #ifndef PSP_THIN_CULL
     #define PSP_THIN_CULL 0
 #endif
+// P10-S52 experiment: 1 = no per-instance classification (M3D's model, the GE clips).
+// Pixel-bearing for objects crossing the guard band; measurement arm only.
+#ifndef PSP_THIN_NOCULL
+    #define PSP_THIN_NOCULL 0
+#endif
 
 void rlpspEnableCulling(int enable);
 int rlpspDrawThinBaked(PspGeMesh *pg);

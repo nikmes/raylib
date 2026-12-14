@@ -293,6 +293,32 @@ Notes:
   remaining explanation.
 - **The view-epoch cache was tried and reverted:** caching the camera half of the modelview for
   the classifier measured 16.615 ms, worse than 15.110, so the GUM store stays.
+### 6b. Where the thin driver's 7.8 µs goes, and what `sceGuGetMemory` can change
+
+Probed inside `pspguDrawBakedMesh` (native, 2000-draw windows):
+
+| item | µs/call |
+|---|---|
+| `sceGumUpdateMatrix` (model matrix command) | 2.90 |
+| `sceGuDrawArray` (libgu `sceGuGetMemory` + 6-8 uncached list words) | 2.45 |
+| entry, `pspguBeginFrame`, colour check, depth bias | ~2.4 |
+
+- **M3D's mesh path is `sceGuDrawArray` too.** Its direct `sceGuGetMemory` uses
+  (`AMG_3D.cpp:513`, `AMG_Multimedia.cpp:128`, `AMG_Texture.cpp:915-1211`) are 2D sprite and
+  texture-blit command blocks, not the 3D instance path. Both engines pay libgu's
+  per-draw command block; both pay a GUM model update.
+- The uncached list stores are the floor. A hand-written command block saves libgu's ~50
+  instructions but not the stores: ceiling below 1 µs/call (~0.4 ms at 400 cubes).
+- **VFPU clip helpers were unreachable.** `gl_draw.c` gates them behind `PSPGU_VFPU`, but
+  `tools/pspgu/Makefile` never passed the define; added the pass-through and measured with
+  `PSPGU_VFPU=1` under PSPLink: 19.754 ms vs 15.110, pixels identical — the context-switch
+  cost the comment warns about. Not adopted for this harness; the Makefile knob now works for
+  a free-running test.
+- **No-classify ceiling (M3D's model):** `PSP_THIN_NOCULL=1` draws every baked instance thin
+  and reads **9.147 ms** at 400 cubes, but the guard-band object loses the software clip
+  (hashes `d4350b41 / 9bce1a63 / b2976922`). The classifier costs ~15 µs/cube; it is the
+  largest remaining lever and the one that carries pixels.
+
 
 ## 7. Exit criteria
 

@@ -56,6 +56,13 @@ ifdef PSPGU_CLEAN_HINT
     CFLAGS += -DPSPGU_CLEAN_HINT=$(PSPGU_CLEAN_HINT)
 endif
 
+# P10-S52: the VFPU clip/cull helpers in gl_draw.c were behind PSPGU_VFPU, but the
+# Makefile never turned it on, so the opt-in documented there was unreachable. Pass it
+# through now; measure under PSPLink (context-switch cost) and free-running.
+ifdef PSPGU_VFPU
+    CFLAGS += -DPSPGU_VFPU=$(PSPGU_VFPU)
+endif
+
 # P10-S18 S1: submission model arm. single = one list, vertices inside it, a full wait at
 # the end of every frame; dual (default) = two rotating lists with per-list arenas.
 # P10-S19: an explicit PSPGU_LIST_VERTICES wins, so the S-A cell (single + arena) is
