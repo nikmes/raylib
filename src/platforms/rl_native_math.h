@@ -24,6 +24,7 @@ void rlpspNativeRotatef(float angle, float x, float y, float z);
 void rlpspNativeScalef(float x, float y, float z);
 void rlpspNativeMultMatrixf(const float *matf);
 void rlpspNativeViewport(int x, int y, int width, int height);
+void rlpspNativeSetMatrix(int mode, const Matrix *m);
 Matrix rlpspNativeGetMatrixModelview(void);
 Matrix rlpspNativeGetMatrixProjection(void);
 

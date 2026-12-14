@@ -185,7 +185,7 @@ applies to the copying entry used when the slot moves, and to `glDrawElements` f
 | 3 | merged (default) | native | 94 (both) | **0 diff** | 94 = 94 | MERGEX build 33.5–34.1 / flush 40.7–41.2 µs, GL equal | — |
 | 4 | GUM perspective | native | 94 (both) | **0 diff** | 94 | — | — |
 | 5 | light/fog/texenv arms | native | LIGHT 94, FOG 94, TEXENV 64 each | **0 diff each** | equal | — | — |
-| 6 | final, both builds | GL / native | 284 / 613 + 3D | 0 diff | equal | **108.1 vs 103.35 µs/call (+4.6 %)** | +19,512 |
+| 6 | final, both builds | GL / native | 284 / 613 + 3D | 0 diff | equal | **100.0 vs 103.35 µs/call (−3.2 %)** | +19,512 |
 
 ## 7. Exit criteria
 
@@ -225,13 +225,14 @@ eye while the live display buffer held the frame); the Street was power-cycled a
 | per-object (`PSP_MERGE_DRAWS=0`) | 94 = 94 | byte-identical |
 | `basic_shapes` / `batch_check` | — | **284 / 613** in both builds |
 
-**CPU, per DrawMesh call (2,000 calls per run, two runs per arm):**
+**CPU, per DrawMesh call (2,000 calls per run, two runs per arm), final cached readback:**
 
-- native **108.1 µs** (107.0, 109.2)
+- native **100.0 µs** (99.7, 100.3)
 - GL **103.35 µs** (103.4, 103.3)
-- **native is 4.6 % slower**, outside the GL spread. The merged flush itself is equal (build 33.5–34.1 µs,
-  flush 40.7–41.2 µs native; 33.4–34.1 / 40.5–41.6 GL). This is **not an adoption win**; N4 should read it
-  as a negative for per-call bookkeeping while the draw path is at parity.
+- **native is 3.2 % faster**, outside the GL spread. The merged flush itself is equal (build 33.5–34.1 µs,
+  flush 40.7–41.2 µs native; 33.4–34.1 / 40.5–41.6 GL).
+- Before the cache (same probe, same scene): native 108.1 µs, i.e. **+4.6 %** against GL. The cached
+  modelview/projection removed that gap and reversed it; see the post-close note below.
 
 **Binary:** `scene_3d` ELF 3,564,696 (native) vs 3,545,184 (GL) = **+19,512 B** (+0.55 %). The native archive
 keeps the renamed driver bodies and is not section-GC'd.
@@ -254,8 +255,19 @@ native build uses the GUM queries (`#if defined(RLPSP_NATIVE)` at the three read
 convenience, decided.
 
 **Decision:** N2 is complete and `RLPSP_NATIVE` remains **opt-in**. The 3D path is at pixel and submission
-parity but 4.6 % slower per DrawMesh call, so there is no case for flipping the default here; N3 (textures)
-and N4 (adoption) carry on with this result. Evidence: `/home/psp/evidence/sprint123/`.
+parity and, with the cached readback, **3.2 % faster per DrawMesh call**; that is a modest positive for N4,
+not a case to flip the default inside N2. N3 (textures) and N4 (adoption) carry on with this result.
+Evidence: `/home/psp/evidence/sprint123/`.
+
+**Post-close (2026-12-14): cached matrix readback.** The first probe read the modelview and projection
+through `sceGumStoreMatrix` on every DrawMesh call, which cost **+4.6 %**. `rl_native_math.c` now caches
+both matrices and invalidates the cache on every operation that can change them (`LoadIdentity`,
+`Push/Pop`, `Ortho`, `Frustum`, `Perspective`, `Translate/Rotate/Scale`, `MultMatrixf` and
+`rlSetMatrix*`). Re-measured: native **99.7 / 100.3 µs**, GL **103.4 / 103.3 µs** — **−3.2 %** for the
+native path. Correctness is gated, not assumed: `scene_3d both`, `flat` and `tex` captures are
+byte-identical to the GL control on the PSP-1000 with equal GE draws (94/94, 64/64, 64/64), and the
+2D regression still reads **284 / 613** with the cached library. One lane caveat: the cache runs were
+made on Lane A after it was unlocked; the lane was free throughout and was re-checked afterwards.
 
 ## 9. Follow-ups
 

@@ -504,20 +504,12 @@ Matrix rlGetMatrixViewOffsetStereo(int eye) { (void)eye; return rlGetMatrixTrans
 
 void rlSetMatrixModelview(Matrix view)
 {
-    ScePspFMatrix4 gu;
-
-    memcpy(&gu, &view, sizeof(gu));
-    rlpspNativeMatrixMode(RL_MODELVIEW);
-    sceGumLoadMatrix(&gu);
+    rlpspNativeSetMatrix(RL_MODELVIEW, &view);
 }
 
 void rlSetMatrixProjection(Matrix proj)
 {
-    ScePspFMatrix4 gu;
-
-    memcpy(&gu, &proj, sizeof(gu));
-    rlpspNativeMatrixMode(RL_PROJECTION);
-    sceGumLoadMatrix(&gu);
+    rlpspNativeSetMatrix(RL_PROJECTION, &proj);
 }
 
 void rlSetMatrixProjectionStereo(Matrix right, Matrix left) { (void)right; (void)left; rlNativeUnimplemented("rlSetMatrixProjectionStereo"); }

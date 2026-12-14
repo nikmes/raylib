@@ -25,6 +25,20 @@
 
 static int currentMode = GU_MODEL;
 
+// The cull and the merge-run view check ask for the same two matrices on every DrawMesh
+// call. sceGumStoreMatrix is not free, so the last stored value is cached and invalidated
+// by every operation that can change it. GUM is only touched through this file.
+static Matrix cachedModelview;
+static Matrix cachedProjection;
+static int modelviewValid = 0;
+static int projectionValid = 0;
+
+static void invalidateCurrent(void)
+{
+    if (currentMode == GU_MODEL) modelviewValid = 0;
+    else if (currentMode == GU_PROJECTION) projectionValid = 0;
+}
+
 static void copyMatrix(Matrix *dst, const ScePspFMatrix4 *src)
 {
     memcpy(dst, src, sizeof(Matrix));
@@ -42,6 +56,8 @@ void rlpspNativeMathReset(void)
     sceGumMatrixMode(GU_MODEL);
     sceGumLoadIdentity();
     currentMode = GU_MODEL;
+    modelviewValid = 0;
+    projectionValid = 0;
     sceGumUpdateMatrix();
 }
 
@@ -57,21 +73,25 @@ void rlpspNativeMatrixMode(int mode)
 void rlpspNativeLoadIdentity(void)
 {
     sceGumLoadIdentity();
+    invalidateCurrent();
 }
 
 void rlpspNativePushMatrix(void)
 {
     sceGumPushMatrix();
+    invalidateCurrent();
 }
 
 void rlpspNativePopMatrix(void)
 {
     sceGumPopMatrix();
+    invalidateCurrent();
 }
 
 void rlpspNativeOrtho(float left, float right, float bottom, float top, float znear, float zfar)
 {
     sceGumOrtho(left, right, bottom, top, znear, zfar);
+    invalidateCurrent();
 }
 
 // P10-S48 (N2): BeginMode3D's perspective, on the GE instead of a CPU frustum matrix.
@@ -79,6 +99,7 @@ void rlpspNativeOrtho(float left, float right, float bottom, float top, float zn
 void rlpspSetPerspective(float fovy, float aspect, float znear, float zfar)
 {
     sceGumPerspective(fovy, aspect, znear, zfar);
+    invalidateCurrent();
 }
 
 void rlpspNativeFrustum(float left, float right, float bottom, float top, float znear, float zfar)
@@ -104,6 +125,7 @@ void rlpspNativeTranslatef(float x, float y, float z)
     ScePspFVector3 v = { x, y, z };
 
     sceGumTranslate(&v);
+    invalidateCurrent();
 }
 
 void rlpspNativeRotatef(float angle, float x, float y, float z)
@@ -113,6 +135,7 @@ void rlpspNativeRotatef(float angle, float x, float y, float z)
     if ((x == 0.0f) && (y == 0.0f) && ((z == 1.0f) || (z == -1.0f)))
     {
         sceGumRotateZ(((z > 0.0f)? angle : -angle)*DEG2RAD_NATIVE);
+        invalidateCurrent();
         return;
     }
 
@@ -130,6 +153,7 @@ void rlpspNativeRotatef(float angle, float x, float y, float z)
 
         memcpy(&gu, m, sizeof(gu));
         sceGumMultMatrix(&gu);
+        invalidateCurrent();
     }
 }
 
@@ -138,6 +162,7 @@ void rlpspNativeScalef(float x, float y, float z)
     ScePspFVector3 v = { x, y, z };
 
     sceGumScale(&v);
+    invalidateCurrent();
 }
 
 void rlpspNativeMultMatrixf(const float *matf)
@@ -146,6 +171,7 @@ void rlpspNativeMultMatrixf(const float *matf)
 
     memcpy(&gu, matf, sizeof(gu));
     sceGumMultMatrix(&gu);
+    invalidateCurrent();
 }
 
 void rlpspNativeViewport(int x, int y, int width, int height)
@@ -153,30 +179,51 @@ void rlpspNativeViewport(int x, int y, int width, int height)
     pspguNativeViewport(x, y, width, height);
 }
 
-Matrix rlpspNativeGetMatrixModelview(void)
+void rlpspNativeSetMatrix(int mode, const Matrix *m)
 {
     ScePspFMatrix4 gu;
-    Matrix out;
-    int previous = currentMode;
 
-    sceGumMatrixMode(GU_MODEL);
-    sceGumStoreMatrix(&gu);
-    sceGumMatrixMode(previous);
+    memcpy(&gu, m, sizeof(gu));
+    sceGumMatrixMode(mode);
+    sceGumLoadMatrix(&gu);
+    currentMode = mode;
 
-    copyMatrix(&out, &gu);
-    return out;
+    if (mode == GU_MODEL) { cachedModelview = *m; modelviewValid = 1; }
+    else if (mode == GU_PROJECTION) { cachedProjection = *m; projectionValid = 1; }
+}
+
+Matrix rlpspNativeGetMatrixModelview(void)
+{
+    if (!modelviewValid)
+    {
+        ScePspFMatrix4 gu;
+        int previous = currentMode;
+
+        sceGumMatrixMode(GU_MODEL);
+        sceGumStoreMatrix(&gu);
+        sceGumMatrixMode(previous);
+
+        copyMatrix(&cachedModelview, &gu);
+        modelviewValid = 1;
+    }
+
+    return cachedModelview;
 }
 
 Matrix rlpspNativeGetMatrixProjection(void)
 {
-    ScePspFMatrix4 gu;
-    Matrix out;
-    int previous = currentMode;
+    if (!projectionValid)
+    {
+        ScePspFMatrix4 gu;
+        int previous = currentMode;
 
-    sceGumMatrixMode(GU_PROJECTION);
-    sceGumStoreMatrix(&gu);
-    sceGumMatrixMode(previous);
+        sceGumMatrixMode(GU_PROJECTION);
+        sceGumStoreMatrix(&gu);
+        sceGumMatrixMode(previous);
 
-    copyMatrix(&out, &gu);
-    return out;
+        copyMatrix(&cachedProjection, &gu);
+        projectionValid = 1;
+    }
+
+    return cachedProjection;
 }
