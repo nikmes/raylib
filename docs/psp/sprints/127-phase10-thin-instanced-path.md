@@ -4,9 +4,9 @@
 |---|---|
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S52 |
-| Branch / base commit | `master` @ `3fa4c8eb4`; driver pspgu `b54` |
-| Started / closed | 2026-12-14 (written) / — |
-| Build number(s) | library/driver only; `PSP_THIN_DRAW` is the control |
+| Branch / base commit | `master` @ the P10-S52 review commit (after `4adfe14ad`); driver pspgu `b55` |
+| Started / closed | 2026-12-14 (written, reviewed) / — |
+| Build number(s) | driver `b55` (new entry + installed header); `PSP_THIN_DRAW` is the library control |
 | Tasks | 0/6 |
 
 ## 0. Handover
@@ -23,14 +23,30 @@ What remains is structural: we re-derive per draw (classifier, fmt/layout, clien
 what M3D and psp-forge precompute once per mesh. The audit's removal budget is 13-20 µs/call after a thin
 entry, which puts 700 cubes inside the 16.68 ms frame if the per-instance loop stops re-entering raylib.
 
+**Review findings folded in** (implementation readiness):
+
+- the texture bind cache lives in raylib (`rlpsp.boundTex`), not the driver, so the thin entry must take the
+  texture already bound by the raylib side and must not bind from the driver;
+- the driver is linked statically and can be older than the library: the new entry is a **weak symbol**
+  with the current path as fallback, so a stale driver degrades instead of failing to link;
+- the entry needs a shared struct, which means an **installed header** and a `pspgu-build.sh` change, not
+  just two `.c` files;
+- the bake table frees `verts` in `pspGeRemove`; it must free the new index buffer the same way, and the
+  two existing call sites (`UpdateMeshBuffer`, `UnloadMesh`) already drop the entry;
+- `DrawMeshInstanced` on PSP is a raylib-side loop (one material/texture setup per batch, one driver entry
+  per visible instance), because the cull and the P×V cache live on the raylib side.
+
 **What exists to reuse.** The baked 20-byte mesh (`pspGePack`, `PspGeMesh`), the exact AABB classifier and
 its guard-band margins, `pspguSetCleanHint`, the driver's direct path, the GUM matrix cache, the texture
-bind cache (P10-S51 T2), and the declared-but-unimplemented `DrawMeshInstanced` in `src/rmodels.c:1876`.
+bind cache (P10-S51 T2), the weak-symbol pattern (`pspguDrawMergedArrays*`), and the
+declared-but-unimplemented `DrawMeshInstanced` (`src/rmodels.c:1876`).
 
 **Read before acting.** `pspgu-redesign.md` §3 and §10 (especially §10.3/§10.3b),
 `m3d-lessons.md` §2 and §10, `src/rmodels.c:1490-1660` (DrawMesh), `src/platforms/rlpsp_mesh.c`
-(`pspGeClassifyMesh`, `pspGePack`), `tools/pspgu/gl_draw.c` (`drawArraysImpl`, `drawElementsImpl`),
-`src/platforms/rl_native.c` (`rlDrawVertexArray*`), `src/platforms/rlpsp_native_gl.c`.
+(`pspGeClassifyMesh`, `pspGePack`, `pspGeRemove`, the weak externs at 375-393),
+`src/platforms/rlpsp_mesh.h`, `tools/pspgu/gl_draw.c` (`drawArraysImpl`, `drawElementsImpl`),
+`src/platforms/rl_native.c` (`rlDrawVertexArray*`), `src/platforms/rlpsp_native_gl.c`,
+`tools/pspgu-build.sh` (header install, `--verify-install`).
 
 **Hard rules.**
 
@@ -54,102 +70,157 @@ documented fast path for repeated meshes.
 
 ## 2. Scope
 
-**In:** baked indices/fmt/layout in `PspGeMesh`; `pspguDrawBakedMesh`; the conservative per-object clean
-test; the PSP implementation of `DrawMeshInstanced`; the `PSP_THIN_DRAW` control; the 400/700/800 A/B and
-the gate set.
+**In:** baked indices/fmt/layout/sphere in `PspGeMesh`; `pspguDrawBakedMesh` (both archives, weak); the
+raylib-side `rlpspDrawBakedMesh`/`rlpspDrawBakedMeshBatch`; the conservative per-object clean test; the PSP
+implementation of `DrawMeshInstanced`; the `PSP_THIN_DRAW` control; the 400/700/800 A/B and the gate set.
 
 **Out:** the merged path's CPU expansion (separate lever), new texture/format policy, 2D, the driver's
-submission model, and any change to `DrawMesh` semantics for non-baked meshes.
+submission model, and any change to `DrawMesh` semantics for non-baked or dynamic meshes.
 
 ## 3. Preconditions
 
-- Clean tree at `3fa4c8eb4`; driver b54 installed and `--verify-install` clean.
+- Clean tree at the review commit; driver b55 built, installed and `--verify-install` clean; the installed
+  header carries the baked-draw struct.
 - Lane B free; the M3D rebuild (`build/m3d.reference.prx`, 400) staged for the reference row.
 - `libraylib` arms built with `PSP_MERGE_DRAWS=0` and `-O2`; the merged control with `-O3`.
+- `PSP_THIN_DRAW=0` builds and runs the current path byte-for-byte before any new code is added (baseline
+  control capture).
 
 ## 3b. Design: the raylib-side change, gated for PSP
 
-### 3b.1 Layering
+### 3b.1 Layering and ownership
 
 ```text
-raylib DrawMesh            raylib DrawMeshInstanced
-   │                           │
-   └── baked? ────────────────►├── PSP branch (#if PLATFORM_PSP && GL11)
-       │                       │     one entry per batch; per instance:
-       │                       │     model matrix + draw command only
-       ▼                       ▼
-   rlpspDrawBakedMesh()  /  rlpspDrawBakedMeshBatch()
-       │
-       ▼
-   pspguDrawBakedMesh()        driver, GL and native archives
+DrawMesh (baked branch)          DrawMeshInstanced (PSP branch)
+        │                                  │
+        └────────► rlpspDrawBakedMesh(mesh, material, transform)
+                   rlpspDrawBakedMeshBatch(mesh, material, transforms, count)
+                              │  raylib owns: cull, model-matrix compose, texture bind
+                              │  (rlpsp.boundTex), batch flush ordering, material colour
+                              ▼
+                   pspguDrawBakedMesh(const PspGuBakedDraw *)   [weak]
+                              │  driver owns: fmt/layout from the bake, colour cache,
+                              │  GUM/CPU matrix, one sceGuDrawArray
+                              ▼
+                          GE list
 ```
 
-`DrawMesh` keeps its current signature and behaviour; its baked branch swaps the client-array setup and
-`rlDrawVertexArrayElements` for the thin entry. `DrawMeshInstanced` already exists in `raylib.h` for GL33;
-the PSP branch implements the same contract as a CPU loop, so no user-facing concept is added.
+The raylib side sets the texture through the existing `rlEnableTexture` cache and flushes any buffered 2D
+run (`rlPspBatchFlush`) before the first instance. The driver writes only the colour when it changed and the
+draw command; it never binds a texture and never touches client arrays.
 
-### 3b.2 Baked facts (`PspGeMesh` extension)
+### 3b.2 Baked facts (`PspGeMesh` + `PspGuBakedDraw`)
 
 ```c
-unsigned short *idx;      // 16-bit, 0-based; NULL when the mesh has no index array
-int             idxCount; // mesh->triangleCount*3 (or vertexCount)
-unsigned int    fmt;      // GU_* word for this layout
-int             offTex, offNrm, offVtx, stride;   // computed once
-float           bsphere[4]; // model-space centre + radius, for the clean test
+// rlpsp_mesh.h — the bake table entry gains:
+unsigned short *idx;       // 16-bit, 0-based; NULL when the mesh has no index array
+int             idxCount;  // mesh->triangleCount*3, or 0
+unsigned int    fmt;       // GU_* word for this bake (NORMAL8 or the f32 control)
+int             offTex, offNrm, offVtx, stride;
+float           bsphere[4]; // model-space centre xyz + radius
+
+// tools/pspgu/pspgu_baked.h — installed next to pspgu_native.h:
+typedef struct {
+    const void          *verts;
+    const unsigned short*idx;        // NULL = plain vertex list
+    int                  count;      // indices or vertices
+    unsigned int         fmt;
+    const float         *model;      // 16 floats, column-major: the full modelview for this
+                                     // instance (view × bake scale+centre × transform)
+    unsigned int         color;      // RGBA8888, driver cache compares it
+    int                  clean;      // classifier/sphere answer; 0 = keep the clip path
+} PspGuBakedDraw;
 ```
 
-Built in `pspGePack`, written back once with the vertices. `rlUpdateVertexBuffer`, `pspGeRemove` and the
-existing invalidation paths drop the entry, so stale indices cannot outlive the mesh.
+`pspGePack` fills all of it and writes back vertices and indices once. `pspGeRemove` frees `idx` (the
+sphere is inline) and is already called from `UpdateMeshBuffer` (`src/rmodels.c:1475`) and `UnloadMesh`
+(`:2121`), so those two paths drop the bake; `pspGeRemoveBounds` is separate and does not need to.
+`pspGePack` refuses a mesh whose animation arrays are present, and refuses a new mesh once the
+`PSP_GE_MAX` (256) table is full — both keep the current path, they never produce a stale bake.
 
-### 3b.3 Driver entry
+### 3b.3 The driver entry and its contract
 
 ```c
-void pspguDrawBakedMesh(const PspGuBakedDraw *d);
-// verts, idx, count, fmt, texture id, colour, model matrix pointer, clean flag
+// both archives; weak on the raylib side; not a gl* name
+int pspguDrawBakedMesh(const PspGuBakedDraw *d);
+// returns 1 when drawn, 0 when absent (older driver) — the caller falls back
 ```
 
-Sequence: emit material/texture/colour only when the cached state differs; one GUM matrix update for the
-model matrix; one `sceGuDrawArray(GU_TRIANGLES, d->fmt, d->count, d->idx, d->verts)`. No client arrays, no
-arena, no per-draw fmt/layout, no clip scan unless `d->clean == 0`. The native and GL archives share the
-body; under `RLPSP_NATIVE` the matrix goes to GUM, under GL it uploads the CPU stack as today.
+- **Matrix:** the raylib side composes `base = view × bake` once per batch and `modelview = base × transform`
+  per instance, then passes that. Native loads it into `GU_MODEL` (`sceGumLoadMatrix`/`sceGumUpdateMatrix`);
+  the GL arm stores it as the current modelview and calls `pspguUploadMatrices()`. GU_MODEL already holds
+  view × model on this backend (`rlpspNativeGetMatrixModelview`), so the driver loads it, it does not
+  multiply it. The cached projection is combined only when `clean == 0` and the clip path is entered.
+- **Colour:** `applyGlobalColor` equivalents run only when `d->color` differs from the driver's last value.
+- **Clip:** `d->clean` is consumed for this draw and cleared; the driver does not leak the hint.
+- **Stack discipline:** the batch pushes the modelview once, loads each instance's composed value on top,
+  and pops on exit; it never leaves the stack deeper than it found it, and it flushes any buffered 2D run
+  once before the first instance so 2D ordering is preserved.
+- **No client arrays**, no arena, no per-draw fmt/layout: `d->fmt` and the bake's offsets are used directly.
+- **Fallback:** if `pspguDrawBakedMesh == NULL`, `rlpspDrawBakedMesh*` call the current `DrawMesh` body
+  (client arrays + `rlDrawVertexArrayElements`) unchanged. The `pspgu_baked.h` include is inside the
+  PSP/GL11 block, so desktop builds never see it.
 
 ### 3b.4 The clean test
 
-The exact 8-corner AABB classifier stays the authority for merge and for the current per-object path. The
-thin path replaces its *per-instance* use with a model-space bounding sphere: transform the centre with the
-model matrix, scale the radius by the largest scale component, and prove the sphere inside 7.9 of the
-guard band through the cached P×V. A sphere that cannot be proven inside becomes dirty and keeps the
-existing clip path. The two tests must agree on every `clip_probe` edge case or the sphere test is
-rejected.
+The exact 8-corner AABB classifier stays the authority for merge and for `PSP_THIN_DRAW=0`. The thin path
+uses the baked bounding sphere on the raylib side, against the per-instance modelview it already has:
+
+1. transform `bsphere.xyz` by the instance modelview (one mat-vec); radius scaled by the largest scale
+   component;
+2. if the sphere is fully outside one of the six clip planes → cull (skip the instance);
+3. if it is proven inside 7.9 of the guard band through the cached projection × modelview → clean;
+4. otherwise dirty → the driver keeps the clip path.
+
+The sphere test must agree with the AABB answer on every `clip_probe` edge case; anything less sends the
+object down the dirty path, which is always correct.
 
 ### 3b.5 Gating and controls
 
 | switch | default | purpose |
 |---|---|---|
+| driver `b55` | — | new entry + installed `pspgu_baked.h`; `--check` reports the build |
 | `PSP_THIN_DRAW` | 1 | 0 restores today's `DrawMesh` client-array path exactly |
 | `PSP_THIN_CULL` | 1 | 0 skips the sphere test (all clean) — pixel control, not shippable |
 | `PSP_INSTANCED` | app-side | showcase arm that calls `DrawMeshInstanced` instead of N `DrawMesh` |
 
-Desktop builds see no change: the new code is inside the PSP/GL11 block, and the public header is untouched.
+Desktop builds see no change: the new code sits inside the PSP/GL11 block, and `raylib.h` is untouched.
+
+## 3c. Files touched
+
+| File | Change |
+|---|---|
+| `src/platforms/rlpsp_mesh.h` | `PspGeMesh` fields; new prototypes |
+| `src/platforms/rlpsp_mesh.c` | bake fills idx/fmt/layout/sphere; free in `pspGeRemove`; weak extern; sphere test; `rlpspDrawBakedMesh*` |
+| `src/rmodels.c` | `DrawMesh` baked branch routes to the thin entry; PSP branch of `DrawMeshInstanced`; `PSP_THIN_DRAW` control |
+| `tools/pspgu/pspgu_baked.h` | **new**, installed header with `PspGuBakedDraw` |
+| `tools/pspgu/pspgu_internal.h` | driver version `b55`; entry declaration |
+| `tools/pspgu/gl_draw.c` | `pspguDrawBakedMesh` body (shared by both archives) |
+| `tools/pspgu/pspgu_native.h` | declaration for callers that include it (both archives export the symbol) |
+| `tools/pspgu-build.sh` | install `pspgu_baked.h`; extend `--verify-install` to it |
+| `psp-tests/samples/psp/psp_showcase/main.c` | `PSP_INSTANCED` arm |
+| `docs/psp/sprints/127-…` | result, table, decision |
 
 ## 4. Tasks
 
 | ID | Task | Size | Depends on | Verification | Evidence |
 |---|---|---|---|---|---|
-| T1 | **Bake the facts.** Extend `PspGeMesh` with rebased indices, fmt/layout and the bounding sphere in `pspGePack`; invalidate on update/unload | S | — | 400-cube per-object hashes unchanged; `COUNT`/`CALLPROBE` draws unchanged | §6 row 1 |
-| T2 | **Thin entry, DrawMesh.** `pspguDrawBakedMesh` in both driver archives; `DrawMesh`'s baked branch calls it; `PSP_THIN_DRAW=0` restores the old path | M | T1 | per-call driver segment down; pixels 0 diff; merge and 2D untouched | §6 row 2 |
-| T3 | **Sphere clean test.** Per-object clean proof from the baked sphere; fallback dirty; exact AABB kept for merge | M | T1 | `clip_probe MESH3D` EDGE 150/4095/5000/12000 identical vs `PSPGU_CLEAN_HINT=0`; showcase 0 diff | §6 row 3 |
-| T4 | **Instanced API.** PSP branch of `DrawMeshInstanced` (one entry per batch, per instance matrix + draw); showcase arm behind `PSP_INSTANCED` | M | T2, T3 | 400/700/800 work vs the M3D rebuild; pixels 0 diff; zero `gl*` in the native ELF | §6 row 4 |
-| T5 | **Gate and decide.** Controls `PSP_THIN_DRAW=0`, `PSP_THIN_CULL=0`; full 284/613 + checksum + clip edge; choose the documented fast path | M | T4 | every gate passes on the chosen default; the other arm stays buildable | §6 row 5 |
+| T1 | **Bake the facts.** Extend `PspGeMesh` with rebased indices, fmt/layout and the bounding sphere in `pspGePack`; free in `pspGeRemove`; verify every invalidation path drops it | S | — | 400-cube per-object hashes unchanged with `PSP_THIN_DRAW=0`; bake log shows one pack; update/unload leaves no stale entry | §6 row 1 |
+| T2 | **Thin entry and `DrawMesh`.** `pspgu_baked.h`, `pspguDrawBakedMesh` in both archives, `b55`, header install; `rlpspDrawBakedMesh` + baked branch; `PSP_THIN_DRAW=0` fallback | M | T1 | per-call and frame down; pixels 0 diff; merge/2D untouched; stale-driver fallback exercised by building against a b54 archive | §6 row 2 |
+| T3 | **Sphere clean test.** Cull + clean from the baked sphere; fallback dirty; exact AABB kept for merge and `PSP_THIN_DRAW=0` | M | T1 | `clip_probe MESH3D` EDGE 150/4095/5000/12000 identical vs `PSPGU_CLEAN_HINT=0`; showcase 0 diff | §6 row 3 |
+| T4 | **Instanced API.** `rlpspDrawBakedMeshBatch` + PSP branch of `DrawMeshInstanced`; the showcase keeps one static `Matrix[COLS*ROWS]` (64 B/instance, not per-frame) and fills it per pass; `PSP_INSTANCED` arm | M | T2, T3 | 400/700/800 work vs the M3D rebuild; pixels 0 diff; zero `gl*` in the native ELF | §6 row 4 |
+| T5 | **Gate and decide.** `PSP_THIN_DRAW=0`, `PSP_THIN_CULL=0`; full 284/613 + checksum + clip edge; choose the documented fast path | M | T4 | every gate passes on the chosen default; the other arm stays buildable | §6 row 5 |
 | T6 | **Close.** Record the per-call/per-frame table and the M3D comparison; update the audit, redesign, phase and sprint indexes; docs strict; commit and push | S | T5 | docs strict; clean tree | §8 |
 
 ## 5. Budgets
 
-- **Per-call:** ≤ 20 µs (stretch 15) with the thin entry, measured in a production build (frame, not probe).
+- **Per-call, by stage:** T2 ≤ 45 µs, T3 ≤ 30 µs, T4 ≤ 20 µs (stretch 15), measured as a production frame
+  (`PHASE`/`SPLIT`), not a probe build. The probe is used only for proportions.
 - **700 cubes:** CPU ≤ 16.68 ms before the 2D pass, i.e. the frame holds 60 fps with vsync on.
 - **Pixels:** per-object hashes unchanged; merged unchanged; clip edge arm identical; 284/613 identical.
-- **Link:** native ELF still exports no `gl*` entry point; GL control unchanged.
-- **Memory:** baked indices ≈ 72 B per cube, in the existing bake table; no new arena or VRAM.
+- **Link:** native ELF still exports no `gl*` entry point; GL control unchanged; a b54 driver still links
+  (weak fallback).
+- **Memory:** baked indices ≈ 72 B per cube in the existing bake table; no new arena or VRAM.
 
 ## 5b. Profiler plan
 
@@ -163,15 +234,17 @@ Desktop builds see no change: the new code is inside the PSP/GL11 block, and the
 | Item | Impact | Mitigation | Status |
 |---|---|---|---|
 | Sphere clean test is less conservative than the AABB | a guard-band object loses the software clip | clip edge arm, `PSP_THIN_CULL=0` control, fallback dirty | Planned |
-| Baked indices outlive a mesh update | stale or scrambled geometry | invalidate in every update/unload path; checksum arm exercises it | Planned |
-| `DrawMeshInstanced` semantics differ from GL33 | apps expect one GPU instanced draw | document the CPU-loop semantics in `raylib.h`/the sprint; same pixels | Planned |
-| State leaks between batches | wrong texture/colour on the first instance | material/texture/colour written at batch start and on change; colour gate | Planned |
-| Merge regresses | the shipped default gets slower | merge is untouched by the thin entry; merged hashes and work re-run | Planned |
+| Baked indices outlive a mesh update | stale or scrambled geometry | `pspGeRemove` frees them on UpdateMeshBuffer/UnloadMesh; checksum arm exercises it | Planned |
+| Stale driver (no `b55`) | link failure or silent fallback | weak symbol + old-path fallback; exercise with a b54 archive | Planned |
+| Texture bound behind the cache | wrong texture on the first instance | texture stays on the raylib side; `rlEnableTexture` cache is the only binder | Planned |
+| `DrawMeshInstanced` semantics differ from GL33 | apps expect one GPU instanced draw | document the CPU-loop semantics on the PSP branch; same pixels | Planned |
+| State leaks between batches | wrong colour on the first instance | driver colour cache compared per draw; batch sets material once | Planned |
+| Merge regresses | the shipped default gets slower | merge is untouched; merged hashes and work re-run | Planned |
 | Driver stale install | false A/B (P10-S51 recorded one) | `--verify-install` on both arms before any comparison | Planned |
 
 ## 6. Measurements
 
-Lane B (Street), driver b54, `VSYNC=0`, 250 frames, two runs per point.
+Lane B (Street), driver b55, `VSYNC=0`, 250 frames, two runs per point.
 
 | # | Arm | Per-call µs | 400 work | 700 work | 800 work | Captures |
 |---|---|---|---|---|---|---|
@@ -192,7 +265,8 @@ Lane B (Street), driver b54, `VSYNC=0`, 250 frames, two runs per point.
 
 ## 7b. Verification
 
-- Both driver arms built cleanly and `--verify-install` clean before each comparison.
+- Both driver arms built cleanly and `--verify-install` clean before each comparison; b54-archive link test
+  for the weak fallback.
 - `PSP_THIN_DRAW=0/1` and `PSP_THIN_CULL=0/1` A/Bs; the showcase checksum arm for both `DrawMesh` and
   `DrawMeshInstanced`.
 - `clip_probe MESH3D` EDGE 150/4095/5000/12000 against the `PSPGU_CLEAN_HINT=0` control.
