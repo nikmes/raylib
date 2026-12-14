@@ -108,6 +108,9 @@ seven tasks.
   `/home/psp/pspdev`); stop if another owner holds it.
 - [ ] Recorded baseline captures from P10-S53 under `$HOSTFS` (`fin_scene_*`, `queue3_rtt_*`,
   `gl_bs.raw`, `t4_gl_bc.raw`) and the checksum baselines in §0.
+- [ ] Profiler binaries present: `/home/psp/psp-performance-studio/build/host-release/tools/cli/psp-studio-cli`,
+  `.../tools/trace-analyzer/trace-analyzer`, `target/psp/sampler/sampler.prx`; SDK archive built for
+  the active lane toolchain (`make -C /home/psp/psp-performance-studio/target/psp/sdk`).
 - [ ] User approval for device use; one lane/session per timing row.
 
 ## 4. Tasks
@@ -159,7 +162,10 @@ needs format support.
 **Current.** Per-sprite `DrawTexturePro` reaches ~8,150 @60 fps; MODE=6 bulk reaches ~9,500. The
 seam-only `MODE=5` arm (direct `rl*` calls without raylib's per-sprite body) isolates what is left
 in the raylib call. Run MODE=1 and MODE=5 at 7,000 sprites, 200f, VSYNC=0 on the same build and
-record the difference. If the per-call residual is ≥0.5 ms at 7,000 and a library-side fast-path
+record the difference. Sample both arms with the Studio sampler (`hotpaths` top 12) to confirm
+where the per-sprite CPU sits (`DrawTexturePro`, `rlpspDrawQuad`, app loop) and record user
+attribution/unknown counts; use the plain build for the timing rows. If the per-call residual is
+≥0.5 ms at 7,000 and a library-side fast-path
 change is possible without changing the public API, try at most one candidate (e.g., further guard
 hoisting in `DrawTexturePro`/`rlpspDrawQuad`) with capture parity. If the residual is the API call
 itself, record it and update the recipe: >8,000 sprites use `rlpspDrawTextureQuadsEx`. No change
@@ -173,8 +179,11 @@ rotation sin/cos) — ~6,000 calls at 1500 cubes/frame — and the app link uses
 `rlpsp_sincosf` (`src/rlpsp_math.h:72-108`, `PSP_VFPU_SINCOS=1`) uses VFPU `vrot.p` with
 `rlpsp_vfpu_init()` context; a precomputed table is the scalar alternative. Test in the showcase
 `PSP_INSTANCED` loop only; verify the four instanced FBHASH sets and merged 400 stay
-byte-identical (trig precision can move edge pixels — if any hash moves, drop or record). Measure
-work at 1500 and the 60 fps sweep; adopt only if exact and ≥0.5 ms work or ≥5 % ceiling. Files:
+byte-identical (trig precision can move edge pixels — if any hash moves, drop or record). Sample
+the baseline and candidate with the Studio sampler (`hotpaths --symbols psp_showcase=…`): record
+the libm trig share (`__ieee754_rem_pio2f`, `__kernel_sinf/cosf`, `sinf`/`cosf`) before and the
+replacement share after, plus user attribution/unknown counts. Measure work at 1500 and the 60 fps
+sweep on the plain build; adopt only if exact and ≥0.5 ms work or ≥5 % ceiling. Files:
 `psp-tests/samples/psp/psp_showcase/main.c` (and `src/rlpsp_math.h` only if a helper fix is
 needed).
 
@@ -204,9 +213,13 @@ default texture format stays 8888 unless the user explicitly chooses otherwise.
 per-draw syscall. Instrument per-instance command bytes and the 1500-cube build/GE split (the
 existing `PSPGU_REPLAY`/phase/counter instrumentation), then test bounded candidates: compacting
 the per-instance command sequence, ensuring the aligned matrix path is taken for every chunk, and
-reducing redundant per-chunk state. Do not change vertex contract, hashes, or output order. Adopt
-only with all hashes unchanged and ≥0.5 ms work or ≥5 % ceiling; otherwise record the negative
-(e.g. if command bytes are already tiny relative to GE fill). Files: `tools/pspgu/gl_draw.c`,
+reducing redundant per-chunk state. Use Studio’s GE list capture (`PSPGE1`, `geCap`-style
+`sceGuStart`/`sceGuFinish` wrap in a measurement copy, `trace-analyzer gelists`/`timeline`) to
+count words/draw commands per frame, plus the kernel sampler/hotpaths and the existing
+`PSPGU_REPLAY`/`PHASE_PROBE` split for CPU build vs GE time; keep the plain build for timing.
+Do not change vertex contract, hashes, or output order. Adopt only with all hashes unchanged and
+≥0.5 ms work or ≥5 % ceiling; otherwise record the negative (e.g. if command bytes are already
+tiny relative to GE fill). Files: `tools/pspgu/gl_draw.c`,
 `src/platforms/rlpsp_mesh.c` (`rlpspDrawBakedBatch` chunk composition), `psp-tests/samples/psp/psp_showcase`.
 
 ### T8 — Close
@@ -226,6 +239,69 @@ docs; commit and push.
 | pinned slot BSS | report delta; must boot on PSP-1000 32 MB | 768 KiB current | `[measured: device]` |
 | per-experiment adoption bar | ≥0.5 ms work or ≥5 % ceiling; hashes/captures exact | — | `[practice]` |
 
+## 5b. Profiler plan (PSP Performance Studio)
+
+The Studio profiler is the attribution instrument for this sprint. Follow the **two-build rule**:
+plain builds are the only source of timing claims; `INSTRUMENT=1`/sampler/GE-capture builds are
+for structure and attribution and are never quoted as timing.
+
+**Instrument mapping.**
+
+| Need | Instrument | Used by |
+|---|---|---|
+| CPU hotpaths and library/user split | Kernel sampler `target/psp/sampler/sampler.prx` at 1 kHz + app self-report `host0:/sampler/app.txt` (`name=`, `base=`, `size=`) + `psp-studio-cli capture --samples` + `trace-analyzer hotpaths --symbols <module>=<elf> --top 12` | T3, T4, T7, useful for T2 |
+| Exact GU submission counts | `target/psp/sdk/pspstudio_instr.mk` (`INSTRUMENT=1`, `libpspstudio_instr.a`, wraps `sceGuDrawArray`/`sceGuDrawArrayN`/`sceGuTexImage`), `pspstudio_instr_take`/`totals` | T1, T2, T6, T7 |
+| GE list contents/word counts | `PSPGE1` capture (`geCap` style wrap of `sceGuStart`/`sceGuFinish`, largest list/frame, as in Studio `target/psp/bench/raylib/gecap.c`) + `trace-analyzer gelists` / `timeline` | T7 (and list sanity for T1/T2) |
+| Frame/zone split | `psp-tests/profile/psp_profile.{c,h}` (`PSP_PROFILE=1` zones; compile-out at 0) or existing `PHASE_PROBE`/`PSPGU_REPLAY` | T3, T4, T7 |
+| Memory/VRAM | Driver VRAM/residency logs, `sceKernelTotalFreeMemSize`/`MaxFreeMemSize`, PRX BSS/segment size (`psp-size`/`psp-readelf`); `trace-analyzer memory` where a memmap/heap report exists | T1 (32 MB check) |
+
+**App self-report.** The kernel sampler needs the app's text base/size: add a guarded
+`reportSelf()` (as in `/home/psp/psp-performance-studio/target/psp/bench/raylib-3d/main.c`) to the
+sample/probe copy used for sampling; it finds the module by its unquoted name and writes
+`host0:/sampler/app.txt`. Keep it out of default probe behaviour (`#ifdef PSP_PROFILE_SELF`).
+Keep the sampler’s unknown-sample count in the evidence; if a module entry is missing, record it
+instead of guessing a base.
+
+**Sample run (Lane B; app first, sampler second — do not use `sampler-run.sh` alone because it
+resets the console and only starts the sampler):**
+
+```sh
+export PSP_LANE_OWNER=studio-1
+ROOT=/home/psp/psp-lanes/street
+STUDIO=/home/psp/psp-performance-studio
+mkdir -p "$ROOT/sampler"
+printf 'rate_hz=1000\nduration_ms=5000\n' > "$ROOT/sampler/request.txt"
+cp "$STUDIO/target/psp/sampler/sampler.prx" "$ROOT/"
+cp psp-tests/samples/psp/psp_showcase/psp_showcase.prx "$ROOT/app.prx"
+# With the lane lock held: reset, sleep 7, then launch app; 2 s later launch sampler.
+timeout 20 pspsh -p 10000 -e reset >/dev/null 2>&1; sleep 7
+( printf "./app.prx\n"; sleep 2; printf "./sampler.prx\n"; sleep 9 ) | timeout 90 pspsh -p 10000
+"$STUDIO/build/host-release/tools/cli/psp-studio-cli" capture \
+    --samples "$ROOT/sampler/samples.bin" --output /tmp/p10s54_cpu.psptrace
+"$STUDIO/build/host-release/tools/trace-analyzer/trace-analyzer" hotpaths \
+    /tmp/p10s54_cpu.psptrace --symbols psp_showcase=psp-tests/samples/psp/psp_showcase/psp_showcase.elf --top 12
+```
+
+Use the module name matching the self-report (`psp_showcase`, `psp_2d_bunnymark`,
+`psp_2d_showcase`). For structure builds, include `pspstudio_instr.mk` in a profiling copy after
+the sample's `CFLAGS`/`LIBS` and before `build.mak`:
+
+```make
+INSTRUMENT ?= 0
+include /home/psp/psp-performance-studio/target/psp/sdk/pspstudio_instr.mk
+```
+
+Disable the local `WRAP_COUNTERS`/`--wrap=sceGuDrawArray` path in that copy so two
+`__wrap_sceGuDrawArray` definitions do not collide; build the SDK archive first with the lane’s
+`$PSPDEV` (`make -C "$STUDIO/target/psp/sdk"`). For GE lists use the Studio `geCap` pattern in a
+measurement copy and publish `lists.bin`/frame markers for
+`psp-studio-cli capture --frame-times ... --ge-lists lists.bin --output run.psptrace`, then
+`trace-analyzer gelists lists.bin` and `timeline run.psptrace`.
+
+**What this cannot show:** cache hit rates, GE vertex-fetch bytes, ME internal time, or driver
+residency internals; those use work time, memory counters and driver logs, and are not inferred
+from the profiler. A trace never replaces the pixel/checksum gates.
+
 ## 6. Measurements
 
 Record lane, driver build/content hash, library `BUILD … opt=-O3`, arm flags, frame count, and
@@ -238,6 +314,9 @@ with `CHECKSUM=1 VSYNC=0 FRAMES=241`.
 ## 7. Exit criteria
 
 - [ ] each of T1–T7 is `done` with an adopted change + full gates, or a recorded negative
+- [ ] T3/T4/T7 carry Studio profiler evidence: hotpaths top list with sample/unknown counts
+      before (and after where applicable); T7 also has GE-list word/draw counts; timing claims
+      remain from plain builds only
 - [ ] all shipped defaults still pass the full §7b matrix
 - [ ] any static RAM change measured on PSP-1000 32 MB and Street
 - [ ] `tools/pspgu-build.sh --verify-install` clean; docs strict; memory-map/phase table updated
@@ -272,6 +351,10 @@ For any new CLUT/through-mode/capacity arm, capture both arms at the same frame 
 bytes; for 3D hashes use `CHECKSUM=1 VSYNC=0 FRAMES=241` with clean rebuilds between ROWS values.
 Lane A memory check: boot the largest-BSS sample with `PSP_LARGE_MEMORY=0`, log partition free /
 module load, and run one full bunnymark frame loop before adopting a RAM increase.
+
+Profiler evidence for the close: hotpaths top lists and sample/unknown counts for T3 and T4
+(baseline vs candidate), T7 (CPU + GE list counts/timeline), and GU counters/GE list capture for
+any changed arm; do not quote timing from an instrumented or sampled run.
 
 ## 8. Result
 
