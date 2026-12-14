@@ -120,9 +120,16 @@ int main(void)
     // Frame statistics for the capture log.
     int frames = 0;
     double sum = 0.0;
+#if defined(PHASE_PROBE)
+    // 0 HUD/clear, 1 BeginMode3D, 2 3D body, 3 EndMode3D, 4 EndDrawing
+    double phase[7] = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
+#endif
 
     for (;;)
     {
+#if defined(PHASE_PROBE)
+        double p0 = GetTime();
+#endif
 #if defined(SHOWCASE_FRAME_INDEXED)
         // Determinism gate (P10-S26): frame N must be the same scene on every run, or a
         // framebuffer hash cannot compare two builds.
@@ -137,6 +144,7 @@ int main(void)
         BeginDrawing();
             ClearBackground((Color){ 10, 14, 28, 255 });
 
+#if !defined(NO_HUD)
             DrawRectangle(8, 8, 212, 62, (Color){ 6, 10, 22, 210 });
             DrawRectangleLines(8, 8, 212, 62, (Color){ 90, 140, 210, 255 });
             DrawText("PSP-1000  GE  pspgu", 14, 14, 10, (Color){ 150, 190, 240, 255 });
@@ -166,11 +174,27 @@ int main(void)
             DrawText(TextFormat("%d fps", GetFPS()), 14, 42, 10, (Color){ 120, 220, 160, 255 });
 #endif
 #endif
+#endif // !NO_HUD
 
+#if defined(PHASE_PROBE)
+            double p1 = GetTime();
+#endif
+#if defined(PHASE_PROBE)
+            double pB = GetTime();
+#endif
             BeginMode3D(cam);
+#if defined(PHASE_PROBE)
+            double pC = GetTime();
+#endif
 
+#if defined(PHASE_PROBE)
+                double pG0 = GetTime();
+#endif
 #if !defined(NO_GROUND)
                 DrawMesh(ground, gmat, MatrixTranslate(0.0f, -0.55f, 0.0f));
+#endif
+#if defined(PHASE_PROBE)
+                double pG1 = GetTime();
 #endif
 
                 // Two passes so the colour never changes inside a run: 400 cubes become
@@ -201,12 +225,34 @@ int main(void)
                     }
                 }
 
+#if defined(PHASE_PROBE)
+            double pD = GetTime();
+#endif
+#if defined(PHASE_PROBE)
+                double pL1 = GetTime();
+#endif
             EndMode3D();
-
-
-
+#if defined(PHASE_PROBE)
+            double pE = GetTime();
+#endif
+#if defined(PHASE_PROBE)
+            double p2 = GetTime();
+#endif
 
         EndDrawing();
+
+#if defined(PHASE_PROBE)
+        {
+            double p3 = GetTime();
+            phase[0] += p1 - p0;
+            phase[1] += pC - pB;
+            phase[2] += pD - pC;
+            phase[3] += pE - pD;
+            phase[4] += p3 - p2;
+            phase[5] += pG1 - pG0;
+            phase[6] += pL1 - pG1;
+        }
+#endif
 
 #if defined(PSP_REGRESS_SELFTEST)
         // Mutation test for the guard: a frame that allocates and does soft double maths
@@ -230,6 +276,17 @@ int main(void)
 #endif
 
         frames++;
+#if defined(PHASE_PROBE)
+        if ((frames % 50) == 0)
+        {
+            TraceLog(LOG_INFO, "PHASE n=50 hud=%.3f begin3d=%.3f body=%.3f end3d=%.3f end=%.3f ground=%.3f cubes=%.3f ms",
+                     (float)(phase[0]*1000.0/50.0), (float)(phase[1]*1000.0/50.0),
+                     (float)(phase[2]*1000.0/50.0), (float)(phase[3]*1000.0/50.0),
+                     (float)(phase[4]*1000.0/50.0), (float)(phase[5]*1000.0/50.0),
+                     (float)(phase[6]*1000.0/50.0));
+            for (int q = 0; q < 7; q++) phase[q] = 0.0;
+        }
+#endif
         sum += GetFrameTime();
 
 #if SHOWCASE_FRAMES > 0

@@ -15,7 +15,7 @@ endif
 # need __real_gl* symbols the native archive does not export.
 ifdef NATIVE
 CFLAGS += -DWRAP_GU_ONLY
-LDFLAGS += -Wl,--wrap=sceGuDrawArray
+LDFLAGS += -Wl,--wrap=sceGuDrawArray -Wl,--wrap=eglSwapBuffers
 endif
 LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
 ifdef NATIVE

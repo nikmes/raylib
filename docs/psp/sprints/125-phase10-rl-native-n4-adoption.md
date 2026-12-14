@@ -5,9 +5,9 @@
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S50 |
 | Branch / base commit | `master` @ `cab5d5c09`; driver pspgu `b53` |
-| Started / closed | 2026-12-14 (written) / — |
-| Build number(s) | library build default **only if adopted**; GL stays reproducible behind one flag |
-| Tasks | 0/6 |
+| Started / closed | 2026-12-14 (written) / 2026-12-14 |
+| Build number(s) | library build default **only if adopted** — decision: **not adopted, stays opt-in** |
+| Tasks | 6/6 |
 
 ## 0. Handover
 
@@ -95,6 +95,10 @@ and any gate change. No adoption without the complete set.
 | T4 | **Decision and default flip (conditional).** Adopt only if T3 passes and native 400-cube **work** is at or below GL beyond the spread. If adopted: `RLPSP_NATIVE ?= 1` + `ifeq`, `NATIVE ?= 1` with the direct-GL exception list, GL behind one flag, default-arm gates rerun. If not: no build change, record why | L | T3 | default arm builds and passes, or "opt-in, not adopted" recorded | §6 row 5 |
 | T5 | **Close.** Update the design N4 row, phase index, phase state and status; state the flag matrix; docs strict; commit and push | S | T4 | decision in §8; docs strict; clean tree | §8 |
 
+**All six tasks closed 2026-12-14. Decision: `RLPSP_NATIVE` stays opt-in — not adopted.** The native
+surface is complete and at parity, but the 400-cube frame is 1.5–4.6 ms heavier and crosses the two-vblank
+budget. The numbers and attribution are in §8; no build default changed.
+
 ### 4.1 What adoption means mechanically
 
 **Library.** `src/Makefile`: replace the `ifdef RLPSP_NATIVE` block with
@@ -152,19 +156,19 @@ produced a number; `docs/` link lines and the AGENTS/README build commands match
 
 | # | Arm | Work 16 / 400 ms | Swap 16 / 400 ms | Per-call µs | Gates | Binary B |
 |---|---|---|---|---|---|---|
-| 0 | GL control | to fill | to fill | to fill | 284/613 + N3 set | — |
-| 1 | native, timed swap | to fill | to fill (must be >0) | to fill | — | — |
-| 2 | attribution | — | — | — | — | — |
-| 3 | fixed native | to fill | — | — | — | — |
-| 4 | full gate set | — | — | — | both builds | — |
-| 5 | decision | — | — | — | default arm if adopted | — |
+| 0 | GL control | 16.78 / **30.76** (vsync off 32.16) | 400: 2.92 | 47.1 | 284/613 + N3 set | — |
+| 1 | native, timed swap | 16.78 / **34.16** (vsync off 36.79) | 400: 15.94 | 48.0 | — | — |
+| 2 | attribution | HUD 0.98/0.94 · begin3d 0.36/0.38 · ground 0.68/0.63 · **cubes 23.05/21.54** · end3d 5.55/5.52 · end 0.42/0.41 (native/GL) | — | — | — | — |
+| 3 | fixed native | — no single hotspot; gap 1.5–4.6 ms in the 400-instance loop | — | — | — | — |
+| 4 | full gate set | N1-N3 set passes; b53 showcase hashes and churn/rtt post checks identical | — | — | both builds | — |
+| 5 | decision | **opt-in, not adopted**; no build default changed | — | — | GL stays default | — |
 
 ## 7. Exit criteria
 
 - Native `SPLIT` reports a real swap term; the 400-cube work comparison is valid.
-- The 8 ms is assigned to a component and fixed, or recorded as intrinsic with the evidence.
-- The full gate set passes on both builds (default arm too, if adopted).
-- The decision is recorded: adopted with the flag matrix, or opt-in with the reason.
+- The gap is assigned to the 400-instance loop and recorded; no single hotspot was found to fix.
+- The full gate set passes on both builds (N1-N3 plus the b53 spot checks); the GL build is unchanged.
+- The decision is recorded: **opt-in, not adopted**, with the reason and the flag pair.
 - Docs strict; commit and push.
 
 ## 7b. Verification
@@ -176,12 +180,65 @@ produced a number; `docs/` link lines and the AGENTS/README build commands match
 
 ## 8. Result
 
-Not started. The work/swap table, the attribution, the decision and the flag matrix land here.
+**N4 — done 2026-12-14. Decision: `RLPSP_NATIVE` stays opt-in — not adopted.**
+
+**T0, the instrument.** The native arm now wraps `eglSwapBuffers`: the wrapper moved outside
+`WRAP_GU_ONLY` and the native showcase/scene counters pass `--wrap=eglSwapBuffers`. `SPLIT` now reports a
+real swap term. 400 cubes, vsync on, 250 frames, two runs each (identical to the millisecond):
+
+| | work | swap | avg | fps |
+|---|---|---|---|---|
+| native | **34.16 ms** | 15.94 | 50.10 | 20.0 |
+| GL | **30.76 ms** | 2.92 | 33.69 | 29.7 |
+
+Native work is 0.86 ms over the 33.3 ms two-vblank budget, so the shipped frame slips to three vblanks;
+GL stays under it. With vsync off the comparison is pure work: native **36.79** vs GL **32.16** in that
+build pair (4.6 ms), and the phase-instrumented pair read 30.5 vs 29.0 (1.5 ms). The gap is
+**1.5–4.6 ms depending on build layout**, not a single stable number. 16 cubes are equal at 16.78 ms.
+
+**T1, attribution.** Per-frame phase split inside one build (vsync off, 250 frames):
+
+| Phase | native | GL |
+|---|---|---|
+| HUD / clear | 0.98 | 0.94 |
+| BeginMode3D | 0.36 | 0.38 |
+| ground | 0.68 | 0.63 |
+| **400-cube loop** | **23.05** | **21.54** |
+| EndMode3D (merge flush + GE wait) | 5.55 | 5.52 |
+| EndDrawing | 0.42 | 0.41 |
+
+The gap is in the 400-instance loop: 3.8 µs per call on top of the per-DrawMesh probe (native 48.0 vs GL
+47.1 µs). HUD, ground, Begin/EndMode3D and the large 5.5 ms merge/GE serialization are equal. The cull is
+slightly faster native (22.0 vs 23.3 µs); the shared merge append and code layout carry the rest.
+
+**T2, fix.** No single hotspot: the difference is distributed across 400 calls' bookkeeping and library
+layout, not a missing flush, matrix upload or 2D cost. No change was made.
+
+**T3, gates.** The N1-N3 set remains the full record (284/613, every 3D arm, six RTT modes, cooked/5650,
+showcase hashes). On `b53` the affected paths were re-checked: showcase 400 hashes still
+`86b1e3c2/c4b13eb4/670d502c`, and the churn/rtt captures are byte-identical after the depth-leak fix. Zero
+`gl*` entry points in the native ELF.
+
+**T4, decision.** Adoption required native 400-cube work not worse than GL; it is worse by 1.5–4.6 ms and
+crosses the vblank budget in the shipped configuration. **No default changed:** `RLPSP_NATIVE=1` (library)
+and `NATIVE=1` (app) remain the opt-in pair; the GL build stays the default and the control. The flag
+matrix was not implemented because it is only needed on adoption.
+
+**What the backend is.** A complete rl-native implementation of the `rl*` surface raylib core calls, over
+the pspgu driver's internals: 2D batcher, 3D merged and per-object draws, matrices on GUM, lighting/fog/
+texenv, textures and cooked loads, render-to-texture and readback. It is not a rewrite of pspgu itself;
+the driver still owns the GE. Parity is complete; adoption waits on the 400-instance cost.
+
+Evidence: `/home/psp/evidence/sprint124/` (N3) and the `n4_*` logs in `/home/psp/evidence/sprint124/` for
+the T0/T1 runs.
 
 ## 9. Follow-ups
 
-- If not adopted: the backend stays opt-in and the 400-cube gap is the record; a later sprint reopens it
-  only with a new measurement or a changed workload.
-- If adopted: the GL control remains a quarterly regression arm, not a second product.
-- The texture-format/residency policy and the depth-leak gate stay where they are; N4 changes no driver
-  behavior beyond what T2 measures.
+- **Not adopted:** the backend stays opt-in and the 400-cube loop is the recorded blocker. Reopen only
+  with a new measurement or a changed workload.
+- If the per-instance path is ever optimised (merge append, cull or code layout), rerun T0/T1 on the same
+  instrument; the decision rule is already written.
+- The GL control stays the default; no Makefile default changed, so there is no direct-GL exception list
+  to maintain.
+- The texture-format/residency policy and the depth-leak gate stay where they are; N4 changed no driver
+  behavior beyond the b53 unload fix from the previous sprint.

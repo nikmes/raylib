@@ -92,10 +92,12 @@ void __wrap_glDrawElements(GLenum mode, GLsizei count, GLenum type, const GLvoid
     __real_glDrawElements(mode, count, type, indices);
 }
 
+#endif // !WRAP_GU_ONLY
+
 // eglSwapBuffers is wrapped with opaque pointer types on purpose: including
-// GLES/egl.h alongside GL/gl.h risks redefining the same types.
-// NOTE: this lives inside the guard because --wrap requires __real_* to exist at link
-// time, and a WRAP=0 build has no such symbol.
+// GLES/egl.h alongside GL/gl.h risks redefining the same types. P10-S50: outside the
+// WRAP_GU_ONLY guard because the native driver exports eglSwapBuffers and needs the swap
+// term too; WRAP=0 builds compile no wrappers and need no --wrap.
 extern unsigned int __real_eglSwapBuffers(void *dpy, void *surf);
 
 unsigned int __wrap_eglSwapBuffers(void *dpy, void *surf)
@@ -106,8 +108,6 @@ unsigned int __wrap_eglSwapBuffers(void *dpy, void *surf)
     swapCalls++;
     return r;
 }
-
-#endif // !WRAP_GU_ONLY
 
 #endif // WRAP_COUNTERS
 

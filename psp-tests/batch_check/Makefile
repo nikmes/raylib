@@ -32,7 +32,7 @@ endif
 ifdef NATIVE
 ifeq ($(WRAP),1)
     CFLAGS += -DWRAP_GU_ONLY
-    LDFLAGS += -Wl,--wrap=sceGuDrawArray
+    LDFLAGS += -Wl,--wrap=sceGuDrawArray -Wl,--wrap=eglSwapBuffers
 endif
 endif
 

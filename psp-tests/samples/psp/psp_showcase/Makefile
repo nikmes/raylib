@@ -12,6 +12,7 @@ LDFLAGS += -Wl,--wrap=sceGuDrawArray
 # __real_gl* symbols the native archive does not export.
 ifdef NATIVE
 CFLAGS += -DWRAP_GU_ONLY
+LDFLAGS += -Wl,--wrap=eglSwapBuffers
 LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower -lpspaudio -lpthread -latomic
 endif
 
@@ -41,6 +42,12 @@ CFLAGS += -DNO_LIGHT
 endif
 ifdef NO_GROUND
 CFLAGS += -DNO_GROUND
+endif
+ifdef NO_HUD
+CFLAGS += -DNO_HUD
+endif
+ifdef PHASE_PROBE
+CFLAGS += -DPHASE_PROBE
 endif
 ifdef COLS
 CFLAGS += -DCOLS=$(COLS) -DROWS=$(ROWS)

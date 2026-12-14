@@ -105,6 +105,7 @@ endif
 # P10-S48 (N2): the native arm links the driver's native archive, not libGL.
 ifdef NATIVE
     CFLAGS += -DWRAP_GU_ONLY
+    LDFLAGS += -Wl,--wrap=eglSwapBuffers
     LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower
 else
     LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
