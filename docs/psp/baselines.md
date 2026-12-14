@@ -21,8 +21,9 @@ anything to it.
 
 Every number below this section was measured with the library compiled at **`-O0`**. `src/Makefile` applies
 optimisation in a `RELEASE` block that covers desktop, web and android only, and the PSP block had never added its
-own, so `psp-gcc` used its `-O0` default — while pspGL itself is built `-Os`. `PSP_OPT` now defaults to `-O2`
-(`make PLATFORM=PLATFORM_PSP PSP_OPT=-O0` reproduces the old measurements). Same console, same protocol, same
+own, so `psp-gcc` used its `-O0` default — while pspGL itself is built `-Os`. `PSP_OPT` was introduced at `-O2`
+here (it now defaults to `-O3`; these measurements were taken at `-O2`; `make PLATFORM=PLATFORM_PSP
+PSP_OPT=-O0` reproduces the old measurements). Same console, same protocol, same
 commit, two runs per cell:
 
 | bunnies | unbatched `-O0` | unbatched `-O2` | batched `-O0` | batched `-O2` (triangles) | batched `-O2` (sprites) |

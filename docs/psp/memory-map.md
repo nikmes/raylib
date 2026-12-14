@@ -216,7 +216,9 @@ batcher has to reach, and the number to beat when the native backend lands.
 16.7 µs per sprite as per-vertex cost. Sprint 008 cut vertices per sprite 6 → 2 with `GL_SPRITES_PSP` and the frame
 did not move: **33.369 ms**, the same to 0.002 ms. The residual was never per-vertex — it was **unoptimised code**.
 `src/Makefile`'s `RELEASE` block covers desktop, web and android only, so every PSP library built until then came
-out of `psp-gcc` at **`-O0`**, while pspGL itself is built `-Os`. `PSP_OPT` now defaults to `-O2`:
+out of `psp-gcc` at **`-O0`**, while pspGL itself is built `-Os`. `PSP_OPT` was introduced at `-O2` here (the
+default is now `-O3`, and the 2026-12-14 native fast-batch A/B reads `-O3` 9.142 vs `-O2` 13.152 ms at 700 cubes);
+the table below is the sprint 008 `-O2` measurement:
 
 | bunnies | unbatched `-O0` | unbatched `-O2` | batched `-O0` | batched `-O2` | at `-O2`, sprites (2 v) |
 |---|---|---|---|---|---|
@@ -960,6 +962,14 @@ Checked against the toolchain we link, not against documentation. Paths are unde
 
 A GU program links `-lpspgum -lpspgu` (that is the samples' line). GUM usually needs `-lm`-equivalent helpers
 from `libpspmath` only if it is called directly.
+
+**Update 2026-12-14 (P10-S52):** the driver's own VFPU clip/matrix helpers are now enabled by default
+(`PSPGU_VFPU=1` in `tools/pspgu/Makefile`), while the library still links scalar `libpspgum.a` and leaves
+`PSP_VFPU_HELPERS=0` (the only live library VFPU path is the scoped `vrot.p` sincos in rotated `DrawTexturePro`).
+A 700-cube A/B on the default native build read 9.142 ms work with the driver VFPU on vs 9.264 ms with
+`PSPGU_VFPU=0` — neutral to slightly positive. M3D uses its own VFPU matrix stack (AMG_VFPU.cpp) throughout;
+psp-forge uses one VFPU `vmmul.q` kernel for skeletal matrices and scalar GUM for static meshes. The
+`libpspgum_vfpu.a` note below still applies.
 
 **GUM measured, not adopted (sprint 070).** `libpspgum.a` is scalar throughout; only `libpspgum_vfpu.a` replaces
 `gumMultMatrix`, `gumScale`, `gumTranslate`, `gumRotate*` and `gumFastInverse` — `gumLookAt`/`gumPerspective`/

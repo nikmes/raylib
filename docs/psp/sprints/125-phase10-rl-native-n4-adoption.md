@@ -9,6 +9,11 @@
 | Build number(s) | library build default **only if adopted** — decision: **not adopted, stays opt-in** |
 | Tasks | 6/6 |
 
+> **Update 2026-12-14:** the opt-in decision recorded below was superseded by P10-S52. After the thin baked entry
+> and instanced fast batch made the native arm faster, the defaults flipped to native (`RLPSP_NATIVE ?= 1`,
+> `NATIVE ?= 1`) with driver `PSPGU_VFPU ?= 1`; see [sprint 127 §6f](127-phase10-thin-instanced-path.md).
+> The measurements below stand as the historical N4 record.
+
 ## 0. Handover
 
 **Why this sprint.** N1, N2 and N3 are closed: 2D and 3D parity, the six RTT modes, cooked and 5650

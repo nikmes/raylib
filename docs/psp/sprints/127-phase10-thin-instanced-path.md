@@ -288,9 +288,8 @@ Notes:
 | 800 | **33.275** | 43.795 | 24.0 % |
 
   GL thin at `-O3` is 21.101, so `-O2` is the thin arm's level. Native thin at `-O2` is 15.110 at
-  400. The default is **not** switched in this sprint: doing so also forces `PSP_OPT=-O2`, which is a
-  global flag (2D, text, merge arms) and must be decided on its own gate — the per-object thin arm is
-  recorded as the faster build and the default move becomes a follow-up.
+  400. The default was **not** switched at this point (now resolved in §6f with `PSP_OPT=-O3`): doing so then
+  also forced `PSP_OPT=-O2`, a global flag (2D, text, merge arms) that had to be decided on its own gate.
 - **Merge is unchanged by path but sensitive to build layout.** Counters are identical
   (`runs=500 instances=93511 clean=93511 dirty=250 cull=6489`) across builds, while work read
   19.835 (b54), 21.097 (thin code compiled out) and 24.314 (thin code present but gated). The
@@ -317,8 +316,9 @@ Probed inside `pspguDrawBakedMesh` (native, 2000-draw windows):
 - **VFPU clip helpers were unreachable.** `gl_draw.c` gates them behind `PSPGU_VFPU`, but
   `tools/pspgu/Makefile` never passed the define; added the pass-through and measured with
   `PSPGU_VFPU=1` under PSPLink: 19.754 ms vs 15.110, pixels identical — the context-switch
-  cost the comment warns about. Not adopted for this harness; the Makefile knob now works for
-  a free-running test.
+  cost the comment warns about. Not adopted at that point; `PSPGU_VFPU` is now the driver
+  default (§6f) and re-measured neutral/slightly positive on the default native scene
+  (700 cubes VSYNC=0: 9.142 ms with VFPU vs 9.264 ms without).
 - **No-classify ceiling (M3D's model):** `PSP_THIN_NOCULL=1` draws every baked instance thin
   and reads **9.147 ms** at 400 cubes, but the guard-band object loses the software clip
   (hashes `d4350b41 / 9bce1a63 / b2976922`). The classifier costs ~15 µs/cube; it is the
@@ -491,9 +491,10 @@ guard-band object (`4e498809` vs `5cff0d61`); 400 and 800 match on all recorded 
 **What is left:** the classifier decision is resolved in §6d: legacy AABB with word-compare PV
 cache kept, the fused linear form left as an arm (faster in isolation, layout-noise-confounded in
 the frame), branchless and view-cache arms removed. The instanced fast batch is adopted on the
-native backend; the per-object thin default and the global `PSP_OPT=-O2` question for 2D stay
-follow-ups. The demo's app-side transform loop (~6-7 ms at 700, mostly newlib `sinf`/`cosf`) is
-not renderer cost and belongs to the showcase, not the library.
+native backend; the default flip landed in §6f (`RLPSP_NATIVE ?= 1`, `NATIVE ?= 1`,
+`PSPGU_VFPU ?= 1`, `PSP_OPT=-O3`), leaving the per-object thin default as a follow-up. The demo's
+app-side transform loop (~6-7 ms at 700, mostly newlib `sinf`/`cosf`) is not renderer cost and belongs
+to the showcase, not the library.
 
 **2D:** not affected. The batcher, its texture cache and `rlpspDrawTextureQuadsEx` are untouched, so
 bunnymark has no change from this sprint.
@@ -562,12 +563,28 @@ so the first losses are jitter/GE-budget crossings, not raw CPU work alone.
 The comparison to §6e's `-O2` merge=0 opt-in build (15.575 ms work at 700 VSYNC=0) is a
 default-build comparison (`-O3` + merge=1 + VFPU driver), not an isolated `-O3` claim.
 
+### 6g. VFPU usage comparison (2026-12-14)
+
+Investigation of the rendering paths (source + compiled objects):
+
+| engine | VFPU in the per-frame render path | GUM / library |
+|---|---|---|
+| **ours (native default)** | none in the 700-cube instanced path; driver `PSPGU_VFPU=1` VFPU clip/matrix helpers active, `rtextures.c` `vrot.p` sincos only for rotated 2D `DrawTexturePro`; batch compose is scalar | default `libpspgum.a` (scalar, 0 VFPU instructions); `PSP_VFPU_HELPERS=0` |
+| **M3D** | **pervasive**: `AMG_VFPU.cpp` matrix stack (`vmidt.q`, `vrot.q`/`vmmul.q`, `vscl`, `vadd`, `vrsq`/`vdot`) used for every object transform (`AMG_RenderObject`) and camera (`AMG_LookAt`); `M3D_Sin/Cos` use `vsin`/`vcos` | links `-lpspgum` scalar for init/utility, its own AMG matrix system replaces it per frame |
+| **psp-forge** | **narrow**: `forge_matrix_mult_fast` (`vmmul.q`) only for skeletal FK/skin matrix products (`anim3d.c`); static `forge_draw_mesh` uses scalar `sceGumTranslate/Rotate*/Scale`, quaternion/frustum/lighting are scalar libm | template links scalar `pspgum`; runtime `-O3 -ffast-math` |
+
+The driver's `PSPGU_VFPU` VFPU path is measured neutral-to-slightly positive on our default
+scene, while the library's scalar math remains the floor for the app-side transform loop
+(~6–7 ms at 700 cubes, mostly newlib `sinf`/`cosf`). Enabling VFPU in the library thread has
+the measured context-switch cost recorded in §6b and sprint 074; `libpspgum_vfpu.a` remains
+opt-in.
+
 ## 9. Follow-ups
 
 - The merged path's CPU expansion (55 µs/cube) remains the other lever if uniform runs stay the default.
 - A list-splice variant (copying a prebuilt GE command block per instance) is only worth measuring if the
   thin entry leaves ≥5 µs of submission cost.
-- Per-backend `PSP_OPT` (`-O2` for native, `-O3` for GL) is a separate build decision.
+- Per-backend `PSP_OPT` is decided: `-O3` is faster on the default native fast batch too (700 work 9.142 vs 13.152 ms at `-O2`), so the default stays `-O3`.
 - The instanced fast batch's guard-band contract (trust GE clip, M3D's model) is measured at 700 frame
   120; adding an optional exact-classifier mode to `DrawMeshInstanced` is a product decision if callers
   need pixel identity with per-object clipping at the guard band.

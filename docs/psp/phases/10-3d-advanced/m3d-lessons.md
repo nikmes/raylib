@@ -44,6 +44,11 @@ vs 41.9 % M3D) and *improved* M3D's number (9.54 → 8.48 ms), i.e. the correcte
 - Our merged path does not hold 60 fps at 400 in this layout. Its measured ceiling is **270 cubes**, but on the
   `matrix_probe` layout (10 wide, 0.8 spacing) — a different cull profile, so it is *not* the same scene. A matched
   re-sweep is open work (§8 E6).
+- **Update 2026-12-14 (P10-S52):** our default native instanced fast batch now holds **880 cubes clean at 60 fps**
+  on the 20-column showcase grid (1000 frames, VSYNC=1; 900 borderline, 920+ drops), above M3D's 760 on the
+  equivalent harness. The exact per-object classifier path is still behind. VFPU use differs too: M3D builds its
+  per-object matrix stack in VFPU inline asm (`AMG_VFPU.cpp`); psp-forge uses VFPU only for skeletal matrix
+  products; our default native path uses scalar GUM/raymath plus the driver's `PSPGU_VFPU=1` clip/matrix helpers.
 - Per-cube slope: **M3D ~19 µs**, **ours merged ~55 µs**, ours per-object **~180 µs** (400 cubes: 67.68 ms).
 - M3D draws everything — **no CPU cull**. Ours culled 24/400, 236/800, 489/1,200 per frame.
 
@@ -263,6 +268,7 @@ The same Street session was therefore re-measured with our library at `-O2` (400
 `VSYNC=0`, driver b54):
 
 | arm | work `-O2` | work `-O3` |
+| (2026-12-14) default native fast batch, 400 / 700 | 6.872 / 13.152 ms | **6.071 / 9.142 ms** |
 |---|---|---|
 | M3D reference binary (400, previous build) | **9.974 ms** | — |
 | M3D rebuilt from source, 400 | **6.158 ms** | — |

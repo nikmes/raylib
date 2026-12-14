@@ -5,7 +5,7 @@
 | Written | 2026-11-24 |
 | Phase | [Phase 10 — 3D and advanced](index.md) |
 | Basis | [M3D compared](m3d-lessons.md) (same hardware, same content), sprints 078, 085, 088, 089 |
-| Status | design proposal — no code; each phase is gated on a measurement |
+| Status | historical design proposal; realized by [sprint 127 (P10-S52)](../../sprints/127-phase10-thin-instanced-path.md) — thin baked entry + instanced fast batch, native default, 880 cubes at 60 fps (2026-12-14) |
 
 ## 0. The case for change
 

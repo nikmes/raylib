@@ -149,16 +149,20 @@ cp -r src/platforms $PSPDEV/psp/include/     # rlgl.h includes platforms/rlpsp_b
 - Backups of what pspdev shipped, restorable: `/home/psp/libraylib-pspdev-5.5.a.bak`,
   `/home/psp/libraylib-pspdev-5.5-headers/`, and the 6.2-validated archive
   `/home/psp/libraylib-psp62-validated.a.bak`.
-- Staged at the time of writing: the merged 6.5-dev build, `sha256 13506883…`, headers
+- Staged at the time of writing: the default **native `-O3`** 6.5-dev build, `sha256 7602564c…`, headers
   `RAYLIB_VERSION "6.5-dev"`.
-- **pspgu is the installed `libGL.a`.** The in-tree driver (`tools/pspgu`, version **b48**) is installed with
-  `tools/pspgu-build.sh`. `--check` reports a **content hash over the archive's object bytes** (b48 =
-  `c5c3a7ca…`) and, on a second line, the **legacy symbol hash** that b43–b48 records quote — the two are not
-  comparable. `--verify-install` compares the installed objects with a fresh build. pspGL is kept at `$PSPDEV/psp/lib/libGL.a.pspgl-backup`; `--restore` puts it
-  back. Another session can switch this library: run `--check` before any renderer gate build.
-- **Audio link line.** PSP apps link
-  `-lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu` and then
-  `-lpspaudio -lpthread -latomic`; `-lGL` resolves to the installed pspgu archive.
+- **pspgu is the installed `libGL.a` / `libpspgu_native.a`.** The in-tree driver (`tools/pspgu`, version **b55**)
+  is installed with `tools/pspgu-build.sh`; `PSPGU_VFPU` now defaults to `1` (`PSPGU_VFPU=0` restores the scalar
+  clip/matrix path). `--check` reports a **content hash over the archive's object bytes** (b55 with
+  `PSPGU_VFPU=1` = `3f08811c…`) and, on a second line, the **legacy symbol hash** that b43–b48 records quote — the
+  two are not comparable. `--verify-install` compares the installed objects with a fresh build. pspGL is kept at
+  `$PSPDEV/psp/lib/libGL.a.pspgl-backup`; `--restore` puts it back. Another session can switch this library: run
+  `--check` before any renderer gate build.
+- **Link lines.** The default native app links
+  `-lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower`
+  and then `-lpspaudio -lpthread -latomic`. The GL control (`RLPSP_NATIVE=0` library + `NATIVE=0` app) links
+  `-lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu`. Direct-GL probes stay on the GL-only Makefile
+  defaults and require the `RLPSP_NATIVE=0` archive.
 - **Pre-Phase-5 pspGL fallback.** `TheMrIron2/pspgl` @ `ae9a668` built with
   `PSPGL_DLIST_SIZE_WORDS=8192`; rebuild with `tools/pspgl-build.sh --check` (content hash `2ab7378e…`;
   the archive's own sha256 changes every build because two objects embed `__DATE__`).
@@ -168,14 +172,18 @@ cp -r src/platforms $PSPDEV/psp/include/     # rlgl.h includes platforms/rlpsp_b
 
 | switch | effect |
 |---|---|
-| `PSP_OPT` | optimisation level, **default `-O2`**. Empty or `-O0` reproduces the sprint 001–007 measurements — those were all taken with an unoptimised library, because the Makefile's `RELEASE` block covers desktop/web/android only. `-O2` alone took 1,000 sprites from 33.37 to 16.68 ms |
+| `PSP_OPT` | optimisation level, **default `-O3`** (since sprint 053; `-O2` was the sprint 008–052 default). Measured 2026-12-14 on the default native fast-batch build: `-O3` 9.142 ms work at 700 cubes vs `-O2` 13.152 ms (400: 6.071 vs 6.872). Empty or `-O0` reproduces the sprint 001–007 measurements |
+| `RLPSP_NATIVE` | **default `1`**: native PSPGU backend (`-DRLPSP_NATIVE=1`); `RLPSP_NATIVE=0` builds the GL 1.1 control archive |
+| `NATIVE` | app/sample switch, **default `1`** in the raylib sample/probe Makefiles: links `libpspgu_native.a` and the native libs; `NATIVE=0` links `-lGL`. Direct-GL probes keep the GL default |
+| `PSPGU_VFPU` | driver build switch, **default `1`** since 2026-12-14: enables the VFPU clip/matrix helpers in `gl_draw.c`; `PSPGU_VFPU=0` restores the scalar path |
 | `PSP_BATCH=1` / `0` | **`1` is the default since sprint 009**: one static 4,096-vertex buffer, one `glDrawArrays` per texture run, 2-vertex sprites for axis-aligned quads. `0` is the immediate GL11 path — one `glBegin`/`glEnd` per primitive — kept as the reference arm |
 | `PSP_BATCH_NO_SPRITES=1` | forces the two-triangle quad path inside the batch, so the `GL_SPRITES_PSP` primitive can be A/B'd at one optimisation level |
 | `PSP_BATCH_TRACE=1` | logs every `rlPspBatchFlush` (texture, mode, vertex count, sprites emitted) and every deferred texture switch — the only way to see what a wrong frame actually submitted |
 | `PSP_BATCH_LOCK=1` | wraps each batched draw in `glLockArraysEXT`/`glUnlockArraysEXT`. Measured: no effect on pspGL `ae9a668` (sprint 007 T5) |
 
 ```sh
-make PLATFORM=PLATFORM_PSP                                    # batched, -O2, 2-vertex sprites (default)
+make PLATFORM=PLATFORM_PSP                                    # native default, -O3, batched, 2-vertex sprites
+make PLATFORM=PLATFORM_PSP RLPSP_NATIVE=0                     # GL control archive
 make PLATFORM=PLATFORM_PSP PSP_BATCH=1 PSP_BATCH_NO_SPRITES=1 # batched, triangles only
 make PLATFORM=PLATFORM_PSP PSP_BATCH=0                        # reference library (immediate mode)
 make PLATFORM=PLATFORM_PSP PSP_OPT=-O0                        # reproduce the pre-sprint-008 numbers

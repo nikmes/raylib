@@ -36,6 +36,8 @@ Two numbers from different compiler flags are two different engines. For every A
 | GL, per-object | **25.772 ms** | 31.038 ms |
 
   The flag flips by arm and by backend: `-O3` is 21 % better for merged GL and 11 % worse for merged native.
+  On the current default native fast-batch build (driver b55 + `PSPGU_VFPU=1`, 250 frames, `VSYNC=0`), measured
+  2026-12-14: `-O3` **6.071 / 9.142 ms** work vs `-O2` 6.872 / 13.152 ms at 400 / 700 cubes — `-O3` wins.
   The library default stays `PSP_OPT=-O3` (`src/Makefile`), and a per-backend default is a build decision that
   must be made on a same-lane A/B, not assumed from one row.
 - **Switching the flag relinks everything.** The driver is static inside the PRX, so a flag change means rebuild
@@ -171,7 +173,13 @@ make MODE=scene PROBE=0 COUNT=250 FRAMES=200    # PROBE=0 keeps the instrument o
 
 `COUNT` cubes in a 10-wide grid, `STAT` giving min/median/p95/worst and `SPLIT` the work. A point **holds** when the
 median is at the period *and* p95 shows no drops; the ceiling is the last passing count with the next integer failing,
-both stable across two runs. Current shipped baseline (2026-11-28, after 098): **290 at 60 fps, 700 at 30 fps** — the copying build before it read 270 / 610.
+both stable across two runs. Current shipped baseline (2026-12-14, **default native** build, driver b55 +
+`PSPGU_VFPU=1`, `-O3` merge=1, `psp_showcase FRAMES=1000 VSYNC=1 PSP_INSTANCED=1 COLS=20 ROWS=N`): **880 cubes
+at a clean 60 fps** (20x44; avg 16.698 ms, work 14.798 ms, zero steady-state missed vblanks in 1000 frames).
+900 cubes is the edge (avg 16.714/16.729, 1–2 misses/1000), 920 ~3 misses/1000, and 940+ drops (980 hits the
+half-vblank step). The one-time startup PAD-log frame over PSPLink adds ~0.013 ms to a 1000-frame average
+(clean locked average 16.696–16.698 ms). The earlier merged baseline (2026-11-28, after 098) was **290 at 60 fps,
+700 at 30 fps** — the copying build before it read 270 / 610.
 
 The **pair** was re-taken the same day on samples built at `-O2`: **33.44 ms (3D, 29.9 fps)** and **29.41 ms (2D,
 34.0 fps)**. Numbers recorded before that change (50.08 / 33.58) came from app code compiled at `-O0` and are not
