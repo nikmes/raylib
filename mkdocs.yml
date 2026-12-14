@@ -177,6 +177,7 @@ nav:
               - P10-S50 — N4 — the adoption decision: psp/sprints/125-phase10-rl-native-n4-adoption.md
               - P10-S51 — the per-object GE-transform path: psp/sprints/126-phase10-per-object-ge-transform.md
               - P10-S52 — the thin baked entry and the instanced API: psp/sprints/127-phase10-thin-instanced-path.md
+              - P10-S53 — PSPGU follow-ups — optional levers: psp/sprints/128-phase10-pspgu-follow-ups.md
           - 11 — General optimisation outside the renderer:
               - psp/phases/11-general-optimisation.md
               - P11-S1 — Measurement harness and re-baseline: psp/sprints/052-phase11-measurement-harness.md
