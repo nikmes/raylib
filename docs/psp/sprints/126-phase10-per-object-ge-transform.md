@@ -79,7 +79,7 @@ unless a measurement pulls them in.
 - A lane is free and held; the M3D reference must be re-run on the same lane (Street numbers in §0 are
   Street; PSP-1000 is ~1.55× slower).
 - The prebuilt M3D `20_BENCH_3D` binary and `files/plasmacube.ply` are staged for the reference run.
-- The showcase builds with `PSP_MERGE_DRAWS=0` on both arms (the per-object arm).
+- Build both `libraylib.a` arms with `PSP_MERGE_DRAWS=0` for the per-object pass and rerun the control with `=1`; the showcase itself needs no source change.
 
 ## 3b. Realignment (2026-12-14)
 
@@ -88,15 +88,31 @@ unless a measurement pulls them in.
 - The N4 instrument is mandatory: work vs swap separated, phase probes available, two runs per point.
 - The target is measured: M3D 9.981 ms work at 400 cubes on the Street. "As fast as M3D" is the stretch;
   "beats the merged path and GL on the same lane" is the minimum for a default change.
+- **R3 is already true on the per-object arm**: baked 20-byte geometry and a GUM model matrix are in place;
+  T3 verifies the shape and removes residual CPU/state work, it does not add a renderer.
+
+## 3c. Files touched
+
+| File | Change |
+|---|---|
+| `tools/pspgu/pspgu_internal.h` | `PSPGU_CLEAN_HINT` default; version bump to `b54` |
+| `tools/pspgu/gl_draw.c` | verify the clean skip in both entries; no new draw path expected |
+| `src/rmodels.c` | skip redundant texture/pointer/colour state on the per-object path |
+| `src/platforms/rl_native.c`, `rl_native_math.c` | MVP reuse; state/epoch tracking if needed |
+| `src/Makefile` | `PSP_MERGE_DRAWS` default if per-object wins |
+| `psp-tests/samples/psp/psp_showcase/Makefile` | per-object arm already via `PSP_MERGE_DRAWS=0` |
+| `psp-tests/clip_probe/Makefile`, `main.c` | edge-object arm (`MESH3D=1`, `EDGE_X`) |
+| `docs/psp/sprints/126-...` | result, per-call table, default decision |
 
 ## 4. Tasks
 
 | ID | Task | Size | Depends on | Verification | Evidence |
 |---|---|---|---|---|---|
 | T0 | **Baseline the per-object arm.** Both builds with `PSP_MERGE_DRAWS=0`: showcase 400/800 cubes work/swap and `PHASE`; `CALLPROBE` per DrawMesh; M3D reference on the same lane. Compare with the merged arm and GL | M | — | baseline table with per-call and per-frame numbers; same-lane M3D row | §6 row 0-1 |
-| T1 | **R1 clean-skip default.** Make the driver trust the classifier for per-object draws (default-on clean skip), keep `PSPGU_CLEAN_HINT=0` and `PSPGU_NO_CLIP=1` as controls; verify 0 diff, including an object at the guard-band edge | M | T0 | clip scan removed from clean per-object draws; work cut; 0 diff; edge object still clipped | §6 row 2 |
-| T2 | **R2 thin call surface.** Reuse the cached MVP for the object draw; add a matrix epoch so unchanged matrices are not re-sent; skip redundant pointer/texture/colour state when the mesh and material are unchanged; measure per-call | M | T1 | `CALLPROBE` self/matrix cost down; 0 diff | §6 row 3 |
-| T3 | **R3 baked per-object GE transform.** One GUM model matrix per object, baked 20-byte geometry, `sceGumDrawArray`-shaped submission (native) and the equivalent GL arm; no CPU vertex expansion; merge untouched | M | T2 | per-object 400/800 work; 0 diff vs merge/GL | §6 row 4 |
+| T1 | **R1 clean-skip default.** Enable `PSPGU_CLEAN_HINT` by default (a driver version bump; the skip is already wired in `drawArraysImpl` and `drawElementsImpl` at `gl_draw.c:1483,1649`), keep `PSPGU_CLEAN_HINT=0` and `PSPGU_NO_CLIP=1` as controls, and verify `clean_skips` increments | M | T0 | clean per-object draws skip the scan (`clean_skips>0`); work cut; 0 diff; `clip_probe MESH3D` edge cases still clipped | §6 row 2 |
+| T2 | **R2 thin call surface.** Reuse the cached P×V/MVP; skip the per-object `rlEnableTexture` when the texture is unchanged, the vertex/UV/normal pointer setup when the baked mesh is unchanged, and `glColor4ub` when the material colour is unchanged (`rmodels.c:1515,1578,1586-1606`); keep the matrix epoch only where it avoids a real upload | M | T1 | `CALLPROBE` self/state cost down; 0 diff | §6 row 3 |
+| T3 | **R3 baked per-object GE transform.** The per-object path is already baked 20-byte geometry with a GUM model matrix (`rlDrawVertexArrayElements` → `pspguDrawElementsGU`); verify it against `sceGumDrawArray`, remove any residual CPU expansion/state, and keep merge untouched | M | T2 | per-object 400/800 work; 0 diff vs merge/GL | §6 row 4 |
+| T4 | **Same-lane A/B and default decision.** Merged vs per-object at 400/800 (work, GE draws, captures); decide whether `src/Makefile`'s `PSP_MERGE_DRAWS` defaults to 0 or stays 1; run the full gate set on the chosen default | M | T3 | one default chosen on numbers; full gates on it; the other remains an arm | §6 row 5 |
 | T4 | **Same-lane A/B and default decision.** Merged vs per-object at 400/800 (work, GE draws, captures); decide whether `PSP_MERGE_DRAWS` defaults to 0 or stays 1; run the full gate set on the chosen default | M | T3 | one default chosen on numbers; full gates on it; the other remains an arm | §6 row 5 |
 | T5 | **Close.** Record the per-call/per-frame table, the M3D comparison and the default decision; update the design, phase index and sprint index; docs strict; commit and push | S | T4 | decision in §8; docs strict; clean tree | §8 |
 
@@ -109,8 +125,9 @@ a GUM model matrix and one `sceGumDrawArray` from a baked buffer (~19 µs total)
 The sprint removes the avoidable parts in this order:
 
 1. **Clip scan** — when `pspGeClassifyMesh` says clean, `pspguSetCleanHint(1)` must actually skip the
-   scan. Today the hint is stored but the skip is compiled out. The scan's output is what the classifier
-   already proved; the edge-object arm proves it did not overreach.
+   scan. The skip is already wired in both draw entries (`gl_draw.c:1483` arrays, `:1649` elements); only
+   the `PSPGU_CLEAN_HINT` default is off. The scan's output is what the classifier already proved; the
+   `clip_probe MESH3D` edge-object arm proves it did not overreach.
 2. **State/matrix** — one MVP per object, reused by the draw; a matrix epoch invalidated only by camera
    or model changes; no re-binding of a texture/pointer set that did not change.
 3. **Submission shape** — the native per-object entry composes the model matrix on GUM and draws the
@@ -149,7 +166,8 @@ stays buildable.
 
 | Item | Impact | Mitigation | Status |
 |---|---|---|---|
-| Clean skip hides a real clip | a triangle at the guard band disappears or distorts | edge-object arm, `PSPGU_NO_CLIP=1` control, 0-diff gate | Planned |
+| Clean skip hides a real clip | a triangle at the guard band disappears or distorts | `clip_probe MESH3D` edge arm, `PSPGU_NO_CLIP=1` control, 0-diff gate | Planned |
+| Clean skip only affects `GU_TRIANGLES` | lines/points still scan; the win is triangle-only | record the scope; the cube scene is triangles | Accepted |
 | Per-object driver overhead is larger than M3D's | 400 draws cost more than the saved CPU | measure GE submission and list bytes; the A/B decides | Planned |
 | Matrix epoch misses a change | stale matrices, moving geometry | invalidate on every matrix path; `PSP_MATRIX_PROBE` and 0 diff | Planned |
 | Default switch breaks apps that rely on merge | regressions outside the showcase | full gate set on the chosen default; merge stays buildable | Planned |
