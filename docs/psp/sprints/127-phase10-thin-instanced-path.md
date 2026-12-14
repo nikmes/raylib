@@ -4,9 +4,9 @@
 |---|---|
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S52 |
-| Branch / base commit | `master` @ the P10-S52 review commit (after `4adfe14ad`); driver pspgu `b56` |
+| Branch / base commit | `master` @ the P10-S52 review commit (after `4adfe14ad`); driver pspgu `b57` |
 | Started / closed | 2026-12-14 (written, reviewed) / 2026-12-14 |
-| Build number(s) | driver `b56` (thin entry + `pspguDrawBakedBatch` + installed header; b56 adds the opt-in `PSPGU_QUEUE` async `GU_SEND` arm); `PSP_THIN_DRAW` is the library control |
+| Build number(s) | driver `b57` (b55 thin entry + `pspguDrawBakedBatch` + installed header; b56 opt-in `PSPGU_QUEUE` async `GU_SEND`; b57 native pinned-2D matrix fix); `PSP_THIN_DRAW` is the library control |
 | Tasks | 6/6 (T1, T2, T4, T5 done; T3 measured and rejected; T6 close; the instanced fast batch in §6e holds 700 cubes at panel refresh) |
 
 ## 0. Handover
@@ -763,6 +763,22 @@ library switch was not combined with `PSPGU_QUEUE` in this pass.
 2000 19.067, 2200 20.507, 2400 21.736, 2600 21.846, 2800 21.847. The clean ceiling stays **~1500**
 and the borderline edge moves from 1520 (direct) to ~1560; beyond that the scene is
 GE/display-bound even with the CPU work removed.
+
+**Native pinned 2D path fix (b57, 2026-12-14).** The 2D showcase exposed a native-only defect
+in `pspguDrawSpritesPinned`: it called `pspguUploadMatrices()` (the GL CPU shadow stack), which
+overwrote the GE's GUM-managed 2D matrices with the untouched identity projection while GUM still
+believed nothing was dirty. The result was a backdrop-only frame (black-looking) with the pinned
+sprites, rings and HUD drawn offscreen. Under `PSPGU_NATIVE_BUILD` the entry now calls
+`sceGumUpdateMatrix()` instead; driver `b57`, content hash `3a229b03…`, `--verify-install` clean.
+With the fix `psp_2d_showcase` renders all 1,566 sprites (4,161 unique colours, 16,313 pixels above
+brightness 60): 300f VSYNC=1 avg **19.621** ms / 51.0 fps, work 6.801, swap 12.820. (The earlier
+`avg 16.786 / work 6.934` reading was the backdrop-only frame.) `psp_2d_bunnymark` 7,000 sprites
+MODE=1 200f VSYNC=1: avg **33.438** ms / 29.9 fps, work 17.908, swap 15.531, `gudraws=1200`
+(6 draws/frame). `PSP_2D_BATCH=0` control renders the same scene visibly and is the reference for
+the next 2D investigation. The same two 2D runs with `PSPGU_QUEUE=1`: showcase avg 20.123 / work
+6.736 (vs 19.621 / 6.801 default), bunnymark avg 33.435 / work 17.605 (vs 33.438 / 17.908) —
+no meaningful gain, as expected with only ~6 draws/frame, so the queue arm remains a 3D
+instanced-path option.
 
 **Default decision: `PSPGU_QUEUE` stays opt-in (`0`).** The queue arm cuts showcase CPU work 22-40 %
 and extends the borderline edge by ~40 cubes, but the non-instanced merged path at 400 cubes

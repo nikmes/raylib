@@ -91,7 +91,7 @@
     #define PSPGU_VRAM_FLOOR_KB 0
 #endif
 
-#define PSPGU_BUILD "b56"   // P10-S52 follow-up: opt-in PSPGU_QUEUE async GU_SEND arm
+#define PSPGU_BUILD "b57"   // P10-S52 follow-up: opt-in PSPGU_QUEUE + native pinned 2D matrices
 
 // P11-S4: the per-frame clip statistics line. Off in every shipped and every benchmark
 // build; =1 for the diagnostic build that watches the classifier.

@@ -1972,7 +1972,14 @@ int pspguDrawSpritesPinned(const GLvoid *verts, GLsizei count, int slot)
     if (!pspgu.current || (verts == NULL) || (count <= 0)) return 0;
     if (!arraysSupported() || !isBatchedLayout()) return 0;
 
+#if defined(PSPGU_NATIVE_BUILD)
+    // The native backend keeps its matrices on the GE through GUM; pspguUploadMatrices would
+    // push the driver's untouched CPU stack (identity projection) and GUM would not resend
+    // its own matrix because it believes nothing changed.
+    sceGumUpdateMatrix();
+#else
     pspguUploadMatrices();
+#endif
     fmt = guVertexFormat();
     vertexLayout(fmt, &layout);
 
