@@ -219,7 +219,7 @@ moves a real scene's CPU submission cost per frame without changing a pixel.
 | Sprint | Scope | Exit |
 |---|---|---|
 | N1 | skeleton: flag, `platforms/rl_native.c`; 2D camera and projection on `sceGum*`; batch-first 2D path | `basic_shapes` 284, `batch_check` 613 identical; submissions/frame equal or lower than default. **Done 2026-12-14** (sprint 122): 284 / 613, captures byte-identical, 4 GE draws/frame both arms, binds 4 = 4, CPU neutral (0.509 vs 0.510 µs/call) |
-| N2 | 3D: baked-mesh draw with no GL state block; camera via `sceGumPerspective`; lighting/fog | `scene_3d` capture identical; **CPU µs per call** and per-object matrix/cull counts measured against the default |
+| N2 | 3D: baked-mesh draw with no GL state block; camera via `sceGumPerspective`; lighting/fog — **scoped merged-first** in [sprint 123](sprints/123-phase10-rl-native-n2-3d.md) | `scene_3d` capture identical; **CPU µs per call** and per-object matrix/cull counts measured against the default |
 | N3 | textures: reuse driver residency/cooked path; RTT via `gl_fbo` logic | `showcase` FBHASH identical; cooked texture parity |
 | N4 | gates and decision: adopt only if default-build parity holds and the per-call cost is lower beyond the run spread | decision recorded in the phase index |
 

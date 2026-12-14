@@ -67,8 +67,9 @@ own phase (the 3D ones, N2+). A silent third option — leaving them — links `
   is private and a change there is a driver review.
 - **No 3D claim in this sprint.** `scene_3d`/showcase may run, but their parity belongs to N2; do not wire the
   3D path and half-adopt it.
-- **No texture-format or residency policy change.** N1 reuses the upload/bind path as it is; N4 owns the
-  texture work.
+- **No texture-format or residency policy change.** N1 reuses the upload/bind path as it is; N3 owns the
+  texture work (the design's N2 includes lighting/fog, so the numbering here is N2 3D, N3 textures, N4
+  adoption).
 - **Pixels do not move.** `basic_shapes` 284, `batch_check` 613, captures byte-identical.
 
 ## 1. Objective
@@ -83,7 +84,7 @@ Make `RLPSP_NATIVE=1` build a working 2D raylib on the driver's internals, link 
 texture upload/bind calls `batch_check` needs, reusing the current code; the batch-object no-ops; the gates
 and numbers.
 
-**Out:** the 3D mesh path (N2), lighting/fog (N3), texture format/residency/RTT (N4), the batch API (B1+), any
+**Out:** the 3D mesh path and lighting/fog (N2), texture format/residency/RTT (N3), the batch API (B1+), any
 driver behaviour change, and the merge/bake path.
 
 ## 3. Preconditions
@@ -258,8 +259,8 @@ T0 number is not a valid cross-arm baseline.
 
 - **N2** takes the 3D path: the baked-mesh draw with no GL state block, camera via `sceGumPerspective`,
   per-object matrix/cull counts, `scene_3d` parity.
-- **N4** owns textures: format choice, residency and the cooked path through the native seam; RTT parity is its
-  own task.
+- **N3** owns textures: format choice, residency and the cooked path through the native seam; RTT parity is its
+  own task. **N4** takes the adoption decision after N3.
 - If T1 finds the driver's objects too coarse to unlink GL cleanly, the split is a driver change and goes back
   through `pspgu-build.sh` and the gate set — record it rather than working around it.
 - **The 52 declared-unused `rl*` functions** are a later cleanup: they may be removed from the native build's

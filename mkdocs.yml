@@ -172,6 +172,7 @@ nav:
               - P10-S45 — A driver hash that sees code, and the font-atlas split: psp/sprints/120-phase10-driver-hash-and-atlas-split.md
               - P10-S46 — GE vertex fetch from EDRAM vs main RAM — the bed A/B: psp/sprints/121-phase10-vertex-source-bed.md
               - P10-S47 — N1 — rl-native skeleton and the 2D path: psp/sprints/122-phase10-rl-native-n1-skeleton.md
+              - P10-S48 — N2 — the native 3D path, merged first: psp/sprints/123-phase10-rl-native-n2-3d.md
           - 11 — General optimisation outside the renderer:
               - psp/phases/11-general-optimisation.md
               - P11-S1 — Measurement harness and re-baseline: psp/sprints/052-phase11-measurement-harness.md
