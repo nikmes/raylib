@@ -1057,6 +1057,42 @@ Sound LoadSoundAlias(Sound source)
 {
     Sound sound = { 0 };
 
+#if defined(PSP_AUDIO_MEAUDIO)
+    if ((source.stream.buffer != NULL) && (source.stream.buffer->data != NULL))
+    {
+        AudioBuffer *src = source.stream.buffer;
+        AudioBuffer *alias;
+
+        if (!me_upload_static(src)) return sound;
+
+        alias = (AudioBuffer *)RL_CALLOC(1, sizeof(AudioBuffer));
+        if (alias == NULL) return sound;
+
+        alias->volume = 1.0f;
+        alias->pitch = 1.0f;
+        alias->pan = 0.0f;
+        alias->usage = AUDIO_BUFFER_USAGE_STATIC;
+        alias->sizeInFrames = src->sizeInFrames;
+        alias->meFrames = src->meFrames;
+        alias->meChannels = src->meChannels;
+        alias->meRate = src->meRate;
+        alias->data = src->data;
+        alias->ownsData = false;
+        alias->asset = src->asset;
+        alias->assetReady = true;
+        alias->isSubBufferProcessed[0] = true;
+        alias->isSubBufferProcessed[1] = true;
+
+        TrackAudioBuffer(alias);
+
+        sound.frameCount = source.frameCount;
+        sound.stream.sampleRate = source.stream.sampleRate;
+        sound.stream.sampleSize = source.stream.sampleSize;
+        sound.stream.channels = source.stream.channels;
+        sound.stream.buffer = alias;
+    }
+    return sound;
+#else
     if ((source.stream.buffer != NULL) && (source.stream.buffer->data != NULL))
     {
         AudioBuffer *audioBuffer = LoadAudioBuffer(AUDIO_DEVICE_FORMAT, AUDIO_DEVICE_CHANNELS, AUDIO.System.device.sampleRate, 0, AUDIO_BUFFER_USAGE_STATIC);
@@ -1081,6 +1117,7 @@ Sound LoadSoundAlias(Sound source)
     }
 
     return sound;
+#endif
 }
 
 // Check if sound is valid (data loaded and buffers initialized)
@@ -1113,6 +1150,14 @@ void UnloadSound(Sound sound)
 
 void UnloadSoundAlias(Sound alias)
 {
+#if defined(PSP_AUDIO_MEAUDIO)
+    if (alias.stream.buffer != NULL)
+    {
+        StopAudioBuffer(alias.stream.buffer);
+        UntrackAudioBuffer(alias.stream.buffer);
+        RL_FREE(alias.stream.buffer);
+    }
+#else
     // Untrack and unload the sound buffer, not the sample data, it is shared with the source for the alias
     if (alias.stream.buffer != NULL)
     {
@@ -1121,6 +1166,7 @@ void UnloadSoundAlias(Sound alias)
         RL_FREE(alias.stream.buffer->converterResidual);
         RL_FREE(alias.stream.buffer);
     }
+#endif
 }
 
 // Update sound buffer with new data
@@ -1128,12 +1174,30 @@ void UnloadSoundAlias(Sound alias)
 // PARAMS: [frameCount] must not exceed sound.frameCount
 void UpdateSound(Sound sound, const void *data, int frameCount)
 {
+#if defined(PSP_AUDIO_MEAUDIO)
+    if (sound.stream.buffer != NULL)
+    {
+        AudioBuffer *b = sound.stream.buffer;
+        const size_t bytes = (size_t)frameCount*sound.stream.channels*
+                             (size_t)(sound.stream.sampleSize/8);
+
+        StopAudioBuffer(b);
+        (void)me_fence_wait(g_meAudio, 250000u);
+        if (b->assetReady)
+        {
+            (void)me_asset_release(g_meAudio, b->asset);
+            b->assetReady = false;
+        }
+        memcpy(b->data, data, bytes);
+    }
+#else
     if (sound.stream.buffer != NULL)
     {
         StopAudioBuffer(sound.stream.buffer);
 
         memcpy(sound.stream.buffer->data, data, frameCount*ma_get_bytes_per_frame(sound.stream.buffer->converter.formatIn, sound.stream.buffer->converter.channelsIn));
     }
+#endif
 }
 
 // Export wave data to file
@@ -1981,6 +2045,14 @@ void SeekMusicStream(Music music, float position)
     music.stream.buffer->isSubBufferProcessed[1] = true;
     ma_mutex_unlock(&AUDIO.System.lock);
 
+#if defined(PSP_AUDIO_MEAUDIO)
+    if ((music.stream.buffer != NULL) && music.stream.buffer->streamReady)
+    {
+        /* Drop audio already queued for the old position. */
+        (void)me_stream_reset(g_meAudio, music.stream.buffer->stream);
+    }
+#endif
+
 #if defined(PLATFORM_PSP)
     PspMusicDecoderCreate(music);
 #endif
@@ -2000,6 +2072,21 @@ void UpdateMusicStream(Music music)
     if (!music.stream.buffer->playing) return;
 
     ma_mutex_lock(&AUDIO.System.lock);
+
+#if defined(PSP_AUDIO_MEAUDIO)
+    if (music.stream.buffer->streamReady)
+    {
+        me_stream_info info;
+        memset(&info, 0, sizeof(info));
+        info.struct_size = (uint32_t)sizeof(info);
+        if (me_stream_status(g_meAudio, music.stream.buffer->stream, &info) == ME_AUDIO_OK)
+        {
+            const bool freeHalf = info.free_frames >= (music.stream.buffer->sizeInFrames/2u);
+            music.stream.buffer->isSubBufferProcessed[0] = freeHalf;
+            music.stream.buffer->isSubBufferProcessed[1] = freeHalf;
+        }
+    }
+#endif
 
     unsigned int subBufferSizeInFrames = music.stream.buffer->sizeInFrames/2;
 

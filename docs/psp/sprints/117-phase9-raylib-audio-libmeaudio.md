@@ -205,12 +205,15 @@ the ME arm passes all of them.
 
 ## 8. Result
 
-**Unblocked 2026-12-14; adapter first slice landed.** The library side is complete: PSP build on
-both lanes, ME=CPU PCM parity, 37-call API at ABI 1.5 (voice, streams, fences), S16 layout
-(`bf3fbf1`). The `meaudio` arm now opens the library, owns the channel, maps Sound/voices and
-AudioStream, and refuses callbacks/processors with a warning. Street smoke: backend `ME`, 397+
-stream writes, scope peak `3276`, 0 playback underruns. Music, aliases/`UpdateSound`, the CPU arm,
-lane A and the 300 s soak remain before §7 can pass. The CPU path remains the shipped default.
+**Unblocked 2026-12-14; adapter implemented on Street.** The library side is complete: PSP build
+on both lanes, ME=CPU PCM parity, 37-call API at ABI 1.5 (voice, streams, fences), S16 layout
+(`bf3fbf1`). The `meaudio` arm opens the library, owns the channel, maps Sound/voices,
+aliases/`UpdateSound`, AudioStream and Music, refuses callbacks/processors with a warning, and the
+library now publishes idle silence (one-shot Sounds end with 0 underruns).
+
+Street evidence: `sound` 0 underruns, `api` 2 startup, `stream` 0, `musicmix` 0 (time 5.03/6.00);
+CPU arm (miniaudio) 0 underruns. Lane A was locked by `studio-1`; desktop and the 300 s soak remain
+before §7 can pass. The CPU path remains the shipped default.
 
 ## 9. Follow-ups
 
