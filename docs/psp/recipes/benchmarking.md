@@ -16,6 +16,32 @@ numbers so a change can be judged against the build before it.
 Both drive their animation from the **frame index**, not from wall time, so frame N draws exactly the same scene on
 every build. That is what makes a before/after comparison a measurement rather than a coincidence.
 
+## Build flags are part of the measurement
+
+Two numbers from different compiler flags are two different engines. For every A/B:
+
+- **Same toolchain, same `PSP_OPT` on both sides.** The library build prints `BUILD ... opt=-O<n>`; record that
+  line (with the driver `b<n>` and `merge=`) in the result row, not just the label.
+- **The comparison engine's flags set ours, not the other way round.** The M3D `20_BENCH_3D` Makefile is `-O2`
+  and its shipped `BENCH_3D.prx`/`libM3D.a` are prebuilt (the library's flags are not recorded in that tree), so
+  build our side at `-O2` when the row is "ours vs M3D".
+- **`-O2` is not a universal winner.** Measured 2026-12-14 (Street, lane B, driver b54, 250 frames, `VSYNC=0`,
+  400 cubes; library `opt=` is the only difference between columns):
+
+| arm | `-O2` | `-O3` |
+|---|---|---|
+| native, merged | **19.762 ms** | 22.317 ms |
+| GL, merged | 24.101 ms | **19.826 ms** |
+| native, per-object | **27.879 ms** | 37.675 ms |
+| GL, per-object | **25.772 ms** | 31.038 ms |
+
+  The flag flips by arm and by backend: `-O3` is 21 % better for merged GL and 11 % worse for merged native.
+  The library default stays `PSP_OPT=-O3` (`src/Makefile`), and a per-backend default is a build decision that
+  must be made on a same-lane A/B, not assumed from one row.
+- **Switching the flag relinks everything.** The driver is static inside the PRX, so a flag change means rebuild
+  the library, relink the demo, and re-run the checksum gate.
+
+
 ## Running it
 
 ```sh

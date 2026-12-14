@@ -51,6 +51,10 @@ void rlPspBatchFrameEnd(void);      // Emit, then reset the per-frame alternatio
 
 #define RLPSP_BATCH_ENABLED
 
+// A raw glBindTexture outside the batch (texture upload, update, readback, delete) moves the
+// GE's binding behind the batch's back. Record it, or a later draw skips a bind it needs.
+#define RLPSP_BOUND_TEX(id) (rlpsp.boundTex = (unsigned int)(id))
+
 // Claim n contiguous slots: settle the pending texture and the capacity first
 static inline RLPspVertex *rlPspReserve(int n)
 {

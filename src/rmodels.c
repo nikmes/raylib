@@ -1508,11 +1508,30 @@ void DrawMesh(Mesh mesh, Material material, Matrix transform)
     }
     rlpspMergeFlush();
 #else
-    if (pspClass == 0) { PSP_CALL_DONE(); rlDisableTexture(); return; }
+    // Nothing is emitted, but a 2D run buffered before this instance still has to be settled
+    // in order. The binding is left alone: the next draw compares it before touching it.
+    if (pspClass == 0) { PSP_CALL_DONE(); rlPspBatchFlush(); return; }
 #endif
 
     PSP_STATE_BEGIN();
+#if defined(RLPSP_BATCH_ENABLED)
+    // T2 (P10-S51): the batch, the pinned 2D path, rlEnableTexture and rlDisableTexture all
+    // record the GE's bound texture in rlpsp.boundTex, so a run of instances sharing a
+    // material pays one bind and one unbind, not one per draw. The flush stays unconditional
+    // because any 2D quads buffered before this 3D draw must be emitted before it.
+    {
+        unsigned int pspTex = ((mesh.texcoords != NULL) && (material.maps[MATERIAL_MAP_DIFFUSE].texture.id > 0))?
+                              material.maps[MATERIAL_MAP_DIFFUSE].texture.id : 0;
+        rlPspBatchFlush();
+        if (rlpsp.boundTex != pspTex)
+        {
+            if (pspTex > 0) rlEnableTexture(pspTex);
+            else rlDisableTexture();
+        }
+    }
+#else
     if ((mesh.texcoords != NULL) && (material.maps[MATERIAL_MAP_DIFFUSE].texture.id > 0)) rlEnableTexture(material.maps[MATERIAL_MAP_DIFFUSE].texture.id);
+#endif
 
     // A colour array added after upload (a bake) must reach the generic path.
     PspGeMesh *pg = (mesh.colors == NULL)? pspGeFind(pspGeKey(&mesh)) : NULL;
@@ -1630,7 +1649,10 @@ void DrawMesh(Mesh mesh, Material material, Matrix transform)
     rlDisableStatePointer(GL_NORMAL_ARRAY);
     rlDisableStatePointer(GL_COLOR_ARRAY);
 
-    rlDisableTexture();
+    // T2 (P10-S51): the texture stays bound. Every path that binds (batch flush, pinned 2D,
+    // rlEnableTexture, rlDisableTexture) records it in rlpsp.boundTex, so the next draw that
+    // wants a different one rebinds and the same one is free. The 2D and merge paths bound
+    // what they sample and never inherit this binding.
 
     PSP_CALL_DONE();
     #undef PSP_CALL_DONE

@@ -1217,6 +1217,8 @@ static Matrix rlMatrixInvert(Matrix mat);                   // Invert provided m
 #else
 #define RLPSP_FLUSH()
 #define RLPSP_FRAME_END()
+// The batch header defines RLPSP_BOUND_TEX when the batcher exists.
+#define RLPSP_BOUND_TEX(id)
 #endif
 
 // Sprint 078 (P10-S11): a merged 3D run must be emitted before anything else can draw,
@@ -1841,6 +1843,7 @@ void rlTextureParameters(unsigned int id, int param, int value)
     RLPSP_FLUSH();
 
     glBindTexture(GL_TEXTURE_2D, id);
+    RLPSP_BOUND_TEX(id);
 
     switch (param)
     {
@@ -3675,6 +3678,7 @@ unsigned int rlLoadTexture(const void *data, int width, int height, int format, 
 
     // Unbind current texture
     glBindTexture(GL_TEXTURE_2D, 0);
+    RLPSP_BOUND_TEX(0);
 
     if (id > 0) TRACELOG(RL_LOG_INFO, "TEXTURE: [ID %i] Texture loaded successfully (%ix%i | %s | %i mipmaps)", id, width, height, rlGetPixelFormatName(format), mipmapCount);
     else TRACELOG(RL_LOG_WARNING, "TEXTURE: Failed to load texture");
@@ -3867,6 +3871,7 @@ unsigned int rlLoadTextureCubemap(const void *data, int size, int format, int mi
 void rlUpdateTexture(unsigned int id, int offsetX, int offsetY, int width, int height, int format, const void *data)
 {
     glBindTexture(GL_TEXTURE_2D, id);
+    RLPSP_BOUND_TEX(id);
 
     unsigned int glInternalFormat, glFormat, glType;
     rlGetGlTextureFormats(format, &glInternalFormat, &glFormat, &glType);
@@ -3955,6 +3960,7 @@ void rlGetGlTextureFormats(int format, unsigned int *glInternalFormat, unsigned 
 void rlUnloadTexture(unsigned int id)
 {
     glDeleteTextures(1, &id);
+    RLPSP_BOUND_TEX(0xFFFFFFFFu);   // The deleted id may have been bound; the GE's binding is unknown
 }
 
 // Generate mipmap data for selected texture
@@ -4032,6 +4038,7 @@ void *rlReadTexturePixels(unsigned int id, int width, int height, int format)
     else TRACELOG(RL_LOG_WARNING, "TEXTURE: [ID %i] Data retrieval not suported for pixel format (%i)", id, format);
 
     glBindTexture(GL_TEXTURE_2D, 0);
+    RLPSP_BOUND_TEX(0);
 #endif
 
 #if defined(GRAPHICS_API_OPENGL_ES2)

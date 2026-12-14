@@ -91,7 +91,7 @@
     #define PSPGU_VRAM_FLOOR_KB 0
 #endif
 
-#define PSPGU_BUILD "b53"   // P10-S49: glDeleteFramebuffers frees the attached depth renderbuffer
+#define PSPGU_BUILD "b54"   // P10-S51: clean skip on by default for classified-clean per-object draws
 
 // P11-S4: the per-frame clip statistics line. Off in every shipped and every benchmark
 // build; =1 for the diagnostic build that watches the classifier.
@@ -183,10 +183,11 @@
 #ifndef PSPGU_LIST_VERTICES
     #define PSPGU_LIST_VERTICES 0
 #endif
-// P10-S20: DrawMesh's classifier already proves an object is inside the GE guard band. When
-// this arm is built, a draw carrying that hint skips the clip scan. Default off.
+// P10-S20: DrawMesh's classifier already proves an object is inside the GE guard band. A
+// draw carrying that hint skips the clip scan. P10-S51 makes it the default (the classifier
+// is the authority); =0 remains the A/B control.
 #ifndef PSPGU_CLEAN_HINT
-    #define PSPGU_CLEAN_HINT 0
+    #define PSPGU_CLEAN_HINT 1
 #endif
 #ifndef PSPGU_LIST_VERTEX_BYTES
     #define PSPGU_LIST_VERTEX_BYTES (160*1024)

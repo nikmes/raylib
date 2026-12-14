@@ -26,6 +26,14 @@
 #include "pspgu_native.h"
 #include "rl_native_math.h"
 
+// The bind cache lives in the batch when the batcher is compiled in; record raw binds from
+// the native texture entry points so the shared skip test (P10-S51 T2) never goes stale.
+#if defined(RLPSP_BATCH_ENABLED)
+    #define RLN_BOUND_TEX(id) (rlpsp.boundTex = (unsigned int)(id))
+#else
+    #define RLN_BOUND_TEX(id)
+#endif
+
 // The PSP GL headers predate FBO enums; the driver defines the same values in gl_fbo.c.
 #ifndef GL_FRAMEBUFFER
     #define GL_FRAMEBUFFER 0x8D40
@@ -210,6 +218,7 @@ unsigned int rlLoadTexture(const void *data, int width, int height, int format, 
     pspguNativeTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 
     pspguNativeBindTexture(GL_TEXTURE_2D, 0);
+    RLN_BOUND_TEX(0);
 
     if (id > 0) TRACELOG(LOG_INFO, "TEXTURE: [ID %i] Texture loaded successfully (%ix%i | %s | %i mipmaps)",
                          id, width, height, rlGetPixelFormatName(format), mipmapCount);
@@ -228,11 +237,13 @@ void rlUpdateTexture(unsigned int id, int offsetX, int offsetY, int width, int h
     pspguNativeBindTexture(GL_TEXTURE_2D, id);
     pspguNativeTexSubImage2D(GL_TEXTURE_2D, 0, offsetX, offsetY, width, height, glFormat, glType, data);
     pspguNativeBindTexture(GL_TEXTURE_2D, 0);
+    RLN_BOUND_TEX(0);
 }
 
 void rlUnloadTexture(unsigned int id)
 {
     pspguNativeDeleteTextures(1, &id);
+    RLN_BOUND_TEX(0xFFFFFFFFu);   // The deleted id may have been bound; binding now unknown
 }
 
 void rlGenTextureMipmaps(unsigned int id, int width, int height, int format, int *mipmaps)
@@ -261,6 +272,7 @@ void *rlReadTexturePixels(unsigned int id, int width, int height, int format)
     else TRACELOG(LOG_WARNING, "TEXTURE: [ID %i] Data retrieval not suported for pixel format (%i)", id, format);
 
     pspguNativeBindTexture(GL_TEXTURE_2D, 0);
+    RLN_BOUND_TEX(0);
 
     return pixels;
 }
@@ -315,16 +327,29 @@ void rlTextureParameters(unsigned int id, int param, int value)
     }
 
     pspguNativeBindTexture(GL_TEXTURE_2D, 0);
+    RLN_BOUND_TEX(0);
 }
 
 void rlEnableTexture(unsigned int id)
 {
+#if defined(RLPSP_BATCH_ENABLED)
+    // Same contract as the GL body: settle what is buffered, then record what is bound, or
+    // the shared bind cache (P10-S51 T2) compares against a stale id and skips a real bind.
+    rlPspBatchFlush();
+    rlpsp.pendTex = id;
+    rlpsp.boundTex = id;
+#endif
     pspguNativeEnable(GL_TEXTURE_2D);
     pspguNativeBindTexture(GL_TEXTURE_2D, id);
 }
 
 void rlDisableTexture(void)
 {
+#if defined(RLPSP_BATCH_ENABLED)
+    rlPspBatchFlush();
+    rlpsp.pendTex = 0;
+    rlpsp.boundTex = 0;
+#endif
     pspguNativeDisable(GL_TEXTURE_2D);
     pspguNativeBindTexture(GL_TEXTURE_2D, 0);
 }

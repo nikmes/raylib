@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `eded119c5`; driver pspgu `b53` (b54 if T1 adopts the clean-skip default) |
 | Started / closed | 2026-12-14 (written) / — |
 | Build number(s) | library/driver only if the per-object arm wins the A/B |
-| Tasks | 0/6 |
+| Tasks | 6/6 |
 
 ## 0. Handover
 
@@ -176,14 +176,35 @@ stays buildable.
 
 ## 6. Measurements
 
-| # | Arm | Per-call µs | 400 work | 800 work | GE draws | Captures |
+Lane B (PSP Street), driver b54, showcase `COLS×ROWS`, 250 frames, `VSYNC=0`, two runs per point unless
+noted. `work` is the SPLIT value; per-call from `CALLPROBE` (probe builds, 2,000 calls).
+
+| # | Arm | Per-call µs | 400 work | 700 work | 800 work | Captures |
 |---|---|---|---|---|---|---|
-| 0 | M3D reference (same lane) | ~19 (reference) | 9.981 (Street) | 15.93 | 400 | — |
-| 1 | ours per-object baseline | to fill | to fill | to fill | 400 | reference |
-| 2 | + R1 clean skip | to fill | to fill | to fill | 400 | 0 diff |
-| 3 | + R2 thin surface | to fill | to fill | to fill | 400 | 0 diff |
-| 4 | + R3 GE transform | to fill | to fill | to fill | 400 | 0 diff |
-| 5 | merged control | to fill | 19.575 (GL) / 22.406 (native) | to fill | 2 | 0 diff |
+| 0 | M3D rebuilt, same toolchain `-O2` | — | **6.158** | **8.998** | **9.503** | verified: single cube (`build/m3d_cube_proper.png`) |
+| 0b | M3D reference binary, 400 | — | 9.974 | — | — | previous build, flags unrecorded |
+| 1 | per-object baseline, b53 `-O3` | 80.0 GL / 92.6 native | 45.731 GL / 53.814 nat | — | — | ba894810 |
+| 2 | + R1 clean skip, b54 `-O3` | — | 35.283 GL / 43.185 nat | — | — | ba894810 |
+| 3 | + R2 thin surface, `-O3` | 59.6 GL / 72.4 native | 31.038 GL / 37.675 nat | — | — | ba894810 |
+| 3b | + R2 thin surface, `-O2` | — | 25.772 GL / 27.879 nat | 37.921 GL / 42.349 nat | 41.783 GL / 48.078 nat | ba894810 |
+| 4 | R3 verified (baked 20 B + GUM; no new draw entry) | driver 19.8 GL / 22.3 native | — | — | — | same as 3 |
+| 5 | merged control, best flag | — | **19.826 GL `-O3` / 19.762 nat `-O2`** | 31.463 GL / 31.424 nat | 34.587 GL / 34.777 nat | 670d502c |
+
+Notes:
+
+- **T2's native fix.** The native arm has its own `rlEnableTexture`/`rlDisableTexture`
+  (`platforms/rl_native.c`) that bound directly and did not update `rlpsp.boundTex`; the first conditional
+  bind therefore skipped real binds and changed pixels (frame 60/120/240 hashes moved). Recording the bind
+  there, and every raw upload/readback/unload bind, restored `c548ce27 / 2e7b0b17 / ba894810` exactly.
+- The per-object and merged arms have different frame hashes by design (ba894810 vs 670d502c); each arm is
+  compared against its own pre-change reference, not across arms.
+- M3D numbers are from the rebuild with the current street toolchain at `-O2`; the older reference binary
+  reproduces 9.974 ms but its compiler flags are unrecorded. The rebuild was confirmed on-screen as a cube
+  at a normal camera distance; the 400/700/800 grid looks dark because unlit faces are black against the
+  `(10,14,28)` background, not because geometry is corrupt.
+- Flag interaction is real: merged GL is 21 % faster at `-O3`, merged native 11 % faster at `-O2`; both
+  per-object arms are 18-26 % faster at `-O2`. See the flag contract in
+  [benchmarking.md](../recipes/benchmarking.md#build-flags-are-part-of-the-measurement).
 
 ## 7. Exit criteria
 
@@ -202,12 +223,59 @@ stays buildable.
 
 ## 8. Result
 
-Not started. The per-call/per-frame table, the M3D comparison and the merge-vs-per-object decision land
-here.
+**Decision: merge stays the 3D default (`PSP_MERGE_DRAWS=1`). The per-object arm is measured and stays
+buildable, but it does not replace merge at any count.**
+
+Measured on Lane B, driver b54, 250 frames, `VSYNC=0`, best flag per arm (full table in §6):
+
+| cubes | per-object best | merged best | per-object penalty |
+|---|---|---|---|
+| 400 | 25.772 ms (GL `-O2`) / 27.879 native | **19.826** GL `-O3` / **19.762** native `-O2` | 30-41 % |
+| 700 | 37.921 / 42.349 | **31.463** / **31.424** | 20-35 % |
+| 800 | 41.783 / 48.078 | **34.587** / **34.777** | 21-38 % |
+
+Against the rebuilt M3D reference on the same toolchain (`-O2`, verified render): 6.158 ms at 400,
+8.998 at 700, 9.503 at 800, all at 60 fps. Our best arm is **3.2× / 3.5× / 3.6×** slower and cannot hold
+60 fps above ~315 cubes.
+
+What the sprint did:
+
+- **R1 (T1).** `PSPGU_CLEAN_HINT` is on by default (`b54`); the per-object 400-cube run reports
+  `clean_skips=18574`, i.e. the skip fires for clean draws. Edge gate: `clip_probe MESH3D=1` at
+  `EDGE_X` 150 / 4095 / 5000 / 12000 gives byte-identical captures with the skip on and with a
+  `PSPGU_CLEAN_HINT=0` control driver (object hashes `4d32002b…` vs `fe6e1986…` prove the flag took
+  effect); EDGE 150 takes the direct draw in both arms, 4095/5000/12000 are classified dirty and take
+  the clip path in both. **Trap recorded:** the first attempt compared against a stale install
+  (`--verify-install` reported `DIFF egl.o/gl_draw.o`) and produced a false failure; a driver A/B must
+  pass `--verify-install` on both arms, and the control build's own verify will report STALE by design.
+- **R2 (T2).** The per-object draw now binds the diffuse texture only when `rlpsp.boundTex` changes and no
+  longer unbinds after each draw; raw binds in texture load/update/readback/unload update the cache. Per
+  call: 80.0 → 59.6 µs (GL), 92.6 → 72.4 µs (native); texture state 8.0 → 1.7 µs. Frame work at 400:
+  GL 35.283 → 31.038 (`-O3`), native 43.185 → 43.010 before the native bind-cache fix and **37.675**
+  after it. Pixels: per-object hashes `c548ce27 / 2e7b0b17 / ba894810` unchanged. The native arm initially
+  regressed because `platforms/rl_native.c` has its own bind entry points that did not record the cache.
+- **R3 (T3).** Verified: the per-object path already submits baked 20-byte geometry under one GUM model
+  matrix; no extra CPU expansion remains. Driver cost is 19.8 µs (GL) / 22.3 µs (native) per call, and the
+  residual raylib surface is ~25 µs. Closing the rest needs a list-splice entry (follow-up), not a second
+  renderer.
+- **T4.** The A/B above; merge wins at every measured count on both backends and at its own best flag.
+- **Flag interaction.** `-O3` is 21 % better for merged GL, `-O2` is 11 % better for merged native, and both
+  per-object arms prefer `-O2` by 18-26 %. `PSP_OPT` stays `-O3` (the shipped GL merged path is the best of
+  the four at `-O3`); a native-specific default is left as a follow-up. The measurement contract is in
+  [benchmarking.md](../recipes/benchmarking.md#build-flags-are-part-of-the-measurement).
+- **M3D calibration.** The prebuilt reference binary reproduces 9.974 ms at 400, but a rebuild from the same
+  source with the current toolchain at `-O2` is 6.158 ms; the reference binary's flags are unrecorded, so the
+  rebuild is the like-for-like row. The rebuild was verified on-screen as a cube at a normal camera distance
+  before its numbers were used; the grid looks darker than our showcase because the bench has no ground
+  plane and its unlit faces are black.
 
 ## 9. Follow-ups
 
+- **Per-backend `PSP_OPT`.** Merged native is 11 % faster at `-O2`; merged GL is 21 % faster at `-O3`.
+  The shipped default stays `-O3`; deciding a native-specific default needs its own same-lane A/B.
+- **List-splice per-object entry.** The remaining per-call cost is ~25 µs of raylib surface plus ~20 µs of
+  driver per draw. A per-mesh prebuilt GE list (M3D's shape) is the next lever, not a new renderer.
 - R4 (arena wall) and R5 (cheaper cull) remain available if the per-object arm exposes them.
-- If per-object wins, the merged path becomes the uniform-run fast path and is measured, not removed.
+- If per-object wins later, the merged path becomes the uniform-run fast path and is measured, not removed.
 - A default change is recorded in the phase index and the design; if not, the measurement is the record.
 - psp-forge was checked as an architectural reference only; no code or benchmark data is imported.

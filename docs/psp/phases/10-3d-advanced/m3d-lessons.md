@@ -254,3 +254,39 @@ not a measured reference. The M3D tree remains the measured one.
 Implication unchanged: the gap is the per-instance CPU path (R1-R3 above), not the GE and not the
 submission sync. The native backend currently inherits the merge-first CPU expansion, so it cannot close
 it by replacing GL alone.
+
+### Flag-matched subset (2026-12-14)
+
+The rows above and the M3D reference were not built at the same optimisation: our library defaults to
+`PSP_OPT=-O3`, M3D's bench Makefile is `-O2`, and `libM3D.a` is prebuilt with flags not recorded in that tree.
+The same Street session was therefore re-measured with our library at `-O2` (400 cubes, 250 frames,
+`VSYNC=0`, driver b54):
+
+| arm | work `-O2` | work `-O3` |
+|---|---|---|
+| M3D reference binary (400, previous build) | **9.974 ms** | — |
+| M3D rebuilt from source, 400 | **6.158 ms** | — |
+| M3D rebuilt from source, 700 | **8.998 ms** | — |
+| M3D rebuilt from source, 800 | **9.503 ms** | — |
+| ours GL, merged | 24.101 ms | **19.826 ms** |
+| ours native, merged | **19.762 ms** | 22.317 ms |
+| ours GL, per-object | **25.772 ms** | 31.038 ms |
+| ours native, per-object | **27.879 ms** | 37.675 ms |
+
+The reference binary reproduces its recorded 400-cube number, but a rebuild of the same `main.cpp` with the
+current street toolchain at `-O2` is 38 % faster (6.158 vs 9.974). The reference binary's compiler flags are
+not recorded, so the like-for-like row is the rebuild: at 400 cubes M3D is **3.2×** our best arm, at 700 it is
+**3.5×** (8.998 vs 31.424 ms) and holds 60 fps (avg 16.678) where ours cannot.
+
+The rebuild was verified visually before those numbers were used: a single cube rendered at a normal camera
+distance was confirmed on-screen as a cube (`build/m3d_cube_proper.png`), and the PLY is a correct
+12-triangle, 24-vertex cube. The 400/700/800 grid looks sparse and dark next to our showcase because the
+bench has no ground plane and the cube's unlit faces are black (the PLY model material ambient is zero)
+against a `(10,14,28)` clear colour; that is presentation, not corrupt geometry. Cube size, spacing, camera,
+fog range and light direction match `psp_showcase`.
+
+What does change is that flag choice is not uniform: merged GL wants `-O3` and merged native wants `-O2`
+(21 % in each direction). Every comparison row must name its `opt=` setting, and an M3D comparison must be
+built at `-O2`. The contract lives in
+[benchmarking.md](../../recipes/benchmarking.md#build-flags-are-part-of-the-measurement).
+
