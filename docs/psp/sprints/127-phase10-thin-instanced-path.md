@@ -257,6 +257,8 @@ production frame divided by 400 unless noted.
 | 3 | sphere clean test (`PSP_THIN_CULL=1`) | — | 30.857 | — | — | ba894810 |
 | 4 | `DrawMeshInstanced` (thin loop) | 37.8 | 15.110 | — | — | ba894810 |
 | 5 | merged control, GL `-O3` | — | 24.310 | 38.488 | 43.795 | 670d502c |
+| 6 | native thin at 700/800 (post-sprint check) | 59.2 / 63.4 | — | 23.699 | 25.349 | per-size hashes |
+| 7 | native no-classify arm at 700/800 (`PSP_THIN_NOCULL=1`) | 37.7 / 41.4 | — | **15.080** | **16.559** | differs (guard band) |
 
 Per-call split on the thin build (probe, proportions): drawmesh 44.2 = cull 16.4 + driver 7.8 +
 matrix 8.8 + residual 11.0.
