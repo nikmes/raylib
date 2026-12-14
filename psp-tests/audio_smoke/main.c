@@ -19,6 +19,11 @@
 
 #include <raylib.h>
 
+#if defined(PSP_AUDIO_MEAUDIO)
+#include "meaudio.h"
+extern me_audio *raudio_meaudio_debug_handle(void);
+#endif
+
 PSP_MODULE_INFO("audio_smoke", 0, 1, 1);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 
@@ -64,7 +69,8 @@ static int StreamPcmOffset;
 #if !defined(MODE_TONE) && !defined(MODE_SOUND) && !defined(MODE_API) && \
     !defined(MODE_MIX) && !defined(MODE_PITCH) && !defined(MODE_LEVELS) && !defined(MODE_HEAP) && \
     !defined(MODE_MUSIC) && !defined(MODE_MUSICMIX) && !defined(MODE_STREAM) && \
-    !defined(MODE_LIFECYCLE) && !defined(MODE_TRACKCHANGE)
+    !defined(MODE_LIFECYCLE) && !defined(MODE_TRACKCHANGE) && \
+    !defined(MODE_PAN) && !defined(MODE_UPDATE)
     #define MODE_TONE
 #endif
 
@@ -256,6 +262,90 @@ static void LevelsMode(void)
     StopSound(sound);
 
     TraceLog(LOG_INFO, "LEVELS loud-left then quiet-right");
+    UnloadSound(sound);
+}
+#endif
+
+#if defined(MODE_PAN)
+static int PeakAbs(const short *buf, int n)
+{
+    int peak = 0;
+    for (int i = 0; i < n; i++)
+    {
+        int v = buf[i] < 0 ? -buf[i] : buf[i];
+        if (v > peak) peak = v;
+    }
+    return peak;
+}
+
+static void PanMode(void)
+{
+#if defined(PSP_AUDIO_MEAUDIO)
+    static const float pans[] = { -1.0f, -0.5f, 0.0f, 0.5f, 1.0f };
+    me_audio *handle = raudio_meaudio_debug_handle();
+    Wave wave = MakeWave(3000, 1000.0f);
+    Sound sound = LoadSoundFromWave(wave);
+    FreeWaveData(&wave);
+
+    SetMasterVolume(1.0f);
+    SetSoundVolume(sound, 1.0f);
+    TraceLog(LOG_INFO, "PAN handle=%d valid=%d", handle != NULL, IsSoundValid(sound));
+
+    for (unsigned int i = 0; i < sizeof(pans)/sizeof(pans[0]); i++)
+    {
+        me_scope_snapshot scope;
+        int left = 0, right = 0;
+
+        SetSoundPan(sound, pans[i]);
+        PlaySound(sound);
+        RunFrames(15, "pan", TextFormat("pan=%.1f", (double)pans[i]));
+        memset(&scope, 0, sizeof(scope));
+        scope.struct_size = (uint32_t)sizeof(scope);
+        if (handle != NULL && me_scope_read(handle, &scope) == ME_AUDIO_OK)
+        {
+            left = PeakAbs(scope.left, (int)scope.frames);
+            right = PeakAbs(scope.right, (int)scope.frames);
+        }
+        TraceLog(LOG_INFO, "PAN value=%.1f L=%d R=%d ratio=%.3f",
+                 (double)pans[i], left, right,
+                 (right > 0) ? (double)left/(double)right : 999.0);
+        StopSound(sound);
+    }
+    UnloadSound(sound);
+#else
+    TraceLog(LOG_WARNING, "PAN requires PSP_AUDIO_BACKEND=meaudio");
+#endif
+}
+#endif
+
+#if defined(MODE_UPDATE)
+static void UpdateMode(void)
+{
+    Wave wave = MakeWave(1000, 440.0f);
+    const int frames = wave.frameCount;
+    Sound sound = LoadSoundFromWave(wave);
+    FreeWaveData(&wave);
+
+    PlaySound(sound);
+    RunFrames(15, "update", "before");
+    TraceLog(LOG_INFO, "UPDATE before playing=%d", IsSoundPlaying(sound));
+
+    float *update = (float *)MemAlloc((size_t)frames*2*sizeof(float));
+    for (int i = 0; i < frames; i++)
+    {
+        float value = sinf(2.0f*3.14159265f*880.0f*((float)i/44100.0f))*0.25f;
+        update[i*2 + 0] = value;
+        update[i*2 + 1] = value;
+    }
+    UpdateSound(sound, update, frames);
+    MemFree(update);
+    TraceLog(LOG_INFO, "UPDATE applied playing=%d", IsSoundPlaying(sound));
+
+    PlaySound(sound);
+    TraceLog(LOG_INFO, "UPDATE replay playing=%d", IsSoundPlaying(sound));
+    RunFrames(15, "update", "after");
+    StopSound(sound);
+    TraceLog(LOG_INFO, "UPDATE stopped playing=%d", IsSoundPlaying(sound));
     UnloadSound(sound);
 }
 #endif
@@ -686,6 +776,10 @@ int main(void)
     MixMode();
 #elif defined(MODE_HEAP)
     HeapMode();
+#elif defined(MODE_PAN)
+    PanMode();
+#elif defined(MODE_UPDATE)
+    UpdateMode();
 #else
     ToneMode();
 #endif

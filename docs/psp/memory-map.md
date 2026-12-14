@@ -867,9 +867,11 @@ grep -n "sceAudio" /home/psp/pspdev/psp/sdk/include/pspaudio.h
    Proven on device: `input_keys` moved its ball unmodified; `IsKeyPressed`/`GetKeyPressed` fired once per tap.
 6. Audio route: miniaudio custom backend (keeps `raudio.c` closer to upstream) or a PSP device layer
    written straight into `raudio.c` (less abstraction, more fork). **Resolved for the libmeaudio arm
-   (S14/117, 2026-12-14):** a build-time `PSP_AUDIO_BACKEND=meaudio` adapter; the CPU arm keeps
-   miniaudio and remains the default until the 117 graphics/desktop gates pass. Phase 9 starts by measuring which
-   costs less to maintain against 6.x.
+   (S14/117, closed 2026-12-14):** a build-time `PSP_AUDIO_BACKEND=meaudio` adapter; native PSPGU gates
+   pass and lane A's 300 s soak is 0 underruns with the restored feeder thread (p95 0.038 ms) and a
+   clean `libraylib_meaudio.a` (`e31f7306…`, 0 `ma_*`). The CPU arm keeps miniaudio and remains the
+   default; desktop remains blocked by the fork `rlgl.h`; refreshed Street archive (`b4eb7f90…`) awaits
+   the console out of USB mass-storage mode.
 7. How much audio work belongs on the Media Engine? It can decode while the CPU draws, but it is a
    second CPU with no libc and its own cache protocol — an optimisation for phase 9, never a premise.
 8. Does anything in the asset path need CLUT/T4/T8 textures, or is RGBA8 + POT enough? The reference

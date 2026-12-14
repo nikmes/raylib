@@ -12,7 +12,12 @@
 *
 **********************************************************************************************/
 
+#include <limits.h>
 #include <math.h>
+#include <stdint.h>
+#include <string.h>
+#include <pspkernel.h>
+#include <pspthreadman.h>
 
 #define ME_ADAPTER_STREAM_MIN 1024u
 #define ME_ADAPTER_STREAM_MAX 32768u
@@ -23,18 +28,291 @@ void UntrackAudioBuffer(AudioBuffer *buffer);
 
 static me_audio *g_meAudio = NULL;
 static float g_masterVolume = 1.0f;
+
+/* Private test/evidence hook (not in raylib.h): lets audio_smoke read the
+ * library scope snapshot for the hardware pan A/B without a second audio API. */
+me_audio *raudio_meaudio_debug_handle(void) { return g_meAudio; }
 static unsigned int g_streamWrites = 0;
 static unsigned int g_streamFrames = 0;
 
 #define ME_ADAPTER_MAX_VOICES 16
 #define ME_PI 3.14159265358979323846f
 
-/* PspMusicDecoder is miniaudio-buffer driven; on this arm UpdateMusicStream
- * decodes on the caller thread instead. */
-static bool PspMusicDecoderExists(Music music) { (void)music; return false; }
-static void PspMusicDecoderSync(Music music) { (void)music; }
-static void PspMusicDecoderCreate(Music music) { (void)music; }
-static void PspMusicDecoderDestroy(Music music) { (void)music; }
+static SceUID g_meAdapterMutex = -1;
+
+int raudioMeMutexInit(ma_mutex *m)
+{
+    (void)m;
+    if (g_meAdapterMutex < 0)
+        g_meAdapterMutex = sceKernelCreateSema("raudio_meaudio", 0, 1, 1, NULL);
+    return (g_meAdapterMutex < 0)? MA_ERROR : MA_SUCCESS;
+}
+
+int raudioMeMutexUninit(ma_mutex *m)
+{
+    (void)m;
+    if (g_meAdapterMutex >= 0)
+    {
+        sceKernelDeleteSema(g_meAdapterMutex);
+        g_meAdapterMutex = -1;
+    }
+    return MA_SUCCESS;
+}
+
+int raudioMeMutexLock(ma_mutex *m)
+{
+    (void)m;
+    if (g_meAdapterMutex >= 0) sceKernelWaitSema(g_meAdapterMutex, 1, NULL);
+    return MA_SUCCESS;
+}
+
+int raudioMeMutexUnlock(ma_mutex *m)
+{
+    (void)m;
+    if (g_meAdapterMutex >= 0) sceKernelSignalSema(g_meAdapterMutex, 1);
+    return MA_SUCCESS;
+}
+
+/* PspMusicDecoder: the feeder thread decodes ahead of the main thread and
+ * writes into the library stream, mirroring the CPU arm's decoder. */
+typedef struct PspMusicDecoder PspMusicDecoder;
+struct PspMusicDecoder {
+    Music music;
+    SceUID thread;
+    volatile int stop;
+    unsigned int pcmFrames;
+    unsigned char *pcm;
+    PspMusicDecoder *next;
+};
+static PspMusicDecoder *pspMusicDecoders = NULL;
+
+static int PspMusicDecoderThread(SceSize args, void *argp)
+{
+    (void)args;
+    PspMusicDecoder *decoder = *(PspMusicDecoder **)argp;
+    Music *music = &decoder->music;
+
+    while (!decoder->stop)
+    {
+        bool playing = false;
+        bool freeSubBuffer = false;
+
+        if (music->stream.buffer == NULL)
+        {
+            sceKernelDelayThread(5000);
+            continue;
+        }
+
+        ma_mutex_lock(&AUDIO.System.lock);
+        playing = music->stream.buffer->playing;
+        if (playing && music->stream.buffer->streamReady && g_meAudio != NULL)
+        {
+            me_stream_info info;
+            memset(&info, 0, sizeof(info));
+            info.struct_size = (uint32_t)sizeof(info);
+            if (me_stream_status(g_meAudio, music->stream.buffer->stream, &info) == ME_AUDIO_OK)
+            {
+                freeSubBuffer = info.free_frames >= (music->stream.buffer->sizeInFrames/2u);
+                music->stream.buffer->isSubBufferProcessed[0] = freeSubBuffer;
+                music->stream.buffer->isSubBufferProcessed[1] = freeSubBuffer;
+            }
+        }
+        ma_mutex_unlock(&AUDIO.System.lock);
+
+        if (!playing)
+        {
+            sceKernelDelayThread(5000);
+            continue;
+        }
+        if (!freeSubBuffer)
+        {
+            sceKernelDelayThread(2000);
+            continue;
+        }
+
+        unsigned int frames = 0;
+
+        if (music->ctxType == MUSIC_AUDIO_OGG)
+        {
+            frames = (unsigned int)stb_vorbis_get_samples_short_interleaved((stb_vorbis *)music->ctxData,
+                music->stream.channels, (short *)decoder->pcm,
+                (int)(decoder->pcmFrames*music->stream.channels));
+        }
+#if SUPPORT_FILEFORMAT_WAV
+        else if (music->ctxType == MUSIC_AUDIO_WAV)
+        {
+            drwav *wav = (drwav *)music->ctxData;
+            if (music->stream.sampleSize == 16)
+            {
+                frames = (unsigned int)drwav_read_pcm_frames_s16(wav, decoder->pcmFrames, (drwav_int16 *)decoder->pcm);
+            }
+            else
+            {
+                frames = (unsigned int)drwav_read_pcm_frames(wav, decoder->pcmFrames, decoder->pcm);
+            }
+        }
+#endif
+#if SUPPORT_FILEFORMAT_MP3
+        else if (music->ctxType == MUSIC_AUDIO_MP3)
+        {
+            frames = (unsigned int)drmp3_read_pcm_frames_f32((drmp3 *)music->ctxData,
+                decoder->pcmFrames, (float *)decoder->pcm);
+        }
+#endif
+#if SUPPORT_FILEFORMAT_QOA
+        else if (music->ctxType == MUSIC_AUDIO_QOA)
+        {
+            frames = qoaplay_decode((qoaplay_desc *)music->ctxData, (float *)decoder->pcm, (int)decoder->pcmFrames);
+        }
+#endif
+#if SUPPORT_FILEFORMAT_XM
+        else if (music->ctxType == MUSIC_MODULE_XM)
+        {
+            if (music->stream.sampleSize == 32) jar_xm_generate_samples((jar_xm_context_t *)music->ctxData, (float *)decoder->pcm, decoder->pcmFrames);
+            else if (music->stream.sampleSize == 16) jar_xm_generate_samples_16bit((jar_xm_context_t *)music->ctxData, (short *)decoder->pcm, decoder->pcmFrames);
+            else jar_xm_generate_samples_8bit((jar_xm_context_t *)music->ctxData, (char *)decoder->pcm, decoder->pcmFrames);
+            frames = decoder->pcmFrames;
+        }
+#endif
+#if SUPPORT_FILEFORMAT_MOD
+        else if (music->ctxType == MUSIC_MODULE_MOD)
+        {
+            jar_mod_fillbuffer((jar_mod_context_t *)music->ctxData, (short *)decoder->pcm, decoder->pcmFrames, 0);
+            frames = decoder->pcmFrames;
+        }
+#endif
+
+        if (frames == 0)
+        {
+            if (music->looping)
+            {
+                if (music->ctxType == MUSIC_AUDIO_OGG) stb_vorbis_seek_start((stb_vorbis *)music->ctxData);
+#if SUPPORT_FILEFORMAT_WAV
+                else if (music->ctxType == MUSIC_AUDIO_WAV) drwav_seek_to_first_pcm_frame((drwav *)music->ctxData);
+#endif
+#if SUPPORT_FILEFORMAT_MP3
+                else if (music->ctxType == MUSIC_AUDIO_MP3) drmp3_seek_to_start_of_stream((drmp3 *)music->ctxData);
+#endif
+                continue;
+            }
+
+            ma_mutex_lock(&AUDIO.System.lock);
+            bool drained = false;
+            if ((music->stream.buffer != NULL) && music->stream.buffer->streamReady && g_meAudio != NULL)
+            {
+                me_stream_info info;
+                memset(&info, 0, sizeof(info));
+                info.struct_size = (uint32_t)sizeof(info);
+                if (me_stream_status(g_meAudio, music->stream.buffer->stream, &info) == ME_AUDIO_OK)
+                    drained = (info.queued_frames == 0);
+            }
+            if (drained && music->stream.buffer != NULL)
+            {
+                music->stream.buffer->playing = false;
+                music->stream.buffer->frameCursorPos = 0;
+                music->stream.buffer->framesProcessed = 0;
+            }
+            ma_mutex_unlock(&AUDIO.System.lock);
+
+            sceKernelDelayThread(5000);
+            continue;
+        }
+
+        ma_mutex_lock(&AUDIO.System.lock);
+        UpdateAudioStreamInLockedState(music->stream, decoder->pcm, (int)frames);
+        ma_mutex_unlock(&AUDIO.System.lock);
+    }
+
+    return 0;
+}
+
+static bool PspMusicDecoderExists(Music music)
+{
+    for (PspMusicDecoder *decoder = pspMusicDecoders; decoder != NULL; decoder = decoder->next)
+    {
+        if (decoder->music.stream.buffer == music.stream.buffer) return true;
+    }
+    return false;
+}
+
+static void PspMusicDecoderSync(Music music)
+{
+    for (PspMusicDecoder *decoder = pspMusicDecoders; decoder != NULL; decoder = decoder->next)
+    {
+        if (decoder->music.stream.buffer == music.stream.buffer) { decoder->music = music; return; }
+    }
+}
+
+static void PspMusicDecoderCreate(Music music)
+{
+    if (music.stream.buffer == NULL || g_meAudio == NULL) return;
+    if ((music.ctxType != MUSIC_AUDIO_OGG) && (music.ctxType != MUSIC_AUDIO_WAV) &&
+        (music.ctxType != MUSIC_AUDIO_MP3) && (music.ctxType != MUSIC_AUDIO_QOA) &&
+        (music.ctxType != MUSIC_MODULE_XM) && (music.ctxType != MUSIC_MODULE_MOD)) return;
+
+    PspMusicDecoder *decoder = (PspMusicDecoder *)RL_CALLOC(1, sizeof(PspMusicDecoder));
+    if (decoder == NULL) return;
+
+    decoder->music = music;
+    decoder->pcmFrames = music.stream.buffer->sizeInFrames/2;
+    size_t pcmBytes = decoder->pcmFrames*music.stream.channels*(music.stream.sampleSize/8);
+
+    decoder->pcm = (unsigned char *)RL_CALLOC(1, pcmBytes);
+    decoder->thread = sceKernelCreateThread("music_decoder", PspMusicDecoderThread, 0x40, 0x10000, PSP_THREAD_ATTR_VFPU, NULL);
+
+    if ((decoder->pcm == NULL) || (decoder->thread < 0))
+    {
+        TRACELOG(LOG_WARNING, "AUDIO: PSP music decoder thread could not start");
+        if (decoder->pcm != NULL) RL_FREE(decoder->pcm);
+        if (decoder->thread >= 0) sceKernelDeleteThread(decoder->thread);
+        RL_FREE(decoder);
+        return;
+    }
+
+    decoder->next = pspMusicDecoders;
+    pspMusicDecoders = decoder;
+    sceKernelStartThread(decoder->thread, sizeof(decoder), &decoder);
+    TRACELOG(LOG_INFO, "AUDIO: PSP music decoder thread started (%u frames x %u ch/%u bit)",
+        decoder->pcmFrames, music.stream.channels, music.stream.sampleSize);
+}
+
+static void PspMusicDecoderDestroy(Music music)
+{
+    PspMusicDecoder **link = &pspMusicDecoders;
+
+    while (*link != NULL)
+    {
+        PspMusicDecoder *decoder = *link;
+
+        if (decoder->music.stream.buffer == music.stream.buffer)
+        {
+            *link = decoder->next;
+            decoder->stop = 1;
+            sceKernelWaitThreadEnd(decoder->thread, NULL);
+            sceKernelDeleteThread(decoder->thread);
+            RL_FREE(decoder->pcm);
+            RL_FREE(decoder);
+            return;
+        }
+
+        link = &decoder->next;
+    }
+}
+
+static void PspMusicDecoderDestroyAll(void)
+{
+    while (pspMusicDecoders != NULL)
+    {
+        PspMusicDecoder *decoder = pspMusicDecoders;
+        pspMusicDecoders = decoder->next;
+        decoder->stop = 1;
+        sceKernelWaitThreadEnd(decoder->thread, NULL);
+        sceKernelDeleteThread(decoder->thread);
+        RL_FREE(decoder->pcm);
+        RL_FREE(decoder);
+    }
+}
+
 static void raudio_psp_log_stats(void) { }
 
 static int16_t me_f32_to_s16(float v)
@@ -239,6 +517,8 @@ void CloseAudioDevice(void)
 {
     if (!AUDIO.System.isReady) return;
 
+    PspMusicDecoderDestroyAll();
+
     ma_mutex_lock(&AUDIO.System.lock);
     for (AudioBuffer *b = AUDIO.Buffer.first; b != NULL; b = b->next)
         StopAudioBufferInLockedState(b);
@@ -437,6 +717,7 @@ void PlayAudioBuffer(AudioBuffer *buffer)
     buffer->paused = false;
     buffer->frameCursorPos = 0;
     buffer->framesProcessed = 0;
+    buffer->meStreamBase = 0;
     buffer->isSubBufferProcessed[0] = true;
     buffer->isSubBufferProcessed[1] = true;
 
@@ -463,6 +744,7 @@ void StopAudioBufferInLockedState(AudioBuffer *buffer)
     buffer->paused = false;
     buffer->frameCursorPos = 0;
     buffer->framesProcessed = 0;
+    buffer->meStreamBase = 0;
     buffer->isSubBufferProcessed[0] = true;
     buffer->isSubBufferProcessed[1] = true;
 }

@@ -187,12 +187,17 @@ typedef struct tagBITMAPINFOHEADER {
 #undef PlaySound                        // Win32 API: windows.h > mmsystem.h defines PlaySound macro
 
 #if defined(PSP_AUDIO_MEAUDIO)
-    /* No miniaudio runtime on this arm: the library owns the channel and the
-     * app thread is the only raylib audio caller. */
-    #define ma_mutex_init(m)    MA_SUCCESS
-    #define ma_mutex_uninit(m)  ((void)0)
-    #define ma_mutex_lock(m)    ((void)0)
-    #define ma_mutex_unlock(m)  ((void)0)
+    /* No miniaudio runtime on this arm: a PSP semaphore serializes the app
+     * thread and the music decoder thread around shared buffer state and
+     * libmeaudio host calls. */
+    int raudioMeMutexInit(ma_mutex *m);
+    int raudioMeMutexUninit(ma_mutex *m);
+    int raudioMeMutexLock(ma_mutex *m);
+    int raudioMeMutexUnlock(ma_mutex *m);
+    #define ma_mutex_init(m)    raudioMeMutexInit(m)
+    #define ma_mutex_uninit(m)  raudioMeMutexUninit(m)
+    #define ma_mutex_lock(m)    raudioMeMutexLock(m)
+    #define ma_mutex_unlock(m)  raudioMeMutexUnlock(m)
 #endif
 
 #include <stdlib.h>                     // Required for: malloc(), free()
@@ -402,6 +407,7 @@ struct rAudioBuffer {
     bool assetReady;
     bool streamReady;
     bool ownsData;                  // false for LoadSoundAlias
+    unsigned int meStreamBase;      // host-side seek base in source frames
 #endif
 };
 
@@ -2169,6 +2175,7 @@ void SeekMusicStream(Music music, float position)
     {
         /* Drop audio already queued for the old position. */
         (void)me_stream_reset(g_meAudio, music.stream.buffer->stream);
+        music.stream.buffer->meStreamBase = positionInFrames;
     }
 #endif
 
@@ -2400,6 +2407,30 @@ float GetMusicTimeLength(Music music)
 float GetMusicTimePlayed(Music music)
 {
     float secondsPlayed = 0.0f;
+#if defined(PSP_AUDIO_MEAUDIO)
+    if ((music.stream.buffer != NULL) && music.stream.buffer->streamReady && (g_meAudio != NULL))
+    {
+        me_stream_info info;
+        unsigned long long played;
+        unsigned long long total = music.frameCount;
+
+        memset(&info, 0, sizeof(info));
+        info.struct_size = (uint32_t)sizeof(info);
+        ma_mutex_lock(&AUDIO.System.lock);
+        if (me_stream_status(g_meAudio, music.stream.buffer->stream, &info) == ME_AUDIO_OK)
+        {
+            played = (unsigned long long)info.position + music.stream.buffer->meStreamBase;
+            if (total > 0)
+            {
+                if (music.looping) played %= total;
+                else if (played > total) played = total;
+            }
+            secondsPlayed = (float)played/(float)music.stream.sampleRate;
+        }
+        ma_mutex_unlock(&AUDIO.System.lock);
+        return secondsPlayed;
+    }
+#endif
     if (music.stream.buffer != NULL)
     {
         ma_mutex_lock(&AUDIO.System.lock);

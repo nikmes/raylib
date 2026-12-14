@@ -12,6 +12,8 @@
 #   make MODE=stream STREAM_ARM=update|callback|processor
 #   make MODE=lifecycle                            # 10 init/close cycles (P9-S5 T1)
 #   make MODE=trackchange                          # OGG -> WAV live swap (P9-S5 T0)
+#   make MODE=pan      PSP_AUDIO_BACKEND=meaudio  # equal-power pan A/B via scope
+#   make MODE=update   PSP_AUDIO_BACKEND=meaudio  # UpdateSound stop/fence/replay
 #
 # Runtime libs must be appended after build.mak so its SDK stubs are linked first.
 
@@ -55,8 +57,12 @@ else ifeq ($(MODE),lifecycle)
     CFLAGS += -DMODE_LIFECYCLE
 else ifeq ($(MODE),trackchange)
     CFLAGS += -DMODE_TRACKCHANGE
+else ifeq ($(MODE),pan)
+    CFLAGS += -DMODE_PAN
+else ifeq ($(MODE),update)
+    CFLAGS += -DMODE_UPDATE
 else
-    $(error MODE must be tone, sound, api, mix, pitch, levels, heap, music, musicmix, stream, lifecycle or trackchange)
+    $(error MODE must be tone, sound, api, mix, pitch, levels, heap, music, musicmix, stream, lifecycle, trackchange, pan or update)
 endif
 
 ifeq ($(STREAM_ARM),update)
@@ -105,15 +111,20 @@ CFLAGS += -DAUDIO_COUNT=$(COUNT) -DAUDIO_FRAMES=$(FRAMES) \
           -DAUDIO_STREAM_BUFFER=$(STREAM_BUFFER) -DAUDIO_AMPLITUDE=$(AMPLITUDE) \
           -DMUSIC_PATH=\"$(MUSIC)\" -DMUSIC_WAV_PATH=\"$(MUSIC_WAV)\"
 
-# S14 / P9-S9. cpu uses the lane's installed libraylib; meaudio uses the same
-# archive with its raudio.o replaced by the adapter build:
-#   make -C ../../src raudio.o PLATFORM=PLATFORM_PSP PSP_AUDIO_BACKEND=meaudio
-#   cp $(PSPDEV)/psp/lib/libraylib.a libraylib_meaudio.a
-#   ar d libraylib_meaudio.a raudio.o && ar r libraylib_meaudio.a ../../src/raudio.o
+# S14 / P9-S9. cpu uses the lane's installed libraylib; meaudio uses the clean
+# archive installed by tools/psp-meaudio-build.sh:
+#   PSPDEV=... /home/psp/raylib-psp/tools/psp-meaudio-build.sh
 PSP_AUDIO_BACKEND ?= cpu
+ME_AUDIO_ROOT ?= /home/psp/libmeaudio
+ifeq ($(findstring street,$(PSPDEV)),street)
+    ME_AUDIO_BUILD ?= $(ME_AUDIO_ROOT)/build/psp-release/libs/libmeaudio
+else
+    ME_AUDIO_BUILD ?= $(ME_AUDIO_ROOT)/build/psp-release-p1000/libs/libmeaudio
+endif
 ifeq ($(PSP_AUDIO_BACKEND),meaudio)
     RAYLIB_LIB = -lraylib_meaudio
-    ME_AUDIO_BUILD ?= /home/psp/libmeaudio/build/psp-release/libs/libmeaudio
+    CFLAGS += -DPSP_AUDIO_MEAUDIO=1
+    CFLAGS += -I$(ME_AUDIO_ROOT)/libs/libmeaudio/include -I$(ME_AUDIO_ROOT)/libs/libmeruntime/include
     ME_AUDIO_LIBS = -L$(ME_AUDIO_BUILD) -lmeaudio_api -lmeaudio_mod -lmeaudio \
                     -lme-core -lme-core-lib -lpspaudio -lpsppower -lm \
                     -Wl,-u,meLibOnProcess -Wl,-u,meLibHandler

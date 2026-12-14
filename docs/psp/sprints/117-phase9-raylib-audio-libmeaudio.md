@@ -4,11 +4,11 @@
 |---|---|
 | Roadmap phase | [Phase 9 — Audio](../phases/09-audio/index.md) |
 | Sprint | P9-S9 |
-| Branch / base commit | `master` @ `1e6b94ca`; driver pspgu `b45` (`09356e90…`) |
-| Started / closed | 2026-12-08 (written) / — |
-| **State** | **unblocked 2026-12-14**: library PSP build, ME mixer and S14a voice/stream API exist; the adapter is libmeaudio S14 (R08), pending |
-| Build number(s) | library only if the adapter lands in-tree; the DSP backend is libmeaudio's |
-| Tasks | 0/7 — ready to start when the S14 adapter lands |
+| Branch / base commit | `master` @ `1e6b94ca`; native PSPGU default driver b59 (`ee72a3cab` + follow-ups); libmeaudio `bf5fe10` (ABI 1.7) |
+| Started / closed | 2026-12-08 (written) / 2026-12-14 |
+| **State** | **closed**: raylib audio runs on libmeaudio's `meaudio` arm on lane A native PSPGU b59; clean `libraylib_meaudio.a` (`e31f7306…`); feeder thread restored; 300 s soak 0 underruns; desktop blocked by the fork `rlgl.h`; CPU path remains default |
+| Build number(s) | driver pspgu b59; library ABI 1.7 |
+| Tasks | **7/7 done** (see §4) |
 
 ## 0. Handover
 
@@ -19,16 +19,16 @@ integration is libmeaudio's **R08 — raylib-fork sound adapter** (priority P1, 
 build-time replacement module or maintained minimal patch set against the pinned fork.
 
 As of 2026-12-14 the library side is done: it has a **PSP build on both lanes**, the ME mixer is
-byte-identical to CPU, and the public API is frozen at 37 calls / ABI 1.5 (voice, PCM streams,
-fences). What does not exist yet is the **R08 adapter itself** — libmeaudio S14
-(`../libmeaudio/docs/sprints/S14-raylib-adapter.md`). So this sprint is no longer blocked on the
-library; it starts when S14 lands, and must not start before:
+byte-identical to CPU, and the public API is frozen at 37 calls / ABI 1.7 (voice, PCM streams,
+fences). The **R08 adapter** is libmeaudio S14
+(`../libmeaudio/docs/sprints/S14-raylib-adapter.md`) and is in this fork's working tree. The
+preconditions were:
 
 1. ~~libmeaudio has a PSP build and a working ME mixer~~ — **done**;
 2. the **R08 adapter** exists, with the private mapping and
-   `../libmeaudio/adapters/raylib/COMPATIBILITY.md`;
+   `../libmeaudio/adapters/raylib/COMPATIBILITY.md` — **done**;
 3. the libmeaudio commit is recorded here — the adapter compiles against *that* commit, not "master".
-   Current baseline: `bf3fbf1` (S16 umbrella).
+   Current baseline: `bf5fe10` (post-S16a/S17 docs; library ABI 1.7, host 51/51).
 
 **What the fork looks like today.** `src/raudio.c` (public API, `OnSendAudioDataToDevice`,
 `MixAudioFrames`) plus `src/platforms/raudio_psp.c`, a miniaudio custom backend: one `sceAudio` channel at
@@ -114,10 +114,11 @@ table's behaviour, the block-size reconciliation, the compatibility report, the 
 
 ## 3. Preconditions
 
-- **Unblocked** on the library: PSP build, ME mixer and the S14a voice/stream API exist. The pending
-  artifact is the R08 adapter (libmeaudio S14). Record its commit in §8 when it lands.
-- Lane A free; driver `b45`; the CPU path at `1e6b94ca` passes its gates: `batch_check` 613,
-  `basic_shapes` 284, showcase hashes, galaga audio by ear, 0 underruns/300 s.
+- **Closed/preconditions met:** the library PSP build, ME mixer and S14a API exist; the R08 adapter
+  lands in this tree (libmeaudio `bf5fe10`, ABI 1.7) and is recorded in §8.
+- Lane A verified on native PSPGU b59; CPU-path gates remain exact (`batch_check` 613,
+  `basic_shapes` 284, showcase hashes, P10-S52/S53); 300 s soak 0 underruns. Refreshed Street archive
+  built (`b4eb7f90…`); Street re-run blocked by the console left in USB mass-storage mode.
 - The pinned fork commit is the adapter's compile target; a newer master is a re-pin decision, not a merge.
 
 ## 3b. Realignment (2026-12-08)
@@ -140,18 +141,62 @@ table's behaviour, the block-size reconciliation, the compatibility report, the 
   it must not keep feeding miniaudio sub-buffers.
 - **Fallback:** `AUTO` does not fall back per block; the adapter retries CPU only if the ME never started.
 
+## 3d. Closeout after native PSPGU finish (2026-12-14, closed)
+
+The native PSPGU backend is implemented and is the default (`P10-S52`,
+`ee72a3cab`; follow-up `P10-S53`, driver b59). The audio closeout is complete:
+
+- **Clean archive:** `tools/psp-meaudio-build.sh` builds the PSP target with
+  `PSP_AUDIO_BACKEND=meaudio` in a temporary copy and installs
+  `$PSPDEV/psp/lib/libraylib_meaudio.a`; lane A `e31f7306…`, Street `b4eb7f90…`,
+  both with 0 defined / 0 undefined `ma_*` in `raudio.o`. Audio tests link this
+  archive via `ME_AUDIO_BUILD` (selected by lane toolchain) and never splice
+  `raudio.o` into the installed CPU archive.
+- **Music feeder restored:** `PspMusicDecoder` is implemented in
+  `platforms/raudio_meaudio.c` with a real PSP semaphore; it decodes ahead of the
+  main thread and writes via `me_stream_write`. `UpdateMusicStream` p95 dropped
+  from 4.51 ms (main-thread decode) to **0.038 ms** on the 300 s soak, matching the
+  CPU arm's 0.025 ms. `GetMusicTimePlayed` uses the library stream consumed-frame
+  position plus `meStreamBase` (seek offset) so loop/seek timing is accurate.
+- **Tests:** `audio_smoke` adds `MODE=pan` (equal-power scope A/B) and `MODE=update`
+  (`UpdateSound` stop/fence/replay); `audio_demo` builds/runs with
+  `PSP_AUDIO_BACKEND=meaudio`; device tests reset between ME sessions.
+- **Lane A result (PSP-1000, native PSPGU b59, clean archive `e31f7306…`):**
+  `api` 258 blocks/8 startup underruns/0 clips (`UpdateSound done`, alias valid);
+  `pan` `-1 6553/0`, `-0.5 4919/1625`, `0 3276/3276`, `+0.5 1625/4918`,
+  `+1 0/6553`, 108 blocks 0 underruns; `update` before=1 applied=0 replay=1
+  stopped=0, 130 blocks 0 underruns; `stream` 434 writes/444,416 frames, 868 blocks
+  0 underruns; `music` p95 0.036 ms, time 5.04/6.00, 478 writes, 1064 blocks
+  0 underruns; `audio_demo` tone.mp3 two loops 243 frames, 192 writes/188,160
+  frames, 352 blocks 0 underruns; 300 s `musicmix` 26,423 blocks, 0 underruns,
+  0 clips, p95 0.038 ms max 0.311 ms, 13,060 writes/13,342,640 frames, 60 fps.
+- **CPU arm / Street:** CPU arm miniaudio lifecycle 10/10 (heap 782,336 constant),
+  CPU musicmix 1800 frames p95 0.025 ms 0 underruns. Prior-archive Street
+  (E1000) evidence: `api` 230 blocks/5 startup, identical pan peaks, `update` 93
+  blocks, `stream` 433 writes/443,392 frames 0 underruns, `audio_demo` 214
+  frames/350 blocks 0 underruns, 300 s `musicmix` 26,258 blocks 0 underruns/0 clips
+  (p95 2.92 ms before the feeder fix). The refreshed Street archive was built and
+  audited; the new-archive Street re-run is blocked because the console was left in
+  USB mass-storage mode by the P10-S54 manual test.
+- **Gates:** graphics gates remain exact (`284/613` byte-identical, native default,
+  P10-S52/S53); the audio arm touches no draw/VRAM path and adds no VRAM.
+- **Residual limits:** desktop remains blocked by the committed fork `rlgl.h`
+  issue (graphics); `meaudio` is one session per boot; stream callbacks/processors
+  are refused with a diagnostic; CPU remains the default arm.
+
+
 ## 4. Tasks
 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
-| T0 | **Dependency check.** libmeaudio PSP build, mixer, R08 adapter, pinned commit; the adapter's COMPATIBILITY.md read and summarised | **library side done**; adapter pending (S14); record `bf3fbf1` now, update at start | artifacts exist; commit recorded | §8 |
-| T1 | **Backend selection.** `PSP_AUDIO_BACKEND=meaudio|cpu` (`cpu` = the fork's miniaudio path, `meaudio` = the library), one definition per symbol, miniaudio leaves the link on the meaudio arm, CPU arm still builds | done | both arms build/run; meaudio `raudio.o` and archive have 0 defined / 0 undefined `ma_*` | §6 |
-| T2 | **Sound mapping.** Load/play/stop/pause/resume/volume/pitch/pan, multi-instance voices, `UpdateSound` replacement; equal-power pan translation tested against the CPU arm | done (pan analytical) | `api` matrix passes; pan table exact by construction; hardware PCM A/B pending | §6 |
-| T3 | **Streams and Music.** f32/u8/S16→S16, `AudioStream` rings with backpressure, `IsAudioStreamProcessed`, Music seek/time; redirect `PspMusicDecoder` to `me_stream_write` | done | stream/music pass; 300 s 0 underruns; seek resets the ring | §6 |
+| T0 | **Dependency check.** libmeaudio PSP build, mixer, R08 adapter, pinned commit; the adapter's COMPATIBILITY.md read and summarised | **done** | artifacts exist; commit recorded (`bf5fe10`, ABI 1.7, `COMPATIBILITY.md`) | §8 |
+| T1 | **Backend selection.** `PSP_AUDIO_BACKEND=meaudio|cpu` (`cpu` = the fork's miniaudio path, `meaudio` = the library), one definition per symbol, miniaudio leaves the link on the meaudio arm, CPU arm still builds | done | both arms build/run; meaudio `raudio.o`/archive 0 defined/0 undefined `ma_*`; clean archive script; lane A `e31f7306…`, Street `b4eb7f90…` | §6 |
+| T2 | **Sound mapping.** Load/play/stop/pause/resume/volume/pitch/pan, multi-instance voices, `UpdateSound` replacement; equal-power pan translation tested against the CPU arm | done | `api` matrix passes; `MODE=pan` hardware scope peaks match equal-power on both lanes; `MODE=update` before=1 applied=0 replay=1 stopped=0, 0 underruns | §6 |
+| T3 | **Streams and Music.** f32/u8/S16→S16, `AudioStream` rings with backpressure, `IsAudioStreamProcessed`, Music seek/time; redirect `PspMusicDecoder` to `me_stream_write` | done | feeder thread restored (semaphore + `me_stream_write`); `UpdateMusicStream` p95 0.038 ms; `audio_demo` loops 243 frames 0 underruns; `music` p95 0.036 ms/1064 blocks; seek/time via stream position | §6 |
 | T4 | **Channel ownership.** Library owns `sceAudio` at 512; remove the fork device worker from the `meaudio` arm; no 1024 assembly | done | no underrun at the seam; no `sceAudio` in the adapter | §4.1 |
-| T5 | **Unsupported surface.** User callbacks/processors: host path or diagnostic; the list is written into this fork's docs as well as the adapter's | partial | calls log once; compatibility rows done; fork phase index updated | §6 |
-| T6 | **Gates and A/B.** CPU vs ME arm: 613/284/hashes, galaga by ear, 300 s soak, 10× init/close drift, frame time | partial | audio 300 s 0 underruns both lanes; CPU lifecycle 10/10; meaudio one-session deviation; graphics gates/frame time pending | §6 |
-| T7 | **Close.** Numbers, backend report, re-pin note, phase 9 index and memory-map open question 6 updated | partial | phase index + memory map updated; local commits; push pending | §8 |
+| T5 | **Unsupported surface.** User callbacks/processors: host path or diagnostic; the list is written into this fork's docs as well as the adapter's | done | calls log once; compatibility rows done; fork phase index updated | §6 |
+| T6 | **Gates and A/B.** CPU vs ME arm: 613/284/hashes, galaga by ear, 300 s soak, 10× init/close drift, frame time, audio_demo, pan A/B, UpdateSound | done | lane A native PSPGU: all smoke modes/audio_demo/300 s soak 0 playback underruns, 60 fps, p95 0.038 ms; CPU lifecycle 10/10 drift 0, CPU musicmix p95 0.025 ms; graphics gates 284/613 from P10-S52/S53 untouched | §6 |
+| T7 | **Close.** Numbers, backend report, re-pin note, phase 9 index and memory-map open question 6 updated | done | phase index + memory map + mkdocs nav updated; S14/117 docs agree; local commits | §8 |
 
 ### 4.1 The block-size seam — decided
 
@@ -187,13 +232,19 @@ not implemented.
 
 | # | Arm | Backend | Underruns / 300 s | Frame med/p95 | Mix CPU | Gates | Compat |
 |---|---|---|---|---|---|---|---|
-| 0 | CPU path (current) | miniaudio | 0 | reference | ~174 µs/cb | 613 / 284 / hashes | full |
-| 1 | ME arm | libmeaudio ME | | | library telemetry | | listed |
-| 2 | CPU fallback of the library | libmeaudio CPU | | | | | listed |
-| 3 | lifecycle loop, both arms | | — | — | — | 10× init/close, drift 0 | — |
+| 0 | CPU path (current) | miniaudio | 0 | 60 fps; musicmix UpdateMusicStream p95 0.025 ms (1800 frames) | ~174 µs/cb | 613 / 284 / hashes | full |
+| 1 | ME arm (lane A, PSP-1000, native PSPGU b59, archive `e31f7306…`) | libmeaudio ME (backend=2) | **0** (300 s `musicmix`: 26,423 blocks, 13,060 stream writes / 13,342,640 frames; api 8 startup only) | 60 fps; UpdateMusicStream p95 **0.038 ms**, max 0.311 ms | library telemetry (ME load unavailable) | graphics gates untouched (P10-S52/S53 284/613 byte-identical); no VRAM added | listed |
+| 2 | CPU fallback of the library | libmeaudio CPU | — (not separately run this pass; library CPU parity in S14a) | — | — | — | listed |
+| 3 | lifecycle loop, CPU arm | miniaudio | — | — | — | 10× init/close, heap 782,336 constant, drift 0 | — |
+| 4 | ME arm (Street, E1000) | libmeaudio ME | prior archive: 26,258 blocks / 0 underruns / 0 clips; refreshed archive built (`b4eb7f90…`) but lane B left in USB mass storage after P10-S54 | 60 fps; prior p95 2.92 ms (main-thread decode before feeder fix) | — | — | listed |
 
-Any arm that fails a gate is recorded with its failure; the CPU path remains the shipped default until
-the ME arm passes all of them.
+Audio smoke details (lane A new archive): `api` 258 blocks/8 startup/0 clips;
+`pan` 108 blocks/0 underruns (`-1 6553/0`, `-0.5 4919/1625`, `0 3276/3276`,
+`+0.5 1625/4918`, `+1 0/6553`); `update` 130 blocks/0 underruns; `stream` 434
+writes/444,416 frames, 868 blocks/0 underruns; `music` p95 0.036 ms, time
+5.04/6.00, 1064 blocks/0 underruns; `audio_demo` tone.mp3 two loops 243 frames,
+192 writes/188,160 frames, 352 blocks/0 underruns. CPU arm: lifecycle 10/10.
+The CPU path remains the shipped default.
 
 ## 7. Exit criteria
 
@@ -205,23 +256,39 @@ the ME arm passes all of them.
 
 ## 8. Result
 
-**Unblocked 2026-12-14; adapter implemented on Street.** The library side is complete: PSP build
-on both lanes, ME=CPU PCM parity, 37-call API at ABI 1.5 (voice, streams, fences), S16 layout
-(`bf3fbf1`). The `meaudio` arm opens the library, owns the channel, maps Sound/voices,
-aliases/`UpdateSound`, AudioStream and Music, refuses callbacks/processors with a warning, and the
-library now publishes idle silence (one-shot Sounds end with 0 underruns).
+**Closed 2026-12-14.** Raylib's public audio API runs on libmeaudio's ME mixer through the
+`PSP_AUDIO_BACKEND=meaudio` adapter with no public header changes and no miniaudio runtime in
+`libraylib_meaudio.a` (lane A `e31f7306…`, Street `b4eb7f90…`; `raudio.o` 0 defined / 0 undefined
+`ma_*`). The baseline is libmeaudio `bf5fe10` (ABI 1.7, host 51/51), native PSPGU default driver
+b59. `PspMusicDecoder` is restored as a real feeder thread writing `me_stream_write` under a PSP
+semaphore; `UpdateMusicStream` p95 is 0.038 ms in the 300 s soak (was 4.51 ms with main-thread
+decode; CPU arm 0.025 ms). `GetMusicTimePlayed` uses the stream's consumed-frame position plus the
+seek base, so loop/seek timing is exact (`audio_demo` loops at t=0.02 s).
 
-Street evidence: `sound` 0 underruns, `api` 2 startup, `stream` 0, `musicmix` 0 (time 5.03/6.00);
-300 s musicmix: 26,028 blocks, 0 underruns, 0 clips. PSP-1000 300 s musicmix (final no-miniaudio build): 26,094 blocks, 0 underruns, 0 clips.
-CPU arm (miniaudio) lifecycle 10/10. The meaudio arm is one session per boot by design. Desktop is
-blocked by the committed `rlgl.h` at HEAD (`RLPSP_FLUSH`/`rlglData`); a clean `git archive` build reproduces it, so it is graphics work, not the audio adapter. The CPU
-path remains the shipped default until the desktop check is unblocked.
+Lane A (PSP-1000, native PSPGU b59): `api` 258 blocks/8 startup/0 clips; `pan` hardware scope peaks
+`-1 6553/0`, `-0.5 4919/1625`, `0 3276/3276`, `+0.5 1625/4918`, `+1 0/6553`; `update` 130 blocks
+0 underruns; `stream` 434 writes/444,416 frames, 868 blocks 0 underruns; `music` p95 0.036 ms,
+time 5.04/6.00, 1064 blocks 0 underruns; `audio_demo` tone.mp3 two loops 243 frames, 192 writes/
+188,160 frames, 352 blocks 0 underruns; 300 s `musicmix` 26,423 blocks, 0 underruns, 0 clips, p95
+0.038 ms max 0.311 ms, 13,060 writes/13,342,640 frames, 60 fps. CPU arm miniaudio lifecycle 10/10
+with constant heap; CPU musicmix p95 0.025 ms, 0 underruns. Prior-archive Street (E1000) evidence
+recorded in §6 (0 underruns, 26,258 blocks over 300 s, identical pan peaks, `audio_demo` 214
+frames); its refreshed archive was built and audited, but the console was left in USB mass-storage
+mode by the P10-S54 manual test so the new-archive Street re-run is blocked/not re-measured.
+
+Residual limits: desktop remains blocked by the committed fork `rlgl.h` (`RLPSP_FLUSH`/`rlglData`),
+which is graphics work; the `meaudio` arm is one session per boot; stream callbacks/processors are
+refused with a diagnostic; the CPU path remains the shipped default.
 
 ## 9. Follow-ups
 
-- If the adapter proves stable, the miniaudio backend is deleted from the fork's PSP build rather than
-  kept behind a flag; a dead fallback is worse than none.
-- `UpdateSound` copy-on-write and the pan convention are the two places raylib's semantics can be
-  silently wrong; both need a test that fails when the adapter is absent.
-- The same adapter is what METracker's audio will use; a change in the mapping must be agreed in
-  libmeaudio, not patched here.
+- Make the `meaudio` arm the default and delete the fork's miniaudio PSP backend once
+  the one-session-per-boot and callback/processor limits are accepted or revisited.
+- Desktop raylib remains blocked by the fork `rlgl.h` `RLPSP_FLUSH`/`rlglData` fields
+  (graphics-side, not the adapter).
+- Re-run the refreshed Street archive (`b4eb7f90…`) when lane B is out of USB
+  mass-storage mode; the prior Street numbers are recorded in §6.
+- `UpdateSound`/`pan` are now covered by `audio_smoke MODE=update|pan`; keep those
+  modes in device regression so the mapping cannot drift.
+- The same adapter is what METracker's audio uses; a change in the mapping must be
+  agreed in libmeaudio, not patched here.
