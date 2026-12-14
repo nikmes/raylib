@@ -1489,10 +1489,23 @@ void DrawMesh(Mesh mesh, Material material, Matrix transform)
     #define PSP_CALL_DONE() PSP_CALL_END()
     PSP_CALL_BEGIN();
 
+    int pspThinDrawn = 0;   // P10-S52: the baked branch took the thin entry
+
 #if defined(PLATFORM_PSP)
     int pspClass;
     PSP_CULL_BEGIN();
+#if PSP_THIN_DRAW && PSP_THIN_CULL && !(defined(PSP_MERGE_DRAWS) && (PSP_MERGE_DRAWS == 1))
+    // P10-S52: on the per-object arm the decision only has to prove clean/dirty for this
+    // draw. A baked mesh answers that from its bounding sphere (conservative, falls back to
+    // dirty); the exact AABB classifier still owns merge and un-baked meshes.
+    {
+        PspGeMesh *pspThin = pspGeFind(pspGeKey(&mesh));
+        pspClass = (pspThin != NULL)? pspGeSphereClassify(pspThin, transform)
+                                    : pspGeClassifyMesh(&mesh, transform);
+    }
+#else
     pspClass = pspGeClassifyMesh(&mesh, transform);
+#endif
     PSP_CULL_END();
 
 #if defined(PSP_MERGE_DRAWS) && (PSP_MERGE_DRAWS == 1)
@@ -1602,6 +1615,19 @@ void DrawMesh(Mesh mesh, Material material, Matrix transform)
 #if defined(PLATFORM_PSP)
         if (pg != NULL)
         {
+#if PSP_THIN_DRAW && !(defined(PSP_MERGE_DRAWS) && (PSP_MERGE_DRAWS == 1))
+            // P10-S52: a clean baked mesh goes through the thin entry. The texture is
+            // already bound by the state block above and the modelview is current; the
+            // entry writes the colour state and submits one GE draw with no client
+            // arrays, no index staging and no clip scan. Dirty objects keep the path below.
+            if (pspClass == 1)
+            {
+                PSP_DRIVER_BEGIN();
+                int thin = rlpspDrawThinBaked(pg);
+                PSP_DRIVER_END();
+                if (thin) { pspThinDrawn = 1; goto psp_baked_done; }
+            }
+#endif
             glEnableClientState(GL_VERTEX_ARRAY);
 // P10-S34: 20-byte vertices with an 8-bit normal. Raw-GU measurement (3,200
 // triangles, 9,600 vertices, three runs): GE 1,495 -> 1,184 us/frame (-21 %),
@@ -1631,6 +1657,9 @@ void DrawMesh(Mesh mesh, Material material, Matrix transform)
             else rlDrawVertexArray(0, mesh.vertexCount);
             pspSetCleanHint(0);
             PSP_DRIVER_END();
+#if PSP_THIN_DRAW && !(defined(PSP_MERGE_DRAWS) && (PSP_MERGE_DRAWS == 1))
+        psp_baked_done:
+#endif
         }
         else
 #endif
@@ -1644,10 +1673,15 @@ void DrawMesh(Mesh mesh, Material material, Matrix transform)
         }
     rlPopMatrix();
 
-    rlDisableStatePointer(GL_VERTEX_ARRAY);
-    rlDisableStatePointer(GL_TEXTURE_COORD_ARRAY);
-    rlDisableStatePointer(GL_NORMAL_ARRAY);
-    rlDisableStatePointer(GL_COLOR_ARRAY);
+    // P10-S52: the thin entry never enabled client arrays, so the four disables are only
+    // the old path's epilogue.
+    if (!pspThinDrawn)
+    {
+        rlDisableStatePointer(GL_VERTEX_ARRAY);
+        rlDisableStatePointer(GL_TEXTURE_COORD_ARRAY);
+        rlDisableStatePointer(GL_NORMAL_ARRAY);
+        rlDisableStatePointer(GL_COLOR_ARRAY);
+    }
 
     // T2 (P10-S51): the texture stays bound. Every path that binds (batch flush, pinned 2D,
     // rlEnableTexture, rlDisableTexture) records it in rlpsp.boundTex, so the next draw that
@@ -1875,7 +1909,46 @@ void DrawMesh(Mesh mesh, Material material, Matrix transform)
 // Draw multiple mesh instances with material and different transforms
 void DrawMeshInstanced(Mesh mesh, Material material, const Matrix *transforms, int instances)
 {
-#if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
+#if defined(PLATFORM_PSP) && defined(GRAPHICS_API_OPENGL_11) && PSP_THIN_DRAW
+    // P10-S52: on PSP this is a CPU loop over the thin baked entry. Texture and material
+    // colour are set once for the batch; every clean instance is one matrix multiply and
+    // one GE draw. An instance the classifier cannot prove clean falls back to DrawMesh,
+    // which keeps the software clip.
+    if ((transforms == NULL) || (instances <= 0)) return;
+
+    PspGeMesh *pg = pspGeFind(pspGeKey(&mesh));
+
+    if ((pg == NULL) || (pg->verts == NULL))
+    {
+        for (int i = 0; i < instances; i++) DrawMesh(mesh, material, transforms[i]);
+        return;
+    }
+
+    if ((mesh.texcoords != NULL) && (material.maps[MATERIAL_MAP_DIFFUSE].texture.id > 0))
+        rlEnableTexture(material.maps[MATERIAL_MAP_DIFFUSE].texture.id);
+
+    glColor4ub(material.maps[MATERIAL_MAP_DIFFUSE].color.r,
+               material.maps[MATERIAL_MAP_DIFFUSE].color.g,
+               material.maps[MATERIAL_MAP_DIFFUSE].color.b,
+               material.maps[MATERIAL_MAP_DIFFUSE].color.a);
+
+    for (int i = 0; i < instances; i++)
+    {
+        int cls = pspGeClassifyMesh(&mesh, transforms[i]);
+
+        if (cls == 0) continue;
+        if (cls != 1) { DrawMesh(mesh, material, transforms[i]); continue; }
+
+        Matrix pspModel;
+        memcpy(&pspModel, pg->model, sizeof(pspModel));
+        Matrix drawMat = MatrixMultiply(pspModel, transforms[i]);
+
+        rlPushMatrix();
+        rlMultMatrixf(MatrixToFloat(drawMat));
+        rlpspDrawThinBaked(pg);
+        rlPopMatrix();
+    }
+#elif defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
     // Instancing required variables
     float16 *instanceTransform = NULL;
     unsigned int instancesVboId = 0;

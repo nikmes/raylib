@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ the P10-S52 review commit (after `4adfe14ad`); driver pspgu `b55` |
 | Started / closed | 2026-12-14 (written, reviewed) / — |
 | Build number(s) | driver `b55` (new entry + installed header); `PSP_THIN_DRAW` is the library control |
-| Tasks | 0/6 |
+| Tasks | 3/6 (T1, T2, T4 done; T3 measured and rejected as written; T5 partial) |
 
 ## 0. Handover
 
@@ -244,17 +244,43 @@ Desktop builds see no change: the new code sits inside the PSP/GL11 block, and `
 
 ## 6. Measurements
 
-Lane B (Street), driver b55, `VSYNC=0`, 250 frames, two runs per point.
+Lane B (Street), driver b55, `VSYNC=0`, 250 frames, two runs per point. Per-call is the
+production frame divided by 400 unless noted.
 
 | # | Arm | Per-call µs | 400 work | 700 work | 800 work | Captures |
 |---|---|---|---|---|---|---|
-| 0 | baseline, DrawMesh per-object | 62 (production) | 27.879 | 42.349 | 48.078 | ba894810 |
+| 0 | baseline, pre-thin (b54, `DrawMesh` client arrays) | 69.7 | 27.903 | 42.349 | 48.078 | ba894810 |
 | 0b | M3D rebuild, same toolchain | 15.4 | 6.158 | 8.998 | 9.503 | verified |
-| 1 | T1 baked facts | | | | | |
-| 2 | T2 thin entry | | | | | |
-| 3 | T3 sphere clean test | | | | | |
-| 4 | T4 instanced API | | | | | |
-| 5 | merged control | — | 19.762 native `-O2` / 19.826 GL `-O3` | 31.424 / 31.463 | 34.777 / 34.587 | 670d502c |
+| 1 | control, b55, `PSP_THIN_DRAW=0` | 62.3 | 24.932 | — | — | ba894810 |
+| 2 | **thin entry, native `-O2`** | **37.8** | **15.110** | — | — | **ba894810** |
+| 2b | thin entry, GL `-O2` (control 23.500) | 48.1 | 19.253 | — | — | ba894810 |
+| 3 | sphere clean test (`PSP_THIN_CULL=1`) | — | 30.857 | — | — | ba894810 |
+| 4 | `DrawMeshInstanced` (thin loop) | 37.8 | 15.110 | — | — | ba894810 |
+| 5 | merged control, GL `-O3` | — | 21.097 / 24.314 (19.835 on the pre-thin b54 build) | — | — | 670d502c |
+
+Per-call split on the thin build (probe, proportions): drawmesh 44.2 = cull 16.4 + driver 7.8 +
+matrix 8.8 + residual 11.0.
+
+Notes:
+
+- **T2 is the win.** Native per-object 27.903 → 15.110 ms (-45.8 %); against the same-driver
+  control 24.932 → 15.110 (-39.4 %). GL 23.500 → 19.253 (-18.1 %). All three frame hashes and
+  the raw `scrshot` are byte-identical to the pre-change baseline
+  (`build/shot_baseline_400.png`, `build/shot_thin_final_400.png`).
+- **T3 rejected as written.** The model-space sphere is conservative in clip space: with the
+  max-row bound it marked a quarter of the scene dirty; with per-axis bounds it still cost
+  30.857 ms because the dirty fallback runs the software clip. The exact AABB classifier stays
+  the default (`PSP_THIN_CULL=0`); the sphere remains an A/B arm.
+- **T4 is neutral.** 15.110 vs 15.104 for `DrawMesh` in the same build: the raylib call surface
+  is no longer the cost, so `DrawMeshInstanced` ships as the documented CPU loop without a
+  performance claim.
+- **Merge is unchanged by path but sensitive to build layout.** Counters are identical
+  (`runs=500 instances=93511 clean=93511 dirty=250 cull=6489`) across builds, while work read
+  19.835 (b54), 21.097 (thin code compiled out) and 24.314 (thin code present but gated). The
+  thin branch is now compiled out of merge builds; the scene's documented bistability is the
+  remaining explanation.
+- **The view-epoch cache was tried and reverted:** caching the camera half of the modelview for
+  the classifier measured 16.615 ms, worse than 15.110, so the GUM store stays.
 
 ## 7. Exit criteria
 
@@ -274,7 +300,38 @@ Lane B (Street), driver b55, `VSYNC=0`, 250 frames, two runs per point.
 
 ## 8. Result
 
-Not started. The per-call/per-frame table, the M3D comparison and the fast-path decision land here.
+**The thin entry is adopted for the per-object arm. The 2D path is untouched.**
+
+What landed:
+
+- `PspGeMesh` bakes indices (0-based, written back once), the GU format, layout offsets and the
+  bounding sphere; `pspGeRemove` frees the index buffer.
+- `pspguDrawBakedMesh` (driver b55, installed `pspgu_baked.h`, native and GL archives) submits one
+  `sceGuDrawArray` from the bake: no client arrays, no arena, no per-draw fmt/layout, no clip scan.
+  The GE colour is sent only when the packed value changes, and the old path's four
+  `rlDisableStatePointer` calls no longer run after a thin draw.
+- `DrawMesh`'s baked branch uses it for classified-clean instances; `PSP_THIN_DRAW=0` restores the
+  pre-change behaviour exactly (24.932 ms control, same pixels).
+- `DrawMeshInstanced` has a PSP branch: one material/texture setup per batch, one thin call and one
+  matrix multiply per clean instance, `DrawMesh` fallback for anything the classifier cannot prove
+  clean. It is neutral in time and identical in pixels, and is the documented API for repeated
+  meshes.
+- The thin code is compiled out of merge builds; the exact AABB classifier and the merge engine are
+  unchanged.
+
+**Numbers:** native per-object 27.903 → **15.110 ms** at 400 cubes (-45.8 %; -39.4 % against the
+same-driver control), GL 23.500 → 19.253 ms, M3D's reference 6.158 ms. The per-object arm is now
+faster than the merged control on this scene (15.110 vs 21–24 ms in the same session), which is the
+first time that has happened; the default decision is deliberately left to T5 because the merged
+numbers are build-layout sensitive.
+
+**What is left:** the per-call split is cull 16.4, driver 7.8, matrix 8.8, residual 11.0. The
+classifier and the per-instance matrix readback are the next levers; the sphere test is not the
+answer, and a view-epoch cache regressed and was reverted. 700/800-cube runs, the clip edge arm and
+284/613 are the remaining T5 work.
+
+**2D:** not affected. The batcher, its texture cache and `rlpspDrawTextureQuadsEx` are untouched, so
+bunnymark has no change from this sprint.
 
 ## 9. Follow-ups
 

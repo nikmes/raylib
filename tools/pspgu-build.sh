@@ -23,6 +23,7 @@ SRC="$(cd "$(dirname "$0")/pspgu" && pwd)"
 LIB="${PSPDEV}/psp/lib/libGL.a"
 NATIVE_LIB="${PSPDEV}/psp/lib/libpspgu_native.a"
 NATIVE_HDR="${PSPDEV}/psp/include/pspgu_native.h"
+BAKED_HDR="${PSPDEV}/psp/include/pspgu_baked.h"
 BACKUP="${PSPDEV}/psp/lib/libGL.a.pspgl-backup"
 PSPGL_SRC="/home/psp/ref/pspgl-themiriron2"
 export PSPDEV
@@ -111,6 +112,8 @@ install_lib() {
     # -lpspgu_native, not -lGL; the header is force-visible through the SDK include path.
     cp "$SRC/libpspgu_native.a" "$NATIVE_LIB"
     cp "$SRC/pspgu_native.h" "$NATIVE_HDR"
+    # P10-S52: the thin baked-mesh struct is part of the driver contract too.
+    cp "$SRC/pspgu_baked.h" "$BAKED_HDR"
 }
 
 case "${1---install}" in
@@ -127,6 +130,7 @@ case "${1---install}" in
                 echo "native archive: libpspgu_native.a MISSING"
             fi
             if [ -f "$NATIVE_HDR" ]; then echo "native header : pspgu_native.h installed"; else echo "native header : pspgu_native.h MISSING"; fi
+            if [ -f "$BAKED_HDR" ]; then echo "baked header  : pspgu_baked.h installed"; else echo "baked header  : pspgu_baked.h MISSING"; fi
         else
             echo "installed libGL.a is NOT a pspgu build (pspGL or something else)"
             exit 1
@@ -195,7 +199,11 @@ case "${1---install}" in
         if ! cmp -s "$SRC/pspgu_native.h" "$NATIVE_HDR"; then
             echo "installed pspgu_native.h is STALE; run $0"; exit 1
         fi
+        if ! cmp -s "$SRC/pspgu_baked.h" "$BAKED_HDR"; then
+            echo "installed pspgu_baked.h is STALE; run $0"; exit 1
+        fi
         echo "installed pspgu_native.h matches the source"
+        echo "installed pspgu_baked.h matches the source"
         ;;
     --depth=*)
         build "${1#--depth=}" || exit 1

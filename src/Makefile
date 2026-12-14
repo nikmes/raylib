@@ -646,6 +646,12 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     # from 43.2 to 27.7 ms. PSP_MERGE_DRAWS=0 rebuilds the per-object reference.
     PSP_MERGE_DRAWS ?= 1
     CUSTOM_CFLAGS += -DPSP_MERGE_DRAWS=$(PSP_MERGE_DRAWS)
+    # P10-S52: the thin baked-mesh entry (1, default) and its sphere clean test (0, an A/B
+    # arm; the AABB classifier is the default until the sphere proves equal on the scene).
+    PSP_THIN_DRAW ?= 1
+    CUSTOM_CFLAGS += -DPSP_THIN_DRAW=$(PSP_THIN_DRAW)
+    PSP_THIN_CULL ?= 0
+    CUSTOM_CFLAGS += -DPSP_THIN_CULL=$(PSP_THIN_CULL)
     # PSP_MERGE_HINT=0 makes the driver clip-scan the merged run instead of trusting the
     # per-instance AABB proof: the A/B arm for the known-clean flag (sprint 078 T3).
     PSP_MERGE_HINT ?= 1

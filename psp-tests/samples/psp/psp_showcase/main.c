@@ -198,10 +198,16 @@ int main(void)
 #endif
 
                 // Two passes so the colour never changes inside a run: 400 cubes become
-                // two merged draws instead of 400.
+                // two merged draws instead of 400. PSP_INSTANCED is the P10-S52 arm: the
+                // same two passes go through DrawMeshInstanced (one thin entry per batch).
                 for (int pass = 0; pass < 2; pass++)
                 {
                     Material mat = pass? warm : cool;
+
+#if defined(PSP_INSTANCED)
+                    static Matrix instMats[COLS*ROWS];
+                    int instCount = 0;
+#endif
 
                     for (int z = 0; z < ROWS; z++)
                     {
@@ -220,9 +226,17 @@ int main(void)
                                                MatrixRotateY(t*0.9f + x*0.2f + z*0.15f)),
                                 MatrixTranslate(px, py, pz));
 
+#if defined(PSP_INSTANCED)
+                            instMats[instCount++] = m;
+#else
                             DrawMesh(cube, mat, m);
+#endif
                         }
                     }
+
+#if defined(PSP_INSTANCED)
+                    DrawMeshInstanced(cube, mat, instMats, instCount);
+#endif
                 }
 
 #if defined(PHASE_PROBE)

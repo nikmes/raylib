@@ -15,6 +15,10 @@
 #ifndef PSPGU_NATIVE_RENAME_H
 #define PSPGU_NATIVE_RENAME_H
 
+// P10-S52: lets shared driver code know which archive it is being compiled into (GUM
+// matrices and no CPU upload in the native one).
+#define PSPGU_NATIVE_BUILD 1
+
 #define glAreTexturesResident pspguNativeAreTexturesResident
 #define glBegin pspguNativeBegin
 #define glBindFramebuffer pspguNativeBindFramebuffer

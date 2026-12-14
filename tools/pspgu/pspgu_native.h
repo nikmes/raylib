@@ -17,6 +17,8 @@
 #ifndef PSPGU_NATIVE_H
 #define PSPGU_NATIVE_H
 
+#include "pspgu_baked.h"
+
 #include <GL/gl.h>
 
 #ifdef __cplusplus
@@ -27,6 +29,8 @@ extern "C" {
 // native backend keeps its matrices on the GE (sceGum*), so it calls this entry instead.
 // The caller must have flushed the GUM stack (sceGumUpdateMatrix) before drawing.
 void pspguDrawArraysGU(GLenum mode, GLint first, GLsizei count, const float *mvp);
+int pspguDrawBakedMesh(const PspGuBakedDraw *d);   // P10-S52, shared with the GL archive
+
 void pspguDrawElementsGU(GLenum mode, GLsizei count, GLenum type, const GLvoid *indices,
                          const float *mvp);
 int pspguDrawMergedArraysGU(GLenum mode, GLsizei indexCount, const GLvoid *indices,

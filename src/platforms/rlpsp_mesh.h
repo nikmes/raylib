@@ -24,9 +24,27 @@ typedef struct {
     float K;
     float model[16];                    // P10-S21 T4b: the constant scale+centre product
     float bmin[3], bmax[3];
+    // P10-S52: facts the thin entry needs, computed once with the vertices.
+    unsigned short *idx;                // 0-based copy of mesh->indices; NULL = plain list
+    int idxCount;
+    int vertCount;
+    unsigned int fmt;                   // GU_* word for this bake
+    int offTex, offNrm, offVtx;
+    float bsphere[4];                   // mesh-space centre xyz + radius
 } PspGeMesh;
 
+// P10-S52: 1 = the thin baked-mesh entry, 0 = the DrawMesh client-array path (control).
+#ifndef PSP_THIN_DRAW
+    #define PSP_THIN_DRAW 1
+#endif
+// P10-S52 T3: the baked-sphere clean test is an A/B arm, not the default. On the cube scene
+// its projection bound is too loose (the dirty fallback costs more than the AABB it replaces).
+#ifndef PSP_THIN_CULL
+    #define PSP_THIN_CULL 0
+#endif
+
 void rlpspEnableCulling(int enable);
+int rlpspDrawThinBaked(PspGeMesh *pg);
 void pspSetCleanHint(int on);
 
 unsigned int *pspGeKey(Mesh *mesh);
@@ -37,6 +55,7 @@ void pspGeStoreBounds(Mesh *mesh, bool dynamic);
 void pspGePack(Mesh *mesh, bool dynamic);
 
 int pspGeClassifyMesh(Mesh *mesh, Matrix transform);
+int pspGeSphereClassify(PspGeMesh *pg, Matrix transform);   // P10-S52 thin clean test
 
 int pspMergeEligible(Mesh *mesh, Material *material, Matrix transform);
 int pspMergeRoom(Mesh *mesh);

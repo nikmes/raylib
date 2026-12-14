@@ -22,6 +22,8 @@
 #include <malloc.h>
 #include <pspkernel.h>
 #include <GL/gl.h>
+#include <pspgu.h>
+#include <pspgu_baked.h>
 
 // rlgl.h defines TRACELOG as a no-op, and this file may include it before config.h: use the
 // TraceLog function directly or every instrument here silently disappears (found in 098).
@@ -31,6 +33,30 @@
     #include "rl_native_math.h"      // P10-S48: flush the GUM stack before a GU draw
 #endif
 #include "raymath.h"
+
+// P10-S52: weak so a raylib built once still links against a b54 driver; the DrawMesh
+// baked branch falls back to the client-array path when this is NULL.
+extern int pspguDrawBakedMesh(const PspGuBakedDraw *d) __attribute__((weak));
+
+int rlpspDrawThinBaked(PspGeMesh *pg)
+{
+#if PSP_THIN_DRAW
+    PspGuBakedDraw d;
+
+    if ((pg == NULL) || (pspguDrawBakedMesh == NULL)) return 0;
+    if ((pg->verts == NULL) || (pg->fmt == 0)) return 0;
+
+    d.verts = pg->verts;
+    d.idx = pg->idx;
+    d.count = (pg->idx != NULL)? pg->idxCount : pg->vertCount;
+    d.fmt = pg->fmt;
+
+    return pspguDrawBakedMesh(&d);
+#else
+    (void)pg;
+    return 0;
+#endif
+}
 
 #if defined(PLATFORM_PSP) && defined(GRAPHICS_API_OPENGL_11)
 
@@ -82,6 +108,7 @@ void pspGeRemove(unsigned int *key)
     {
         if (pspGe[i].key != key) continue;
         free(pspGe[i].verts);
+        free(pspGe[i].idx);
         pspGe[i] = pspGe[pspGeCount - 1];
         pspGeCount--;
         return;
@@ -344,6 +371,76 @@ int pspGeClassifyMesh(Mesh *mesh, Matrix transform)
 
     if (clean) rlpspClassClean++; else rlpspClassDirty++;
     return clean? 1 : 2;
+}
+
+// P10-S52: the thin per-object clean test. A model-space sphere is conservative in both
+// directions: if the sphere is fully outside one clip plane the mesh is too, and if its
+// projected bound is inside 7.9 of the guard band every vertex is. One mat-vec plus four row
+// norms replaces the eight corner transforms of the exact classifier; anything it cannot
+// prove goes back to the dirty path, which keeps the software clip.
+int pspGeSphereClassify(PspGeMesh *pg, Matrix transform)
+{
+    if (!rlpspCulling || (pg == NULL)) return 2;
+
+    GLfloat P[16], V[16];
+#if defined(RLPSP_NATIVE)
+    {
+        Matrix nativeP = rlGetMatrixProjection();
+        Matrix nativeV = rlGetMatrixModelview();
+        memcpy(P, &nativeP, sizeof(P));
+        memcpy(V, &nativeV, sizeof(V));
+    }
+#else
+    glGetFloatv(GL_PROJECTION_MATRIX, P);
+    glGetFloatv(GL_MODELVIEW_MATRIX, V);
+#endif
+    if (P[11] == 0.0f) return 2;
+
+    float M[16];
+    memcpy(M, MatrixToFloat(transform), sizeof(M));
+
+    if (!pspCullPVValid || (memcmp(P, pspCullP, sizeof(P)) != 0) || (memcmp(V, pspCullV, sizeof(V)) != 0))
+    {
+        mat4Mul(pspCullPV, P, V);
+        memcpy(pspCullP, P, sizeof(P));
+        memcpy(pspCullV, V, sizeof(V));
+        pspCullPVValid = 1;
+    }
+
+    float MVP[16];
+    if ((pspguMat4MulVfpu == NULL) || !pspguMat4MulVfpu(MVP, pspCullPV, M)) mat4Mul(MVP, pspCullPV, M);
+
+    const float cx = pg->bsphere[0], cy = pg->bsphere[1], cz = pg->bsphere[2], r = pg->bsphere[3];
+
+    // Column-major: row i is MVP[i], MVP[4+i], MVP[8+i], MVP[12+i].
+    float wx = MVP[0]*cx + MVP[4]*cy + MVP[8]*cz + MVP[12];
+    float wy = MVP[1]*cx + MVP[5]*cy + MVP[9]*cz + MVP[13];
+    float wz = MVP[2]*cx + MVP[6]*cy + MVP[10]*cz + MVP[14];
+    float ww = MVP[3]*cx + MVP[7]*cy + MVP[11]*cz + MVP[15];
+
+    // Per-axis bounds. The sphere maps into [c - r*|row|, c + r*|row|] in each clip
+    // coordinate, so each plane gets its own radius instead of the max over all four rows
+    // (the first version used the max and marked a quarter of the scene dirty).
+    float rx = r*sqrtf(MVP[0]*MVP[0] + MVP[4]*MVP[4] + MVP[8]*MVP[8]);
+    float ry = r*sqrtf(MVP[1]*MVP[1] + MVP[5]*MVP[5] + MVP[9]*MVP[9]);
+    float rz = r*sqrtf(MVP[2]*MVP[2] + MVP[6]*MVP[6] + MVP[10]*MVP[10]);
+    float rw = r*sqrtf(MVP[3]*MVP[3] + MVP[7]*MVP[7] + MVP[11]*MVP[11]);
+
+    // Cull: every point outside one plane. The w bound moves with the sign of the plane.
+    if ((wx + rx + ww + rw < 0.0f) || (wx - rx - ww - rw > 0.0f) ||
+        (wy + ry + ww + rw < 0.0f) || (wy - ry - ww - rw > 0.0f) ||
+        (wz + rz + ww + rw < 0.0f) || (wz - rz - ww - rw > 0.0f)) return 0;
+
+    // Clean: the whole sphere inside 7.9 of the guard band and the near/far margins.
+    float wmin = ww - rw;
+
+    if ((wmin > 0.0f) &&
+        ((PSP_MERGE_CLEAN_XY*wmin - (fabsf(wx) + rx)) >= 0.0f) &&
+        ((PSP_MERGE_CLEAN_XY*wmin - (fabsf(wy) + ry)) >= 0.0f) &&
+        ((wz - rz) + PSP_MERGE_CLEAN_NEAR*wmin >= 0.0f) &&
+        (((1.0f - PSP_MERGE_CLEAN_FAR)*wmin) - (wz + rz) >= 0.0f)) return 1;
+
+    return 2;
 }
 
 //------------------------------------------------------------------------------------
@@ -908,9 +1005,34 @@ void pspGePack(Mesh *mesh, bool dynamic)
 
     sceKernelDcacheWritebackRange(verts, (unsigned int)mesh->vertexCount*stride);
 
+    // P10-S52: bake the index list once, 0-based into this vertex buffer (the base pointer is
+    // vertex 0, so the application's indices are already absolute), and write it back with the
+    // vertices. A mesh without an index array stays a plain list.
+    unsigned short *idx = NULL;
+    int idxCount = 0;
+    if ((mesh->indices != NULL) && (mesh->triangleCount > 0))
+    {
+        unsigned int count = (unsigned int)mesh->triangleCount*3;
+        idx = (unsigned short *)memalign(64, count*sizeof(unsigned short));
+        if (idx == NULL) { free(verts); return; }
+        memcpy(idx, mesh->indices, count*sizeof(unsigned short));
+        sceKernelDcacheWritebackRange(idx, count*sizeof(unsigned short));
+        idxCount = (int)count;
+    }
+
     pspGe[pspGeCount].key = pspGeKey(mesh);
     pspGe[pspGeCount].verts = verts;
     pspGe[pspGeCount].stride = stride;
+    pspGe[pspGeCount].idx = idx;
+    pspGe[pspGeCount].idxCount = idxCount;
+    pspGe[pspGeCount].vertCount = mesh->vertexCount;
+    pspGe[pspGeCount].fmt = (GU_TEXTURE_32BITF | GU_VERTEX_16BIT |
+                             (PSP_BAKE_NORMAL8? GU_NORMAL_8BIT : GU_NORMAL_32BITF));
+    pspGe[pspGeCount].offTex = 0;
+    pspGe[pspGeCount].offNrm = 8;
+    pspGe[pspGeCount].offVtx = (int)positionOffset;
+    pspGe[pspGeCount].bsphere[0] = cx; pspGe[pspGeCount].bsphere[1] = cy; pspGe[pspGeCount].bsphere[2] = cz;
+    pspGe[pspGeCount].bsphere[3] = sqrtf(hx*hx + hy*hy + hz*hz);
     pspGe[pspGeCount].cx = cx; pspGe[pspGeCount].cy = cy; pspGe[pspGeCount].cz = cz;
     pspGe[pspGeCount].K = K;
     {

@@ -20,6 +20,10 @@
 #include <malloc.h>
 
 #include "pspgu_internal.h"
+#include "pspgu_baked.h"
+#if defined(PSPGU_NATIVE_BUILD)
+    #include <pspgum.h>
+#endif
 
 #define PSPGU_MAX_CONVERT (8*1024)      // vertices converted per draw call in the slow path
 
@@ -125,6 +129,8 @@ static int isDirectLayout(unsigned int fmt, const PspGuLayout *l)
 // GL11 says that is the last glColor*, which DrawMesh sets from the material. Without this
 // the register keeps whatever GU was initialised with (transparent black), so a correctly
 // packed mesh draws nothing.
+static unsigned int appliedColor = 0xFFFFFFFFu;   // packed colour the GE currently holds
+
 static void applyGlobalColor(unsigned int fmt)
 {
     unsigned int col;
@@ -133,6 +139,7 @@ static void applyGlobalColor(unsigned int fmt)
 
     col = ((unsigned int)pspgu.ca << 24) | ((unsigned int)pspgu.cb << 16) |
           ((unsigned int)pspgu.cg << 8) | (unsigned int)pspgu.cr;
+    appliedColor = col;
 
     if (pspgu.lighting)
     {
@@ -1535,6 +1542,42 @@ static void drawArraysImpl(GLenum mode, GLint first, GLsizei count, int uploadMa
 void glDrawArrays(GLenum mode, GLint first, GLsizei count)
 {
     drawArraysImpl(mode, first, count, 1, NULL);
+}
+
+// P10-S52: the thin baked-mesh entry. The caller has made the modelview current (CPU stack
+// for the GL archive, GUM for the native one) and bound the texture through raylib's cache.
+// This writes the same colour state a drawArrays/glDrawElements call would and submits one
+// GE draw from the baked buffers: no client-array conversion, no arena, no clip scan.
+int pspguDrawBakedMesh(const PspGuBakedDraw *d)
+{
+    if ((d == NULL) || (d->verts == NULL) || (d->count <= 0) || (d->fmt == 0)) return 0;
+    if (!pspgu.current) return 0;
+
+    pspguBeginFrame();
+
+#if defined(PSPGU_NATIVE_BUILD)
+    // libgum only sends the stacks when asked; the raylib side has just updated the model.
+    sceGumUpdateMatrix();
+#else
+    pspguUploadMatrices();
+#endif
+
+    // The index width is part of the GE vertex format; without it the GE reads the index
+    // buffer at the wrong stride and draws a fraction of the triangles (the same trap
+    // drawElementsImpl documents).
+    unsigned int fmt = d->fmt | ((d->idx != NULL)? GU_INDEX_16BIT : 0u);
+
+    emitDepthBias();
+
+    // The GE colour is a command, not free; a run of instances shares one material colour,
+    // so send it only when the packed value moved.
+    unsigned int col = ((unsigned int)pspgu.ca << 24) | ((unsigned int)pspgu.cb << 16) |
+                       ((unsigned int)pspgu.cg << 8) | (unsigned int)pspgu.cr;
+    if (col != appliedColor) applyGlobalColor(fmt);
+
+    sceGuDrawArray(GU_TRIANGLES, fmt, d->count, d->idx, d->verts);
+
+    return 1;
 }
 
 // P10-S47 (N1): the native 2D entry. GU's matrices are already current (sceGum*), so the

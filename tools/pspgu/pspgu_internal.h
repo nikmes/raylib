@@ -91,7 +91,7 @@
     #define PSPGU_VRAM_FLOOR_KB 0
 #endif
 
-#define PSPGU_BUILD "b54"   // P10-S51: clean skip on by default for classified-clean per-object draws
+#define PSPGU_BUILD "b55"   // P10-S52: thin baked-mesh entry (pspguDrawBakedMesh)
 
 // P11-S4: the per-frame clip statistics line. Off in every shipped and every benchmark
 // build; =1 for the diagnostic build that watches the classifier.
