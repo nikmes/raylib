@@ -533,6 +533,32 @@ Lane B, Street, default native build, driver `PSPGU_VFPU=1`:
   9.852; `psp_2d_bunnymark` 7000 sprites MODE=1, 200 frames: avg 33.439, work 17.888,
   swap 15.550 (30 Hz step).
 
+**Compiler check (`-O2` vs `-O3`, same default native build, VFPU driver, merge=1):**
+VSYNC=0 250 frames: `-O2` 400 work 6.872 / avg 9.074, 700 work 13.152 / avg 13.243;
+`-O3` 400 work 6.071 / avg 9.261, 700 work 9.142 / avg 11.338. `-O3` wins on work by
+0.8 ms at 400 and 4.0 ms at 700 (the 400 avg stays close because the faster CPU then
+waits longer for the GE in swap).
+
+**60 fps cube ceiling (20xN grid, `PSP_INSTANCED=1`, VSYNC=1, default native `-O3`):**
+1000-frame runs (steady-state expectation for a clean run with the one-time PAD-log
+frame: avg 16.696-16.698):
+
+| cubes | frames | avg | fps | work | swap | result |
+|---|---|---|---|---|---|---|
+| 860 (20x43) | 1000 | 16.697 | 59.9 | 14.511 | 2.186 | holds, 0 steady misses |
+| 880 (20x44) | 1000 | 16.698 | 59.9 | 14.798 | 1.900 | **holds, 0 steady misses** |
+| 900 (20x45) | 1000 | 16.714 / 16.729 | 59.8 | 15.117 / 15.119 | 1.597 / 1.610 | borderline, 1-2 misses/1000 |
+| 920 (20x46) | 1000 | 16.748 | 59.7 | 15.317 | 1.431 | ~3 misses/1000 |
+| 940 (20x47) | 300 | 17.064 | 58.6 | 15.779 | 1.285 | drops |
+| 960 (20x48) | 300 | 17.506 | 57.1 | 15.954 | 1.552 | drops |
+| 980 (20x49) | 300 | 24.183 | 41.4 | 16.431 | 7.752 | half-vblank step |
+| 1000 (20x50) | 300 | 26.684 | 37.5 | 16.562 | 10.122 | fails |
+
+**Ceiling: 880 cubes at a clean 60 Hz** (last 20-column grid with zero steady-state
+missed vblanks in 1000 frames); 900 is the edge (~59.8 fps with 1-2 misses per 1000)
+and 920+ loses frames. Work at 900+ (15.1-16.4 ms) is still under the 16.68 ms period,
+so the first losses are jitter/GE-budget crossings, not raw CPU work alone.
+
 The comparison to §6e's `-O2` merge=0 opt-in build (15.575 ms work at 700 VSYNC=0) is a
 default-build comparison (`-O3` + merge=1 + VFPU driver), not an isolated `-O3` claim.
 
