@@ -36,6 +36,11 @@ ifeq ($(WRAP),1)
 endif
 endif
 
+# T5: run the four batch-object calls and prove the once-only diagnostics.
+ifdef NOOP_CHECK
+    CFLAGS += -DNOOP_CHECK
+endif
+
 # Log every draw call with its vertex count and every texture bind
 ifdef TRACE_DRAWS
     CFLAGS += -DTRACE_DRAWS

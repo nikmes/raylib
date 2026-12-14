@@ -33,6 +33,16 @@ static void rlNativeUnimplemented(const char *name)
     TraceLog(LOG_WARNING, "rl-native: %s is not implemented yet (N1 skeleton)", name);
 }
 
+// D3: the batch-object API is provided as one-diagnostic no-ops. Each name logs once; the
+// internals (rlglData/rlRenderBatch) are not contract on the native backend.
+static unsigned int rlNativeBatchWarned = 0;
+static void rlNativeBatchNoop(const char *name, unsigned int bit)
+{
+    if (rlNativeBatchWarned & bit) return;
+    rlNativeBatchWarned |= bit;
+    TraceLog(LOG_WARNING, "rl-native: %s is a no-op (batch objects are not contract; D3)", name);
+}
+
 static int rlNativeFramebufferWidth = 0;
 static int rlNativeFramebufferHeight = 0;
 
@@ -270,6 +280,31 @@ void rlDrawRenderBatchActive(void)
 {
     // Same contract as the GL11 build: emit the batch, then reset the per-frame budget.
     rlPspBatchFrameEnd();
+}
+
+rlRenderBatch rlLoadRenderBatch(int numBuffers, int bufferElements)
+{
+    (void)numBuffers; (void)bufferElements;
+    rlNativeBatchNoop("rlLoadRenderBatch", 1u);
+    return (rlRenderBatch){ 0 };
+}
+
+void rlUnloadRenderBatch(rlRenderBatch batch)
+{
+    (void)batch;
+    rlNativeBatchNoop("rlUnloadRenderBatch", 2u);
+}
+
+void rlDrawRenderBatch(rlRenderBatch *batch)
+{
+    (void)batch;
+    rlNativeBatchNoop("rlDrawRenderBatch", 4u);
+}
+
+void rlSetRenderBatchActive(rlRenderBatch *batch)
+{
+    (void)batch;
+    rlNativeBatchNoop("rlSetRenderBatchActive", 8u);
 }
 
 void rlDrawVertexArray(int offset, int count)

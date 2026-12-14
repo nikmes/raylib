@@ -956,6 +956,11 @@ void glBindTexture(GLenum target, GLuint id)
     (void)target;
     if (!pspgu.current) return;
 
+    // P10-S47: the backend-independent bind count. The userland --wrap counter cannot
+    // see the native path, so both arms read this instead of glBindTexture.
+    if (id == 0) pspgu.texUnbinds++;
+    else pspgu.texBinds++;
+
     if (id == 0) { currentTexture = defaultTexture; t = lookup(defaultTexture); }
     else
     {
@@ -1484,6 +1489,19 @@ void pspguResidencyStats(PspGuResidencyStats *out)
     {
         if (textures[i].used && textures[i].resident) out->resident++;
     }
+}
+
+// P10-S47 (T4): driver-level bind count, visible in both arms.
+void pspguTextureBindStats(unsigned int *binds, unsigned int *unbinds)
+{
+    if (binds != NULL) *binds = pspgu.texBinds;
+    if (unbinds != NULL) *unbinds = pspgu.texUnbinds;
+}
+
+void pspguTextureBindReset(void)
+{
+    pspgu.texBinds = 0;
+    pspgu.texUnbinds = 0;
 }
 
 void pspguSetTextureLog(int on)

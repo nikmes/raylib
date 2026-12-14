@@ -66,6 +66,11 @@ void pspguNativeTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint y
                               const GLvoid *pixels);
 void pspguNativeTexParameteri(GLenum target, GLenum pname, GLint param);
 
+// T4: the driver's bind count, independent of the backend. The userland --wrap counter
+// sees only the GL entry points; this counts the binds the native path also makes.
+void pspguTextureBindStats(unsigned int *binds, unsigned int *unbinds);
+void pspguTextureBindReset(void);
+
 #ifdef __cplusplus
 }
 #endif

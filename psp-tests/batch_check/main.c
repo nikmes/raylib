@@ -22,6 +22,14 @@
 #include "raylib.h"
 #include "raymath.h"
 #include "psp_counters.h"
+#ifdef NOOP_CHECK
+    #include "rlgl.h"               // T5: the four batch-object calls (D3 no-ops)
+#endif
+
+// P10-S47 (T4): the driver-level bind count, weak so a build with another driver still
+// links. The userland glBindTexture wrapper cannot see the native path.
+extern void pspguTextureBindStats(unsigned int *binds, unsigned int *unbinds) __attribute__((weak));
+extern void pspguTextureBindReset(void) __attribute__((weak));
 
 PSP_MODULE_INFO("batch_check", 0, 1, 1);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
@@ -32,6 +40,19 @@ int main(int argc, char **argv)
 {
     InitWindow(480, 272, "batch_check");
     SetTargetFPS(0);
+
+#ifdef NOOP_CHECK
+    // T5: the advanced batch API is not contract on the native build (D3). Each call logs
+    // its name once and does nothing; calling them twice proves the once-only diagnostic.
+    for (int i = 0; i < 2; i++)
+    {
+        rlRenderBatch batch = rlLoadRenderBatch(1, 1024);
+        rlUnloadRenderBatch(batch);
+        rlDrawRenderBatch(&batch);
+        rlSetRenderBatchActive(&batch);
+    }
+    rlSetRenderBatchActive(NULL);
+#endif
 
 #ifdef TEAR_SCENE
     // Sprint 014 T5 display probe: one full-height bar moving 5 px per frame. A torn
@@ -89,6 +110,7 @@ int main(int argc, char **argv)
     Rectangle src = { 0.0f, 0.0f, (float)tex.width, (float)tex.height };
 
     PspCountersReset();
+    if (pspguTextureBindReset != NULL) pspguTextureBindReset();
 
     for (int frame = 0; frame < FRAMES; frame++)
     {
@@ -159,6 +181,13 @@ int main(int argc, char **argv)
     TakeScreenshot("readback.png");
     TraceLog(LOG_INFO, "SCREENSHOT readback.png");
 #endif
+
+    if (pspguTextureBindStats != NULL)
+    {
+        unsigned int binds = 0, unbinds = 0;
+        pspguTextureBindStats(&binds, &unbinds);
+        TraceLog(LOG_INFO, "BINDS driver_binds=%u driver_unbinds=%u", binds, unbinds);
+    }
 
     PspCountersDump("done", FRAMES);
     TraceLog(LOG_INFO, "DONE frames %i", FRAMES);

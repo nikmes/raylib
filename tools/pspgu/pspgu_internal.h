@@ -298,6 +298,8 @@ typedef struct {
     unsigned char cr, cg, cb, ca;           // Current colour: what GL11 uses when GL_COLOR_ARRAY is off
     int texEnabled;                         // GL_TEXTURE_2D enable state (GU has no query)
     unsigned int boundTexture;              // texture id currently bound
+    unsigned int texBinds;                  // P10-S47: glBindTexture(id != 0) calls
+    unsigned int texUnbinds;                // P10-S47: glBindTexture(0) calls
 
     // Lighting/fog/texture environment (sprint 062). GU has no queries, so the driver
     // mirrors what GL last set; the draw path needs the lighting flag and model colours.
@@ -382,6 +384,8 @@ typedef struct {
 } PspGuResidencyStats;
 
 void pspguResidencyStats(PspGuResidencyStats *out);
+void pspguTextureBindStats(unsigned int *binds, unsigned int *unbinds); // P10-S47: driver-level bind count
+void pspguTextureBindReset(void);
 void pspguTextureReport(const char *when);  // one residency line
 void pspguSetTextureLog(int on);             // probes time uploads without the per-texture log
 

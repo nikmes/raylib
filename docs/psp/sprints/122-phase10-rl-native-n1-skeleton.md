@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `30d223b4d`; driver pspgu `b50` (byte hash `2f573113…`) |
 | Started / closed | 2026-12-13 (written) / — |
 | Build number(s) | library only: `RLPSP_NATIVE=1` is an opt-in build; no driver change |
-| Tasks | 4/8 — T0 control, T1 link, T2 native API and math, T3 2D batch |
+| Tasks | 8/8 — all tasks done 2026-12-14 |
 
 ## 0. Handover
 
@@ -106,10 +106,10 @@ driver behaviour change, and the merge/bake path.
 | T1 | **The flag, the implementation swap, the GL inventory and the link.** `RLPSP_NATIVE` in `src/Makefile`; the `RLGL_IMPLEMENTATION` define guarded in `rcore.c`; `rl_native.c` defines the 110 functions; the direct GL calls in the three reused files inventoried — 2D replaced, 3D guarded; link without `-lGL`; audit proves zero GL entry points | **done** — 2026-12-14 | both builds build; `psp-nm` shows no `gl*` in the native ELF; the GL ELF unchanged; the inventory lists every call site and its disposition | §8, §6 row 1 |
 | T2 | **`pspgu_native.h` and the math.** The allowed internal subset (texture bind/apply, clear, submission, list flush), documented and **installed by `pspgu-build.sh` into `$PSPDEV/psp/include`** so `-I` finds it (and `--verify-install` covers it); `rl_native_math.c` with the 2D ortho/projection on `sceGum*` | **done** — 2026-12-14 | a stock `#include <pspgu_native.h>` compiles; the 2D matrix output matches within the capture gate | §8, §6 row 2 |
 | T3 | **Batch-first 2D.** `rlBegin/rlVertex*` write into `rlpsp_batch.h`'s buffer; `rlDrawRenderBatchActive` flushes through the driver; rectangles/triangles/circles land | **done** — 2026-12-14 | `basic_shapes` renders identically; the batcher's counters show the same draw count or fewer | §8, §6 row 3 |
-| T4 | **Textures that the 2D gate needs.** Upload, bind and apply through `pspgu_native.h` (reuse; no format/residency change), including the 4 binds `batch_check` makes | todo | `batch_check` 613 and 0-diff; `binds` counter equal | §6 row 4 |
-| T5 | **The batch-object no-ops (D3).** `rlLoadRenderBatch`/`rlUnloadRenderBatch`/`rlDrawRenderBatch`/`rlSetRenderBatchActive` compile, log once with their name, and no-op; `rlgl.h` untouched | todo | a call logs once; the build has no undefined symbol | §6 row 5 |
-| T6 | **Gates and numbers.** Both builds: 284 / 613 / captures identical; submissions per frame and CPU µs per call native vs GL; binary size delta | todo | parity exact; submissions equal or lower; a sign outside the spread or "neutral" recorded | §6 rows 6-7 |
-| T7 | **Close.** Record the numbers, the allowed subset, the link audit and the binary delta; update the design doc's N1 row and the phase index | todo | decision in §8; docs strict; commit and push | §8 |
+| T4 | **Textures that the 2D gate needs.** Upload, bind and apply through `pspgu_native.h` (reuse; no format/residency change), including the 4 binds `batch_check` makes | **done** — 2026-12-14 | `batch_check` 613 and 0-diff; `binds` counter equal | §8, §6 row 4 |
+| T5 | **The batch-object no-ops (D3).** `rlLoadRenderBatch`/`rlUnloadRenderBatch`/`rlDrawRenderBatch`/`rlSetRenderBatchActive` compile, log once with their name, and no-op; `rlgl.h` untouched | **done** — 2026-12-14 | a call logs once; the build has no undefined symbol | §8, §6 row 5 |
+| T6 | **Gates and numbers.** Both builds: 284 / 613 / captures identical; submissions per frame and CPU µs per call native vs GL; binary size delta | **done** — 2026-12-14 | parity exact; submissions equal or lower; a sign outside the spread or "neutral" recorded | §8, §6 rows 6-7 |
+| T7 | **Close.** Record the numbers, the allowed subset, the link audit and the binary delta; update the design doc's N1 row and the phase index | **done** — 2026-12-14 | decision in §8; docs strict; commit and push | §8 |
 
 ### 4.1 The link audit, spelled out
 
@@ -162,9 +162,9 @@ driver entry, not `rlBegin`/`rlVertex`, so it does not cover this number.
 | 1 | link | native | — | — | — | — | GL entry points: 0 (GL control: 81) |
 | 2 | 2D matrices | native | 284 | 0 diff | — | — | — |
 | 3 | 2D batch | native | 284 / 613 | 0 diff | **4/frame** (`batch_check`, GE draws) | — | +300 / −1,212 |
-| 4 | textures | native | 613 | 0 diff | binds not observable in this arm (T4) | | |
-| 5 | batch no-ops | native | — | — | — | — | logs once |
-| 6 | final, both builds | GL / native | 284 / 613 | 0 diff | equal | | |
+| 4 | textures | native | 613 | 0 diff | driver binds **4 = 4** | — | — |
+| 5 | batch no-ops | native | — | — | — | — | each logs once |
+| 6 | final, both builds | GL / native | 284 / 613 | 0 diff | 4/frame = 4/frame | **neutral**: native 0.509, GL 0.510 µs/call | +1,280 / −264 |
 
 ## 7. Exit criteria
 
@@ -216,21 +216,43 @@ the `rlnGl*` shims their driver bodies (`rlnGlDrawArrays` → `sceGumUpdateMatri
 `rlClearColor`/`rlClearScreenBuffers`, the depth/scissor toggles and the `rlglInit` state block. Rectangles,
 triangles, circles, lines and text all land.
 
+**T4 — done (2026-12-14).** The 2D texture path already reused the driver's
+`glGenTextures`/`glBindTexture`/`glTexImage2D`/`glTexParameteri` through the renamed entries. The missing
+acceptance number was a bind count the native path could see: `glBindTexture` now increments
+`pspgu.texBinds`/`texUnbinds`, and `pspguTextureBindStats()`/`pspguTextureBindReset()` expose it from both
+archives. `batch_check` resets after `LoadTexture` and prints `BINDS`: **driver_binds=4 in both arms**, and
+the capture remains byte-identical.
+
+**T5 — done (2026-12-14).** The four batch-object calls are defined in `rl_native.c` as once-only
+diagnostics (a bitmask per name), returning an empty `rlRenderBatch`; `rlgl.h` is untouched. A `NOOP_CHECK`
+`batch_check` arm called each twice: exactly **four warning lines, one per function**, and the frame still
+submitted 8 GE draws. The build has no undefined symbol.
+
+**T6 — done (2026-12-14).** `n1_calls`, same source on both arms, two runs each on Lane B:
+
+| Arm | run 1 | run 2 | per quad |
+|---|---|---|---|
+| native | **0.506 µs/call** | 0.512 µs/call | 3.541 / 3.584 µs |
+| GL control | 0.510 µs/call | 0.510 µs/call | 3.572 / 3.572 µs |
+
+The difference is inside the run spread (≤1.2 %): recorded as **neutral**, no adoption claim. T0's
+0.765 µs was measured on Lane A (PSP-1000); the same-session Lane B GL control is the 0.510 above, so the
+T0 number is not a valid cross-arm baseline.
+
 **The gates, Lane B (Street, port 10000), driver `b50`, 2026-12-14:**
 
 - `basic_shapes` native **284** colours and 600 frames at 60 fps; the raw capture is **byte-identical**
   to the GL arm's on the same console (`cmp` clean, 391,734 B each).
 - `batch_check` native **613** colours; raw capture byte-identical to the GL arm's; **8 GE draws over 2
   frames (4/frame)** in both arms — equal, not lower.
+- Driver binds: **4 = 4** over the two frames (T4).
 - Audit: native ELF `gl*` **0**, GL control **81**; both carry 10 `egl*` platform entries.
-- Binary: `basic_shapes` 3,072,596 (native) vs 3,072,296 (GL) = **+300 B**; `batch_check` 3,071,208 vs
-  3,072,420 = **−1,212 B**. The delta is object layout, not a missing GL block (the driver is linked in
-  both); record it, do not read it as a size win.
-- **Counter limitation:** the native arm compiles the `glBindTexture` wrapper out (`WRAP_GU_ONLY`), so its
-  `binds` reads 0 against the GL arm's 4 while the pixels are identical. T4 owns a driver-level bind
-  counter; until then the texture binds are evidenced by the capture, not the counter.
-- Evidence: `/home/psp/evidence/sprint122/` (`gl_bs.raw`, `native_bs.raw`, `gl_bc.raw`, `native_bc.raw`
-  and the four run logs).
+- Binary (ELF, final): `basic_shapes` 3,073,780 (native) vs 3,072,500 (GL) = **+1,280 B**;
+  `batch_check` 3,072,592 vs 3,072,856 = **−264 B**. Object layout, not a missing GL block (the driver is
+  linked in both); the native archive keeps the renamed driver bodies and is not section-GC'd. Record it;
+  do not read it as a size win.
+- Evidence: `/home/psp/evidence/sprint122/` — `gl_bs.raw`, `native_bs.raw`, `gl_bc.raw`, `native_bc.raw`,
+  `t4_gl_bc.raw`, `t4_native_bc.raw`, and the T4/T5/T6 run logs.
 
 ## 9. Follow-ups
 
