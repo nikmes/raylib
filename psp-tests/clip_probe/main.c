@@ -35,6 +35,10 @@ int main(void)
 #else
     mesh.vertices[6] = (float)EDGE_X*0.01f; mesh.vertices[7] = 0.0f; mesh.vertices[8] = 0.0f;
 #endif
+    // The GE reads vertex arrays by DMA; without a writeback the direct draw can see
+    // stale/zero lines. The probe is not an application, so it states the invariant.
+    sceKernelDcacheWritebackRange(mesh.vertices, 3*3*sizeof(float));
+
     Material mat = LoadMaterialDefault();
 
     Camera cam = { 0 };

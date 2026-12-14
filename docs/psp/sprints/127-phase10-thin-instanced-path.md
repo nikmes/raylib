@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ the P10-S52 review commit (after `4adfe14ad`); driver pspgu `b55` |
 | Started / closed | 2026-12-14 (written, reviewed) / — |
 | Build number(s) | driver `b55` (new entry + installed header); `PSP_THIN_DRAW` is the library control |
-| Tasks | 3/6 (T1, T2, T4 done; T3 measured and rejected as written; T5 partial) |
+| Tasks | 5/6 (T1, T2, T4, T5 gates done; T3 measured and rejected; T6 close) |
 
 ## 0. Handover
 
@@ -253,10 +253,10 @@ production frame divided by 400 unless noted.
 | 0b | M3D rebuild, same toolchain | 15.4 | 6.158 | 8.998 | 9.503 | verified |
 | 1 | control, b55, `PSP_THIN_DRAW=0` | 62.3 | 24.932 | — | — | ba894810 |
 | 2 | **thin entry, native `-O2`** | **37.8** | **15.110** | — | — | **ba894810** |
-| 2b | thin entry, GL `-O2` (control 23.500) | 48.1 | 19.253 | — | — | ba894810 |
+| 2b | thin entry, GL `-O2` (control 23.500) | 48.1 | 19.253 | 29.850 | 33.275 | ba894810 |
 | 3 | sphere clean test (`PSP_THIN_CULL=1`) | — | 30.857 | — | — | ba894810 |
 | 4 | `DrawMeshInstanced` (thin loop) | 37.8 | 15.110 | — | — | ba894810 |
-| 5 | merged control, GL `-O3` | — | 21.097 / 24.314 (19.835 on the pre-thin b54 build) | — | — | 670d502c |
+| 5 | merged control, GL `-O3` | — | 24.310 | 38.488 | 43.795 | 670d502c |
 
 Per-call split on the thin build (probe, proportions): drawmesh 44.2 = cull 16.4 + driver 7.8 +
 matrix 8.8 + residual 11.0.
@@ -274,6 +274,18 @@ Notes:
 - **T4 is neutral.** 15.110 vs 15.104 for `DrawMesh` in the same build: the raylib call surface
   is no longer the cost, so `DrawMeshInstanced` ships as the documented CPU loop without a
   performance claim.
+- **Same-session A/B (all three counts, 250 frames, two arms built from the same tree):**
+
+| cubes | thin GL `-O2` | merged GL `-O3` | margin |
+|---|---|---|---|
+| 400 | **19.252** | 24.310 | 20.8 % |
+| 700 | **29.850** | 38.488 | 22.4 % |
+| 800 | **33.275** | 43.795 | 24.0 % |
+
+  GL thin at `-O3` is 21.101, so `-O2` is the thin arm's level. Native thin at `-O2` is 15.110 at
+  400. The default is **not** switched in this sprint: doing so also forces `PSP_OPT=-O2`, which is a
+  global flag (2D, text, merge arms) and must be decided on its own gate — the per-object thin arm is
+  recorded as the faster build and the default move becomes a follow-up.
 - **Merge is unchanged by path but sensitive to build layout.** Counters are identical
   (`runs=500 instances=93511 clean=93511 dirty=250 cull=6489`) across builds, while work read
   19.835 (b54), 21.097 (thin code compiled out) and 24.314 (thin code present but gated). The
@@ -325,10 +337,16 @@ faster than the merged control on this scene (15.110 vs 21–24 ms in the same s
 first time that has happened; the default decision is deliberately left to T5 because the merged
 numbers are build-layout sensitive.
 
+**Gates (T5):** the 284/613 colour captures are byte-identical to the archived references
+(`gl_bs.raw`, `t4_gl_bc.raw`); the clip edge arm at EDGE 150/4095/5000/12000 is byte-identical
+between `PSPGU_CLEAN_HINT=0` and the default driver. The clip probe needed its own fix: it never wrote
+back its malloc'ed vertices for the GE's DMA read and had been passing by cache luck; it now calls
+`sceKernelDcacheWritebackRange` explicitly. The same-session 400/700/800 A/B is above.
+
 **What is left:** the per-call split is cull 16.4, driver 7.8, matrix 8.8, residual 11.0. The
 classifier and the per-instance matrix readback are the next levers; the sphere test is not the
-answer, and a view-epoch cache regressed and was reverted. 700/800-cube runs, the clip edge arm and
-284/613 are the remaining T5 work.
+answer, and a view-epoch cache regressed and was reverted. The default move to per-object thin (and
+the `PSP_OPT=-O2` question it raises for 2D) is the follow-up.
 
 **2D:** not affected. The batcher, its texture cache and `rlpspDrawTextureQuadsEx` are untouched, so
 bunnymark has no change from this sprint.
