@@ -223,3 +223,34 @@ The 2D numbers come from `psp-tests/samples/psp/psp_2d_showcase` and `M3D_SAMPLE
 - Sprint record: 077 (per-call attribution), 078 (merged clean runs, arena 512 KiB, capture layout),
   080 (2D state scoping, colour gates), 085 (hardware sweep, T6a), 086/087 (list-local vertices, baked geometry
   candidates), 088 (submission models), 089 (vertex memory 2×2).
+
+## 10. Re-confirmation 2026-12-14 (Street and PSP-1000)
+
+The prebuilt `20_BENCH_3D/BENCH_3D.prx` (400 cubes, 200 frames) was re-run unchanged on both lanes:
+
+| lane | M3D work | avg | fps |
+|---|---|---|---|
+| Street (Lane B, PSP Street) | **9.981 ms** | 16.680 | 60.0 |
+| PSP-1000 (Lane A) | **15.528 ms** | 16.948 | 59.0 |
+
+The 8.48 ms in §2 is a Street-class number; the PSP-1000 is ~1.55× slower on the same binary, so lane
+must be recorded with every comparison.
+
+Our `psp_showcase` at 400 cubes on the same Street, with the N4 swap instrument:
+
+| arm | work | swap | avg | fps |
+|---|---|---|---|---|
+| GL | **19.575 ms** | 13.844 | 33.419 | 29.9 |
+| native | **22.406 ms** | 11.017 | 33.423 | 29.9 |
+
+M3D is ~2.0× the GL work and ~2.25× the native work on the same console, and holds 60 fps where both ours
+sit at 30. The historical 3× ratio was a lane mix; the architectural gap is ~2× on the Street.
+
+**psp-forge** (`/home/psp/ref/psp-forge`) uses the same family: per-mesh GUM transform and
+`sceGumDrawArray` (`runtime/src/video3d.c:345-349`, `:358-393`), baked assets, VRAM texture scratchpad and a
+cheap bounding-sphere cull. It publishes **no benchmark table**; its 60 fps claims are demo-level and are
+not a measured reference. The M3D tree remains the measured one.
+
+Implication unchanged: the gap is the per-instance CPU path (R1-R3 above), not the GE and not the
+submission sync. The native backend currently inherits the merge-first CPU expansion, so it cannot close
+it by replacing GL alone.
