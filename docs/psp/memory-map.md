@@ -860,7 +860,9 @@ grep -n "sceAudio" /home/psp/pspdev/psp/sdk/include/pspaudio.h
    moves the cursor. Both are **off by default**, so a game keeps the old meaning unless the switch is built in.
    Proven on device: `input_keys` moved its ball unmodified; `IsKeyPressed`/`GetKeyPressed` fired once per tap.
 6. Audio route: miniaudio custom backend (keeps `raudio.c` closer to upstream) or a PSP device layer
-   written straight into `raudio.c` (less abstraction, more fork). Phase 9 starts by measuring which
+   written straight into `raudio.c` (less abstraction, more fork). **Resolved for the libmeaudio arm
+   (S14/117, 2026-12-14):** a build-time `PSP_AUDIO_BACKEND=meaudio` adapter; the CPU arm keeps
+   miniaudio and remains the default until the 117 graphics/desktop gates pass. Phase 9 starts by measuring which
    costs less to maintain against 6.x.
 7. How much audio work belongs on the Media Engine? It can decode while the CPU draws, but it is a
    second CPU with no libc and its own cache protocol — an optimisation for phase 9, never a premise.

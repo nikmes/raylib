@@ -176,10 +176,24 @@ typedef struct tagBITMAPINFOHEADER {
 // Threading model: Default: [0] COINIT_MULTITHREADED: COM calls objects on any thread (free threading)
 #define MA_COINIT_VALUE  2              // [2] COINIT_APARTMENTTHREADED: Each object has its own thread (apartment model)
 
-#define MINIAUDIO_IMPLEMENTATION
-//#define MA_DEBUG_OUTPUT
-#include "external/miniaudio.h"         // Audio device initialization and management
+#if defined(PSP_AUDIO_MEAUDIO)
+    // Declarations only: the meaudio arm uses neither the device nor the mixer.
+    #include "external/miniaudio.h"
+#else
+    #define MINIAUDIO_IMPLEMENTATION
+    //#define MA_DEBUG_OUTPUT
+    #include "external/miniaudio.h"     // Audio device initialization and management
+#endif
 #undef PlaySound                        // Win32 API: windows.h > mmsystem.h defines PlaySound macro
+
+#if defined(PSP_AUDIO_MEAUDIO)
+    /* No miniaudio runtime on this arm: the library owns the channel and the
+     * app thread is the only raylib audio caller. */
+    #define ma_mutex_init(m)    MA_SUCCESS
+    #define ma_mutex_uninit(m)  ((void)0)
+    #define ma_mutex_lock(m)    ((void)0)
+    #define ma_mutex_unlock(m)  ((void)0)
+#endif
 
 #include <stdlib.h>                     // Required for: malloc(), free()
 #include <stdio.h>                      // Required for: FILE, fopen(), fclose(), fread()
@@ -1027,6 +1041,39 @@ Sound LoadSoundFromWave(Wave wave)
         //
         // First option has been selected, format conversion is done on the loading stage
         // The downside is that it uses more memory if the original sound is u8 or s16
+#if defined(PSP_AUDIO_MEAUDIO)
+        {
+            AudioBuffer *audioBuffer = LoadAudioBuffer(ma_format_f32, 2, wave.sampleRate,
+                                                       wave.frameCount, AUDIO_BUFFER_USAGE_STATIC);
+            if (audioBuffer != NULL)
+            {
+                float *dst = (float *)audioBuffer->data;
+                for (unsigned int i = 0; i < wave.frameCount; i++)
+                {
+                    for (unsigned int c = 0; c < 2; c++)
+                    {
+                        const unsigned int sc = (c < wave.channels)? c : 0;
+                        float v = 0.0f;
+                        if (wave.sampleSize == 8) v = ((float)((unsigned char *)wave.data)[i*wave.channels + sc] - 128.0f)/128.0f;
+                        else if (wave.sampleSize == 16) v = (float)((short *)wave.data)[i*wave.channels + sc]/32768.0f;
+                        else v = ((float *)wave.data)[i*wave.channels + sc];
+                        dst[i*2 + c] = v;
+                    }
+                }
+                audioBuffer->meFrames = wave.frameCount;
+                audioBuffer->meChannels = 2;
+                audioBuffer->meRate = wave.sampleRate;
+                audioBuffer->sizeInFrames = wave.frameCount;
+
+                sound.frameCount = wave.frameCount;
+                sound.stream.sampleRate = wave.sampleRate;
+                sound.stream.sampleSize = 32;
+                sound.stream.channels = 2;
+                sound.stream.buffer = audioBuffer;
+            }
+            else TRACELOG(LOG_WARNING, "SOUND: Failed to create buffer");
+        }
+#else
         ma_format formatIn = ((wave.sampleSize == 8)? ma_format_u8 : ((wave.sampleSize == 16)? ma_format_s16 : ma_format_f32));
         ma_uint32 frameCountIn = wave.frameCount;
 
@@ -1046,6 +1093,7 @@ Sound LoadSoundFromWave(Wave wave)
             sound.stream.buffer = audioBuffer;
         }
         else TRACELOG(LOG_WARNING, "SOUND: Failed to create buffer");
+#endif
     }
 
     return sound;
@@ -1380,6 +1428,76 @@ void SetSoundPan(Sound sound, float pan)
 // Convert wave data to desired format
 void WaveFormat(Wave *wave, int sampleRate, int sampleSize, int channels)
 {
+#if defined(PSP_AUDIO_MEAUDIO)
+    /* Host-side utility: convert format, channels and rate without miniaudio. */
+    uint64_t outFrames;
+    unsigned int outCh;
+    unsigned int outBytes;
+    void *data;
+
+    if (wave == NULL || wave->data == NULL || wave->frameCount == 0 ||
+        wave->sampleRate <= 0 || sampleRate <= 0 || wave->channels == 0) return;
+    if (sampleSize != 8 && sampleSize != 16 && sampleSize != 32) return;
+
+    outCh = (channels == 1)? 1u : 2u;
+    outBytes = (unsigned int)(sampleSize/8);
+    outFrames = ((uint64_t)wave->frameCount*(uint64_t)sampleRate +
+                 (uint64_t)wave->sampleRate - 1u)/(uint64_t)wave->sampleRate;
+    if (outFrames == 0u) return;
+
+    data = RL_CALLOC((size_t)outFrames*outCh*outBytes, 1);
+    if (data == NULL) return;
+
+    for (uint64_t i = 0; i < outFrames; i++)
+    {
+        const double pos = (double)i*(double)wave->sampleRate/(double)sampleRate;
+        uint64_t i0 = (uint64_t)pos;
+        uint64_t i1;
+        float frac;
+        if (i0 >= wave->frameCount) i0 = wave->frameCount - 1u;
+        i1 = (i0 + 1u < wave->frameCount)? i0 + 1u : i0;
+        frac = (float)(pos - (double)i0);
+
+        for (unsigned int c = 0; c < outCh; c++)
+        {
+            const unsigned int sc = (c < wave->channels)? c : 0u;
+            float v0, v1, v;
+            if (wave->sampleSize == 8)
+            {
+                v0 = ((float)((unsigned char *)wave->data)[i0*wave->channels + sc] - 128.0f)/128.0f;
+                v1 = ((float)((unsigned char *)wave->data)[i1*wave->channels + sc] - 128.0f)/128.0f;
+            }
+            else if (wave->sampleSize == 16)
+            {
+                v0 = (float)((short *)wave->data)[i0*wave->channels + sc]/32768.0f;
+                v1 = (float)((short *)wave->data)[i1*wave->channels + sc]/32768.0f;
+            }
+            else
+            {
+                v0 = ((float *)wave->data)[i0*wave->channels + sc];
+                v1 = ((float *)wave->data)[i1*wave->channels + sc];
+            }
+            v = v0 + (v1 - v0)*frac;
+            if (v > 1.0f) v = 1.0f;
+            if (v < -1.0f) v = -1.0f;
+
+            if (sampleSize == 8)
+                ((unsigned char *)data)[i*outCh + c] = (unsigned char)(v*127.0f + 128.0f);
+            else if (sampleSize == 16)
+                ((short *)data)[i*outCh + c] = (short)(v*32767.0f);
+            else
+                ((float *)data)[i*outCh + c] = v;
+        }
+    }
+
+    wave->frameCount = (unsigned int)outFrames;
+    wave->sampleSize = sampleSize;
+    wave->sampleRate = sampleRate;
+    wave->channels = (int)outCh;
+    RL_FREE(wave->data);
+    wave->data = data;
+    return;
+#else
     ma_format formatIn = ((wave->sampleSize == 8)? ma_format_u8 : ((wave->sampleSize == 16)? ma_format_s16 : ma_format_f32));
     ma_format formatOut = ((sampleSize == 8)? ma_format_u8 : ((sampleSize == 16)? ma_format_s16 : ma_format_f32));
 
@@ -1410,6 +1528,7 @@ void WaveFormat(Wave *wave, int sampleRate, int sampleSize, int channels)
 
     RL_FREE(wave->data);
     wave->data = data;
+#endif
 }
 
 // Copy a wave to a new wave

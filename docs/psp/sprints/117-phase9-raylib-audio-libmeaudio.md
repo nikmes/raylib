@@ -145,13 +145,13 @@ table's behaviour, the block-size reconciliation, the compatibility report, the 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
 | T0 | **Dependency check.** libmeaudio PSP build, mixer, R08 adapter, pinned commit; the adapter's COMPATIBILITY.md read and summarised | **library side done**; adapter pending (S14); record `bf3fbf1` now, update at start | artifacts exist; commit recorded | §8 |
-| T1 | **Backend selection.** `PSP_AUDIO_BACKEND=meaudio|cpu` (`cpu` = the fork's miniaudio path, `meaudio` = the library), one definition per symbol, miniaudio leaves the link on the meaudio arm, CPU arm still builds | todo | both arms link; `miniaudio.h` absent from the meaudio arm's map | §6 |
-| T2 | **Sound mapping.** Load/play/stop/pause/resume/volume/pitch/pan, multi-instance voices, `UpdateSound` replacement; equal-power pan translation tested against the CPU arm | todo | API matrix passes; pan matches within tolerance; pitch clamp recorded | §6 |
-| T3 | **Streams and Music.** f32/u8/S16→S16, `AudioStream` rings with backpressure, `IsAudioStreamProcessed`, Music seek/time; redirect `PspMusicDecoder` to `me_stream_write` | todo | stream matrix passes; seek ~one block; time queries agree with the CPU arm | §6 |
-| T4 | **Channel ownership.** Library owns `sceAudio` at 512; remove the fork device worker from the `meaudio` arm; no 1024 assembly | todo | no underrun at the seam; no `sceAudio` in the adapter | §4.1 |
-| T5 | **Unsupported surface.** User callbacks/processors: host path or diagnostic; the list is written into this fork's docs as well as the adapter's | todo | every unsupported call logs once and returns a documented value | §6 |
-| T6 | **Gates and A/B.** CPU vs ME arm: 613/284/hashes, galaga by ear, 300 s soak, 10× init/close drift, frame time | todo | exact gates; 0 underruns; drift 0; frame time not worse | §6 |
-| T7 | **Close.** Numbers, backend report, re-pin note, phase 9 index and memory-map open question 6 updated | todo | decision in §8; docs strict; commit and push | §8 |
+| T1 | **Backend selection.** `PSP_AUDIO_BACKEND=meaudio|cpu` (`cpu` = the fork's miniaudio path, `meaudio` = the library), one definition per symbol, miniaudio leaves the link on the meaudio arm, CPU arm still builds | done | both arms build/run; meaudio `raudio.o` and archive have 0 defined / 0 undefined `ma_*` | §6 |
+| T2 | **Sound mapping.** Load/play/stop/pause/resume/volume/pitch/pan, multi-instance voices, `UpdateSound` replacement; equal-power pan translation tested against the CPU arm | done (pan analytical) | `api` matrix passes; pan table exact by construction; hardware PCM A/B pending | §6 |
+| T3 | **Streams and Music.** f32/u8/S16→S16, `AudioStream` rings with backpressure, `IsAudioStreamProcessed`, Music seek/time; redirect `PspMusicDecoder` to `me_stream_write` | done | stream/music pass; 300 s 0 underruns; seek resets the ring | §6 |
+| T4 | **Channel ownership.** Library owns `sceAudio` at 512; remove the fork device worker from the `meaudio` arm; no 1024 assembly | done | no underrun at the seam; no `sceAudio` in the adapter | §4.1 |
+| T5 | **Unsupported surface.** User callbacks/processors: host path or diagnostic; the list is written into this fork's docs as well as the adapter's | partial | calls log once; compatibility rows done; fork phase index updated | §6 |
+| T6 | **Gates and A/B.** CPU vs ME arm: 613/284/hashes, galaga by ear, 300 s soak, 10× init/close drift, frame time | partial | audio 300 s 0 underruns both lanes; CPU lifecycle 10/10; meaudio one-session deviation; graphics gates/frame time pending | §6 |
+| T7 | **Close.** Numbers, backend report, re-pin note, phase 9 index and memory-map open question 6 updated | partial | phase index + memory map updated; local commits; push pending | §8 |
 
 ### 4.1 The block-size seam — decided
 
