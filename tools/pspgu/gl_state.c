@@ -181,6 +181,12 @@ void glBlendFunc(GLenum sfactor, GLenum dfactor)
     {
         src = GU_FIX; dst = GU_FIX; srcfix = 0xFFFFFFFF; dstfix = 0xFFFFFFFF; additive = 1;
     }
+    else if ((sfactor == GL_ONE) && (dfactor == GL_ONE_MINUS_SRC_ALPHA))
+    {
+        // P10-S53: premultiplied alpha. GL_ONE has no GU factor of its own; fixed 1.0 is
+        // the same encoding as the additive branches above.
+        src = GU_FIX; dst = GU_ONE_MINUS_SRC_ALPHA; srcfix = 0xFFFFFFFF;
+    }
 
     pspguBeginFrame();
 #if PSPGU_DITHER_ADDITIVE

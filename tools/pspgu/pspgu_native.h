@@ -39,6 +39,7 @@ int pspguDrawMergedArraysGU(GLenum mode, GLsizei indexCount, const GLvoid *indic
 int pspguDrawMergedArraysPinnedGU(GLenum mode, GLsizei indexCount, const GLvoid *indices,
                                   GLsizei vertexCount, const GLvoid *verts, int slot,
                                   unsigned int flags, const float *mvp);
+void *pspguMergeAlloc(unsigned int bytes);   // P10-S53, shared with the GL archive
 
 // Framebuffer and raster state
 void pspguNativeClearColor(GLclampf red, GLclampf green, GLclampf blue, GLclampf alpha);

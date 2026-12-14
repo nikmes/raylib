@@ -1,14 +1,21 @@
-# Minimal repro for the rlpspDrawTextureQuads trap (sprint 100 §8.2).
-# One call, count configurable, nothing else drawn.
+# Minimal repro for the bulk sprite entry (rlpspDrawTextureQuadsEx).
+# One call, count configurable, nothing else drawn. Builds against the installed PSP headers.
 BUILD_PRX = 1
 TARGET = qb_probe
 OBJS = main.o
 N ?= 1
-CFLAGS = -Wall -O2 -DN=$(N) -DPLATFORM_PSP -DGRAPHICS_API_OPENGL_11 -DPSP_BATCH=1 -I../../src -I../../src/platforms
+NATIVE ?= 1
+CFLAGS = -Wall -O2 -DN=$(N) -DPLATFORM_PSP -DGRAPHICS_API_OPENGL_11 -DPSP_BATCH=1
+
+ifeq ($(NATIVE),1)
+LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower
+else
 LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
+endif
 
 EXTRA_TARGETS = EBOOT.PBP
 PSP_EBOOT_TITLE = qb probe
+PSP_LARGE_MEMORY = 0
 
 PSPSDK = $(shell psp-config --pspsdk-path)
 include $(PSPSDK)/lib/build.mak

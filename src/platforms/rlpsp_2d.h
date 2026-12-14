@@ -18,10 +18,10 @@
 #include "raylib.h"
 
 #if defined(PLATFORM_PSP) && defined(PSP_BATCH) && (PSP_BATCH == 1)
-// STATUS (sprint 100 §8.2): linked, and proven standalone by psp-tests/qb_probe at 1..7,000
-// sprites. The benchmark arm that first called it traps on device at any count with a
-// coprocessor-unusable trap; that discrepancy is unresolved, so nothing in the shipped
-// samples calls it yet. DrawTexturePro's single-quad fast path is what ships.
+// Public PSP platform API (installed as platforms/rlpsp_2d.h). Status P10-S53: the pinned
+// path is the default bulk sprite entry; the native matrix fix in driver b57 resolved the
+// black-frame defect, and 7,000 sprites run at ~7.1 ms CPU with PIN2D mismatches=0. The
+// entry flushes any pending RLPspBatch run before its first sprite so draw order is kept.
 //
 // One GE sprite per entry: `dst` is an array of `count` screen rectangles. `src` is either an
 // array of `count` pixel rectangles in `tex`, or NULL meaning "the whole texture" - the common

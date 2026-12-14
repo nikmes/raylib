@@ -25,7 +25,7 @@
 #include "rlgl.h"     // the seam itself: same rlpsp state (defined once in rcore_psp.c)
 #endif
 #if (MODE == 6)
-#include "rlpsp_2d.h" // one call for N sprites (sprint 100 §8.1)
+#include "platforms/rlpsp_2d.h" // one call for N sprites (P10-S53 public header)
 #endif
 
 #include <stdio.h>
@@ -83,6 +83,9 @@ typedef struct {
 
 static DirectVertex dverts[2*COUNT] __attribute__((aligned(ALIGN)));
 static Rectangle qdst[COUNT];
+#if (MODE == 6)
+static Color btint[COUNT];
+#endif
 
 #if (MODE == 5)
 // Kept out of line on purpose: four inlined vertex expansions inside the demo's loop changed
@@ -208,8 +211,10 @@ int main(void)
                 Color tint = { bc[i][0], bc[i][1], bc[i][2], 255 };
 
 #if (MODE == 6)
-                // Only the destination rectangle: the single call happens after the loop.
+                // Destination and per-bunny tint: the single call after the loop matches
+                // MODE=1's geometry and colour exactly (P10-S53 parity arm).
                 qdst[i] = (Rectangle){ x, y, SCALE, SCALE };
+                btint[i] = tint;
 #elif (MODE == 5)
                 // The exact sequence DrawTexturePro emits, issued here so the seam runs without
                 // raylib's per-sprite body (cull test, corner maths, source/dest handling).
@@ -237,12 +242,10 @@ int main(void)
 #if (MODE == 6)
             if (QB_ARM)
             {
-                // One call for all of them - the app-level answer to the per-call floor.
-                // PARKED: this call traps on device at any COUNT (sprint 100 §8.2) while the
-                // standalone probe psp-tests/qb_probe calls the same function at 7,000 fine.
+                // One call for all of them - the public bulk entry (P10-S53).
                 // NULL src: the whole texture for every sprite (the first version passed one
                 // rect and the entry read past it - sprint 100 §8.4).
-                rlpspDrawTextureQuadsEx(tex, NULL, qdst, NULL, COUNT, (Color){ 200, 200, 200, 255 });
+                rlpspDrawTextureQuadsEx(tex, NULL, qdst, btint, COUNT, WHITE);
             }
 #endif
 

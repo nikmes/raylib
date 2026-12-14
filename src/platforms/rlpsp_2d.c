@@ -117,15 +117,19 @@ void rlpspDrawTextureQuadsEx(Texture2D tex, const Rectangle *src, const Rectangl
                 float sy = (src != NULL)? src[i].y : 0.0f;
                 float sw = (src != NULL)? src[i].width  : (float)tex.width;
                 float sh = (src != NULL)? src[i].height : (float)tex.height;
+                Rectangle d = dst[i];
+                Color c = (tints != NULL)? tints[i] : tint;
+                RLPspVertex *a = &v[2*i];
+                RLPspVertex *b = a + 1;
 
-                v[2*i].u = sx*invW;             v[2*i].v = sy*invH;
-                v[2*i + 1].u = (sx + sw)*invW;  v[2*i + 1].v = (sy + sh)*invH;
-                v[2*i].r = v[2*i + 1].r = (tints != NULL)? tints[i].r : tint.r;
-                v[2*i].g = v[2*i + 1].g = (tints != NULL)? tints[i].g : tint.g;
-                v[2*i].b = v[2*i + 1].b = (tints != NULL)? tints[i].b : tint.b;
-                v[2*i].a = v[2*i + 1].a = (tints != NULL)? tints[i].a : tint.a;
-                v[2*i].x = dst[i].x;                       v[2*i].y = dst[i].y;                       v[2*i].z = 0.0f;
-                v[2*i + 1].x = dst[i].x + dst[i].width;    v[2*i + 1].y = dst[i].y + dst[i].height;   v[2*i + 1].z = 0.0f;
+                a->u = sx*invW;             a->v = sy*invH;
+                b->u = (sx + sw)*invW;      b->v = (sy + sh)*invH;
+                a->r = b->r = c.r;
+                a->g = b->g = c.g;
+                a->b = b->b = c.b;
+                a->a = b->a = c.a;
+                a->x = d.x;                 a->y = d.y;                 a->z = 0.0f;
+                b->x = d.x + d.width;       b->y = d.y + d.height;       b->z = 0.0f;
             }
 
             if (pspguDrawSpritesPinned(v, 2*count, slot))

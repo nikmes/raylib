@@ -193,6 +193,14 @@ VSYNC=1, 1000f) **avg 16.749 ms / ~59.7 fps**, uncapped work 13.304 ms; `psp_2d_
 runs 7,000 sprites at 7.112 ms CPU / avg 16.780 ms at VSYNC=1. Numbers recorded before that change (50.08 / 33.58) came from app code compiled at `-O0` and are not
 comparable.
 
+**P10-S53 close (2026-12-14, driver b59):** `PSPGU_QUEUE=1` is now the driver default; merged 400-cube
+work is at parity with direct (23.594 vs 23.665 ms in one session), 1500 instanced avg 16.697 / work
+9.709 ms (1540 avg 16.714). 2D bulk `psp_2d_bunnymark MODE=6 QB_ARM=1` (per-bunny tints) reads
+7.801 ms work / `PIN2D draws=200 mismatches=0 fallbacks=0`; MODE=1 work 13.702 ms. The exact RGBA
+CLUT8 showcase arm (`CLUT=1` with `gen_assets.py` + `psp-texcook.py`) reads avg 16.730 ms / 59.8 fps
+vs 8888 20.176 ms / 49.6 fps, pixel-identical outside the HUD text; runtime default stays 8888.
+`rlSetBlendMode` now supports ALPHA/ADDITIVE/ADD_COLORS/ALPHA_PREMULTIPLY (`blend_gate PASS`).
+
 - One cube at 30 fps is ~57 µs of work, so a change worth less than that cannot be seen here — measure the pair or
   free-running time instead.
 - `PROBE=1` (the default) links the matrix probes and shifts the ceiling; it is for attribution, never for a ceiling.

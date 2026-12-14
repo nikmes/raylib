@@ -590,7 +590,39 @@ unsigned int rlGetActiveFramebuffer(void) { return rlpspActiveFbo; }
 void rlEnableWireMode(void) { rlNativeUnimplemented("rlEnableWireMode"); }
 void rlDisableWireMode(void) { rlNativeUnimplemented("rlDisableWireMode"); }
 
-void rlSetBlendMode(int mode) { (void)mode; RLN_MERGE_FLUSH(); } // GL11's rlSetBlendMode is a no-op too
+void rlSetBlendMode(int mode)
+{
+    static int blendWarned = 0;
+
+    // Emit anything buffered under the old blend state before changing the factors.
+#if defined(RLPSP_BATCH_ENABLED)
+    rlPspBatchFlush();
+#endif
+    RLN_MERGE_FLUSH();
+
+    switch (mode)
+    {
+        case RL_BLEND_ALPHA:
+            pspguNativeBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            break;
+        case RL_BLEND_ADDITIVE:
+            pspguNativeBlendFunc(GL_SRC_ALPHA, GL_ONE);
+            break;
+        case RL_BLEND_ADD_COLORS:
+            pspguNativeBlendFunc(GL_ONE, GL_ONE);
+            break;
+        case RL_BLEND_ALPHA_PREMULTIPLY:
+            pspguNativeBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+            break;
+        default:
+            if (!blendWarned)
+            {
+                blendWarned = 1;
+                TraceLog(LOG_WARNING, "rl-native: blend mode %d is not supported on PSP; keeping current factors", mode);
+            }
+            break;
+    }
+}
 
 void rlSetFramebufferWidth(int width) { rlNativeFramebufferWidth = width; }
 void rlSetFramebufferHeight(int height) { rlNativeFramebufferHeight = height; }

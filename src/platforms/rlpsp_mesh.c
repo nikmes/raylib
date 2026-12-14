@@ -711,6 +711,7 @@ int pspGeSphereClassify(PspGeMesh *pg, Matrix transform)
 #define PSP_MERGE_MAX_INST  1024
 #define PSP_MERGE_STRIDE    32          // uv 0, normal 8, position 20 (GU's order, no colour)
 #define PSP_MERGE_CLEAN     1u
+#define PSP_MERGE_LIST_OWNED 2u         // P10-S53: run built in this list's arena
 
 extern int pspguDrawMergedArrays(GLenum mode, GLsizei indexCount, const GLvoid *indices,
                                  GLsizei vertexCount, const GLvoid *verts,
@@ -719,6 +720,7 @@ extern int pspguArenaRoom(void) __attribute__((weak));
 // P10-S28: draw the run from raylib's own buffer. Absent on pspGL, and on a pspgu too old
 // to have it, so every use is guarded by the pointer being non-NULL.
 extern int pspguMergeSlot(void) __attribute__((weak));
+extern void *pspguMergeAlloc(unsigned int bytes) __attribute__((weak));
 extern int pspguDrawMergedArraysPinned(GLenum mode, GLsizei indexCount, const GLvoid *indices,
                                        GLsizei vertexCount, const GLvoid *verts, int slot,
                                        unsigned int flags) __attribute__((weak));
@@ -874,18 +876,24 @@ void pspMergeAppend(Mesh *mesh, Material *material, Matrix transform)
     r->xf[r->instances++] = transform;
 }
 
-static void pspMergeBuild(Mesh *mesh, int vc, int ic, int slot)
+static void pspMergeBuild(Mesh *mesh, int vc, int ic, unsigned char *verts,
+                          unsigned short *idx, int slot, int reuseIdx)
 {
     PspMergeRun *r = &pspMergeRun;
-    unsigned char *v = pspMergeVerts[slot];
+    unsigned char *v = verts;
 
     // P10-S26 T2: the merged index run depends only on (ic, vc, mesh->indices) - never on
     // the instance transforms - so a frame whose run key and instance count are unchanged
     // can keep the buffer built last time. The prefix for k < instances is identical; a
     // larger run is rebuilt because its tail was never written.
+    // P10-S53: only the persistent per-slot buffer can reuse indices; an arena buffer is a
+    // fresh range every frame, so keep the cached index block in a static template and copy
+    // it into the arena. The two templates let two alternating run keys (cool/warm) hit.
 #ifndef PSP_MERGE_IDX_REUSE
     #define PSP_MERGE_IDX_REUSE 1
 #endif
+    int rebuildIdx = 1;
+    int tpl = slot;
 #if PSP_MERGE_IDX_REUSE
     // P10-S28: per slot. Two slots alternate, so a run key that matched in the other slot
     // says nothing about this buffer - keying globally would draw stale indices.
@@ -893,24 +901,59 @@ static void pspMergeBuild(Mesh *mesh, int vc, int ic, int slot)
     static const unsigned short *lastSrc[PSP_MERGE_SLOTS];
     static unsigned int idxSkips[PSP_MERGE_SLOTS];
     static int inited = 0;
+    static int nextTpl = 0;
 
     if (!inited) { for (int i = 0; i < PSP_MERGE_SLOTS; i++) { lastIc[i] = -1; lastVc[i] = -1; lastInstances[i] = -1; } inited = 1; }
 
-    int rebuildIdx = !((ic == lastIc[slot]) && (vc == lastVc[slot]) && (mesh->indices == lastSrc[slot]) &&
-                       (r->instances <= lastInstances[slot]));
+    if (reuseIdx)
+    {
+        tpl = slot;
+        rebuildIdx = !((ic == lastIc[tpl]) && (vc == lastVc[tpl]) && (mesh->indices == lastSrc[tpl]) &&
+                       (r->instances <= lastInstances[tpl]));
 
-    if (rebuildIdx)
-    {
-        lastIc[slot] = ic; lastVc[slot] = vc; lastSrc[slot] = mesh->indices; lastInstances[slot] = r->instances;
-        idxSkips[slot] = 0;
+        if (rebuildIdx)
+        {
+            lastIc[tpl] = ic; lastVc[tpl] = vc; lastSrc[tpl] = mesh->indices; lastInstances[tpl] = r->instances;
+            idxSkips[tpl] = 0;
+        }
+        else if (++idxSkips[tpl] == 400)
+        {
+            TraceLog(LOG_INFO, "PSP: merged index run reused %u frames in a row (ic=%d slot=%d)", idxSkips[tpl], ic, tpl);
+        }
     }
-    else if (++idxSkips[slot] == 400)
+    else
     {
-        TraceLog(LOG_INFO, "PSP: merged index run reused %u frames in a row (ic=%d slot=%d)", idxSkips[slot], ic, slot);
+        // Arena run: find a matching template, else refill the next template.
+        tpl = -1;
+        for (int i = 0; i < PSP_MERGE_SLOTS; i++)
+        {
+            if ((ic == lastIc[i]) && (vc == lastVc[i]) && (mesh->indices == lastSrc[i]) &&
+                (r->instances <= lastInstances[i]))
+            {
+                tpl = i;
+                break;
+            }
+        }
+        if (tpl >= 0)
+        {
+            rebuildIdx = 0;
+        }
+        else
+        {
+            tpl = nextTpl;
+            nextTpl = (nextTpl + 1) % PSP_MERGE_SLOTS;
+            lastIc[tpl] = ic; lastVc[tpl] = vc; lastSrc[tpl] = mesh->indices; lastInstances[tpl] = r->instances;
+            idxSkips[tpl] = 0;
+            rebuildIdx = 1;
+        }
     }
 #else
-    int rebuildIdx = 1;
+    (void)reuseIdx;
+    (void)slot;
+    tpl = slot;
+    rebuildIdx = 1;
 #endif
+    unsigned short *idxOut = (reuseIdx || !PSP_MERGE_IDX_REUSE)? idx : pspMergeIdx[tpl];
 
 #ifndef PSP_MERGE_FAST_NORMAL
     #define PSP_MERGE_FAST_NORMAL 0
@@ -977,8 +1020,13 @@ static void pspMergeBuild(Mesh *mesh, int vc, int ic, int slot)
         }
 
         if (rebuildIdx)
-            for (int j = 0; j < ic; j++) pspMergeIdx[slot][k*ic + j] = (unsigned short)(mesh->indices[j] + k*vc);
+            for (int j = 0; j < ic; j++) idxOut[k*ic + j] = (unsigned short)(mesh->indices[j] + k*vc);
     }
+
+#if PSP_MERGE_IDX_REUSE
+    if (!reuseIdx && (idx != idxOut))
+        memcpy(idx, idxOut, (size_t)r->instances*ic*sizeof(unsigned short));
+#endif
 }
 
 // Replay for the case the extension declines (arena full, older driver): the same generic
@@ -1050,15 +1098,50 @@ void rlpspMergeFlush(void)
 #if defined(PSP_CALL_PROBE)
         SceInt64 _b0 = rlpspProbeNow();
 #endif
-        // P10-S28: build into the list's slot when the pinned entry exists.
+        // P10-S28/P10-S53: build into the current list's arena when the driver can supply
+        // it (async queue), otherwise the persistent per-list slot as before.
         int slot = 0;
         int direct = pspMergeDirectAvailable();
+        int owned = 0;
+        unsigned char *vertsBuf = NULL;
+        unsigned short *idxBuf = NULL;
+
         if (direct)
         {
             int s = pspguMergeSlot();
             if ((s >= 0) && (s < PSP_MERGE_SLOTS)) slot = s; else direct = 0;
         }
-        pspMergeBuild(&r->mesh, vc, ic, slot);
+        if (direct && (pspguMergeAlloc != NULL))
+        {
+            unsigned int vb = (unsigned int)r->instances*vc*PSP_MERGE_STRIDE;
+            unsigned int ib = (unsigned int)r->instances*ic*2;
+            unsigned char *av = (unsigned char *)pspguMergeAlloc(vb);
+            unsigned short *ai = (av != NULL)? (unsigned short *)pspguMergeAlloc(ib) : NULL;
+
+            if ((av != NULL) && (ai != NULL))
+            {
+                int s = pspguMergeSlot();
+                if ((s >= 0) && (s < PSP_MERGE_SLOTS))
+                {
+                    slot = s;
+                    vertsBuf = av;
+                    idxBuf = ai;
+                    owned = 1;
+                }
+            }
+            if (!owned)
+            {
+                int s = pspguMergeSlot();
+                if ((s >= 0) && (s < PSP_MERGE_SLOTS)) slot = s; else direct = 0;
+            }
+        }
+        if (!owned)
+        {
+            if ((slot < 0) || (slot >= PSP_MERGE_SLOTS)) slot = 0;
+            vertsBuf = pspMergeVerts[slot];
+            idxBuf = pspMergeIdx[slot];
+        }
+        pspMergeBuild(&r->mesh, vc, ic, vertsBuf, idxBuf, slot, owned? 0 : 1);
 #if defined(PSP_CALL_PROBE)
         rlpspMergeBuildUs += (unsigned long long)(rlpspProbeNow() - _b0);
         SceInt64 _f0 = rlpspProbeNow();
@@ -1081,42 +1164,44 @@ void rlpspMergeFlush(void)
 #endif
 
         glEnableClientState(GL_VERTEX_ARRAY);
-        glVertexPointer(3, GL_FLOAT, PSP_MERGE_STRIDE, pspMergeVerts[slot] + 20);
+        glVertexPointer(3, GL_FLOAT, PSP_MERGE_STRIDE, vertsBuf + 20);
         glEnableClientState(GL_TEXTURE_COORD_ARRAY);
-        glTexCoordPointer(2, GL_FLOAT, PSP_MERGE_STRIDE, pspMergeVerts[slot] + 0);
+        glTexCoordPointer(2, GL_FLOAT, PSP_MERGE_STRIDE, vertsBuf + 0);
         glEnableClientState(GL_NORMAL_ARRAY);
-        glNormalPointer(GL_FLOAT, PSP_MERGE_STRIDE, pspMergeVerts[slot] + 8);
+        glNormalPointer(GL_FLOAT, PSP_MERGE_STRIDE, vertsBuf + 8);
 
 #if defined(PSP_MERGE_NO_HINT)
         #define PSP_MERGE_FLAGS 0u
 #else
         #define PSP_MERGE_FLAGS PSP_MERGE_CLEAN
 #endif
+        unsigned int sendFlags = PSP_MERGE_FLAGS;
+        if (owned) sendFlags |= PSP_MERGE_LIST_OWNED;
         if (direct)
         {
 #if defined(RLPSP_NATIVE)
-            merged = pspguDrawMergedArraysPinnedGU(GL_TRIANGLES, r->instances*ic, pspMergeIdx[slot],
-                                                   r->instances*vc, pspMergeVerts[slot], slot,
-                                                   PSP_MERGE_FLAGS, clipMVP);
+            merged = pspguDrawMergedArraysPinnedGU(GL_TRIANGLES, r->instances*ic, idxBuf,
+                                                   r->instances*vc, vertsBuf, slot,
+                                                   sendFlags, clipMVP);
 #else
-            merged = PSP_DRAW_MERGED_ARRAYS_PINNED(GL_TRIANGLES, r->instances*ic, pspMergeIdx[slot],
-                                                   r->instances*vc, pspMergeVerts[slot], slot,
-                                                   PSP_MERGE_FLAGS);
+            merged = PSP_DRAW_MERGED_ARRAYS_PINNED(GL_TRIANGLES, r->instances*ic, idxBuf,
+                                                   r->instances*vc, vertsBuf, slot,
+                                                   sendFlags);
 #endif
         }
         else
         {
 #if defined(RLPSP_NATIVE)
-            merged = pspguDrawMergedArraysGU(GL_TRIANGLES, r->instances*ic, pspMergeIdx[slot],
-                                             r->instances*vc, pspMergeVerts[slot], PSP_MERGE_FLAGS,
+            merged = pspguDrawMergedArraysGU(GL_TRIANGLES, r->instances*ic, idxBuf,
+                                             r->instances*vc, vertsBuf, PSP_MERGE_FLAGS,
                                              clipMVP);
 #else
-            merged = PSP_DRAW_MERGED_ARRAYS(GL_TRIANGLES, r->instances*ic, pspMergeIdx[slot],
-                                            r->instances*vc, pspMergeVerts[slot], PSP_MERGE_FLAGS);
+            merged = PSP_DRAW_MERGED_ARRAYS(GL_TRIANGLES, r->instances*ic, idxBuf,
+                                            r->instances*vc, vertsBuf, PSP_MERGE_FLAGS);
 #endif
         }
 #if defined(PSP_MERGE_DIAG)
-        TraceLog(LOG_INFO, "MERGEFLUSH drawn=%d direct=%d slot=%d", merged, direct, slot);
+        TraceLog(LOG_INFO, "MERGEFLUSH drawn=%d direct=%d slot=%d owned=%d", merged, direct, slot, owned);
 #endif
         #undef PSP_MERGE_FLAGS
 

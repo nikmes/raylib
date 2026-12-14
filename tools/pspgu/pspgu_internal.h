@@ -91,7 +91,7 @@
     #define PSPGU_VRAM_FLOOR_KB 0
 #endif
 
-#define PSPGU_BUILD "b57"   // P10-S52 follow-up: opt-in PSPGU_QUEUE + native pinned 2D matrices
+#define PSPGU_BUILD "b59"   // P10-S53: queue default + native blend modes (premultiplied)
 
 // P11-S4: the per-frame clip statistics line. Off in every shipped and every benchmark
 // build; =1 for the diagnostic build that watches the classifier.
@@ -416,8 +416,13 @@ int pspguArenaRoom(void);                   // bytes left in the list being fill
 // this list's arena (the caller's buffer is reused next frame). Returns 0 when the run
 // does not fit, and the caller replays it per object.
 #define PSPGU_MERGED_CLEAN 1u
+#define PSPGU_MERGED_LIST_OWNED 2u  // P10-S53: buffers live in this list's arena
 int pspguDrawMergedArrays(GLenum mode, GLsizei indexCount, const GLvoid *indices,
                           GLsizei vertexCount, const GLvoid *verts, unsigned int flags);
+
+// P10-S53: allocate a merged run's storage from the current list's arena for an async queued
+// list (NULL when not queued or the arena is full; the caller then uses the copying path).
+void *pspguMergeAlloc(unsigned int bytes);
 
 // P10-S28: the merged run drawn from the caller's buffer, for the list whose index is
 // returned by pspguMergeSlot(). No arena allocation and no copy: the buffers are written

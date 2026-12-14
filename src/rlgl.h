@@ -2399,6 +2399,30 @@ void rlSetBlendMode(int mode)
 {
     RLPSP_MERGE_FLUSH();
 
+#if defined(PLATFORM_PSP) && defined(GRAPHICS_API_OPENGL_11)
+    {
+        // P10-S53: GL11 has no blend equation API, but the GE supports the fixed-factor
+        // pairs below. Flush the 2D batch first: its vertices assume the old state.
+        static int pspBlendWarned = 0;
+
+        RLPSP_FLUSH();
+        switch (mode)
+        {
+            case RL_BLEND_ALPHA: glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); break;
+            case RL_BLEND_ADDITIVE: glBlendFunc(GL_SRC_ALPHA, GL_ONE); break;
+            case RL_BLEND_ADD_COLORS: glBlendFunc(GL_ONE, GL_ONE); break;
+            case RL_BLEND_ALPHA_PREMULTIPLY: glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA); break;
+            default:
+                if (!pspBlendWarned)
+                {
+                    pspBlendWarned = 1;
+                    TRACELOG(RL_LOG_WARNING, "GL: blend mode %d is not supported on PSP; keeping current factors", mode);
+                }
+                break;
+        }
+    }
+#endif
+
 #if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
     if ((RLGL.State.currentBlendMode != mode) || ((mode == RL_BLEND_CUSTOM || mode == RL_BLEND_CUSTOM_SEPARATE) && RLGL.State.glCustomBlendModeModified))
     {

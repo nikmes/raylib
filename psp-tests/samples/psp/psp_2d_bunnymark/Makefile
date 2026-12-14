@@ -11,7 +11,7 @@ include ../../Makefile.inc
 # The shared file assigns CFLAGS and LDFLAGS, so the demo's own switches come after it.
 FPU_OFF ?= 0
 CFLAGS += -DFPU_OFF=$(FPU_OFF) -DFRAMES=$(FRAMES) -DSHOWCASE_FRAMES=$(FRAMES) -DVSYNC=$(VSYNC) -DCOUNT=$(COUNT) -DMODE=$(MODE) \
-          -DSCALE=$(SCALE).0f -I../../../bunnymark -I$(CURDIR)/../../../../src -I$(CURDIR)/../../../../src/platforms
+          -DSCALE=$(SCALE).0f -I../../../bunnymark
 CFLAGS += -DWRAP_COUNTERS
 ifdef QB_ARM
     CFLAGS += -DQB_ARM=$(QB_ARM)

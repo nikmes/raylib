@@ -149,12 +149,13 @@ cp -r src/platforms $PSPDEV/psp/include/     # rlgl.h includes platforms/rlpsp_b
 - Backups of what pspdev shipped, restorable: `/home/psp/libraylib-pspdev-5.5.a.bak`,
   `/home/psp/libraylib-pspdev-5.5-headers/`, and the 6.2-validated archive
   `/home/psp/libraylib-psp62-validated.a.bak`.
-- Staged at the time of writing: the default **native `-O3`** 6.5-dev build, `sha256 7602564c…`, headers
+- Staged at the time of writing: the default **native `-O3`** 6.5-dev build, `sha256 5e83df36…`, headers
   `RAYLIB_VERSION "6.5-dev"`.
-- **pspgu is the installed `libGL.a` / `libpspgu_native.a`.** The in-tree driver (`tools/pspgu`, version **b57**)
+- **pspgu is the installed `libGL.a` / `libpspgu_native.a`.** The in-tree driver (`tools/pspgu`, version **b59**)
   is installed with `tools/pspgu-build.sh`; `PSPGU_VFPU` defaults to `1` (`PSPGU_VFPU=0` restores the scalar
-  clip/matrix path), `PSPGU_QUEUE` defaults to `0`, and the final install verifies clean with content hash
-  `3a229b03…`. `--check` reports a **content hash over the archive's object bytes** and, on a second line, the **legacy symbol hash** that b43–b48 records quote — the
+  clip/matrix path), `PSPGU_QUEUE` defaults to `1` (P10-S53: zero-copy merged runs in the per-list arena plus
+  async `GU_SEND` submission; `PSPGU_QUEUE=0` restores the direct control), and the final install verifies clean
+  with content hash `c2485ef9…`. `--check` reports a **content hash over the archive's object bytes** and, on a second line, the **legacy symbol hash** that b43–b48 records quote — the
   two are not comparable. `--verify-install` compares the installed objects with a fresh build. pspGL is kept at
   `$PSPDEV/psp/lib/libGL.a.pspgl-backup`; `--restore` puts it back. Another session can switch this library: run
   `--check` before any renderer gate build.
@@ -178,7 +179,7 @@ cp -r src/platforms $PSPDEV/psp/include/     # rlgl.h includes platforms/rlpsp_b
 | `PSPGU_VFPU` | driver build switch, **default `1`** since 2026-12-14: enables the VFPU clip/matrix helpers in `gl_draw.c`; `PSPGU_VFPU=0` restores the scalar path |
 | `PSP_INSTANCED_EXACT` | library switch, **default `0`**: `1` selects the exact guard-band classifier in `DrawMeshInstanced` (per-instance AABB classify/cull and `DrawMesh` fallback, pixel parity with the per-object reference; 700 cubes work 21.769 ms); `0` is the fast batch that trusts the GE clip |
 | `PSP_BATCH_CAP` | library switch, **default `4096`** vertices per 2D batch: raising it to 16384 cut 7,000-sprite work only 14.011 -> 13.801 ms, so the default stays; exposed for A/B |
-| `PSPGU_QUEUE` | driver build switch, **default `0`**: `1` builds each frame as a `GU_SEND` list in cached RAM and enqueues once per frame, removing the per-draw `sceGeListUpdateStallAddr` syscall (showcase 1500 work 9.622 vs 12.398 ms; all gates byte-identical). Stays opt-in because the pinned merged path pays an arena copy (+18 % work at 400 cubes); driver `b57` |
+| `PSPGU_QUEUE` | driver build switch, **default `1` since P10-S53**: `1` builds each frame as a `GU_SEND` list and enqueues once per frame, removing the per-draw `sceGeListUpdateStallAddr` syscall (showcase 1500 work 9.709 vs 12.398 ms direct; all gates byte-identical). Merged runs now build zero-copy in the per-list arena via `pspguMergeAlloc`, with a two-template index cache, so the merged 400-cube path is at parity with direct (23.594 vs 23.665 ms same-session); `PSPGU_QUEUE=0` restores `GU_DIRECT`; driver `b59` |
 | `PSP_BATCH=1` / `0` | **`1` is the default since sprint 009**: one static 4,096-vertex buffer, one `glDrawArrays` per texture run, 2-vertex sprites for axis-aligned quads. `0` is the immediate GL11 path — one `glBegin`/`glEnd` per primitive — kept as the reference arm |
 | `PSP_BATCH_NO_SPRITES=1` | forces the two-triangle quad path inside the batch, so the `GL_SPRITES_PSP` primitive can be A/B'd at one optimisation level |
 | `PSP_BATCH_TRACE=1` | logs every `rlPspBatchFlush` (texture, mode, vertex count, sprites emitted) and every deferred texture switch — the only way to see what a wrong frame actually submitted |

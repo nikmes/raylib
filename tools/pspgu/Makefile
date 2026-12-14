@@ -42,8 +42,9 @@ ifdef PSPGU_REPLAY
 endif
 
 # P10-S52 follow-up: asynchronous queued submission (GU_SEND, enqueue once per frame,
-# two lists in flight). Default 0 is the GU_DIRECT control.
-PSPGU_QUEUE ?= 0
+# two lists in flight). P10-S53: default 1 now that merged runs build zero-copy in the
+# per-list arena; PSPGU_QUEUE=0 restores the GU_DIRECT control.
+PSPGU_QUEUE ?= 1
 CFLAGS += -DPSPGU_QUEUE=$(PSPGU_QUEUE)
 
 # P11-S4: compile in the per-frame clip statistics line (diagnostic builds only).

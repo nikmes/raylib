@@ -4,6 +4,9 @@
 Usage:
     tools/psp-texcook.py <in.png> <out.psptck> [--levels N] [--verify]
 
+Images with at most 256 unique RGBA colours use an exact RGBA palette (alpha
+preserved); larger images fall back to the opaque median-cut path.
+
 Output layout (little endian), consumed by PSP_LoadTextureCooked():
 
     magic     8   "PSPTCK1\\0"
@@ -72,7 +75,15 @@ def check_pot(img):
 
 
 def build_palette(img, entries):
-    """One palette from level 0; every level is mapped through it."""
+    """Exact RGBA palette when it fits; otherwise the opaque median-cut palette."""
+    rgba_img = img.convert("RGBA")
+    colors = list(dict.fromkeys(rgba_img.getdata()))
+    if len(colors) <= entries:
+        pal = bytearray()
+        for i in range(entries):
+            pal += bytes(colors[i]) if i < len(colors) else b"\x00\x00\x00\x00"
+        return colors, bytes(pal), None
+
     p = img.convert("RGB").quantize(colors=entries, method=Image.Quantize.MEDIANCUT,
                                     dither=Image.Dither.NONE)
     pal = p.getpalette() or []
@@ -84,7 +95,7 @@ def build_palette(img, entries):
         rgba += bytes((r, g, b, 255))
     pal_img = Image.new("P", (1, 1))
     pal_img.putpalette(pal)
-    return p, bytes(rgba), pal_img
+    return None, bytes(rgba), pal_img
 
 
 def quantise_with(img, pal_img):
@@ -104,19 +115,36 @@ def cook(path_in, path_out, levels):
     img.load()
     w, h = check_pot(img)
 
-    p0, palette, pal_img = build_palette(img, 256)
+    exact_colors, palette, pal_img = build_palette(img, 256)
     chain = mip_chain(img, levels)
     levels = len(chain)
 
     blobs = []
     for lv in chain:
-        q = quantise_with(lv, pal_img)
-        if q.size != lv.size:
-            q = q.resize(lv.size, Image.NEAREST)
-        idx = q.tobytes()
-        # mip levels narrower than a swizzle chunk are stored linearly
-        if q.size[0] >= 16:
-            idx = swizzle_level(idx, q.size[0])
+        if exact_colors is not None:
+            exact_map = {c: i for i, c in enumerate(exact_colors)}
+            nearest = {}
+            out = bytearray()
+            for c in lv.convert("RGBA").getdata():
+                v = exact_map.get(c)
+                if v is None:
+                    v = nearest.get(c)
+                    if v is None:
+                        v = min(range(len(exact_colors)),
+                                key=lambda k: sum((exact_colors[k][j] - c[j]) ** 2 for j in range(4)))
+                        nearest[c] = v
+                out.append(v)
+            idx = bytes(out)
+            if lv.size[0] >= 16:
+                idx = swizzle_level(idx, lv.size[0])
+        else:
+            q = quantise_with(lv, pal_img)
+            if q.size != lv.size:
+                q = q.resize(lv.size, Image.NEAREST)
+            idx = q.tobytes()
+            # mip levels narrower than a swizzle chunk are stored linearly
+            if q.size[0] >= 16:
+                idx = swizzle_level(idx, q.size[0])
         blobs.append(idx)
 
     padded = []

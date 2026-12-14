@@ -4,13 +4,14 @@ VSYNC ?= 1
 SPRITES ?= 1300
 STARS ?= 250
 TEXFMT ?= 8888
+CLUT ?= 0
 
 OBJS = main.o psp_counters.o
 include ../../Makefile.inc
 
 # The shared file assigns CFLAGS and LDFLAGS, so the demo's own switches come after it.
 PSP_2D_BATCH ?= 1
-CFLAGS += -DPSP_2D_BATCH=$(PSP_2D_BATCH) -I$(CURDIR)/../../../../src/platforms -DSHOWCASE_FRAMES=$(FRAMES) -DSHOWCASE_VSYNC=$(VSYNC) -DSPRITES=$(SPRITES) -DSTARS=$(STARS) -DSHOWCASE_TEXFMT=$(TEXFMT) -I../../../bunnymark
+CFLAGS += -DPSP_2D_BATCH=$(PSP_2D_BATCH) -DSHOWCASE_FRAMES=$(FRAMES) -DSHOWCASE_VSYNC=$(VSYNC) -DSPRITES=$(SPRITES) -DSTARS=$(STARS) -DSHOWCASE_TEXFMT=$(TEXFMT) -DSHOWCASE_CLUT=$(CLUT) -I../../../bunnymark
 CFLAGS += -DWRAP_COUNTERS
 ifeq ($(NATIVE),1)
 CFLAGS += -DWRAP_GU_ONLY

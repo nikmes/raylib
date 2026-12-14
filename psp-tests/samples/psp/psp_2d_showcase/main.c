@@ -28,10 +28,16 @@
 #ifndef PSP_2D_BATCH
     #define PSP_2D_BATCH 1
 #endif
+#ifndef SHOWCASE_CLUT
+    #define SHOWCASE_CLUT 0
+#endif
 #if (PSP_2D_BATCH == 1)
-#include "rlpsp_2d.h"     // one call for the whole additive particle field (sprint 100)
+#include "platforms/rlpsp_2d.h"     // one call for the whole additive particle field (P10-S53 public header)
 static Rectangle bdst[SPRITES + STARS + 160];
 static Color btint[SPRITES + STARS + 160];
+#if SHOWCASE_CLUT
+static Rectangle bsrc[SPRITES + STARS + 160];
+#endif
 #endif
 #include "rlgl.h"
 #include "psp_counters.h"
@@ -102,6 +108,18 @@ static Image genRing(int size)
     return img;
 }
 
+// Draw one glow sprite. The CLUT arm uses a 128x128 padded texture and samples the
+// original 96x96 region; the default upload is 96x96 and uses the whole texture.
+static void drawGlow(Texture2D tex, float cx, float cy, float s, Color tint)
+{
+#if SHOWCASE_CLUT
+    DrawTexturePro(tex, (Rectangle){ 0.0f, 0.0f, (float)GLOW_SIZE, (float)GLOW_SIZE },
+                   (Rectangle){ cx - s*0.5f, cy - s*0.5f, s, s }, (Vector2){ 0.0f, 0.0f }, 0.0f, tint);
+#else
+    DrawTextureEx(tex, (Vector2){ cx - s*0.5f, cy - s*0.5f }, 0.0f, s/GLOW_SIZE, tint);
+#endif
+}
+
 int main(void)
 {
     InitWindow(480, 272, "psp 2d showcase");
@@ -127,6 +145,12 @@ int main(void)
 #endif
     PSP_SetTextureFormat(SHOWCASE_GU_TEXFMT);
 
+#if SHOWCASE_CLUT
+    Texture2D glow = PSP_LoadTextureCooked("host0:/glow.psptck");
+    Texture2D ring = PSP_LoadTextureCooked("host0:/ring.psptck");
+    if ((glow.id == 0) || (ring.id == 0))
+        TraceLog(LOG_WARNING, "SHOWCASE CLUT load failed glow=%u ring=%u", glow.id, ring.id);
+#else
     Image glowImg = genGlow(GLOW_SIZE);
     Texture2D glow = LoadTextureFromImage(glowImg);
     UnloadImage(glowImg);
@@ -134,8 +158,14 @@ int main(void)
     Image ringImg = genRing(128);
     Texture2D ring = LoadTextureFromImage(ringImg);
     UnloadImage(ringImg);
+#endif
 
     PSP_SetTextureFormat(PSP_TEXTURE_8888);
+
+#if (PSP_2D_BATCH == 1) && SHOWCASE_CLUT
+    for (int i = 0; i < SPRITES + STARS + 160; i++)
+        bsrc[i] = (Rectangle){ 0.0f, 0.0f, (float)GLOW_SIZE, (float)GLOW_SIZE };
+#endif
 
     // Per-particle setup, fixed once: position on a spiral, speed, size, hue.
     static float px[SPRITES], py[SPRITES], pr[SPRITES], pa[SPRITES], ps[SPRITES];
@@ -223,7 +253,11 @@ int main(void)
         n++;
     }
 
+#if SHOWCASE_CLUT
+    rlpspDrawTextureQuadsEx(glow, bsrc, bdst, btint, n, WHITE);
+#else
     rlpspDrawTextureQuadsEx(glow, NULL, bdst, btint, n, WHITE);
+#endif
 }
 #else
             // Stars: dim additive dots, slow drift.
@@ -233,8 +267,7 @@ int main(void)
                     float x = sx[i] + sinf(t*0.12f + i*0.7f)*6.0f;
                     float y = sy[i] + cosf(t*0.09f + i*0.3f)*4.0f;
                     float s = ss[i];
-                    DrawTextureEx(glow, (Vector2){ x - s*0.5f, y - s*0.5f }, 0.0f, s/GLOW_SIZE,
-                                  (Color){ 170, 195, 255, 150 });
+                    drawGlow(glow, x, y, s, (Color){ 170, 195, 255, 150 });
                 }
 
                 // Nebula: three rotating arms of glowing particles.
@@ -248,8 +281,7 @@ int main(void)
                     px[i] = 240.0f + cosf(a)*r;
                     py[i] = 136.0f + sinf(a)*r*0.62f;
 
-                    DrawTextureEx(glow, (Vector2){ px[i] - s*0.5f, py[i] - s*0.5f }, 0.0f, s/GLOW_SIZE,
-                                  (Color){ pc[i][0], pc[i][1], pc[i][2], 255 });
+                    drawGlow(glow, px[i], py[i], s, (Color){ pc[i][0], pc[i][1], pc[i][2], 255 });
                 }
 
                 // Hot core: 160 small, near-white particles hugging the centre.
@@ -258,9 +290,8 @@ int main(void)
                     float a = t*1.7f + (float)i*0.3927f + sinf((float)i)*0.5f;
                     float r = 6.0f + 26.0f*fabsf(sinf((float)i*0.37f));
                     float s = 3.0f + 5.0f*fabsf(cosf((float)i*0.21f));
-                    DrawTextureEx(glow, (Vector2){ 240.0f + cosf(a)*r - s*0.5f,
-                                                   136.0f + sinf(a)*r*0.8f - s*0.5f }, 0.0f, s/GLOW_SIZE,
-                                  (Color){ 210, 240, 255, 255 });
+                    drawGlow(glow, 240.0f + cosf(a)*r, 136.0f + sinf(a)*r*0.8f, s,
+                             (Color){ 210, 240, 255, 255 });
                 }
 
 #endif

@@ -1946,6 +1946,21 @@ int pspguMergeSlot(void)
     return pspgu.listIndex;
 }
 
+// P10-S53: under the async queue the GE reads a list at endFrame(), while a frame can
+// contain several merged runs. Hand the caller storage owned by the current list so the run
+// can be built in place (no copy into the arena). NULL when not queued or the arena is full.
+void *pspguMergeAlloc(unsigned int bytes)
+{
+#if PSPGU_QUEUE
+    if (!pspgu.current || (bytes == 0)) return NULL;
+    pspguBeginFrame();
+    return pspguArenaAlloc(bytes);
+#else
+    (void)bytes;
+    return NULL;
+#endif
+}
+
 // P10-S28: the same run, drawn from the caller's buffer instead of a copy into the arena.
 // The caller must pass the slot pspguMergeSlot() returned for THIS list; a mismatch is
 // counted and refused, and raylib then replays the run through the copying entry.
@@ -2042,6 +2057,17 @@ static int drawMergedArraysPinnedImpl(GLenum mode, GLsizei indexCount, const GLv
     pspguBeginFrame();
 
 #if PSPGU_QUEUE
+    if (flags & PSPGU_MERGED_LIST_OWNED)
+    {
+        // P10-S53: the caller built this run in memory owned by the current list.
+        pspguWriteback((const void *)verts, vb);
+        pspguWriteback(indices, ib);
+        applyGlobalColor(fmt);
+
+        drawFmt = fmt | GU_INDEX_16BIT;
+        sceGuDrawArray(prim, drawFmt, indexCount, (void *)indices, (void *)verts);
+    }
+    else
     {
         // A queued list is not read by the GE until endFrame, but the caller's pinned
         // buffer is one per list slot and is rewritten by the next merge run in the same

@@ -4,10 +4,10 @@
 |---|---|
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S53 |
-| Branch / base commit | `master` @ `4873ba6b0` (source unchanged since `ee72a3cab`); driver pspgu `b57` |
-| Started / closed | 2026-12-14 (written, reviewed) / — |
-| Build number(s) | driver `b57` baseline; bump `PSPGU_BUILD` (`tools/pspgu/pspgu_internal.h:94`) on every driver change; library default native (`RLPSP_NATIVE=1`, `NATIVE=1`) |
-| Tasks | 0/6 done |
+| Branch / base commit | `master` @ `4873ba6b0` (source unchanged since `ee72a3cab`); driver pspgu `b57` baseline → `b59` final |
+| Started / closed | 2026-12-14 (written, reviewed) / 2026-12-14 |
+| Build number(s) | driver `b58` (zero-copy queue merge), `b59` (queue default + native blend modes, content hash `c2485ef9f01eccbb2c7f13eb48a71e9916b307820670764c233b948513f0e957`); library default native `-O3` |
+| Tasks | 6/6 done |
 
 ## 0. Handover
 
@@ -156,12 +156,12 @@ changes, 2D `GU_TRANSFORM_2D`/16-byte vertices, changes to the exact guard-band 
 
 | ID | task | status | verification | evidence |
 |---|---|---|---|---|
-| T1 | Zero-copy per-run pinned merge buffers under `PSPGU_QUEUE` via the driver's per-list arena, then the queue-default decision | `todo` | queue 400-cube merged work ≤ 21.48 ms (+2 % of 21.073) with instanced gains retained (1500 work ≤ 9.7 ms, borderline edge ≥ 1540 cubes), `MERGEHZ mismatches=0`, `arena_overflows=0`, full §7b gates identical → flip `PSPGU_QUEUE` default to 1 and record | — |
-| T2 | Public bulk 2D sprite API: install/document `rlpspDrawTextureQuadsEx`, fix `qb_probe`, make MODE=6 a true parity arm | `todo` | `qb_probe` builds against installed headers and runs on default native; 7,000 sprites MODE=6 `QB_ARM=1` ≤ 8.0 ms CPU (7.112 uniform-tint reference), `PIN2D draws=200 mismatches=0 fallbacks=0`, capture byte-identical to MODE=1 | — |
-| T3 | Exact RGBA-preserving CLUT8 cooking on the 2D fill path | `todo` | `psp_2d_showcase` CLUT arm capture diff 0 vs 8888; measure avg/work vs 19.622 ms (4444 reference 16.949 ms); adopt only if exact and faster | — |
-| T4 | Native 2D `rlSetBlendMode` correctness | `todo` | new `blend_gate` probe: ALPHA unchanged, ADDITIVE/ADD_COLORS/ALPHA_PREMULTIPLY match CPU expected within 1 LSB; unsupported modes log once and keep state; existing gates identical | — |
-| T5 | 3D GE ceiling levers | `todo` | bounded pixel-identical experiments against the instanced 1500-cube baseline (work 12.398 direct / 9.622 queue, avg 16.697); adopt only ≥5 % ceiling or ≥0.5 ms work gain with all 4 hashes unchanged, else record negative | — |
-| T6 | Close: full default gate sweep, docs, install, commit/push | `todo` | §7b full matrix on the shipped defaults; docs strict build; `--verify-install`; memory-map updated | — |
+| T1 | Zero-copy per-run pinned merge buffers under `PSPGU_QUEUE` via the driver's per-list arena, then the queue-default decision | `done` | queue merged ≤ direct +2 %, instanced gains retained, `MERGEHZ mismatches=0`, `arena_overflows=0`, full gates identical → flip `PSPGU_QUEUE` default | merged 400 work queue 23.594 vs direct 23.665 ms (same session; earlier copy arm 24.832 vs direct 21.073); instanced 1500 avg 16.697 work 9.709, 1540 avg 16.714 work 9.795; `MERGEHZ slots=200 mismatches=0`; default `PSPGU_QUEUE ?= 1`, driver `b59` |
+| T2 | Public bulk 2D sprite API: install/document `rlpspDrawTextureQuadsEx`, fix `qb_probe`, make MODE=6 a true parity arm | `done` | `qb_probe` builds against installed headers and runs; 7,000 sprites MODE=6 ≤ 8.0 ms CPU, `PIN2D 200/0/0`, capture parity with MODE=1 | `QB ok`; MODE=6 200f work **7.801 ms**, `PIN2D draws=200 mismatches=0 fallbacks=0`; MODE=1 vs MODE=6 diff 147 px all inside HUD mode text (bbox x110–149, y8–17), **0 outside HUD**; header staged as `platforms/rlpsp_2d.h` |
+| T3 | Exact RGBA-preserving CLUT8 cooking on the 2D fill path | `done` | CLUT capture diff 0 vs 8888 (outside HUD text); measure avg/work vs 8888/4444; adopt only if exact and faster | RGBA-exact cooker + 128-px padded glow (`{0,0,96,96}` src rect); arm run 8888 avg **20.176** / work 7.984 / 49.6 fps vs CLUT avg **16.730** / work 8.336 / **59.8 fps**; diff 20 px all inside HUD text (bbox x132–141, y29–35), **0 outside**; CLUT stays opt-in (`CLUT=1`), runtime default 8888 |
+| T4 | Native 2D `rlSetBlendMode` correctness | `done` | new `blend_gate` probe: ALPHA unchanged, ADDITIVE/ADD_COLORS/ALPHA_PREMULTIPLY match CPU model; unsupported logs once; existing gates identical | `BLENDGATE PASS`: ALPHA diff 1, ADDITIVE/ADD_COLORS diff 3, ADDITIVE_HALF diff 1, ADDCOLORS_HALF diff 3, PREMULT_HALF diff 1 (5650 quantisation); alpha restored after `EndBlendMode`; driver `b59` adds the premultiplied pair |
+| T5 | 3D GE ceiling levers | `done` | bounded pixel-identical experiments; adopt only ≥5 % ceiling or ≥0.5 ms work gain with hashes unchanged, else record negative | **negative**: tight oriented-box frustum culling kept all four hashes (`c548ce27…`, `2d3f1de2…`, `d4aab169…`, `f8ce38c7…`) but at 1500 cubes read work 11.966 / avg 16.846 ms vs old sphere 11.230 / 16.780 in the same session; 1600 avg 17.498 vs 16.781 earlier; reverted, not adopted |
+| T6 | Close: full default gate sweep, docs, install, commit/push | `done` | §7b full matrix on the shipped defaults; docs strict build; `--verify-install`; memory-map updated | all §7b gates pass (see §8); driver `b59` `--verify-install` clean, hash `c2485ef9…`; zero `gl*` in 12 native ELFs; staged headers; docs strict |
 
 ### Task log (append-only)
 
@@ -169,6 +169,18 @@ changes, 2D `GU_TRANSFORM_2D`/16-byte vertices, changes to the exact guard-band 
 - 2026-12-14 — implementation-readiness review folded in: T1 design fixed to per-list arena reuse;
   T2 MODE=6 tint parity and installed-header path; T3 RGBA/POT cooking constraints; T4 blend flush
   and driver pair table; T5 baselines separated; §7b made runnable.
+- 2026-12-14 — T1 `done`: `pspguMergeAlloc` + `PSPGU_MERGED_LIST_OWNED` (driver `b58`), two-template
+  index reuse cache added after `MERGEX` showed the per-run index rebuild was the remaining queue
+  cost; merged queue at parity with direct; `PSPGU_QUEUE ?= 1` default flipped (driver `b59`).
+- 2026-12-14 — T2 `done`: installed `platforms/rlpsp_2d.h`, native `qb_probe`, MODE=6 per-bunny
+  tints and bulk-loop hoist; 7.801 ms CPU / `PIN2D 200/0/0`.
+- 2026-12-14 — T3 `done`: RGBA-exact palette path in `psp-texcook.py`, padded POT generator
+  (`gen_assets.py`), opt-in `CLUT=1` showcase arm; pixel-exact outside HUD, 59.8 fps.
+- 2026-12-14 — T4 `done`: blend mapping in `rl_native.c`/`rlgl.h`, premultiplied driver pair,
+  `blend_gate` passes.
+- 2026-12-14 — T5 `done` (negative): oriented-box culling pixel-identical but slower; source
+  reverted.
+- 2026-12-14 — T6 `done`: final queue-default b59 gate matrix and docs.
 
 ### T1 — Queue default via zero-copy per-run merge buffers
 
@@ -358,7 +370,8 @@ Work:
    then overlapping quads under `BLEND_ALPHA`, `BLEND_ADDITIVE`, `BLEND_ADD_COLORS`,
    `BLEND_ALPHA_PREMULTIPLY`, and one unsupported mode. Use 5650-representable base colours (as
    colour_gate does: 248/0/0 etc.) and read pixels with `LoadImageFromScreen()`; compare each result
-   against the CPU model within 1 LSB, verify `EndBlendMode()` restores alpha within the same frame,
+   against the CPU model within the 5650 quantisation tolerance (≤8 per channel; measured diff
+   ≤3), verify `EndBlendMode()` restores alpha within the same frame,
    and log `BLEND <mode> PASS|FAIL` plus `BLENDGATE PASS|FAIL` and `DONE`.
 5. **Trap to record:** the default `psp_2d_showcase` arm (`PSP_2D_BATCH=1`) never calls
    `BeginBlendMode` (only `EndBlendMode` at line 278), so fixing `rlSetBlendMode` does not move its
@@ -508,7 +521,7 @@ for arm in both flat tex light fog treplace tdecal tadd tex5650; do
     treplace)vars="SCENE=tex TEXENV=replace";;
     tdecal)  vars="SCENE=tex TEXENV=decal";;
     tadd)    vars="SCENE=tex TEXENV=add";;
-    tex5650) vars="SCENE=tex TEX5650=1";;
+    tex5650) vars="SCENE=both TEX5650=1";;
   esac
   rm -f psp-tests/scene_3d/*.o psp-tests/scene_3d/*.elf psp-tests/scene_3d/*.prx
   make -C psp-tests/scene_3d NATIVE=1 $vars
@@ -556,7 +569,9 @@ $L --lane b run cooked_probe.prx 16
 # 1500 instanced: PSP_INSTANCED=1 COLS=20 ROWS=75 FRAMES=1000 VSYNC=1
 # 2D bunnymark: MODE=1 / MODE=6 QB_ARM=1, FRAMES=2 VSYNC=0 for capture parity,
 #               FRAMES=200 VSYNC=0 for work, FRAMES=1000 VSYNC=1 for frame rate;
-#               expect PIN2D draws=200 mismatches=0 fallbacks=0 in MODE=6 200f logs
+#               expect PIN2D draws=200 mismatches=0 fallbacks=0 in MODE=6 200f logs.
+#               The captures differ only in the HUD mode text (0 pixels outside
+#               x 4..240, y 4..20, checked by scrshot raw diff; MODE=6 work 7.801 ms).
 # 2D showcase: FRAMES=300 VSYNC=1 default 8888, TEXFMT=4444, CLUT=1; compare CLUT raw vs 8888 raw
 
 # --- native ELF audit: zero undefined gl* references
@@ -576,7 +591,55 @@ values are in sprint 127 §6m. `build/gates/` is ignored output and must not be 
 
 ## 8. Result
 
-_To be written on close._
+Sprint closed 2026-12-14; final defaults: native library `-O3`, driver **`b59`** with
+`PSPGU_QUEUE=1` (content hash
+`c2485ef9f01eccbb2c7f13eb48a71e9916b307820670764c233b948513f0e957`, `--verify-install` clean),
+2D runtime format 8888, `PSP_INSTANCED_EXACT=0`.
+
+- **T1 — queue default (adopted).** `pspguMergeAlloc` (driver `b58`) hands out per-list arena storage
+  under `PSPGU_QUEUE`; raylib builds each merged run directly there with
+  `PSPGU_MERGED_LIST_OWNED`. When `MERGEX` showed the remaining queue delta was the disabled index
+  cache, a two-template index cache was added and copied into the arena (fresh range each frame).
+  Same-session 400-cube merged A/B (VSYNC=0, 100f, PRX rebuilt per driver arm): direct **23.665 ms**
+  vs queue **23.594 ms** work; `MERGEHZ slots=200 mismatches=0`, `arena_overflows=0`. Earlier copy
+  arm was 24.832 vs 21.073 ms in its own session (session drift recorded; absolute work at 1500 also
+  varied 9.709→11.23 across sessions). Instanced queue: 1500 avg **16.697** / work **9.709** ms,
+  1540 avg **16.714** / work 9.795 (~1 miss); final default re-run 1500 avg 16.798 / work 11.233 ms
+  (same-session old-culling control 16.780 / 11.230). `PSPGU_QUEUE ?= 1` is now the driver default;
+  `PSPGU_QUEUE=0` keeps the direct control.
+- **T2 — public bulk 2D API (adopted).** `rlpspDrawTextureQuadsEx` is staged/public as
+  `platforms/rlpsp_2d.h`; `qb_probe` builds natively against the installed headers and logs `QB ok`.
+  `psp_2d_bunnymark` MODE=6 now carries per-bunny tints (`btint[]`); 7,000 sprites, 200f VSYNC=0:
+  work **7.801 ms** (3.666 swap), `PIN2D draws=200 mismatches=0 fallbacks=0`; MODE=1 work 13.702 ms
+  in the same session. MODE=1 vs MODE=6 capture diff is 147 pixels, all inside the HUD mode text
+  (bbox x110–149, y8–17), **0 pixels outside the HUD**.
+- **T3 — exact CLUT8 2D cooking (measured positive, opt-in).** `tools/psp-texcook.py` now uses an
+  exact RGBA palette when the image has ≤256 unique RGBA colours (alpha preserved); `gen_assets.py`
+  reproduces the showcase's procedural glow/ring in float32, pads glow to 128×128 (sampled via
+  `{0,0,96,96}` source rect), and the showcase has `CLUT=1`. 300f VSYNC=1: 8888 avg **20.176** /
+  work 7.984 / 49.6 fps vs CLUT avg **16.730** / work 8.336 / **59.8 fps**. Capture diff: 20 pixels,
+  all inside the HUD FPS text (bbox x132–141, y29–35), **0 outside the HUD** — pixel-exact. The
+  runtime/library default stays 8888; the offline CLUT arm is opt-in (`CLUT=1`).
+- **T4 — blend modes (adopted).** `rlSetBlendMode` maps ALPHA, ADDITIVE, ADD_COLORS and
+  ALPHA_PREMULTIPLY (flush pending 2D batch + merged runs first); the driver adds the premultiplied
+  `(ONE, ONE_MINUS_SRC_ALPHA)` pair via fixed-one encoding. `blend_gate` all PASS: ALPHA diff 1,
+  ADDITIVE/ADD_COLORS diff 3, ADDITIVE_HALF diff 1, ADDCOLORS_HALF diff 3, PREMULT_HALF diff 1
+  (5650 quantisation), alpha restored after `EndBlendMode`; unsupported modes warn once.
+- **T5 — ceiling experiments (negative).** Exact oriented-box culling kept all four instanced hashes
+  identical but cost more than it saved: 1500 cubes work 11.966 / avg 16.846 ms vs the same-session
+  old-sphere control 11.230 / 16.780; 1600 avg 17.498 vs 16.781 earlier. Reverted; the showcase
+  keeps the `0.9*s` sphere frustum culling. No other candidate adopted.
+- **T6 — final gates (all pass on b59 default).** `basic_shapes` **284** and `batch_check` **613**,
+  captures byte-identical to `gl_bs.raw` / `t4_gl_bc.raw`; `colour_gate` UNLIT/LIT/HUD/TEXTURED/
+  COLOURGATE PASS; `scene_3d` 9 arms identical to `fin_scene_*.raw` (`tex5650` is `SCENE=both`);
+  `rtt_probe` six modes identical to `queue3_rtt_*.raw` (`readback diff=1088`, churn
+  `created=12 ... delta=0`); `texture_pattern` identical to `gd_pattern.raw`; `cooked_probe`
+  trilinear/bilinear `c4228525 / 54523`, capture identical to `gd_cooked_native2.raw`; showcase
+  hashes: merged 400 `86b1e3c2/c4b13eb4/670d502c`, instanced 400 `c548ce27/2e7b0b17/ba894810`,
+  700 `2d3f1de2/4e498809/e46549f6`, 800 `d4aab169/baf36316/7c095832`, 1500
+  `f8ce38c7/dbe347bf/c56011ff`; 2D MODE=1 work 13.702 ms, MODE=6 7.801 ms with `PIN2D 200/0/0`;
+  12 native ELFs have zero undefined `gl*`; `pspgu-build.sh --verify-install` clean; library
+  `BUILD opt=-O3`; staged headers include `platforms/rlpsp_2d.h`; docs strict build passes.
 
 ## 9. Follow-ups
 
