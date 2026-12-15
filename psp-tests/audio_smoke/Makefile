@@ -22,7 +22,10 @@ BUILD_PRX = 1
 TARGET = audio_smoke
 OBJS = main.o
 
-CFLAGS = -Wall
+CFLAGS = -Wall -I../profile
+ifdef PSP_PROFILE_SELF
+CFLAGS += -DPSP_PROFILE_SELF=1
+endif
 
 MODE ?= tone
 COUNT ?= 16

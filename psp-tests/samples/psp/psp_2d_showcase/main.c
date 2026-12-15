@@ -41,6 +41,7 @@ static Rectangle bsrc[SPRITES + STARS + 160];
 #endif
 #include "rlgl.h"
 #include "psp_counters.h"
+#include "psp_selfreport.h"
 
 #if PSP_TRIG_VFPU
 static inline float psp_sinf(float x) { float s, c; PSP_SinCos(x, &s, &c); return s; }
@@ -131,6 +132,7 @@ static void drawGlow(Texture2D tex, float cx, float cy, float s, Color tint)
 int main(void)
 {
     InitWindow(480, 272, "psp 2d showcase");
+    PSP_PROFILE_SELF_REPORT("psp_2d_showcase");
 
     // Measurement arm (P10-S26): vsync on for adoption decisions, off for attribution. The
     // harness passes -DSHOWCASE_VSYNC=0|1; default is on, the shipped configuration.

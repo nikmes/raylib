@@ -8,6 +8,9 @@ FMT ?= 3
 ITER ?= 200
 PACKED ?= 0
 CFLAGS = -Wall -O2 -DPLATFORM_PSP -DGRAPHICS_API_OPENGL_11 -DW=$(W) -DH=$(H) -DFMT=$(FMT) -DITER=$(ITER) -DPACKED=$(PACKED)
+ifdef PSP_PROFILE_SELF
+CFLAGS += -DPSP_PROFILE_SELF=1 -I../profile
+endif
 NATIVE ?= 1
 ifeq ($(NATIVE),1)
 LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower -lpspaudio -lpthread -latomic

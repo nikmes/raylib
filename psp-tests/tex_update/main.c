@@ -16,6 +16,9 @@
 #include <stdio.h>
 
 #include "raylib.h"
+#if defined(PSP_PROFILE_SELF)
+#include "psp_selfreport.h"
+#endif
 
 PSP_MODULE_INFO("tex_update", 0, 1, 1);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
@@ -50,6 +53,9 @@ static int cmp(const void *a, const void *b)
 int main(void)
 {
     InitWindow(480, 272, "tex update");
+#if defined(PSP_PROFILE_SELF)
+    PSP_PROFILE_SELF_REPORT("tex_update");
+#endif
     SetTargetFPS(0);
     PSP_SetTextureFormat(FMT);
 

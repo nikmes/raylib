@@ -21,6 +21,7 @@
 #include <stdlib.h>
 #include "raylib.h"
 #include "psp_profile.h"
+#include "psp_selfreport.h"
 
 PSP_MODULE_INFO("load_path", 0, 1, 1);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
@@ -74,6 +75,7 @@ static int LoaderThread(SceSize args, void *argp)
 int main(void)
 {
     InitWindow(480, 272, "load path");
+    PSP_PROFILE_SELF_REPORT("load_path");
     PSP_SetVsync(LOAD_VSYNC);
     SetTargetFPS(0);
 

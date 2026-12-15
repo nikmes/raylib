@@ -18,6 +18,7 @@
 #include <unistd.h>
 
 #include <raylib.h>
+#include "psp_selfreport.h"
 
 #if defined(PSP_AUDIO_MEAUDIO)
 #include "meaudio.h"
@@ -750,6 +751,7 @@ int main(void)
 #endif
 
     InitWindow(480, 272, "audio smoke (P9-S5)");
+    PSP_PROFILE_SELF_REPORT("audio_smoke");
     SetTargetFPS(60);
 
     TraceLog(LOG_INFO, "AUDIO build b5");

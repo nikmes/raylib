@@ -21,7 +21,7 @@ endif
 # default small-data section that pushes library globals past gp's 16-bit offset and the
 # link fails with R_MIPS_GPREL16, so the demo opts out of gp-relative data.
 CFLAGS += -G0
-CFLAGS += -DSHOWCASE_FRAMES=$(FRAMES) -I../../../bunnymark -DWRAP_COUNTERS
+CFLAGS += -DSHOWCASE_FRAMES=$(FRAMES) -I../../../bunnymark -I../../../profile -DWRAP_COUNTERS
 CFLAGS += -DSHOWCASE_VSYNC=$(VSYNC)
 ifdef CHECKSUM
 CFLAGS += -DSHOWCASE_CHECKSUM=1 -DSHOWCASE_FRAME_INDEXED=1

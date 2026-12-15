@@ -27,6 +27,9 @@ FRAME_MS ?= 16
 TAP ?= 0
 KEYS ?= 0
 CFLAGS += -DFRAMES=$(FRAMES) -DFRAME_MS=$(FRAME_MS) -DTAP=$(TAP) -DKEYS=$(KEYS)
+ifdef PSP_PROFILE_SELF
+CFLAGS += -DPSP_PROFILE_SELF=1 -I../profile
+endif
 
 PSPSDK = $(shell psp-config --pspsdk-path)
 include $(PSPSDK)/lib/build.mak

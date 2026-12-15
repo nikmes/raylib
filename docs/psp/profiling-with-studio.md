@@ -28,7 +28,7 @@ draw calls, so an instrumented arm is never used to decide a timing claim.
 | Work vs swap per frame | inline `pspstudio_instr_frame` split | the app's own log |
 | Draws / vertices / texture images | `libpspstudio_instr.a` counters | `count_source=gu_submission` |
 | GE list contents per frame | `geCap` (`sceGuStart`/`Finish` wrap) | `lists.bin`, `trace-analyzer timeline` / `gelists` |
-| Where the CPU spends time | `sampler.prx` at 1 kHz | `trace-analyzer hotpaths --symbols App=app.elf` |
+| Where the CPU spends time | `sampler.prx` at 1 kHz + app self-report (`tools/psp-profile.sh`) | `trace-analyzer hotpaths --symbols App=app.elf` |
 | Frame distribution | app iteration log → `capture --frame-times` | `trace-analyzer frames` (p50, p95) |
 | Heap, VRAM and allocations | driver log + `memmap`/`allocprobe` reports | `trace-analyzer memory` |
 | Audio underruns | the app's underrun log | events; not yet imported into a trace |
@@ -47,15 +47,68 @@ trace-analyzer frames run.psptrace
 trace-analyzer timeline run.psptrace
 trace-analyzer gelists lists.bin
 
-# CPU attribution: one lane, one session, the sampler starts after the app
-PSP_LANE_OWNER=raylib /home/psp/psp-performance-studio/scripts/sampler-run.sh \
-    --lane a --rate 1000 --seconds 5 --out /tmp/samples.bin
-psp-studio-cli capture --samples /tmp/samples.bin --output cpu.psptrace
-trace-analyzer hotpaths cpu.psptrace --symbols App=app.elf --top 10
+# CPU attribution: one lane, one session, the app first and the sampler after it
+PSP_LANE_OWNER=studio-1 tools/psp-profile.sh --lane b \
+    --prx psp_2d_showcase.prx --elf psp_2d_showcase.elf --module psp_2d_showcase \
+    --seconds 5 --rate 1000 --warmup 2 --out /tmp/profile-run --label baseline
 ```
 
-`sampler-run.sh` uses this repo's `tools/psp-lane.sh`, so the lane lock and the
-lane roots are the ones the sprints already use.
+`sampler-run.sh` (Studio) resets the console and starts only the sampler; it has no
+app self-report, so use `tools/psp-profile.sh` for raylib-psp workloads. The script
+uses this repo's `tools/psp-lane.sh`, so the lane lock and lane roots are the same
+ones the sprints already use.
+
+## Turnkey app-first workflow: `tools/psp-profile.sh`
+
+The app must be a `PSP_PROFILE_SELF=1` build: it includes
+`psp-tests/profile/psp_selfreport.h` and calls `PSP_PROFILE_SELF_REPORT("module")`
+after `InitWindow`. That writes `host0:/sampler/app.txt` (`name=`, `base=`, `size=`),
+which lets the sampler append the module to its table and lets `hotpaths` resolve
+user samples to the ELF. Default builds compile the call out.
+
+```bash
+# build: plain timing copy and a sampled copy with the same flags
+make FRAMES=600 VSYNC=1                 # plain: timing only
+make FRAMES=600 VSYNC=1 PSP_PROFILE_SELF=1   # sampled: attribution only
+# profile one run
+tools/psp-profile.sh --lane b --prx app.prx --elf app.elf --module psp_2d_showcase \
+    --seconds 5 --rate 1000 --warmup 2 --out /tmp/p10s55/run1 [--label "baseline"]
+```
+
+Parameters: `--lane a|b`; `--prx`; `--elf`; `--module`; `--seconds` (default 5);
+`--rate` Hz (default 1000); `--warmup` s (default 2); `--out` directory; optional
+`--label`.
+
+The script validates the Studio binaries and inputs before touching the console,
+refuses a foreign lane lock or an attached `pspsh`, takes the lane lock with a trap
+and unlocks on every exit path; clears stale `sampler/` files (`app.txt`,
+`samples.bin`, `done.txt`), copies `sampler.prx` and the app to `app.prx`, writes
+`sampler/request.txt`, resets and sleeps 7 s, launches the app, waits the warm-up,
+launches the sampler in the same pspsh session, polls for `done.txt`/`samples.bin`
+with a timeout, imports with `psp-studio-cli capture --samples`, runs
+`trace-analyzer hotpaths --symbols <module>=<elf> --top 20`, and writes
+`meta.txt`, `summary.txt`, `hotpaths.txt`, `samples.bin`, `cpu.psptrace`, `app.txt`
+and logs. The analyzer prints an `unknown` line only when unknown > 0; the script
+records `unknown=0` when absent and fails loudly if the app ends before the
+sampling window or if no user samples attribute.
+
+The Studio sampler now batches hostfs drain writes (256 samples per write) and
+enforces the requested duration inside the drain loop; the earlier single-record
+writes could fill the ring under load and extend the 5 s window. Keep the sampler
+hash in recorded runs (`151fc204…` → `17b039d8…`, 2026-12-15).
+
+## Survey baseline (Sprint 130, 2026-12-15)
+
+Lane B PSP Street (333/166 MHz, driver `b59`, library `-O3`, `libraylib.a`
+`a0381b93…`): 12 workload rows, two 1 kHz/5 s runs each, 0 dropped and 0–5 unknown
+samples per run (worst user attribution 98.47 %). Top non-rendering findings:
+libm trig/soft-float **70.2 %** of `psp_2d_showcase` user samples (`TRIG_VFPU=1`
+plain work 9.668 → 3.223 ms) and **38.2 %** of instanced showcase; text/font glyph
+path + single-font glyph-cache thrash (39.1 % of `load_path` user samples; font
+atlas 51.8 ms of 108.8 ms load); `stb_vorbis` music decode **78.0 %** of
+`audio_smoke MODE=music` user samples (~0.64 s CPU per 4.8 s); texture PNG
+decode/upload 77.8 % of `texture_stress` user samples. Full tables, candidate
+ranking and deep-dives are in [Sprint 130 §8](sprints/130-phase10-whole-library-hotpaths.md#8-result).
 
 ## Reading the numbers honestly
 

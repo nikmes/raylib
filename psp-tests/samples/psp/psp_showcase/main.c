@@ -24,40 +24,7 @@
 #include "rlgl.h"
 #include "raymath.h"
 #include "psp_counters.h"
-
-
-#if defined(PSP_PROFILE_SELF)
-#include <pspiofilemgr.h>
-#include <pspmodulemgr.h>
-#include <string.h>
-
-static void reportSelf(void)
-{
-    sceIoMkdir("host0:/sampler", 0777);
-    SceUID ids[64];
-    int count = 0;
-    if (sceKernelGetModuleIdList(ids, 64, &count) < 0) return;
-    for (int i = 0; i < count; ++i)
-    {
-        SceKernelModuleInfo info;
-        info.size = sizeof(info);
-        if (sceKernelQueryModuleInfo(ids[i], &info) < 0) continue;
-        char clean[28];
-        const char *src = info.name;
-        int n = 0;
-        if (*src == '"') ++src;
-        while (*src != '\0' && *src != '"' && n < 27) clean[n++] = *src++;
-        clean[n] = '\0';
-        if (strcmp(clean, "psp_showcase") != 0) continue;
-        char line[128];
-        snprintf(line, sizeof(line), "name=%s\nbase=%u\nsize=%u\n", clean,
-                 (unsigned int)info.text_addr, (unsigned int)info.text_size);
-        SceUID fd = sceIoOpen("host0:/sampler/app.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0666);
-        if (fd >= 0) { sceIoWrite(fd, line, (SceSize)strlen(line)); sceIoClose(fd); }
-        return;
-    }
-}
-#endif
+#include "psp_selfreport.h"
 
 PSP_MODULE_INFO("psp_showcase", 0, 1, 1);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
@@ -134,9 +101,7 @@ static int sphereInFrustum(const Frustum *fr, float x, float y, float z, float r
 int main(void)
 {
     InitWindow(480, 272, "psp showcase");
-#if defined(PSP_PROFILE_SELF)
-    reportSelf();
-#endif
+    PSP_PROFILE_SELF_REPORT("psp_showcase");
 
     static char hudCubes[32];
     static char hudFps[24];

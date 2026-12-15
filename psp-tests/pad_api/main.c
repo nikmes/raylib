@@ -8,6 +8,9 @@
 ********************************************************************************************/
 
 #include "raylib.h"
+#if defined(PSP_PROFILE_SELF)
+#include "psp_selfreport.h"
+#endif
 
 #ifndef FRAMES
     #define FRAMES 1800
@@ -48,6 +51,9 @@ int main(void)
 {
     InitWindow(480, 272, "raylib gamepad API");
     if (!IsWindowReady()) return 1;
+#if defined(PSP_PROFILE_SELF)
+    PSP_PROFILE_SELF_REPORT("pad_api");
+#endif
 
     int lastShown = 0;
     int recentPress = 0;
