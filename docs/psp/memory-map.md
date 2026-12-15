@@ -1147,3 +1147,165 @@ call order for each feature. `doublelist` is directly relevant to phase 5's list
 | 4 MB EDRAM is opt-in, not automatic | `sceGeEdramSetSize(0x400000)` errors on PSP FAT | **confirmed, and unavailable to us** |
 | 8 KiB texture cache, 512x512 max texture | not in the headers — hardware facts | **from the blueprint only; treat as untested by us** |
 | through-mode UVs are texels and `TexScale`/`TexOffset` are ignored | header says the opposite direction: it suggests `sceGuTexOffset`/`sceGuTexScale` *for* scaling texcoords in this path | **conflict — verify with one quad on device before designing around it** |
+
+---
+
+## 15. Build and runtime parameter reference
+
+Defaults reflect the tree at commit `555ee869d` (2026-12-15), driver **b59**. Build
+parameters are compile-time unless marked runtime; Make variables are overridden on the
+command line, and presence flags marked "if defined" are active even when given `=0`.
+The `where` column names the file that owns the default.
+
+### 15.1 Library (`src/Makefile` and `src/platforms/`)
+
+| Parameter | Controlled by | Default | What enabling achieves |
+|---|---|---:|---|
+| `PLATFORM` | make / `src/Makefile` | — | `PLATFORM=PLATFORM_PSP` selects the PSP build |
+| `RLPSP_NATIVE` | `src/Makefile` | `1` | Native PSPGU backend (no GL entry points); `0` selects the GL/pspGL control |
+| `PSP_OPT` | `src/Makefile` | `-O3` | Library optimisation level; `-O3` measured best for native default (`-O2` A/B control) |
+| `PSP_CONFIG_FLAGS` | `src/Makefile` | empty | Arbitrary extra `CUSTOM_CFLAGS` for experimental configs |
+| `RLPSP2D_MAX_SPRITES` | `src/Makefile` / `rlpsp_2d.c` | `12288` source (override) | Pinned bulk-2D sprite capacity; 12,288 fits 32 MB and lifts MODE=6 60 fps edge past 9,500; `16384` tested opt-in |
+| `PSP_BATCH` | `src/Makefile` | `1` | `1` = batched vertex submission; `0` = immediate-mode reference |
+| `PSP_BATCH_CAP` | `src/Makefile` | `4096` | Batcher vertex capacity (`RLPSP_BATCH_CAP`); larger values trade batch memory for fewer flushes |
+| `PSP_CULL` | `src/Makefile` | `1` | Cull unrotated axis-aligned sprites wholly off-screen before corner/vertex work |
+| `PSP_TRI_FAST` | `src/Makefile` | `1` | 3-vertex triangle path for untextured triangle gradients (saves one vertex per shape) |
+| `PSP_MERGE_DIRECT` | `src/Makefile` | `1` | Draw merged runs from raylib's two direct slots, avoiding the per-run driver arena copy |
+| `PSP_MERGE_DRAWS` | `src/Makefile` | `1` | Enable merged clean 3D runs (fast default); `0` = per-object reference path |
+| `PSP_MERGE_HINT` | `src/Makefile` | `1` | Trust the per-instance clean proof and skip the merged-run clip scan; `0` = scan |
+| `PSP_MERGE_IDX_REUSE` | `src/Makefile` (if defined) | unset/off | Optional merge index-reuse experimental arm |
+| `PSP_MERGE_FAST_NORMAL` | `src/Makefile` (if defined) | unset/off | Optional fast-normal arm |
+| `PSP_MERGE_DIAG` | `src/Makefile` (if defined) | off | One-shot merge classification diagnostics |
+| `PSP_BATCH_FAST_QUAD` | `src/Makefile` / `rlpsp_batch.h` | `1` | One-call axis-aligned quad fast path (P10-S30); `0` restores the 12-call seam |
+| `PSP_THIN_DRAW` | `src/Makefile` | `1` | Enable the per-object thin baked-mesh entry; `0` disables it |
+| `PSP_THIN_CULL` | `src/Makefile` | `0` | Thin-path sphere clean-test A/B arm |
+| `PSP_THIN_NOCULL` | `src/Makefile` | `0` | Thin-path no-cull A/B arm |
+| `PSP_INSTANCED_EXACT` | `src/Makefile` | `0` | `0` = instanced batch trusts the GE clip (fast); `1` = exact per-instance AABB classify/fallback (pixel-identical to per-object) |
+| `PSP_CULL_LINEAR` | `src/Makefile` | `0` | Linear culling test A/B |
+| `PSP_CULL_WORDCMP` | `src/Makefile` | `1` | Word-wise 16-float matrix compare in the cull cache (faster than byte `memcmp`) |
+| `PSP_VFPU_HELPERS` | `src/Makefile` | `0` | `1` enables the broader SDK/VFPU helper layer; `0` keeps scalar fallbacks |
+| `PSP_VFPU_SINCOS` | `src/Makefile` | `1` | Controls VFPU `vrot.p` sincos in library trig and public `PSP_SinCos()`; `0` = scalar libm |
+| `PSP_LOAD_IO` | `src/Makefile` | `1` | `1` = `sceIo` + one allocation for `LoadFileData`; `0` = stdio/calloc control |
+| `PSP_BOOT_ZONES` | `src/Makefile` | `0` | One-shot boot timing zones (measurement only) |
+| `PSP_AUDIO_BACKEND` | `src/Makefile` | `cpu` | `cpu` = miniaudio path; `meaudio` enables the libmeaudio ME-backed arm |
+| `ME_AUDIO_ROOT` | `src/Makefile` | `../libmeaudio` | Include/source root when `PSP_AUDIO_BACKEND=meaudio` |
+| `PSP_AUDIO_PROFILE` | `src/Makefile` | `0` | Audio profiling output |
+| `PSP_AUDIO_WORKER_PRIO` | `src/Makefile` | `0` | Audio worker priority override |
+| `PSP_AUDIO_BLOCK_FRAMES` | `src/Makefile` | `1024` | Audio device block size |
+| `PSP_AUDIO_UNDERRUN_LOG` | `src/Makefile` | `0` | Per-underrun log |
+| `PSP_AUDIO_STALL_MS` | `src/Makefile` | `0` | Deliberate audio stall for fault tests |
+| `PSP_DISABLE_VSYNC` | `src/Makefile` (if defined) | unset | Compile-time VSYNC disable |
+| `PSP_PAD_STRICT` | `src/Makefile` | `1` | Strict gamepad contract validation |
+| `PSP_PAD_FAIL` | `src/Makefile` | `0` | Pad failure test hook |
+| `PSP_PAD_POLL` | `src/Makefile` | `peek` | `peek`, `readn`; any other value selects no polling |
+| `PSP_PAD_LATCH` | `src/Makefile` | `1` | Latch taps between polls |
+| `PSP_PAD_FREEZE` | `src/Makefile` | `1` | HOME/HOLD freeze + resync handling |
+| `PSP_PAD_CYCLE` | `src/Makefile` | `10000` | Poll service interval, µs |
+| `PSP_PAD_TRACE` | `src/Makefile` | `0` | Raw pad trace logging |
+| `PSP_PAD_FORCE_FREEZE` | `src/Makefile` | `0` | Test-only forced freeze window |
+| `PSP_PAD_STATS_INTERVAL` | `src/Makefile` | `300` | Polls between PAD statistics lines |
+| `PSP_PAD_CALIB` | `src/Makefile` | `1` | Calibrated nub centre/half-ranges |
+| `PSP_PAD_IDLE` | `src/Makefile` | `1` | Idle-cancel/resync behaviour |
+| `PSP_PAD_AS_KEYBOARD` | `src/Makefile` | `0` | Opt-in pad → keyboard compatibility |
+| `PSP_PAD_AS_MOUSE` | `src/Makefile` | `0` | Opt-in pad → mouse compatibility |
+| `PSP_MATRIX_PROBE` | `src/Makefile` (if defined) | off | Measurement counters around matrix build/cull |
+| `PSP_CALL_PROBE` | `src/Makefile` (if defined) | off | Call-level accounting |
+| `PSP_BATCH_TRACE` | `src/Makefile` (if defined) | off | Log every batch flush / deferred texture switch |
+| `PSP_BATCH_LOCK` | `src/Makefile` (if defined) | off | Wrap batched draws in `glLockArraysEXT`/`glUnlockArraysEXT` A/B |
+| `PSP_BATCH_NO_SPRITES` | `src/Makefile` (if defined) | off | Force the two-triangle path instead of `GU_SPRITES` |
+| `RAYLIB_MODULE_AUDIO` | `src/Makefile` | `TRUE` | Build `raudio` |
+| `RAYLIB_MODULE_MODELS` | `src/Makefile` | `TRUE` | Build 3D model/mesh module |
+| `RAYLIB_MODULE_RAYGUI` | `src/Makefile` | `FALSE` | Build raygui module |
+| PSP limits (`MAX_GAMEPADS`, `MAX_GAMEPAD_AXES`, `MAX_TOUCH_POINTS`, `MAX_FILEPATH_LENGTH`, `MAX_FILEPATH_CAPACITY`) | `src/Makefile` | `2`, `6`, `1`, `1024`, `4096` | Compile-time platform limit ceilings; smaller values save BSS only where safe |
+
+### 15.2 Driver (`tools/pspgu/Makefile`, `tools/pspgu/pspgu_internal.h`, `tools/pspgu-build.sh`)
+
+| Parameter | Controlled by | Default | What enabling achieves |
+|---|---|---:|---|
+| `PSPGU_QUEUE` | driver Makefile env / `pspgu-build.sh` | `1` | `1` builds a `GU_SEND` list per frame and enqueues once (removes per-draw stall syscall; overlaps CPU and GE); `0` = `GU_DIRECT` control |
+| `PSPGU_VFPU` | driver Makefile env | `1` | VFPU clip/matrix helpers; `0` = scalar path |
+| `PSP_GU_DEPTH` | `pspgu-build.sh --depth=N` / Make | `1` | `1` allocates 16-bit depth (3D/RTT); `0` frees 272 KiB VRAM for 2D |
+| `PSP_GU_TEXFMT_DEFAULT` | driver env / Make | `3` | Default upload PSM: `3`=8888 (pixel parity), `2`=4444, `1`=5551, `0`=5650 (memory/bandwidth trade) |
+| `PSP_GU_TEXFMT` | `pspgu-build.sh --texfmt=auto` | unset | `auto` → per-texture automatic format selection (`PSPGU_TEXFMT_AUTO=1`) |
+| `PSPGU_TEXFMT_AUTO` | internal macro | `0` | Internal auto-format default (`-1`) |
+| `PSPGU_CLIP_PLANES` | driver Makefile env | `1` | Keep GU clip planes on in transform mode; `0` = A/B control |
+| `PSPGU_DITHER_ADDITIVE` | driver Makefile env | `1` | Disable dither while an additive blend is bound (avoids low-alpha gradient speckle); `0` = A/B |
+| `PSPGU_TEXSYNC_FIRST` | driver Makefile env | `0` | `1` = TexSync-before-TexFlush arm (old order 0 stays) |
+| `PSPGU_FB_RESTORE` | driver Makefile env | `2` | Screen-target restore strategy on FBO unbind; `2` is the adopted fix, `0/1` controls |
+| `PSPGU_CLEAN_HINT` | driver env/Make; header default | `1` | Trust classifier clean hint and skip clip scan; `0` scans every draw |
+| `PSPGU_REPLAY` | driver env/Make (if defined) | off | Serial `GU_SEND` replay measurement: logs CPU build vs GE time per 50 frames; never a timing default |
+| `PSPGU_LIST_VERTICES` | driver env/Make | `0` | `0`=arena only; `1`=reserve a list-local `sceGuGetMemory` block; `2`=per-draw `sceGuGetMemory` |
+| `PSPGU_SUBMIT` | driver Makefile env | dual | `single` selects one list + full frame wait (experimental); default dual rotating lists |
+| `PSPGU_FUSED_UPLOAD` | header default / env | `1` | One source read per texture upload; Makefile forwards only `=1` (use `EXTRA_CFLAGS` to force 0) |
+| `PSPGU_NO_ROWCOPY` | header default / Make `=1` | `0` | `1` = old per-texel row-copy upload control |
+| `PSPGU_NO_RGBFAST` | header default / Make `=1` | `0` | `1` = disable 24-bit RGB fast upload |
+| `PSPGU_UPLOAD_STATS` | header default / Make `=1` | `0` | Enable upload statistics |
+| `PSPGU_TEXTURE_LOG` | header default / Make `=1` | `0` | Log texture format decisions |
+| `PSPGU_CLIP_STATS` | header default / Make `=1` | `0` | Per-frame clip statistics line |
+| `PSPGU_VRAM_FLOOR_KB` | driver env/Make | `0` | Reserve KiB of VRAM to force residency evictions in tests |
+| `PSPGU_VERBOSE` | driver Makefile | `1` | `[PSPGU]` runtime logs; `0` silences |
+| `PSP_GU_TRACE` | driver Makefile (if defined) | off | Log unimplemented GL symbols a scene calls |
+| `PSP_GU_WIDTH` / `PSP_GU_HEIGHT` / `PSP_GU_STRIDE` | `pspgu_internal.h` (override via `EXTRA_CFLAGS`) | `480` / `272` / `512` | Display geometry; 512 stride is the GE fast width |
+| `PSP_GU_FB_COUNT` | `pspgu_internal.h` | `3` | Rotating framebuffer count; 3 allows queued draw without a full pre-swap wait |
+| `PSP_GU_LIST_BYTES` | `pspgu_internal.h` | `240*1024` | Command list capacity per list |
+| `PSP_GU_ARENA_BYTES` | `pspgu_internal.h` | `512*1024` | Per-list vertex arena (merged 3D runs fit) |
+| `PSPGU_LIST_VERTEX_BYTES` | `pspgu_internal.h` | `160*1024` | List-local vertex reserve budget (mode 1) |
+| `PSPGU_LIST_COMMAND_HEADROOM` | `pspgu_internal.h` | `16*1024` | Command headroom reserved beside list-local vertices |
+| `PSPGU_SINGLE_ARENA_BYTES` | `pspgu_internal.h` | `0` | Arena in single-list mode (0 = reference model) |
+| `PSPGU_BUILD` | `pspgu_internal.h` | `b59` | Fixed driver build identity printed at boot; bump on driver change |
+
+Script modes: `tools/pspgu-build.sh` default builds+installs, `--check`, `--restore`,
+`--verify-repeat`, `--verify-install`, `--depth=N`, `--texfmt=auto`. The script still
+forwards `PSPGU_FAST2D`, `PSPGU_FAST_CLEAR` and `PSPGU_VFPU_CLIP`, but current driver
+sources do not consume them.
+
+### 15.3 Samples and benchmarks (`psp-tests/samples/**/Makefile`, `psp-tests/launcher/Makefile`)
+
+| Parameter | Controlled by | Default | What enabling achieves |
+|---|---|---:|---|
+| `NATIVE` | sample `Makefile.inc`, launcher, probes | `1` | Native PSPGU link line and headers; `0` = GL/pspGL control |
+| `PSP_LARGE_MEMORY` | sample Makefiles | `0` | Keeps the 32 MB-compatible partition request; 1 requests the 40 MB partition (never on PSP-1000) |
+| `PSP_PROFILE_SELF` | `psp_showcase`, `psp_2d_bunnymark` Makefiles | off | Writes `host0:/sampler/app.txt` for PSP Performance Studio symbol attribution |
+| `psp_showcase` `FRAMES` | showcase Makefile | `0` | `0` runs continuously; N > 0 stops after N frames (capture/DONE/sleep workflow) |
+| `psp_showcase` `VSYNC` | showcase Makefile | `1` | Vsync-locked frame pacing (`0` = free-running attribution) |
+| `psp_showcase` `COLS` / `ROWS` | showcase Makefile / source | `20` / `20` | Cube grid dimensions; `GRID=N` sets square grid; raises load/ceiling tests |
+| `psp_showcase` `GRID` | showcase Makefile (if defined) | unset | Shorthand for square `COLS=ROWS=GRID` |
+| `psp_showcase` `PSP_INSTANCED` | showcase Makefile (if defined) | off | Enables `DrawMeshInstanced` thin fast batch (`DrawMeshInstanced` path); off = merged per-cube path |
+| `psp_showcase` `CHECKSUM` | showcase Makefile (if defined) | off | Frame-indexed deterministic scene + `FBHASH` logs at frames 60/120/240 and fixed HUD |
+| `psp_showcase` `CLUT_TEX` | showcase Makefile | `0` | `1` loads `host0:/showcase_checker.psptck` cooked CLUT8 checker (faster 3D texture fetch; hash-identical) |
+| `psp_showcase` `TRIG_VFPU` | showcase Makefile | `0` | `1` calls library `PSP_SinCos()` instead of libm `sinf`/`cosf` (VFPU speed; moves hashes; library `PSP_VFPU_SINCOS` chooses VFPU vs scalar) |
+| `psp_showcase` `HUD_CACHE` | showcase Makefile | `1` | Cache HUD strings once per second; `0` = per-frame `TextFormat` control |
+| `psp_showcase` `NO_FOG` / `NO_LIGHT` / `NO_GROUND` / `NO_HUD` | showcase Makefile (if defined) | off | Isolate renderer cost by disabling each feature |
+| `psp_showcase` `PHASE_PROBE` | showcase Makefile (if defined) | off | Per-50-frame phase timing log (HUD/begin3D/body/end3D/swap) |
+| `psp_showcase` `CULL_BENCH` | showcase Makefile (if defined) | off | Offline mesh-classifier microbenchmark |
+| `psp_showcase` `SELFTEST` | showcase Makefile (if defined) | off | Inject allocation/double/format into frames to verify regress counters |
+| `psp_2d_bunnymark` `FRAMES` | bunnymark Makefile | `200` | Frame count |
+| `psp_2d_bunnymark` `VSYNC` | bunnymark Makefile | `1` | VSYNC on (`0` = uncapped work measurement) |
+| `psp_2d_bunnymark` `COUNT` | bunnymark Makefile | `7000` | Number of sprites |
+| `psp_2d_bunnymark` `MODE` | bunnymark Makefile | `1` | `0` untextured, `1` per-sprite `DrawTexturePro`, `2` direct vertex array, `3` rotated path, `5` direct seam, `6` bulk `rlpspDrawTextureQuadsEx` |
+| `psp_2d_bunnymark` `SCALE` | bunnymark Makefile | `32` | Sprite size in pixels |
+| `psp_2d_bunnymark` `FPU_OFF` | bunnymark Makefile | `0` | `1` disables FP exception traps for an A/B |
+| `psp_2d_bunnymark` `QB_ARM` | bunnymark Makefile (if defined) | `0` | `1` issues the bulk sprite call for `MODE=6` |
+| `psp_2d_showcase` `FRAMES` | 2D showcase Makefile | `0` | `0` runs continuously; N > 0 stops after N frames |
+| `psp_2d_showcase` `VSYNC` | 2D showcase Makefile | `1` | VSYNC on/off |
+| `psp_2d_showcase` `SPRITES` / `STARS` | 2D showcase Makefile | `1300` / `250` | Particle/star counts |
+| `psp_2d_showcase` `TEXFMT` | 2D showcase Makefile | `8888` | `8888`, `4444`, `5551`, `5650` upload format arm |
+| `psp_2d_showcase` `CLUT` | 2D showcase Makefile | `0` | `1` uses cooked CLUT glow/ring assets (`glow.psptck`, `ring.psptck`) |
+| `psp_2d_showcase` `PSP_2D_BATCH` | 2D showcase Makefile | `1` | `1` bulk 2D sprite path; `0` per-sprite reference |
+| `launcher` `NATIVE` | launcher Makefile | `1` | Native sample set; excludes the 3 direct-GL samples under `LAUNCHER_NATIVE=1` |
+| `launcher` `TRIG_VFPU` | launcher Makefile | `0` | `1` passes `PSP_TRIG_VFPU=1` to the 3D benchmark fork, using library `PSP_SinCos()` |
+| `launcher` `AUTOLAUNCH` / `AUTO_INDEX` | launcher Makefile | off / `0` | Auto-start a named sample index for automated launcher tests |
+| launcher 3D benchmark fork | `bench_showcase_3d.c` | `SHOWCASE_FRAMES=400`, instanced 20×35=`700 cubes`, `HUD_CACHE=1` | In-launcher 3D showcase/benchmark config |
+| launcher 2D benchmark fork | `bench_showcase_2d.c` | `SHOWCASE_FRAMES=300`, `SPRITES=1300`, `STARS=250`, `PSP_2D_BATCH=1`, `CLUT=0`, `TEXFMT=8888` | In-launcher 2D showcase/benchmark config |
+| `qb_probe` `N` | probe Makefile | `1` | Bulk sprite probe sprite count; `NATIVE=1` native link |
+| `psp-tests/bunnymark` | probe Makefile | `BUNNY_COUNT=1000`, `PROFILE=1`, `VSYNC=1`, `FRAMES=600`, `TARGET_FPS=60`, `SPRITE_SCALE=1`, `TEX_FMT=8888`, `WRAP=1`, `NATIVE=1`; optional `SKIP_DRAW`, `BLEND_OFF`, `FIXED_SEED`, `ROTATE_ODD`, `PSPGL_PROFILE_APP=0` | Classic bunnymark/profiling harness controls |
+
+### 15.4 Runtime API and device state
+
+| Parameter / API | Controlled by | Default | What enabling achieves |
+|---|---|---:|---|
+| Vsync | `PSP_SetVsync(enable)` (`raylib.h`, `rcore_psp.c`) | on (`pspVsync=1`) | `1` locks frame presentation to the 59.94 Hz panel; `0` frees CPU for attribution/throughput |
+| Texture upload format | `PSP_SetTextureFormat(format)` (`raylib.h`, `rcore_psp.c`) | `PSP_TEXTURE_8888` (`3`) | Format for subsequent uploads: `0`=5650, `1`=5551, `2`=4444, `3`=8888, `4`=AUTO; 8888 preserves pixel parity; 16-bit saves VRAM/bandwidth |
+| Cooked CLUT texture | `PSP_LoadTextureCooked(path)` (`raylib.h`, `rcore_psp.c`) | n/a | Loads pre-swizzled T8/T4 texture blob (exact palette); smaller VRAM and faster 3D fetch than 8888 |
+| Library trig helper | `PSP_SinCos(angle, &sin, &cos)` (`raylib.h`, `rlpsp_math.c`) | deterministic libm-equivalent unless app opts into it; implementation VFPU when `PSP_VFPU_SINCOS=1` | Single public helper for sin+cos; VFPU path removes libm trig cost; sample `TRIG_VFPU=1` is the opt-in that accepts changed pixels |
+| Depth bias | `PSP_SetDepthBias(metres, distance)` | `0` | Per-draw GE depth offset; positive bias pulls decals toward the viewer |
