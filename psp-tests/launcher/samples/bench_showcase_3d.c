@@ -19,9 +19,6 @@
 #include "raylib.h"
 #include "rlgl.h"
 #include "raymath.h"
-#if PSP_TRIG_VFPU
-#include "rlpsp_math.h"     // opt-in TRIG_VFPU=1: VFPU vrot.p sincos (changes frame hashes)
-#endif
 
 
 #ifndef SHOWCASE_FRAMES
@@ -88,9 +85,6 @@ static int sphereInFrustum(const Frustum *fr, float x, float y, float z, float r
 void sample_bench_showcase_3d(void)
 {
     SetTargetFPS(0);
-#if PSP_TRIG_VFPU
-    rlpsp_vfpu_init();
-#endif
 
     static char hudCubes[32];
     static char hudFps[24];
@@ -230,18 +224,18 @@ void sample_bench_showcase_3d(void)
                     {
 #if PSP_TRIG_VFPU
                         float wave, wave_c;
-                        rlpsp_sincosf((t15 + g->x042) + g->z031, &wave, &wave_c);
+                        PSP_SinCos((t15 + g->x042) + g->z031, &wave, &wave_c);
                         (void)wave_c;
                         float py = 1.1f + 0.75f*wave;
                         float swave, swave_c;
-                        rlpsp_sincosf((t11 + g->x02) - g->z25, &swave, &swave_c);
+                        PSP_SinCos((t11 + g->x02) - g->z25, &swave, &swave_c);
                         (void)swave_c;
                         float s = 0.62f + 0.16f*swave;
                         float angle = (t09 + g->x02) + g->z015;
                         if (!sphereInFrustum(&liveFrustum, g->px, py, g->pz, 0.9f*s))
                             continue;
                         float sinres, cosres;
-                        rlpsp_sincosf(angle, &sinres, &cosres);
+                        PSP_SinCos(angle, &sinres, &cosres);
 #else
                         float wave = sinf((t15 + g->x042) + g->z031);
                         float py = 1.1f + 0.75f*wave;

@@ -30,3 +30,18 @@ void rlpsp_vfpu_shutdown(void)
     }
 }
 #endif
+
+// P10-S54 follow-up: public library-level trig entry. The implementation follows the
+// library build switch PSP_VFPU_SINCOS (default 1: VFPU vrot.p; 0: scalar libm).
+// VFPU is initialized lazily on the calling thread, matching DrawTexturePro.
+void PSP_SinCos(float angle, float *sinValue, float *cosValue)
+{
+    float sd, cd;
+
+    if (sinValue == NULL) sinValue = &sd;
+    if (cosValue == NULL) cosValue = &cd;
+#if RLPSP_VFPU || RLPSP_VFPU_SINCOS
+    if (rlpspVfpuContext == NULL) rlpsp_vfpu_init();
+#endif
+    rlpsp_sincosf(angle, sinValue, cosValue);
+}

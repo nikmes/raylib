@@ -24,9 +24,6 @@
 #include "rlgl.h"
 #include "raymath.h"
 #include "psp_counters.h"
-#if PSP_TRIG_VFPU
-#include "rlpsp_math.h"     // opt-in TRIG_VFPU=1: VFPU vrot.p sincos (changes frame hashes)
-#endif
 
 
 #if defined(PSP_PROFILE_SELF)
@@ -139,9 +136,6 @@ int main(void)
     InitWindow(480, 272, "psp showcase");
 #if defined(PSP_PROFILE_SELF)
     reportSelf();
-#endif
-#if PSP_TRIG_VFPU
-    rlpsp_vfpu_init();
 #endif
 
     static char hudCubes[32];
@@ -374,18 +368,18 @@ int main(void)
                     {
 #if PSP_TRIG_VFPU
                         float wave, wave_c;
-                        rlpsp_sincosf((t15 + g->x042) + g->z031, &wave, &wave_c);
+                        PSP_SinCos((t15 + g->x042) + g->z031, &wave, &wave_c);
                         (void)wave_c;
                         float py = 1.1f + 0.75f*wave;
                         float swave, swave_c;
-                        rlpsp_sincosf((t11 + g->x02) - g->z25, &swave, &swave_c);
+                        PSP_SinCos((t11 + g->x02) - g->z25, &swave, &swave_c);
                         (void)swave_c;
                         float s = 0.62f + 0.16f*swave;
                         float angle = (t09 + g->x02) + g->z015;
                         if (!sphereInFrustum(&liveFrustum, g->px, py, g->pz, 0.8660254f*s))   // P10-S54 T5: exact cube circumsphere sqrt(3)/2
                             continue;
                         float sinres, cosres;
-                        rlpsp_sincosf(angle, &sinres, &cosres);
+                        PSP_SinCos(angle, &sinres, &cosres);
 #else
                         float wave = sinf((t15 + g->x042) + g->z031);
                         float py = 1.1f + 0.75f*wave;

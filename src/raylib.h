@@ -1103,6 +1103,7 @@ RLAPI void PSP_SetVsync(int enable);                    // Enable/disable PSP di
 #define PSP_TEXTURE_8888  3
 #define PSP_TEXTURE_AUTO  4
 RLAPI void PSP_SetTextureFormat(int format);            // Set the upload format for textures created after this call
+RLAPI void PSP_SinCos(float angle, float *sinValue, float *cosValue); // PSP only: VFPU sincos when built with PSP_VFPU_SINCOS=1, else libm
 RLAPI void PSP_SetDepthBias(float metres, float distance); // Bias the next draw's depth by a physical offset at a distance (PSP only)
 RLAPI void PSP_ClearDepthRegion(int x, int y, int width, int height); // Clear only depth inside a screen rectangle, top-left pixels (PSP only)
 RLAPI Texture2D PSP_LoadTextureCooked(const char *path); // Load a PSPTCK1 cooked texture (CLUT + mips, PSP only)
