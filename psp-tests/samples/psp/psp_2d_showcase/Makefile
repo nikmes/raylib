@@ -23,3 +23,6 @@ LDFLAGS += -Wl,--wrap=glBegin -Wl,--wrap=glEnd \
            -Wl,--wrap=glDrawArrays -Wl,--wrap=glDrawElements \
            -Wl,--wrap=eglSwapBuffers
 endif
+
+TRIG_VFPU ?= 0
+CFLAGS += -DPSP_TRIG_VFPU=$(TRIG_VFPU)

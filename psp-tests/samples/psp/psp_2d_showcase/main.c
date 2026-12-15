@@ -42,6 +42,14 @@ static Rectangle bsrc[SPRITES + STARS + 160];
 #include "rlgl.h"
 #include "psp_counters.h"
 
+#if PSP_TRIG_VFPU
+static inline float psp_sinf(float x) { float s, c; PSP_SinCos(x, &s, &c); return s; }
+static inline float psp_cosf(float x) { float s, c; PSP_SinCos(x, &s, &c); return c; }
+#else
+#define psp_sinf sinf
+#define psp_cosf cosf
+#endif
+
 PSP_MODULE_INFO("psp_2d_showcase", 0, 1, 1);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 
@@ -223,8 +231,8 @@ int main(void)
 
     for (int i = 0; i < STARS; i++)
     {
-        float x = sx[i] + sinf(t*0.12f + i*0.7f)*6.0f;
-        float y = sy[i] + cosf(t*0.09f + i*0.3f)*4.0f;
+        float x = sx[i] + psp_sinf(t*0.12f + i*0.7f)*6.0f;
+        float y = sy[i] + psp_cosf(t*0.09f + i*0.3f)*4.0f;
         float s = ss[i];
         bdst[n] = (Rectangle){ x - s*0.5f, y - s*0.5f, s, s };
         btint[n] = (Color){ 170, 195, 255, 150 };
@@ -232,23 +240,23 @@ int main(void)
     }
     for (int i = 0; i < SPRITES; i++)
     {
-        float wobble = sinf(t*0.9f + i*0.13f);
+        float wobble = psp_sinf(t*0.9f + i*0.13f);
         float a = pa[i] + t*0.55f*(1.0f + 12.0f/pr[i]);
         float r = pr[i] + 10.0f*wobble;
         float s = ps[i]*(0.85f + 0.15f*wobble);
-        px[i] = 240.0f + cosf(a)*r;
-        py[i] = 136.0f + sinf(a)*r*0.62f;
+        px[i] = 240.0f + psp_cosf(a)*r;
+        py[i] = 136.0f + psp_sinf(a)*r*0.62f;
         bdst[n] = (Rectangle){ px[i] - s*0.5f, py[i] - s*0.5f, s, s };
         btint[n] = (Color){ pc[i][0], pc[i][1], pc[i][2], 255 };
         n++;
     }
     for (int i = 0; i < 160; i++)
     {
-        float a = t*1.7f + (float)i*0.3927f + sinf((float)i)*0.5f;
-        float r = 6.0f + 26.0f*fabsf(sinf((float)i*0.37f));
-        float s = 3.0f + 5.0f*fabsf(cosf((float)i*0.21f));
-        bdst[n] = (Rectangle){ 240.0f + cosf(a)*r - s*0.5f,
-                               136.0f + sinf(a)*r*0.8f - s*0.5f, s, s };
+        float a = t*1.7f + (float)i*0.3927f + psp_sinf((float)i)*0.5f;
+        float r = 6.0f + 26.0f*fabsf(psp_sinf((float)i*0.37f));
+        float s = 3.0f + 5.0f*fabsf(psp_cosf((float)i*0.21f));
+        bdst[n] = (Rectangle){ 240.0f + psp_cosf(a)*r - s*0.5f,
+                               136.0f + psp_sinf(a)*r*0.8f - s*0.5f, s, s };
         btint[n] = (Color){ 210, 240, 255, 255 };
         n++;
     }
@@ -264,8 +272,8 @@ int main(void)
             BeginBlendMode(BLEND_ADDITIVE);
                 for (int i = 0; i < STARS; i++)
                 {
-                    float x = sx[i] + sinf(t*0.12f + i*0.7f)*6.0f;
-                    float y = sy[i] + cosf(t*0.09f + i*0.3f)*4.0f;
+                    float x = sx[i] + psp_sinf(t*0.12f + i*0.7f)*6.0f;
+                    float y = sy[i] + psp_cosf(t*0.09f + i*0.3f)*4.0f;
                     float s = ss[i];
                     drawGlow(glow, x, y, s, (Color){ 170, 195, 255, 150 });
                 }
@@ -273,13 +281,13 @@ int main(void)
                 // Nebula: three rotating arms of glowing particles.
                 for (int i = 0; i < SPRITES; i++)
                 {
-                    float wobble = sinf(t*0.9f + i*0.13f);
+                    float wobble = psp_sinf(t*0.9f + i*0.13f);
                     float a = pa[i] + t*0.55f*(1.0f + 12.0f/pr[i]);
                     float r = pr[i] + 10.0f*wobble;
                     float s = ps[i]*(0.85f + 0.15f*wobble);
 
-                    px[i] = 240.0f + cosf(a)*r;
-                    py[i] = 136.0f + sinf(a)*r*0.62f;
+                    px[i] = 240.0f + psp_cosf(a)*r;
+                    py[i] = 136.0f + psp_sinf(a)*r*0.62f;
 
                     drawGlow(glow, px[i], py[i], s, (Color){ pc[i][0], pc[i][1], pc[i][2], 255 });
                 }
@@ -287,10 +295,10 @@ int main(void)
                 // Hot core: 160 small, near-white particles hugging the centre.
                 for (int i = 0; i < 160; i++)
                 {
-                    float a = t*1.7f + (float)i*0.3927f + sinf((float)i)*0.5f;
-                    float r = 6.0f + 26.0f*fabsf(sinf((float)i*0.37f));
-                    float s = 3.0f + 5.0f*fabsf(cosf((float)i*0.21f));
-                    drawGlow(glow, 240.0f + cosf(a)*r, 136.0f + sinf(a)*r*0.8f, s,
+                    float a = t*1.7f + (float)i*0.3927f + psp_sinf((float)i)*0.5f;
+                    float r = 6.0f + 26.0f*fabsf(psp_sinf((float)i*0.37f));
+                    float s = 3.0f + 5.0f*fabsf(psp_cosf((float)i*0.21f));
+                    drawGlow(glow, 240.0f + psp_cosf(a)*r, 136.0f + psp_sinf(a)*r*0.8f, s,
                              (Color){ 210, 240, 255, 255 });
                 }
 
@@ -300,10 +308,10 @@ int main(void)
                 for (int i = 0; i < 16; i++)
                 {
                     float a = t*0.8f + (float)i*0.3927f;
-                    float r = 40.0f + 8.0f*sinf(t*2.0f + i);
+                    float r = 40.0f + 8.0f*psp_sinf(t*2.0f + i);
                     float s = 46.0f;
-                    DrawTextureEx(ring, (Vector2){ 240.0f + cosf(a)*r - s*0.5f,
-                                                   136.0f + sinf(a)*r - s*0.5f }, 0.0f, s/128.0f,
+                    DrawTextureEx(ring, (Vector2){ 240.0f + psp_cosf(a)*r - s*0.5f,
+                                                   136.0f + psp_sinf(a)*r - s*0.5f }, 0.0f, s/128.0f,
                                   (Color){ 120, 220, 255, 200 });
                 }
             EndBlendMode();

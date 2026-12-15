@@ -375,6 +375,49 @@ Sprint closed 2026-12-15. Shipped defaults unchanged except the pinned bulk 2D c
 - **T5 — exact circumsphere radius (adopted).** `0.8660254f*s` keeps every hash; 1000f VSYNC=1 work base→exact: 1400 9.854→9.845, 1500 11.233→11.213, 1540 11.567→11.556, 1560 11.620→11.608, 1600 11.820→11.804 ms. Small consistent exact gain, no ceiling change.
 - **T6 — exact CLUT8 showcase checker (positive, opt-in).** `gen_checker.py` cooks the 64×64 checker to a 5,120 B PSPTCK1 T8 texture; all five hash sets and the 1500 capture are identical to 8888. 1500 1000f VSYNC=1: 8888 work **11.211** / avg 16.798 vs CLUT **7.989** / **16.698 ms**; 1600/1700/1800 avg 16.697/16.697/16.696 with work 8.486/8.906/11.293 — **1800 holds clean** against the 1500 baseline. Runtime default stays 8888; `CLUT_TEX=1` is the measured offline-asset arm.
 - **T7 — GE command/state compaction (negative).** GE list at 1500: steady **17,806 words (71,224 B)**, **931 draws**, **928 instance matrices**, **19 words (76 B)/instance** (13 matrix + 1 vtype + 4 base-address + 1 draw); aligned `sceGuSetMatrix` path taken every chunk. `PSPGU_REPLAY` serial split: CPU build **8.18 ms** vs GE **12.87–13.33 ms** (VSYNC=0). Studio sampler 1500: 5827 / user 4188 / kernel 1639 / unknown 2; main 17.2%, `rlpspDrawBakedBatch` 16.7%, libm trig ~36%, `sceGuSetMatrix` 10.3%, `sceGuDrawArray` 4.7%. Chunk 64→512 candidate worsened work 12.478→13.350 ms and was reverted; per-instance command compaction was dropped as bounded headroom (5 of 19 words are redundant fixed state, GE is vertex/fill-bound).
+
+### Post-close follow-up — opt-in `TRIG_VFPU=1` measurements (2026-12-15)
+
+`TRIG_VFPU=1` now calls the public library `PSP_SinCos()` (library build switch
+`PSP_VFPU_SINCOS=1` default, `0` scalar libm; verified byte-identical to baseline with 0).
+The opt-in changes frame hashes and is not part of the default gates.
+
+**3D `psp_showcase` instanced, 20×N, VSYNC=1:**
+
+| arm | cubes | frames | avg | fps | work |
+|---|---:|---:|---:|---:|---:|
+| default 8888 + libm | 1500 | 1000 | 16.797 ms | 59.5 | 11.213 ms |
+| default 8888 + libm | 1600 | 1000 | 17.231 ms | 58.0 | 11.804 ms |
+| 8888 + TRIG_VFPU=1 | 1500 | 300 | 16.730 ms | 59.8 | 5.619 ms |
+| 8888 + TRIG_VFPU=1 | 1600 | 300 | 16.727 ms | 59.8 | 6.228 ms |
+| 8888 + TRIG_VFPU=1 | 1700 | 300 / 1000 | 16.731 / 16.831 ms | 59.8 / 59.4 | 8.298 / 7.031 ms |
+| 8888 + TRIG_VFPU=1 | 1800 | 1000 | 17.014 ms | 58.8 | 7.527 ms |
+| 8888 + TRIG_VFPU=1 | 1900 | 300 | 17.728 ms | 56.4 | 9.822 ms |
+| CLUT_TEX=1 + TRIG_VFPU=1 | 1500 | 300 | 16.726 ms | 59.8 | 5.184 ms |
+| CLUT_TEX=1 + TRIG_VFPU=1 | 1800 | 300 | 16.727 ms | 59.8 | 5.921 ms |
+| CLUT_TEX=1 + TRIG_VFPU=1 | 1900 | 1000 | 16.696 ms | 59.9 | 5.420 ms |
+| CLUT_TEX=1 + TRIG_VFPU=1 | 1920 / 1940 | 300 | 16.725 / 16.729 ms | 59.8 | 6.194 / 6.243 ms |
+| CLUT_TEX=1 + TRIG_VFPU=1 | 2000 | 300 | 17.337 ms | 57.7 | 9.840 ms |
+| CLUT_TEX=1 + TRIG_VFPU=1 | 2200 / 2600 / 3000 | 300 | 18.454 / 20.289 / 20.898 ms | 54.2 / 49.3 / 47.9 | 10.910 / 11.012 / 12.533 ms |
+
+8888+TRIG_VFPU work at 1500 fell 11.213 → **5.619 ms**; its 60 fps edge moves from ~1500
+to ~1700 (1700 59.4 fps over 1000f; 1800 58.8 fps). CLUT+TRIG_VFPU holds **1900** clean
+(1000f 16.696 ms / 59.9 fps / work 5.420 ms); 1940 holds over 300f, 2000 drops (57.7 fps).
+
+**2D `psp_2d_showcase`, 600f VSYNC=1:**
+
+| arm | avg | fps | work |
+|---|---:|---:|---:|
+| 8888 + libm | 20.905 ms | 47.8 | 9.674 ms |
+| 8888 + TRIG_VFPU=1 | 19.402 ms | 51.5 | 3.217 ms |
+| CLUT + libm | 16.704 ms | 59.9 | 10.073 ms |
+| CLUT + TRIG_VFPU=1 | 16.706 ms | 59.9 | 3.767 ms |
+
+**2D `psp_2d_bunnymark`, 7,000 sprites, 200f VSYNC=0:** MODE=1 work **13.403 ms** (avg
+13.475), MODE=5 **10.990 ms** (avg 11.505), MODE=6 **7.734 ms** (avg 11.474, `PIN2D
+200/0/0`). No trig in bunnymark; its ceilings are unchanged (~8,150 MODE=1, ~9,800–10,000
+MODE=6).
+
 - **T8 — close.** Full §7b matrix passed (all captures byte-identical; showcase hashes merged 400 `86b1e3c2/c4b13eb4/670d502c`, inst 400 `c548ce27/2e7b0b17/ba894810`, 700 `2d3f1de2/4e498809/e46549f6`, 800 `d4aab169/baf36316/7c095832`, 1500 `f8ce38c7/dbe347bf/c56011ff`; 2D MODE=1/MODE=6 diff 147 px HUD only, 0 outside; MODE=6 7.730 ms `PIN2D 200/0/0`); 11 native ELFs zero undefined `gl*`; `--verify-install` clean; headers staged; strict docs; Lane A/B unlocked.
 
 ## 9. Follow-ups
