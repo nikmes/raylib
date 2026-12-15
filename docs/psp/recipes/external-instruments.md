@@ -89,7 +89,12 @@ Do **not** use them for:
 
 1. Download the latest release archive from the PSPBench repository and unzip
    it to the root of a measurement Memory Stick (it places programs under
-   `PSP/GAME` / the XMB). Do not vendor it into this repo.
+   `PSP/GAME` / the XMB). Do not vendor it into this repo. **PSPLink-only
+   fallback:** when no separate Memory Stick/XMB session is available, clone the
+   source and build the user-mode benchmark PRX (e.g. `gebench`) with the
+   active lane `$PSPDEV`, copy it into the locked lane's `host0:` root and run
+   it over `pspsh`; use only user-mode benches this way (never EBOOT-only or
+   kernel/ME benches).
 2. Read the README/safety notes for any kernel-mode program. Start with
    **GEBENCH** (user mode) and **GESAMPV**; **PROFGE** is also useful for
    replay-timed GE pass attribution. Skip **MEBENCH**, **CMPBENCH** flag modes
@@ -117,7 +122,9 @@ make -C psp
 ```
 
 Run scenes 2 and 4 at the recorded clock(s) and compare only the same scene and
-clock. The PSP port links SDK `libpspgu`/`libpspgum`, so it does not exercise
+clock. The PSP Makefile builds an EBOOT plus PRX; on a PSPLink-only setup launch
+the built PRX from a locked lane's `host0:` and archive its log/screenshot
+outside the repo. The PSP port links SDK `libpspgu`/`libpspgum`, so it does not exercise
 `tools/pspgu` or raylib's batcher; treat a change in its score as a
 hardware/clock signal.
 
@@ -125,7 +132,10 @@ hardware/clock signal.
 
 - Install the plugin PRX to `ms0:/seplugins/` (PSP Go: `ef0:/seplugins/`) and
   register it with the CFW loader (`SEPLUGINS.TXT` on ARK; `game.txt` etc. on
-  non-ARK) using the format from its archive/README.
+  non-ARK) using the format from its archive/README. Do this only on a separate
+  Memory Stick/profile (with a backup/restore of any existing seplugins files);
+  if none is available, record the plugin device check blocked rather than
+  touching a lane or shared console stick.
 - Its generated `fps.ini` controls what is displayed; for reference logging set
   `logging=1` and `onbydefault=0` (toggle with NOTE), and choose the position
   and indicators. Example from the published config:

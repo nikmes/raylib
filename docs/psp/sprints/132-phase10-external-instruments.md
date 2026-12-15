@@ -4,9 +4,9 @@
 |---|---|
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S57 |
-| Branch / base commit | `master` @ `4114b8a79`; driver pspgu `b59`; recipe `docs/psp/recipes/external-instruments.md` |
-| Started / closed | 2026-12-15 / — |
-| Build number(s) | no driver/library change expected; external tool versions/SHAs recorded |
+| Branch / base commit | `master` @ `bbba377de`; driver pspgu `b60` (`01e4d472…`); library `9590269c…`; recipe `docs/psp/recipes/external-instruments.md` |
+| Started / closed | 2026-12-15 (written), reviewed 2026-12-15 / — |
+| Build number(s) | no driver/library change expected; driver `b60` verified; external tool versions/SHAs recorded |
 | Tasks | 0/5 done |
 
 ## 0. Handover
@@ -43,17 +43,32 @@ vendored into the repository.
   ElectroBench-ports, Framerater and missyhud showed no licence in the checked
   pages and PSP-HUD is mixed — record the licence status before copying
   anything into shared storage.
-- **One lane/session for repo runs; external benchmarks use their own Memory
-  Stick and XMB launch.** Record the measured clock (timed loop/`clock_probe`),
-  not only the ARK getter.
+- **One lane/session; external benchmarks follow the launch route chosen in T1.**
+  Record the measured clock (timed loop/`clock_probe`), not only the ARK getter.
+  If no separate Memory Stick/profile is available, build the user-mode source
+  PRX with the active lane toolchain and launch it from the locked lane's
+  `host0:`; never copy EBOOT-only or kernel/ME benches this way. Plugin checks
+  require a separate stick/profile (T4).
 
 **Commands.**
 
 ```sh
-# repo evidence remains the gate
-PSP_DEVICE_APPROVED=1 ./tools/psp-bench.sh --label p10s57-control --driver pspgu
-# external instruments: build/fetch per recipe, verify SHA/licence, copy to a
-# separate memory stick, launch from XMB, let tools write their logs/screenshots.
+export PSP_LANE_OWNER=studio-1
+L=/home/psp/raylib-psp/tools/psp-lane.sh
+$L --lane b status && $L --lane b lock --purpose "P10-S57"
+eval "$($L --lane b env)"; export PATH="$PSPDEV/bin:$PATH"
+EV=/home/psp/evidence/p10s57
+mkdir -p "$EV/src" "$EV/logs" "$EV/shots" "$EV/register"
+
+# optional repo control; --keep-driver preserves installed pspgu b60:
+HOSTFS=/home/psp/psp-lanes/street PSP_DEVICE_APPROVED=1 ./tools/psp-bench.sh \
+    --driver pspgu --keep-driver --port 10000 --vsync 1 --label p10s57-control
+$L --lane b unlock
+
+# Source-build route when no separate Memory Stick/profile is available:
+# clone PSPBench / ElectroBench into $EV/src, build user-mode PRXs with this
+# $PSPDEV, copy the PRX into the locked lane root, run over pspsh, archive logs
+# and screenshots under $EV/{logs,shots}. No source or binary enters the repo.
 ```
 
 **Do not touch.** `src/`, `tools/pspgu/`, `tools/psp-profile.sh`,
@@ -82,30 +97,40 @@ optimisation work (Sprint 131 / follow-ups).
 
 ## 3. Preconditions
 
-- [ ] Branch at `master` @ `4114b8a79` or later; repo worktree clean; driver
-  `b59` `./tools/pspgu-build.sh --verify-install` clean.
-- [ ] Lane B and Lane A free (`PSP_LANE_OWNER=studio-1`); bridges on ports
-  10000 and 11000; no plugin enabled on either lane root/profile.
-- [ ] A separate Memory Stick/profile available for external tools; AC power;
-  battery/charge state recorded.
-- [ ] Tool releases/sources obtained from the recipe links; SHA-256 and licence
-  status recorded; ARK plugin registration format confirmed on the installed
-  ARK version.
-- [ ] User approval for any kernel/ME tool run; safety notes read first.
+- [ ] Branch at `master` @ `bbba377de` or later; repo worktree clean; driver
+  `b60` (`01e4d472…`) `./tools/pspgu-build.sh --verify-install` clean; installed
+  library `9590269c…`; recipe present.
+- [ ] Lane B (Street 333/166 MHz) and Lane A (PSP-1000 222/111 MHz) free
+  (`PSP_LANE_OWNER=studio-1`); bridges on ports 10000 and 11000; no plugin
+  enabled on either lane root/profile. Clocks recorded with a timed
+  loop/`clock_probe`, not only the ARK getter.
+- [ ] **Memory stick status checked:** `/home/psp/psp-stick` is currently empty
+  and no `ms0:` is host-mounted, so a spare stick/profile is **not available
+  now**. T2/T3 therefore use the source-build PRX route over a locked lane;
+  T4 device plugin validation is blocked until a separate stick/profile exists.
+  Do not install plugins on a lane root or the shared console stick.
+- [ ] Sources/releases obtained from the recipe links into
+  `/home/psp/evidence/p10s57/src`; SHA-256, release/tag and licence status
+  recorded; ARK plugin registration format confirmed from the installed ARK
+  version (if T4 is unblocked).
+- [ ] User/device approval for the session; AC power; battery/charge state
+  recorded. User approval for any kernel/ME tool run — none is planned for
+  this sprint.
 
 ## 4. Tasks
 
 | ID | task | status | verification | evidence |
 |---|---|---|---|---|
-| T1 | Source/licence/SHA register for PSPBench, ElectroBench-ports, Framerater, missyhud, PSP-HUD; build ElectroBench PSP (`make -C psp`) or record build failure; stage on separate stick without adding files to the repo | `todo` | each tool has source URL, release/build, SHA-256, licence status and install path in §7; no unlicensed binary in repo; ARK/CFW registration verified | — |
-| T2 | PSPBench user-mode GE reference: run GEBENCH on Lane B/Street at 333/166 and Lane A/PSP-1000 at 222/111 (or the console configured for the session); optionally GESAMPV/PROFGE; record measured clock, GEBENCH triangles/fill/format rows, logs and screenshots | `todo` | two runs per console; measured clock recorded (timed loop, not getter); logs/screenshots archived outside repo; differences explained (PSPBench notes PSP-1000 ≈ PSP-3008 at 333 within 0.34 % in its report); no kernel/ME benches run without approval | — |
-| T3 | ElectroBench reference: run scenes 2 and 4 at the same stock clocks; record scene scores/fps and runs; note SDK libpspgu/`-ffast-math` and non-redistribution status | `todo` | two runs per scene/clock; clock and scene recorded; result labelled external-only, never compared to raylib `work` | — |
-| T4 | Plugin HUD sanity check on a separate stick/profile: verify Framerater (`fps.ini`, NOTE toggle, logging path) and missyhud (ARK `SEPLUGINS.TXT`, L+R+Start, config, FPS flip vs `(ge)` tag) on one known workload; optionally PSP-HUD only if needed with clock changer disabled; record overhead/behaviour and remove plugins afterwards | `todo` | plugin on/off works; no plugin present on lane roots or capture runs; observed FPS source tag/clock readout recorded; overlay/pixel/capture interference documented; uninstall confirmed | — |
-| T5 | Close: fold verified notes/corrections into the recipe, add external reference table or pointer in memory-map §7, strict docs, commit/push, unlock lanes | `todo` | recipe corrections applied; memory-map updated; `mkdocs build --strict`; no repo gate changes; lanes unlocked; `git status` clean | — |
+| T1 | Source/licence/SHA register and build prep: clone/fetch PSPBench, ElectroBench-ports, Framerater, missyhud and PSP-HUD sources/releases into `/home/psp/evidence/p10s57/src`; record release/tag/commit, SHA-256 and licence status; build PSPBench GEBENCH and ElectroBench PSP user-mode PRXs with the active lane `$PSPDEV` (or record exact build failure); confirm GEBENCH launch/output/log/exit behaviour and build a timed-loop `clock_probe` if absent; stage nothing unlicensed in the repo | `todo` | each tool has URL, release/tag/commit, SHA-256, licence status and source/build path in §7; GEBENCH/ElectroBench PRXs (or recorded build failure) exist under `/home/psp/evidence/p10s57`; launch route recorded; no unlicensed binary in repo; ARK/CFW registration verified if T4 is unblocked | — |
+| T2 | PSPBench user-mode GE reference: run GEBENCH main table (~2.5 min per run) on Lane B/Street at 333/166 MHz and Lane A/PSP-1000 at 222/111 MHz using the T1 launch route; optionally GESAMPV/PROFGE if time; record measured clock, GEBENCH triangles/fill/texture-format rows, logs and screenshots; do not run MEBENCH/PROFK/PROFV2/CMPBENCH flag modes without explicit approval | `todo` | two runs per console; measured clock recorded (timed loop/`clock_probe`); logs/screenshots archived under `/home/psp/evidence/p10s57`; Lane A 222/111 row is labelled separately from PSPBench report's 333 MHz PSP-1000 comparison; no kernel/ME benches run; lane lock/timeout handling recorded | — |
+| T3 | ElectroBench reference: build/run scenes 2 and 4 at the same stock clocks on Lane B and Lane A using the T1 launch route; record scene scores/fps and runs; note SDK `libpspgu`/`-ffast-math` and non-redistribution status | `todo` | two runs per scene/clock; clock and scene recorded; result labelled external-only, never compared to raylib `work`; build/availability negative recorded if it cannot run | — |
+| T4 | Plugin HUD sanity check on a separate stick/profile: verify Framerater (`fps.ini`, NOTE toggle, logging path) and missyhud (ARK `SEPLUGINS.TXT`, L+R+Start, config, FPS flip vs `(ge)` tag); optionally PSP-HUD only with clock changer disabled; backup/restore any existing seplugins files; remove plugins afterwards. **If no separate stick/profile is available, mark this task `blocked` with the host check and do only source/config-syntax verification — never install plugins on a lane root or shared console stick.** | `todo` | plugin on/off works; no plugin present on lane roots or capture runs; observed FPS source tag/clock readout recorded; overlay/pixel/capture interference documented; uninstall/restore confirmed; or `blocked` + environment evidence recorded | — |
+| T5 | Close: fold verified notes/corrections into the recipe, add external reference table or pointer in memory-map §7, strict docs, commit/push, unlock lanes | `todo` | recipe corrections applied (including source-build fallback and any T4 block); memory-map updated; `mkdocs build --strict`; no repo gate changes; lanes unlocked; `git status` clean | — |
 
 ### Task log (append-only)
 
 - 2026-12-15 — sprint written with the external instruments recipe; all tasks `todo`
+- 2026-12-15 — implementation-readiness review folded in: base/hash refreshed to `bbba377de`/driver `b60`/library `9590269c`; repo baseline command fixed (`--keep-driver`, `HOSTFS`, lane vars); host check noted no spare stick mounted (`/home/psp/psp-stick` empty) so T2/T3 use source-built PRXs over locked lanes and T4 plugin device check is conditional/blocked without a separate profile; Lane A 222/111 separated from PSPBench's 333 MHz report comparison; source/build/evidence paths and GEBENCH run/log expectations made concrete.
 
 ## 5. Budgets
 
@@ -113,7 +138,8 @@ optimisation work (Sprint 131 / follow-ups).
 |---|---|---|---|
 | repo gate impact | zero: no library/driver/gate changes | — | `[practice]` |
 | external reference rows | tool + build/SHA + measured clock + 2 runs, logs/screenshots saved | — | `[practice]` |
-| plugin isolation | no plugin on lane runs/captures; separate stick; removed after | — | `[practice]` |
+| GEBENCH runtime | ~2.5 min main table per run; two runs per console; lane lock held throughout | — | `[public: PSPBench README]` |
+| plugin isolation | no plugin on lane runs/captures; separate stick/profile or blocked; removed/restored after | — | `[practice]` |
 | kernel/ME tools | only with explicit approval + safety notes | — | `[practice]` |
 | timing source | real device only; no PPSSPP timing | — | `[practice]` |
 
@@ -129,7 +155,7 @@ version/SHA, scene/mode, measured CPU/BUS clock, plugin on/off and config, run
 - [ ] T1 source/licence/SHA register complete; no unlicensed binaries in repo
 - [ ] T2 PSPBench GEBENCH reference recorded for both consoles with measured clocks and 2 runs
 - [ ] T3 ElectroBench scenes recorded or a documented build/availability negative
-- [ ] T4 Framerater and missyhud installed/verified/removed on a separate profile; behaviour and limitations recorded
+- [ ] T4 Framerater and missyhud installed/verified/removed on a separate profile, **or** `blocked` with the host stick/profile check recorded (no plugins on lanes)
 - [ ] T5 recipe updated with measurements/corrections; memory-map §7 pointer; strict docs; commit/push; lanes unlocked
 
 ## 8. Result
