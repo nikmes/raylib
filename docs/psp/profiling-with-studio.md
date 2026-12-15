@@ -108,7 +108,7 @@ path + single-font glyph-cache thrash (39.1 % of `load_path` user samples; font
 atlas 51.8 ms of 108.8 ms load); `stb_vorbis` music decode **78.0 %** of
 `audio_smoke MODE=music` user samples (~0.64 s CPU per 4.8 s); texture PNG
 decode/upload 77.8 % of `texture_stress` user samples. Full tables, candidate
-ranking and deep-dives are in [Sprint 130 §8](sprints/130-phase10-whole-library-hotpaths.md#8-result).
+ranking and deep-dives are in [Sprint 130 §8](sprints/130-phase10-whole-library-hotpaths.md#8-result). Follow-up implementation sprint: [Sprint 131 (P10-S56)](sprints/131-phase10-profiling-followups.md).
 
 ## Reading the numbers honestly
 

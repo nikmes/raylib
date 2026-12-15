@@ -243,6 +243,71 @@ Not addressed by any of this: fill rate, blending bandwidth, texture-cache misse
 throughput. Those bound a PSP at 480x272 long before submission overhead does in a fill-heavy scene.
 `[practice]`
 
+### First whole-library profiling attempt (Sprint 130, P10-S55, 2026-12-15)
+
+The first end-to-end use of PSP Performance Studio across the whole raylib-psp stack (not one
+rendering path). Evidence: [Sprint 130 §8](sprints/130-phase10-whole-library-hotpaths.md#8-result);
+method/limits: [Profiling with Studio](profiling-with-studio.md).
+
+**Tooling delivered.** `psp-tests/profile/psp_selfreport.h` (guarded `PSP_PROFILE_SELF=1` app
+self-report to `host0:/sampler/app.txt`), migrated inline copies in `psp_showcase`/`psp_2d_bunnymark`,
+all surveyed Makefiles exposing `PSP_PROFILE_SELF=1`, `psp-tests/profile/text_stress` and
+`texture_stress` fixtures, and `tools/psp-profile.sh` (lane lock/trap → pre-flight validation →
+stale `sampler/` cleanup → reset → app → warm-up → sampler → poll `done.txt`/`samples.bin` →
+`capture --samples` → `hotpaths --symbols module=elf --top 20` → unlock). Found and fixed a Studio
+sampler drain bug: per-record hostfs writes let the ring fill and stretch the 5 s window (16 378
+samples / 3 330 dropped on bunnymark MODE=1); batched 256-record writes plus an in-loop duration
+check and post-stop settle give ~4 800–5 000 samples and 0 dropped (sampler hash `151fc204…` →
+`17b039d8…`).
+
+**Method.** Lane B PSP Street (333/166 MHz, driver `b59`, library `-O3`, `libraylib.a` `a0381b93…`):
+12 workloads, plain timing row plus two 1 kHz/5 s sampler runs after 2 s warm-up; 0 dropped and
+0–5 unknown samples per run (worst user attribution 98.47 %). `tex_update` is plain-timing only:
+its tight no-yield loop prevents the shell from starting the sampler until it ends (`ITER=4000`
+produced only post-loop idle kernel samples). Lane A PSP-1000 (222/111 MHz, 32 MB) spot-checks
+(`psp_2d_showcase`, `psp_2d_bunnymark` MODE=6, `audio_smoke` mix) kept the same rankings and booted
+the 4096 KB audio heap. Sampler overhead: work +0.215 ms (`psp_2d_showcase`) / +1.039 ms
+(`psp_showcase` instanced), average unchanged under vsync; sampled numbers are structure-only.
+
+**What the survey found** (user-sample shares; kernel/vblank idle reported separately):
+
+- **libm trig / soft-float** — `psp_2d_showcase` **70.2 %** of user samples (`__ieee754_rem_pio2f`
+  28.5, `__kernel_sinf` 17.2, `__kernel_cosf` 9.1, `sinf` 9.0, `cosf` 4.1); plain
+  `FRAMES=600 VSYNC=1` work **9.668 ms**, with opt-in `TRIG_VFPU=1` **3.223 ms (−66.7 %)**.
+  `psp_showcase` instanced has 38.2 % libm/softfloat; 3D VFPU trig moved frame hashes in Sprint 129
+  (12.489 → 5.109 ms work), so it remains opt-in. Soft-float helpers are 27.8 % of the tiny
+  `audio_smoke` mix user pool (176/148 samples ≈ 3.5 % CPU) and 4.9 % of `pad_api` user.
+- **Text/font** — `text_stress` user samples are ~87 % glyph/vertex path (`rlPspPushVertex` 36.2,
+  `memcpy` 13.8, `GetGlyphIndex` 13.4, `drawGlyphQuad` 12.6, `DrawTextEx` 11.1). `load_path`
+  alternates a loaded TTF and the default HUD font, so the single global `textGlyphCache` rebuilds
+  every call: `textGlyphCacheEnsure` **39.1 %** of its user samples; its one-shot load is
+  **108.844 ms**, dominated by `font_atlas` **51.769 ms** (`font_raster` 18.748, `font_pack` 8.701,
+  upload ≈24.3; `read_ttf` 2.934), vs PNG `decode_png` 7.743 + `upload_png` 8.830 ms.
+- **Audio** — `audio_smoke MODE=music` spends **78.0 %** of user samples in `stb_vorbis`
+  (`inverse_mdct` 27.2, `vorbis_finish_frame` 15.9, `vorbis_decode_packet_rest` 10.6), ~0.82 s CPU
+  per ~4.8 s (~13 % of one core, ~2.2 ms per 60 fps frame). `MODE=mix` is closed/no-headroom:
+  user 176/148 samples (~3.5 % CPU), audio 10.8 % of that, kernel 96 % (60 fps sleep/vblank/ME wait);
+  ME internal time is not visible.
+- **Texture decode/upload** — `texture_stress` has decode 38.3 % + memcpy 26.8 % + upload 12.7 % =
+  **77.8 %** of user samples (`stbi__parse_zlib` 29.5, `memcpy` 23.4, `uploadTexelsFused` 7.1,
+  `uploadShadowToVram` 5.6, `stbi__zhuffman_decode` 4.7); per-PNG load path decode+upload ≈16.6 ms.
+- **Renderer/workload context** — bunnymark MODE=1: `DrawTexturePro` 40.9 %, `main` 29.9 %,
+  `memcpy` 26.1 %, work 13.882 ms; MODE=6: `main` 54.7 %, `rlpspDrawTextureQuadsEx` 40.2 %, work
+  10.998 ms. `psp_showcase` merged 400 cubes: renderer 70.0 % user (`rlpspMergeFlush` 32.6,
+  `pspGeClassifyMeshPV` 14.4, `MatrixMultiply` 7.6), plain work **21.537 ms / 30.0 fps**, vs
+  instanced 1500 cubes 10.135 ms / 59.9 fps — a renderer architecture follow-up.
+- **Closed/low** — core/input/time ≤6.2 % of user samples; high kernel shares in vsync/idle
+  workloads (51–96 %) are vblank/sleep/ME waits, not removable user CPU; `load_path` steady-frame
+  sampling misses the one-shot load (captured by `PROFILE=1` zones instead); `tex_update` median
+  7.971 ms per 320×200 RGBA update.
+
+**Ranked follow-up candidates** (full evidence in Sprint 130 §8.3): R1 libm trig/soft-float,
+R2 text/font glyph path + cache + font atlas, R3 `stb_vorbis` music decode, R4 texture PNG
+decode/upload, R5 libc/format copies, R6 3D merged path. Follow-up implementation sprint:
+[Sprint 131 (P10-S56)](sprints/131-phase10-profiling-followups.md) covers R1/R2/R4 with pixel
+gates; R3 audio and R6 merged path stay separate. **No library or driver defaults changed** by
+the survey; the only code changes were the profiling tooling, fixtures and Studio sampler fix.
+
 ---
 
 ## 5. Roadmap
@@ -573,6 +638,7 @@ the techniques clean-room if they are to enter this tree. `3D-PSP-Tutorials` has
 | 2026-12-15 | **P14-S7 (Sprint 106) dropped: Wolfenstein 3D presentation abandoned** | Dropped completely at the user's request; 3/8 tasks had completed (T0 PRX/660 build form, T1 raylib presentation rendering title/menu, T6 presentation 6.3 ms/frame; in-game 36–39 fps, software raycaster-bound, 60 fps not met). T2–T5 and T7 abandoned; no close archive; local port `/home/psp/wolf3d-psp` stays outside the repo and is not maintained. Phase 14 remains closed on six Galaga sprints | Sprint 106 status |
 | 2026-12-14 | **P10-S55 opened: whole-library profiling survey (Sprint 130)** | [Sprint 130](sprints/130-phase10-whole-library-hotpaths.md) makes PSP Performance Studio sampling turnkey (`tools/psp-profile.sh`, guarded app self-report, text/load fixtures) and surveys 2D, 3D, texture, audio, input and load workloads for hotpaths across the whole raylib-psp stack, recording subsystem shares and ranked non-rendering candidates without changing library/driver defaults | Sprint 130 §1–§7 |
 | 2026-12-15 | **P10-S55 closes: whole-library survey + turnkey studio profiling; top candidates trig/soft-float, text/font, stb_vorbis, texture decode/upload; no defaults changed** | `psp-tests/profile/psp_selfreport.h` (guarded `PSP_PROFILE_SELF=1`, `host0:/sampler/app.txt`), migrated showcase/bunnymark inline copies, all surveyed Makefiles expose the flag, `text_stress`/`texture_stress` fixtures and `tools/psp-profile.sh` (lock→clean→reset→app→sampler→capture→hotpaths→unlock). Studio sampler drain fixed (`151fc204…`→`17b039d8…`): 256-record batched hostfs writes + in-loop duration check; matrix 11 workloads ×2 runs on Lane B (0 dropped, unknown 0–5, worst user attribution 98.47 %), `tex_update` plain-only (no-yield loop cannot start sampler). Top findings: `psp_2d_showcase` libm/softfloat **70.2 %** user (plain `TRIG_VFPU=1` work 9.668→3.223 ms), instanced showcase libm 38.2 %; text/font glyph path ~87 % of `text_stress` user and global glyph cache thrash **39.1 %** of `load_path` user (font atlas 51.769 of 108.844 ms load); `audio_smoke MODE=music` `stb_vorbis` **78.0 %** user (~0.64 s CPU/4.8 s); `texture_stress` decode+upload+memcpy 77.8 % user (load path decode 7.743 + upload 8.830 ms). Repeatability top-10 overlap 7–9/10 (MODE=1 tail 5/10), max share delta ≤3.6 pp; sampler work +0.215/+1.039 ms, avg unchanged; Lane A 222/111 MHz rankings hold, `audio_smoke MODE=mix` boots on 32 MB/4096 KB heap. `basic_shapes`/`batch_check` captures identical to `gl_bs.raw`/`t4_gl_bc.raw`; docs strict; lanes unlocked | Sprint 130 §8 |
+| 2026-12-15 | **P10-S56 opened: profiling follow-ups — text, trig, textures (Sprint 131)** | [Sprint 131](sprints/131-phase10-profiling-followups.md) implements the Sprint 130 exact-win candidates with pixel-parity gates: per-font text glyph cache (T1), per-glyph text emission/lookup fast path (T2), font-atlas load path (T3), trig/soft-float parity evidence + exact HUD cleanup (T4), PNG decode/upload exact optimisation (T5), close (T6). Audio `stb_vorbis` decode and the 3D merged path are separate follow-ups; no audio or merged-path files in scope | Sprint 131 §1–§7 |
 
 ---
 

@@ -526,6 +526,10 @@ of its user samples; source `stb_image.h` and `tools/pspgu/gl_texture.c`.
 
 ## 9. Follow-ups
 
+- [Sprint 131 (P10-S56)](131-phase10-profiling-followups.md) implements the exact-win wave: per-font
+  glyph cache, glyph emission/lookup, font atlas load, trig parity evidence and PNG decode/upload.
+- Audio `stb_vorbis` decode (R3) is left to the audio workstream; the 3D merged path (R6) is a
+  separate renderer follow-up.
 - Each ranked candidate from §8 gets its own task/sprint with a measured headroom target; this
   sprint only records the evidence.
 - Do not implement fixes in this sprint except survey tooling under `tools/` and guarded probes.
