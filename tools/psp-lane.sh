@@ -221,7 +221,7 @@ case "$CMD" in
         need_quiet
         [ -f "$ROOT/src/libraylib.a" ] || { echo "psp-lane: no src/libraylib.a to install" >&2; exit 1; }
         flock /tmp/psp-lane-$PORT.lock -c \
-            "cp '$ROOT/src/libraylib.a' '$PSPDEV_LANE/psp/lib/libraylib.a' && PSPDEV='$PSPDEV_LANE' '$ROOT/tools/pspgu-build.sh'" \
+            "cp '$ROOT/src/libraylib.a' '$PSPDEV_LANE/psp/lib/libraylib.a' && cp '$ROOT/src/libraylib.a' '$PSPDEV_LANE/psp/lib/libraylib_meaudio.a' && PSPDEV='$PSPDEV_LANE' '$ROOT/tools/pspgu-build.sh'" \
             || { echo "psp-lane: install failed" >&2; exit 1; }
         echo "installed into $PSPDEV_LANE/psp/lib"
         ;;

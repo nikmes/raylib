@@ -585,11 +585,21 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     PSP_AUDIO_STALL_MS ?= 0
     CUSTOM_CFLAGS += -DPSP_AUDIO_UNDERRUN_LOG=$(PSP_AUDIO_UNDERRUN_LOG)
     CUSTOM_CFLAGS += -DPSP_AUDIO_STALL_MS=$(PSP_AUDIO_STALL_MS)
-    # S14 / P9-S9: the libmeaudio PSP arm replaces the miniaudio device/mixer and
-    # the PspMusicDecoder sink. cpu keeps the existing miniaudio path.
-    PSP_AUDIO_BACKEND ?= cpu
+    # S14 / P9-S9: libmeaudio is the default PSP audio arm (ME mixer/streams);
+    # cpu keeps the old miniaudio path as an explicit fallback.
+    PSP_AUDIO_BACKEND ?= meaudio
+    ME_AUDIO_ROOT ?= $(abspath $(dir $(firstword $(MAKEFILE_LIST)))../../libmeaudio)
+    ifeq ($(findstring street,$(PSPDEV)),street)
+        ME_AUDIO_BUILD ?= $(ME_AUDIO_ROOT)/build/psp-release/libs/libmeaudio
+    else
+        ME_AUDIO_BUILD ?= $(ME_AUDIO_ROOT)/build/psp-release-p1000/libs/libmeaudio
+    endif
+    ME_AUDIO_ARCHIVES = $(ME_AUDIO_BUILD)/libmeaudio_api.a \
+                        $(ME_AUDIO_BUILD)/libmeaudio_mod.a \
+                        $(ME_AUDIO_BUILD)/libmeaudio.a \
+                        $(PSPDEV)/psp/lib/libme-core.a \
+                        $(PSPDEV)/psp/lib/libme-core-lib.a
     ifeq ($(PSP_AUDIO_BACKEND),meaudio)
-        ME_AUDIO_ROOT ?= ../libmeaudio
         CUSTOM_CFLAGS += -DPSP_AUDIO_MEAUDIO=1
         CUSTOM_CFLAGS += -I$(ME_AUDIO_ROOT)/libs/libmeaudio/include
         CUSTOM_CFLAGS += -I$(ME_AUDIO_ROOT)/libs/libmeruntime/include
@@ -1105,6 +1115,20 @@ else
         # WARNING: "make clean" should be called before running this target
 		$(AR) rcs $(RAYLIB_RELEASE_PATH)/lib$(RAYLIB_LIB_NAME).a $(OBJS)
 		@echo "raylib static library generated (lib$(RAYLIB_LIB_NAME).a) in $(RAYLIB_RELEASE_PATH)!"
+ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
+ifeq ($(PSP_AUDIO_BACKEND),meaudio)
+		@out="$(abspath $(RAYLIB_RELEASE_PATH))/lib$(RAYLIB_LIB_NAME).a"; \
+		for a in $(ME_AUDIO_ARCHIVES); do \
+			if [ ! -f "$$a" ]; then echo "missing libmeaudio archive: $$a" >&2; exit 1; fi; \
+		done; \
+		tmp=$$(mktemp -d) || exit 1; \
+		( cd "$$tmp" && $(AR) x "$$out" && \
+		  for a in $(ME_AUDIO_ARCHIVES); do $(AR) x "$$a" || exit 1; done && \
+		  $(AR) rcs libraylib.a *.o *.obj ) || { rm -rf "$$tmp"; exit 1; }; \
+		cp "$$tmp/libraylib.a" "$$out" && rm -rf "$$tmp" && \
+		echo "merged libmeaudio runtime into $$out"
+endif
+endif
     endif
 endif
 

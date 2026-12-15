@@ -29,6 +29,15 @@ void UntrackAudioBuffer(AudioBuffer *buffer);
 static me_audio *g_meAudio = NULL;
 static float g_masterVolume = 1.0f;
 
+/* Keep the bridge entry points pulled from the self-contained libraylib.a when
+ * an application links raylib without separate -Wl,-u flags. */
+extern void meLibOnProcess(void);
+extern void meLibHandler(void);
+__attribute__((used)) void (*const raudioMeEntryPoints[])(void) = {
+    meLibOnProcess,
+    meLibHandler
+};
+
 /* Private test/evidence hook (not in raylib.h): lets audio_smoke read the
  * library scope snapshot for the hardware pan A/B without a second audio API. */
 me_audio *raudio_meaudio_debug_handle(void) { return g_meAudio; }

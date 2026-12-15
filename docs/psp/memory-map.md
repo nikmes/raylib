@@ -868,12 +868,14 @@ grep -n "sceAudio" /home/psp/pspdev/psp/sdk/include/pspaudio.h
    moves the cursor. Both are **off by default**, so a game keeps the old meaning unless the switch is built in.
    Proven on device: `input_keys` moved its ball unmodified; `IsKeyPressed`/`GetKeyPressed` fired once per tap.
 6. Audio route: miniaudio custom backend (keeps `raudio.c` closer to upstream) or a PSP device layer
-   written straight into `raudio.c` (less abstraction, more fork). **Resolved for the libmeaudio arm
-   (S14/117, closed 2026-12-14):** a build-time `PSP_AUDIO_BACKEND=meaudio` adapter; native PSPGU gates
-   pass and lane A's 300 s soak is 0 underruns with the restored feeder thread (p95 0.038 ms) and a
-   clean `libraylib_meaudio.a` (`e31f7306…`, 0 `ma_*`). The CPU arm keeps miniaudio and remains the
-   default; desktop remains blocked by the fork `rlgl.h`; refreshed Street archive (`b4eb7f90…`) awaits
-   the console out of USB mass-storage mode.
+   written straight into `raudio.c` (less abstraction, more fork). **Resolved (S14/117, closed
+   2026-12-14; ME default switched 2026-12-15):** libmeaudio is the default PSP audio arm
+   (`PSP_AUDIO_BACKEND ?= meaudio`). `src/Makefile` merges the libmeaudio runtime and ME entry points
+   into a self-contained `libraylib.a` (lane A `9c67c58a…`, Street `a0381b93…`; 0 `ma_*` in
+   `raudio.o`), so applications link `-lraylib` with no extra meaudio libraries or `-Wl,-u` flags.
+   Default boot/tone verified on both lanes (backend=2, 865 blocks, 0 underruns); lane A's 300 s soak
+   is 0 underruns with the restored feeder thread (p95 0.038 ms). `PSP_AUDIO_BACKEND=cpu` keeps the
+   miniaudio fallback; desktop remains blocked by the fork `rlgl.h`.
 7. How much audio work belongs on the Media Engine? It can decode while the CPU draws, but it is a
    second CPU with no libc and its own cache protocol — an optimisation for phase 9, never a premise.
 8. Does anything in the asset path need CLUT/T4/T8 textures, or is RGBA8 + POT enough? The reference
@@ -1188,8 +1190,9 @@ The `where` column names the file that owns the default.
 | `PSP_VFPU_SINCOS` | `src/Makefile` | `1` | Controls VFPU `vrot.p` sincos in library trig and public `PSP_SinCos()`; `0` = scalar libm |
 | `PSP_LOAD_IO` | `src/Makefile` | `1` | `1` = `sceIo` + one allocation for `LoadFileData`; `0` = stdio/calloc control |
 | `PSP_BOOT_ZONES` | `src/Makefile` | `0` | One-shot boot timing zones (measurement only) |
-| `PSP_AUDIO_BACKEND` | `src/Makefile` | `cpu` | `cpu` = miniaudio path; `meaudio` enables the libmeaudio ME-backed arm |
-| `ME_AUDIO_ROOT` | `src/Makefile` | `../libmeaudio` | Include/source root when `PSP_AUDIO_BACKEND=meaudio` |
+| `PSP_AUDIO_BACKEND` | `src/Makefile` | `meaudio` | `meaudio` = libmeaudio ME-backed arm merged into default `libraylib.a`; `cpu` = miniaudio fallback |
+| `ME_AUDIO_ROOT` | `src/Makefile` | `../../libmeaudio` (from `src/`) | libmeaudio include/source root; resolved from the Makefile directory |
+| `ME_AUDIO_BUILD` | `src/Makefile` | `$(ME_AUDIO_ROOT)/build/psp-release-p1000/libs/libmeaudio` (or `psp-release` for `pspdev-street`) | libmeaudio PSP archives merged into `libraylib.a` |
 | `PSP_AUDIO_PROFILE` | `src/Makefile` | `0` | Audio profiling output |
 | `PSP_AUDIO_WORKER_PRIO` | `src/Makefile` | `0` | Audio worker priority override |
 | `PSP_AUDIO_BLOCK_FRAMES` | `src/Makefile` | `1024` | Audio device block size |
