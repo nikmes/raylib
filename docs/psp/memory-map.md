@@ -574,6 +574,12 @@ sprint file).
 - **Therefore a noisy capture is evidence of neither a bug nor correctness.** Take two captures and require
   them identical before trusting either; the frame to capture is one the app has stopped drawing (`DONE` and
   sleep, or after it exits) `[measured]`.
+- **External reference instruments are a separate layer.** PSPBench/ElectroBench (raw GE/clock checks) and
+  Framerater/missyhud/PSP-HUD (retail-game HUDs) never replace the repo's plain `STAT`/`SPLIT` or Profiler
+  attribution; keep them off lane runs and captures, record the measured clock and tool build/SHA, and never
+  mix their FPS/scores with raylib `work`. Setup and traps:
+  [external instruments recipe](recipes/external-instruments.md); validation sprint:
+  [Sprint 132 (P10-S57)](sprints/132-phase10-external-instruments.md).
 
 ---
 
@@ -591,6 +597,11 @@ Lives in `/home/psp/ref`. Nothing from here is pasted into this zlib tree.
 | `PSPRuntime` (own, private) | none in repo; `vram.c` is Raphael 2007 "free to use with credit" | working GU renderer with raylib's API: batching structure, viewport idiom, best-fit allocator, bunnymark baseline |
 | `daedalus` | GPL-2.0-or-later | PSP performance playbook (`AI_MEMORY_MAP.md` §12), VFPU math/copy, heap and ROM-cache patterns — ideas only |
 | `CppGalaga` | **none — no LICENSE; Namco art and audio** | Phase 14 port target: a complete 2D game, 224×288, with an SDL2/SFML/olcPGE backend split. Local only; never redistribute the source or assets |
+| [PSPBench](https://github.com/SandstoneDev/PSPBench) | MIT | External raw GE/clock/memory/profiler reference suite (GEBENCH etc.); user-mode benches for reference rows, kernel/ME benches only with approval; not vendored |
+| [ElectroBench-ports](https://github.com/deadbeef7/ElectroBench-ports) | not visible in README/PSP tree — verify | External 3D GE clock-scaling scenes 2/4 (SDK libpspgu, `-ffast-math`); not a repo gate |
+| [Framerater](https://www.komstation.com/downloads/framerater-psp-hud-plugin/) | not stated on page — verify | In-game FPS/frame-time/CPU/BUS HUD and per-game logs; diagnostic only |
+| [missyhud.prx](https://github.com/pebeto/missyhud.prx) | not stated in README — verify | In-game HUD; flip-count FPS and `(ge)` estimate; diagnostic only |
+| [PSP-HUD](https://www.gamebrew.org/wiki/PSP_Hud) | mixed | Legacy HUD (v2.75 FINAL); disable clock changer; diagnostic only |
 
 **Take, with attribution rules in mind:** 1024-sprites-per-call batching structure; the pixel-exact 2D
 viewport idiom; direct-swizzle upload; the 512-byte-block best-fit allocator; its bunnymark as a
@@ -639,7 +650,7 @@ the techniques clean-room if they are to enter this tree. `3D-PSP-Tutorials` has
 | 2026-12-14 | **P10-S55 opened: whole-library profiling survey (Sprint 130)** | [Sprint 130](sprints/130-phase10-whole-library-hotpaths.md) makes PSP Performance Studio sampling turnkey (`tools/psp-profile.sh`, guarded app self-report, text/load fixtures) and surveys 2D, 3D, texture, audio, input and load workloads for hotpaths across the whole raylib-psp stack, recording subsystem shares and ranked non-rendering candidates without changing library/driver defaults | Sprint 130 §1–§7 |
 | 2026-12-15 | **P10-S55 closes: whole-library survey + turnkey studio profiling; top candidates trig/soft-float, text/font, stb_vorbis, texture decode/upload; no defaults changed** | `psp-tests/profile/psp_selfreport.h` (guarded `PSP_PROFILE_SELF=1`, `host0:/sampler/app.txt`), migrated showcase/bunnymark inline copies, all surveyed Makefiles expose the flag, `text_stress`/`texture_stress` fixtures and `tools/psp-profile.sh` (lock→clean→reset→app→sampler→capture→hotpaths→unlock). Studio sampler drain fixed (`151fc204…`→`17b039d8…`): 256-record batched hostfs writes + in-loop duration check; matrix 11 workloads ×2 runs on Lane B (0 dropped, unknown 0–5, worst user attribution 98.47 %), `tex_update` plain-only (no-yield loop cannot start sampler). Top findings: `psp_2d_showcase` libm/softfloat **70.2 %** user (plain `TRIG_VFPU=1` work 9.668→3.223 ms), instanced showcase libm 38.2 %; text/font glyph path ~87 % of `text_stress` user and global glyph cache thrash **39.1 %** of `load_path` user (font atlas 51.769 of 108.844 ms load); `audio_smoke MODE=music` `stb_vorbis` **78.0 %** user (~0.64 s CPU/4.8 s); `texture_stress` decode+upload+memcpy 77.8 % user (load path decode 7.743 + upload 8.830 ms). Repeatability top-10 overlap 7–9/10 (MODE=1 tail 5/10), max share delta ≤3.6 pp; sampler work +0.215/+1.039 ms, avg unchanged; Lane A 222/111 MHz rankings hold, `audio_smoke MODE=mix` boots on 32 MB/4096 KB heap. `basic_shapes`/`batch_check` captures identical to `gl_bs.raw`/`t4_gl_bc.raw`; docs strict; lanes unlocked | Sprint 130 §8 |
 | 2026-12-15 | **P10-S56 opened: profiling follow-ups — text, trig, textures (Sprint 131)** | [Sprint 131](sprints/131-phase10-profiling-followups.md) implements the Sprint 130 exact-win candidates with pixel-parity gates: per-font text glyph cache (T1), per-glyph text emission/lookup fast path (T2), font-atlas load path (T3), trig/soft-float parity evidence + exact HUD cleanup (T4), PNG decode/upload exact optimisation (T5), close (T6). Audio `stb_vorbis` decode and the 3D merged path are separate follow-ups; no audio or merged-path files in scope | Sprint 131 §1–§7 |
-
+| 2026-12-15 | **P10-S57 opened: external reference instruments validation (Sprint 132); external-instruments recipe written** | [Recipe](recipes/external-instruments.md) documents source/licence/SHA, safety boundaries, setup and result template for PSPBench, ElectroBench-ports, Framerater, missyhud and PSP-HUD. [Sprint 132](sprints/132-phase10-external-instruments.md) validates user-mode PSPBench (GEBENCH/GESAMPV), ElectroBench scenes 2/4 and plugin HUD sanity on a separate stick/profile; external rows stay separate from repo gates, no kernel/ME benches without approval, no unlicensed binaries vendored | Sprint 132 §1–§7 |
 ---
 
 ## 9. Traps that will bite here

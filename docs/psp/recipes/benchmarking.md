@@ -214,3 +214,10 @@ vs 8888 20.176 ms / 49.6 fps, pixel-identical outside the HUD text; runtime defa
 Audio, memory pressure, texture streaming and the Media Engine. Those have their own harnesses (`psp-tests/audio_*`,
 `texture_churn`, `texture_residency`). This pair answers one question: did the renderer get faster without changing
 a pixel.
+
+## External reference instruments
+
+PSPBench (GEBENCH and related benches), ElectroBench, Framerater, missyhud and PSP-HUD are external
+reference/diagnostic tools, not gates. Their setup, safety boundaries, source/licence facts and the
+result record template are in the [external instruments recipe](external-instruments.md). Keep their
+FPS/scores out of repo `STAT`/`SPLIT` rows and disable plugins for captures and lane timing.

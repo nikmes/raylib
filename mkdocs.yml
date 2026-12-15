@@ -181,6 +181,7 @@ nav:
               - P10-S54 — PSPGU ceiling levers: psp/sprints/129-phase10-pspgu-ceiling-levers.md
               - P10-S55 — Whole-library profiling survey: psp/sprints/130-phase10-whole-library-hotpaths.md
               - P10-S56 — Profiling follow-ups — text, trig, textures: psp/sprints/131-phase10-profiling-followups.md
+              - P10-S57 — External reference instruments: psp/sprints/132-phase10-external-instruments.md
           - 11 — General optimisation outside the renderer:
               - psp/phases/11-general-optimisation.md
               - P11-S1 — Measurement harness and re-baseline: psp/sprints/052-phase11-measurement-harness.md
@@ -232,5 +233,6 @@ nav:
           - psp/recipes/benchmarking.md
           - psp/recipes/backend-ab-pspgu-vs-pspgl.md
           - psp/recipes/sky-and-viewmodel.md
+          - psp/recipes/external-instruments.md
 
 strict: true
