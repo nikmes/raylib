@@ -4,8 +4,8 @@
 |---|---|
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S55 |
-| Branch / base commit | `master` @ `5ccd13ee0`; driver pspgu `b59` |
-| Started / closed | 2026-12-14 (written) / — |
+| Branch / base commit | `master` @ `14e096ac9`; driver pspgu `b59`; library with `PSP_SinCos`/`PSP_VFPU_SINCOS=1`; audio default libmeaudio (`f4090b1c9`) |
+| Started / closed | 2026-12-14 (written), reviewed 2026-12-15 / — |
 | Build number(s) | no driver/library default change expected; plain library `-O3` + Studio sampler/instrumented measurement copies |
 | Tasks | 0/6 done |
 
@@ -47,9 +47,10 @@ ranked, evidence-backed follow-up list. The survey itself makes no optimisation 
   `/home/psp/raylib-psp/tools/psp-lane.sh`; unlock on every exit path. Never share a console.
 - **Honest attribution.** Keep the user/kernel split, sample count, dropped samples and unknown
   count for every row. Never guess a module base; missing entries are recorded as unknown.
-- **No default behaviour change.** Survey tooling is guarded (`PSP_PROFILE_SELF`, `PROFILE_SELF`,
-  `INSTRUMENT=1`); default sample builds and the library/driver stay untouched unless a bug is
-  found in a profiling helper.
+- **No default behaviour change.** Survey tooling is guarded (`PSP_PROFILE_SELF=1`, `INSTRUMENT=1`, `GE_CAPTURE=1`); default
+  sample builds and the library/driver stay untouched unless a bug is found in a profiling
+  helper. Existing inline `reportSelf()` copies in `psp_showcase` and `psp_2d_bunnymark` are
+  replaced by the T1 shared header.
 - **Unrelated audio work is another agent's.** Do not edit audio files currently dirty in the tree.
 
 ## 1. Objective
@@ -70,25 +71,31 @@ emulator timing, and any timing claim from an instrumented or sampled build.
 
 ## 3. Preconditions
 
-- [ ] Clean tree for our files; `master` @ `5ccd13ee0` + Sprint 129 doc update; driver `b59`
-  installed; `./tools/pspgu-build.sh --check` clean.
+- [ ] Clean tree for our files at `master` @ `14e096ac9` (or later); driver `b59`
+  `./tools/pspgu-build.sh --verify-install` clean; installed library has `PSP_SinCos` and
+  `PSP_VFPU_SINCOS=1`; Lane B headers staged (including `platforms/`).
 - [ ] Lane B free and bridge on port 10000 serving `/home/psp/psp-lanes/street`; Lane A available
   for the cross-console spot-check later (`/home/psp/pspdev`, port 11000,
-  `/home/psp/psp-lanes/p1000`); lock before any run.
-- [ ] Studio binaries exist:
+  `/home/psp/psp-lanes/p1000`); lock before any run. **Lane A toolchain is not assumed to carry
+  the Lane B library**: build Lane A spot-check PRXs with the active Lane B toolchain and copy
+  them to `/home/psp/psp-lanes/p1000/`, or explicitly stage and verify the matching
+  `libraylib.a`/headers in `/home/psp/pspdev` first.
+- [ ] Studio binaries exist and were built for the active lane toolchain:
   `/home/psp/psp-performance-studio/build/host-release/tools/cli/psp-studio-cli`,
   `/home/psp/psp-performance-studio/build/host-release/tools/trace-analyzer/trace-analyzer`,
-  `/home/psp/psp-performance-studio/target/psp/sampler/sampler.prx`; SDK archive built for the
-  active lane toolchain (`make -C /home/psp/psp-performance-studio/target/psp/sdk`).
-- [ ] Assets staged in `$HOSTFS`: bunnymark texture, showcase assets, audio assets needed by
-  `audio_smoke`/`audio_demo`, `cook7.psptck`; recording baseline captures if gates are re-run.
+  `/home/psp/psp-performance-studio/target/psp/sampler/sampler.prx`; SDK archive
+  `target/psp/sdk/libpspstudio_instr.a` exists (`make -C .../target/psp/sdk` if stale).
+- [ ] Assets staged in Lane B `$HOSTFS` (`/home/psp/psp-lanes/street`):
+  `textures/bunnymark/wabbit_alpha.png`, `loadpath/logo.png`, `loadpath/pixantiqua.ttf`,
+  `p9s4_target.ogg`, `p9s4_sound.wav`, `cook7.psptck`, `glow.psptck`, `ring.psptck`,
+  `showcase_checker.psptck`; reference captures for post-edit gates under `build/gates/p10s53/`.
 - [ ] Device permission for this session; one lane/session per timing/sampling row.
 
 ## 4. Tasks
 
 | ID | task | status | verification | evidence |
 |---|---|---|---|---|
-| T1 | Turnkey sampling/attribution tooling for raylib-psp | `todo` | add guarded `psp-tests/profile/psp_selfreport.h` (`host0:/sampler/app.txt`, unquoted module name), add `tools/psp-profile.sh` (lock → reset → app → sampler → capture → hotpaths → unlock), add minimal text/load fixtures; one sample run attributes ≥98 % of user samples | — |
+| T1 | Turnkey sampling/attribution tooling for raylib-psp | `todo` | add guarded `psp-tests/profile/psp_selfreport.h` (`PSP_PROFILE_SELF_REPORT("module")`, `host0:/sampler/app.txt`), migrate the duplicated inline `reportSelf()` copies in `psp_showcase`/`psp_2d_bunnymark`, add `-DPSP_PROFILE_SELF=1` + include path to every surveyed workload/fixture, add `tools/psp-profile.sh` (lock → clean sampler dir → reset → app → sampler → wait → capture → hotpaths → unlock), add `text_stress` + `texture_stress` fixtures; one sample run attributes ≥98 % of user samples | — |
 | T2 | Whole-library workload matrix baseline survey | `todo` | run plain timing row + 1 kHz / 5 s sampler on each workload in §6; two sampled runs for rank stability; record samples/user/kernel/unknown and top 20 symbols | — |
 | T3 | Synthesis: subsystem shares and ranked candidates | `todo` | aggregate tables by subsystem (renderer, driver, text/font, textures/decode/upload, audio, core/input, libc/libm/softfloat, kernel/PSPLink, app); rank candidates with evidence and estimated headroom | — |
 | T4 | Repeatability, sampler overhead and Lane A spot-check | `todo` | repeat top workloads twice; plain vs sampled frame/work comparison for sampler overhead; PSP-1000 spot-check on 2D, 3D and audio with clock/rank comparison | — |
@@ -98,6 +105,7 @@ emulator timing, and any timing claim from an instrumented or sampled build.
 ### Task log (append-only)
 
 - 2026-12-14 — sprint written, all tasks `todo`
+- 2026-12-15 — implementation-readiness review folded in: base/preconditions refreshed to `14e096ac9`/b59/libmeaudio; shared `psp_selfreport.h` migration of existing inline copies and per-workload include paths specified; `PSP_PROFILE_SELF=1` made the single flag; `psp-profile.sh` cleanup/polling/lock-traps/unknown handling fixed; incorrect `texture_pattern FRAMES=600` row replaced with guarded `texture_stress` (+ optional `tex_update`); `text_stress` row added to the matrix; `audio_smoke` libmeaudio default and `load_path` assets recorded; Lane A toolchain/library caveat and 32 MB/audio heap check added.
 
 ### T1 — Turnkey sampling and attribution tooling
 
@@ -107,24 +115,39 @@ Add:
   `#if PSP_PROFILE_SELF` (externally the macro `PSP_PROFILE_SELF_REPORT("name")` is a no-op). It
   finds the current module by its unquoted name with `sceKernelGetModuleIdList` /
   `sceKernelQueryModuleInfo`, creates `host0:/sampler/` and writes `name=`, `base=`, `size=` to
-  `host0:/sampler/app.txt` (same convention as Studio `target/psp/bench/raylib-3d/main.c`). Add the
-  include path and macro to the surveyed workloads behind `PROFILE_SELF=1`/`PSP_PROFILE_SELF=1`;
-  never change the default build.
+  `host0:/sampler/app.txt` (same convention as Studio `target/psp/bench/raylib-3d/main.c`). The
+  existing inline `reportSelf()` copies in `psp_showcase/main.c` and `psp_2d_bunnymark/main.c` are
+  replaced by `PSP_PROFILE_SELF_REPORT("psp_showcase")` / `("psp_2d_bunnymark")`; add the same
+  macro to `psp_2d_showcase`, `load_path`, `audio_smoke`, `pad_api`, `tex_update` (if used) and
+  the new fixtures behind `PSP_PROFILE_SELF=1`. Include path is
+  `-I$(CURDIR)/../../../profile` for `psp-tests/samples/psp/<sample>` and `-I../profile` for
+  `psp-tests/<probe>` / `-I..` for fixtures. Never change the default build.
 - `tools/psp-profile.sh`: arguments `--lane a|b`, `--prx <file>`, `--elf <file>`,
-  `--module <name>`, `--seconds N`, `--rate 1000`, `--out <dir>`, optional `--label`. It validates
-  the Studio binaries and lane lock, copies the PRX and sampler, writes
-  `sampler/request.txt`, resets the console, sleeps, launches the app and (after a warm-up delay)
-  `sampler.prx`, waits for `samples.bin`, imports with `psp-studio-cli capture --samples` and runs
-  `trace-analyzer hotpaths --symbols <module>=<elf> --top 20`, saves logs/SHA/timestamps and
-  unlocks on every exit path. It must not run `sampler-run.sh` alone (that resets and starts only
-  the sampler).
-- Optional fixtures where no existing workload runs long enough: `psp-tests/profile/text_stress`
-  (default-font text lines + HUD, `FRAMES=600 VSYNC=1`) and a looped load/unload arm for texture
-  load attribution; keep them guarded/separate probes.
+  `--module <name>`, `--seconds N` (default 5), `--rate 1000`, `--out <dir>`, `--warmup N`
+  (default 2), optional `--label`. It must acquire/release the lane lock with a trap (refuse a
+  foreign owner or attached `pspsh`), resolve `$HOSTFS`/port from `psp-lane.sh --lane <lane> env`,
+  validate the Studio binaries, **remove stale `sampler/` outputs** (`app.txt`, `samples.bin`,
+  `done.txt`), copy the PRX and fresh `sampler.prx`, write `sampler/request.txt`, reset the
+  console, sleep 7, launch the app, wait the warm-up, launch `sampler.prx`, poll for
+  `samples.bin`/`done.txt` with a timeout (the binary may only print `unknown` when unknown > 0;
+  record unknown = 0 when that line is absent), import with `psp-studio-cli capture --samples`,
+  run `trace-analyzer hotpaths --symbols <module>=<elf> --top 20`, save logs/SHA/timestamps, and
+  unlock on every exit path. It must fail loudly before resetting if the app ends before the
+  sampling window; it must not run `sampler-run.sh` alone (that resets and starts only the
+  sampler).
+- Guarded fixtures where no existing workload runs long enough:
+  - `psp-tests/profile/text_stress`: default-font text lines + HUD, `FRAMES=600 VSYNC=1`, no
+    external asset; exercises `DrawTextEx`, glyph cache and the text batch.
+  - `psp-tests/profile/texture_stress`: looped PNG decode / `LoadTextureFromImage` /
+    `UpdateTexture` / `DrawTexture` with a small embedded or staged asset, `FRAMES=600 VSYNC=1`;
+    replaces the fixed 2-frame `texture_pattern` gate as a sampling workload.
+  - Keep both separate, guarded probes; their Makefiles expose `PSP_PROFILE_SELF=1`.
 
 Verification: run on `psp_2d_showcase` (600 frames) and confirm the sample file lists the app
 module, user samples attribute ≥98 % (unknown ≤2 %), and the hotpath table matches the earlier
-2D-showcase ranking shape (libm trig prominent before any change).
+2D-showcase ranking shape (libm trig prominent before any change). Also verify stale sampler
+files are removed between two consecutive runs and that a missing Studio binary/busy lane fails
+before any console reset.
 
 ### T2 — Workload matrix
 
@@ -139,16 +162,24 @@ only if a sample cannot run long enough, and record exact flags):
 | `psp_2d_bunnymark` MODE=6 `QB_ARM=1` | `COUNT=7000 FRAMES=1200 VSYNC=1` | bulk pinned path |
 | `psp_showcase` merged | `COLS=20 ROWS=20 FRAMES=1200 VSYNC=1` | merged 3D, ground, HUD |
 | `psp_showcase` instanced | `PSP_INSTANCED=1 COLS=20 ROWS=75 FRAMES=1200 VSYNC=1` | instanced 3D at 1500 cubes |
-| `psp-tests/texture_pattern` (or image load) | `FRAMES=600 VSYNC=1` | texture upload, decode/pack, resident draws |
-| `psp-tests/load_path` / looped load | `FRAMES=600 PROFILE=0` (or looped-load fixture) | asset load, heap, file I/O |
-| `audio_smoke MODE=mix` (and music if staged) | `COUNT=16 FRAMES=1200` | audio worker/mixer/decoder |
-| `pad_api` / input loop | `FRAMES=1200` | input polling, HUD/loop baseline |
+| `psp-tests/profile/text_stress` (T1 fixture) | `FRAMES=600 VSYNC=1` | text/font raster, glyph cache, HUD |
+| `psp-tests/profile/texture_stress` (T1 fixture) | `FRAMES=600 VSYNC=1` | PNG decode, upload/update, resident draw |
+| `psp-tests/load_path` | `FRAMES=600 VSYNC=1 PROFILE=0` (assets `host0:/loadpath/`) | one-shot load/decode/upload, heap, file I/O |
+| `psp-tests/tex_update` (optional upload-only arm) | `W=320 H=200 FMT=3 ITER=1000 PACKED=0` | per-frame `UpdateTexture` cost (no VSYNC; measure duration) |
+| `audio_smoke MODE=mix` (and music if staged) | `COUNT=16 FRAMES=1200`; record `PSP_AUDIO_BACKEND` (default `meaudio`, `cpu` control) | audio worker/mixer/decoder; `music` needs `p9s4_target.ogg` |
+| `pad_api` | `FRAMES=1200 FRAME_MS=16` | input polling, HUD/loop baseline |
 
-If a workload finishes before the 2 s warm-up/sampling window, lengthen FRAMES or add the guarded
-looped fixture in T1; record the actual window. Capture per workload: plain `STAT`/`SPLIT`/fps,
-sample totals (user/kernel/dropped), unknown count, top 20 symbols with user-sample shares.
-Run one plain-vs-sampled frame check on `psp_2d_showcase` and `psp_showcase` to quantify sampler
-overhead for T4.
+`texture_pattern` is a fixed 2-frame pixel gate (`#define FRAMES 2`, no Makefile `FRAMES`/`VSYNC`)
+and is **not** a sampling workload; use the T1 `texture_stress` fixture (and optionally
+`tex_update` for pure update cost). `audio_smoke` defaults to the current libmeaudio backend and
+needs `-I$(ME_AUDIO_ROOT)/libs/...` from its Makefile; record the backend in every audio row, and
+use `PSP_AUDIO_BACKEND=cpu` only as a control. Build each workload twice: plain timing copy and a
+`PSP_PROFILE_SELF=1` sampled copy (same flags otherwise). If a workload finishes before the 2 s
+warm-up/sampling window, lengthen FRAMES/ITER or extend the guarded fixture in T1; record the
+actual window. Capture per workload: plain `STAT`/`SPLIT`/fps, sample totals
+(user/kernel/dropped), unknown count, top 20 symbols with user-sample shares. Run one
+plain-vs-sampled frame check on `psp_2d_showcase` and `psp_showcase` to quantify sampler overhead
+for T4.
 
 ### T3 — Whole-library synthesis and candidate ranking
 
@@ -165,9 +196,12 @@ app-side, library-side or driver-side. No code changes beyond survey tooling bel
 Re-run the top three workloads twice on Lane B and compare top-10 symbol overlap and share
 variance; record dropped samples. Quantify sampler overhead from the plain-vs-sampled frame/work
 check (do not use sampled numbers for timing). Lock Lane A (`PSP_LANE_OWNER=studio-1` via
-`tools/psp-lane.sh --lane a`) and sample `psp_2d_showcase`, `psp_2d_bunnymark` MODE=6 and
-`audio_smoke MODE=mix` there; record CPU/bus clocks and whether the ranking holds on the PSP-1000
-32 MB profile. Unlock Lane A on exit.
+`tools/psp-lane.sh --lane a`). Use the Lane B-built PRXs copied to
+`/home/psp/psp-lanes/p1000/` (or first stage and verify the same `libraylib.a` and headers in
+`/home/psp/pspdev` — the Lane A toolchain is not assumed current). Sample `psp_2d_showcase`,
+`psp_2d_bunnymark` MODE=6 and `audio_smoke MODE=mix` there; record CPU/bus clocks and whether the
+ranking holds on the PSP-1000 32 MB profile (note `audio_smoke MODE=mix` uses a 4096 KB heap; it
+must still boot). Unlock Lane A on exit.
 
 ### T5 — Deep-dive top non-rendering findings
 
@@ -181,8 +215,8 @@ it as closed with the reason. No optimisation patch is written in this sprint.
 
 Write the per-workload tables and ranked candidates into §7/§8 (plus one summary in
 `docs/psp/profiling-with-studio.md` with `tools/psp-profile.sh` usage), update
-[memory-map](../memory-map.md) §8 and the Phase 10 table; state explicitly that no default
-behaviour changed; strict docs; commit/push; unlock lanes.
+[memory-map](../memory-map.md) §8, §15 (new `PSP_PROFILE_SELF`/profile flags) and the Phase 10
+table; state explicitly that no default behaviour changed; strict docs; commit/push; unlock lanes.
 
 ## 5. Budgets
 
@@ -213,6 +247,7 @@ Sampler run recipe (also implemented by `tools/psp-profile.sh`):
 export PSP_LANE_OWNER=studio-1
 ROOT=/home/psp/psp-lanes/street
 STUDIO=/home/psp/psp-performance-studio
+rm -rf "$ROOT/sampler"          # never reuse stale app.txt / samples.bin / done.txt
 mkdir -p "$ROOT/sampler"
 printf 'rate_hz=1000\nduration_ms=5000\n' > "$ROOT/sampler/request.txt"
 cp "$STUDIO/target/psp/sampler/sampler.prx" "$ROOT/"
@@ -220,6 +255,7 @@ cp <app>.prx "$ROOT/app.prx"
 # lane locked: reset, sleep 7, then run app; 2 s later run sampler
 timeout 20 pspsh -p 10000 -e reset >/dev/null 2>&1; sleep 7
 ( printf "./app.prx\n"; sleep 2; printf "./sampler.prx\n"; sleep 9 ) | timeout 90 pspsh -p 10000
+# `tools/psp-profile.sh` polls for `$ROOT/sampler/done.txt` + `samples.bin` instead of a fixed sleep
 "$STUDIO/build/host-release/tools/cli/psp-studio-cli" capture \
     --samples "$ROOT/sampler/samples.bin" --output /tmp/p10s55.psptrace
 "$STUDIO/build/host-release/tools/trace-analyzer/trace-analyzer" hotpaths \
