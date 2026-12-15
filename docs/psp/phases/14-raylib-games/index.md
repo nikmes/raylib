@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| State | **closed 2026-12-05** — six sprints done (082–084, 102, 104, 105); the game runs start to game over at **60 fps** with stable memory and **0 underruns in 300 s** on the default audio worker. One task was dropped unmeasured (P14-S2 T5, load timing). Port at `/home/psp/galaga-psp` (outside this repo) |
+| State | **closed 2026-12-05** — six sprints done (082–084, 102, 104, 105); the game runs start to game over at **60 fps** with stable memory and **0 underruns in 300 s** on the default audio worker. One task was dropped unmeasured (P14-S2 T5, load timing). P14-S7 (Wolf3D) was dropped 2026-12-15. Port at `/home/psp/galaga-psp` (outside this repo) |
 | Depends on | Phases 5–10 closed (renderer, textures/VRAM, input, audio, 3D); Phase 13 for the text and input paths it validated |
 | Exit criterion | one complete third-party game runs on a PSP-1000 at 60 fps from a cold launch to game over, with stable input, all sprites and text, audio without dropouts, two identical captures, and no crash in a 10-minute soak — without a change to raylib's public API; any library change is its own sprint |
 
@@ -161,7 +161,7 @@ attributed in [P14-S4](../../sprints/102-phase14-galaga-frame-smoothness.md) and
 | [P14-S4 — Galaga frame smoothness](../../sprints/102-phase14-galaga-frame-smoothness.md) | **closed 11/11**: path table, clamp, hygiene, `Vec2` inlined; combat p95 **16.79–16.83**, 0–1 frame over 20 ms. Atlas at 4444: switches **8–15 → 3.7–4.7**, `sub` 1.4 ms, `evict/reload/fail` **0/0/0** | `done` |
 | [P14-S5 — Audio underruns](../../sprints/104-phase14-audio-underruns.md) | **closed**: counter proven by mutation; 2 real events/300 s at 40 ms gaps; 2048-block arm rejected (audible); pinning the worker gives 0 events but costs 1.4 fps, so it is opt-in (`PSP_AUDIO_WORKER_PRIO`) and the default trades the events for frames | `done` |
 | [P14-S6 — Cheap audio mix](../../sprints/105-phase14-cheap-audio-mix.md) | **closed on the metric**: the converter, not the mixer, cost 351 µs/callback; stateless and mono→stereo fast paths take it to 176 µs (stream read 579 → 90 µs); default worker now **17,873 frames / 0 underruns in 300 s**; pin stays opt-in; 613/284 gates exact | `done` — T4's card copy superseded by libmeaudio |
-| [P14-S7 — Wolfenstein 3D through raylib](../../sprints/106-phase14-wolf3d-raylib-presentation.md) | **in progress 3/8**: the port builds and runs through raylib presentation (title and blue menu render, pad navigates, presentation 6.3 ms/frame, in-game 36–39 fps, gates 613/284). **60 fps is not met — the raycaster, not presentation, is the wall**; T2–T5 and T7 open | `in progress` |
+| [P14-S7 — Wolfenstein 3D through raylib](../../sprints/106-phase14-wolf3d-raylib-presentation.md) | **dropped 2026-12-15**: abandoned at the user's request; 3/8 completed (T0 build form, T1 raylib presentation, T6 6.3 ms/frame presentation measurement), T2–T5 and T7 abandoned. Historical evidence remains in the sprint file; port stays outside this repo and is not maintained | `dropped` |
 
 The order is deliberate: the seam and the display decision first, because every later measurement is taken
 through them; assets and audio next, because they decide whether the port fits at all; validation last, because

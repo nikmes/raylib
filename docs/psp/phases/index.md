@@ -26,7 +26,7 @@ label used in titles, the nav and cross-links. Example: `P6-S2` is sprint 015.
 | [11 — General optimisation](11-general-optimisation.md) | compiler, libc, allocator, I/O, startup — not the renderer | **done 2026-12-06** — 052–054 closed, 055 6/7 (T2 parked), 056–059 closed; 071/072 deferred, 073 dropped, 074 delivered. Profile and exit table in 059 |
 | [12 — Release gate](12-release-gate/index.md) | four configurations, one report | not started |
 | [13 — Samples porting](13-samples-porting/index.md) | the whole upstream example corpus (227 samples, 8 categories) as a gated regression suite | in progress — core/shapes/textures audited (68 ported); audio 9; text/models/shaders/others unaudited; P13-S7 T1b closed as superseded (613 on both drivers) |
-| [14 — PSP Raylib Games](14-raylib-games/index.md) | complete third-party games as integration tests; first target CppGalaga v3 (224×288, 2D, audio) | **done** — six sprints (082–084, 102, 104, 105); galaga at 60 fps, 0 underruns/300 s, `fail=0 evict=0 reload=0`; P14-S2 T5 (load timing) dropped unmeasured; port code stays outside this repo |
+| [14 — PSP Raylib Games](14-raylib-games/index.md) | complete third-party games as integration tests; first target CppGalaga v3 (224×288, 2D, audio) | **done** — six sprints (082–084, 102, 104, 105); galaga at 60 fps, 0 underruns/300 s, `fail=0 evict=0 reload=0`; P14-S2 T5 (load timing) dropped unmeasured; **P14-S7 (Wolf3D) dropped 2026-12-15**; port code stays outside this repo |
 
 Notes on ordering that are easy to get wrong:
 

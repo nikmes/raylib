@@ -457,7 +457,7 @@ future corpus waves S14–S18 remain. Full
 corpus map, tier lists, gates, the per-sample [sample ledger](phases/13-samples-porting/ledger.md) and the
 porting recipe: [Phase 13](phases/13-samples-porting/index.md).
 
-### Phase 14 — PSP Raylib Games — **written**
+### Phase 14 — PSP Raylib Games — **done**
 Complete third-party games as integration tests with gameplay, starting with **CppGalaga v3**
 (`TheCoderRaman/CppGalaga`, local clone `/home/psp/ref/CppGalaga` @ `b1232a6`). The target is a 224×288 60 Hz
 2D game whose platform seam is six renderer calls, six audio functions and two input functions; 23 of its 24
@@ -470,7 +470,9 @@ set would be **27.5 MiB**; music and long clips stream, and the app declares `PS
 heap leaves ~768 KB `[derived: src/raudio.c; measured: environment.md]`. The C++ link recipe was verified with an
 explicit `%.o: %.cpp` rule and `-lstdc++`. Port code, assets and EBOOT stay outside this repository: the upstream
 has no licence and the art/audio are Namco material. Full audit, capability map, readiness review and exit
-criteria: [Phase 14](phases/14-raylib-games/index.md).
+criteria: [Phase 14](phases/14-raylib-games/index.md). A seventh sprint added later, P14-S7
+Wolfenstein 3D through raylib (Sprint 106), was dropped 2026-12-15 (3/8 completed; details in the
+sprint file).
 
 ---
 
@@ -568,6 +570,7 @@ the techniques clean-room if they are to enter this tree. `3D-PSP-Tutorials` has
 | 2026-12-14 | **P10-S54 opened: the next seven ceiling levers** | [Sprint 129](sprints/129-phase10-pspgu-ceiling-levers.md) tests pinned 2D capacity above 8,192, cheaper bulk 2D vertex emission, the MODE=1 call floor, app-side VFPU/table trig in the instanced showcase, exact circumsphere culling, exact CLUT8 on the 3D showcase checker, and GE command/state compaction. Adoption gate: pixel parity unchanged plus ≥0.5 ms work or ≥5 % ceiling, with a 32 MB PSP-1000 memory check for any BSS increase | Sprint 129 §1–§7 |
 | 2026-12-15 | **P10-S54 closes: 2D bulk capacity 12,288; exact circumsphere radius; exact CLUT8 3D arm measured; trig/fill/compaction negatives** | Pinned 2D `RLPSP2D_MAX_SPRITES` override; default 8,192→**12,288** (+384 KiB BSS; 16,384 opt-in +768 KiB, both boot on PSP-1000 32 MB, resident partition free 782,336 B): 9k–12k captures 0 diff vs old fallback, `PIN2D 200/0/0`, work at 9k/10k/12k 15.512→10.394 / 16.214→10.989 / 35.415→12.710 ms; 10,000 avg 17.012 p95 16.745 (was 25.089). Showcase exact circumsphere `0.8660254f*s` adopted (hashes unchanged; 1400–1600 work −0.009…−0.020 ms). Exact CLUT8 showcase checker `CLUT_TEX=1` opt-in (hashes and capture identical; 1500 work 7.989 vs 11.211 ms; 1800 avg 16.696 holds clean; runtime default stays 8888). MODE=5 fixed to current `rlpspDrawQuad` seam: MODE=1 13.676 vs MODE=5 11.114 ms at 7,000 (residual 2.562 ms, API/ABI body); bulk threshold >8,000 sprites. VFPU `vrot.p` sincos cut 1500 work 12.489→5.109 ms but moved 4 frame hashes → dropped. Tight 24-byte fill loop saved ≤0.07 ms → dropped. GE list 17,806 words / 931 draws / 19 words per instance; replay build 8.18 vs GE 13.0 ms; chunk 64→512 worse (+0.87 ms) → no driver change. Full §7b gates pass; driver `b59` `--verify-install` clean; Sprint 129 §8 |
 | 2026-12-15 | **P10-S54 follow-up: library `PSP_SinCos()` and `TRIG_VFPU=1` measured** | Public `PSP_SinCos()` added (`raylib.h`, `rlpsp_math.c`); VFPU-vs-scalar is library build switch `PSP_VFPU_SINCOS` (default 1; 0 verified byte-identical baseline). `TRIG_VFPU=1` uses it in the 3D showcase/launcher and now the 2D showcase/launcher 2D fork; opt-in moves hashes by design. Lane B: 3D 8888+TRIG work at 1500 11.213→**5.619 ms**, edge ~1500→~1700 (1700 59.4 fps/1000f; 1800 58.8); CLUT+TRIG holds **1900** clean (1000f 16.696 ms/59.9 fps/work 5.420), 2000 drops (57.7); 2D showcase 8888 avg 20.905→19.402 ms/47.8→51.5 fps, work 9.674→**3.217 ms**; CLUT+TRIG 59.9 fps/work 3.767 vs CLUT libm 10.073; bunnymark unchanged (MODE=6 7.734 ms, PIN2D 200/0/0) | Sprint 129 §8 follow-up |
+| 2026-12-15 | **P14-S7 (Sprint 106) dropped: Wolfenstein 3D presentation abandoned** | Dropped completely at the user's request; 3/8 tasks had completed (T0 PRX/660 build form, T1 raylib presentation rendering title/menu, T6 presentation 6.3 ms/frame; in-game 36–39 fps, software raycaster-bound, 60 fps not met). T2–T5 and T7 abandoned; no close archive; local port `/home/psp/wolf3d-psp` stays outside the repo and is not maintained. Phase 14 remains closed on six Galaga sprints | Sprint 106 status |
 | 2026-12-14 | **P10-S55 opened: whole-library profiling survey (Sprint 130)** | [Sprint 130](sprints/130-phase10-whole-library-hotpaths.md) makes PSP Performance Studio sampling turnkey (`tools/psp-profile.sh`, guarded app self-report, text/load fixtures) and surveys 2D, 3D, texture, audio, input and load workloads for hotpaths across the whole raylib-psp stack, recording subsystem shares and ranked non-rendering candidates without changing library/driver defaults | Sprint 130 §1–§7 |
 
 ---

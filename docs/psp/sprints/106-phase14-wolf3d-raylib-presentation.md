@@ -5,9 +5,14 @@
 | Roadmap phase | [Phase 14 — PSP Raylib Games](../phases/14-raylib-games/index.md) |
 | Sprint | P14-S7 |
 | Branch / base commit | `master` @ `ec073ae0`; driver pspgu `b43` (`09356e90…`) |
-| Started / closed | 2026-12-06 (written) / — (T0, T1, T6 done) |
+| Started / closed | 2026-12-06 (written) / 2026-12-15 (dropped) |
 | Build number(s) | port outside the repo: `/home/psp/wolf3d-psp`; no library change expected |
-| Tasks | 3/8 — T0, T1, T6 done (evidence in the task table); T2–T5 and T7 open |
+| Tasks | **dropped** — 3/8 completed (T0, T1, T6); T2–T5 and T7 abandoned |
+
+**Status: dropped 2026-12-15.** Sprint 106 (P14-S7) is abandoned at the user's request; do not
+resume or spend further work. T0, T1 and T6 remain historical evidence only. The local port at
+`/home/psp/wolf3d-psp` stays outside this repository and is not maintained.
+
 
 ## 0. Handover
 
@@ -139,12 +144,12 @@ this repo's library unless a separate task justifies it.
 |---|---|---|---|---|
 | T0 | **Build and EBOOT form**: record the four patches; test the `BUILD_PRX=0`/FW401 EBOOT on the 1000; if it does not boot, switch to `BUILD_PRX=1`, `PSP_FW_VERSION=660` and keep `PSP_LARGE_MEMORY=0` for the 1000 | `done` | the game reaches its title from the card; the chosen form is written | **The ELF/FW401 form fails to load: `0x80020148` (unsupported PRX type) from PSPLink on 6.60/ARK.** Switching to `BUILD_PRX=1`, `PSP_FW_VERSION=660`, `PSP_LARGE_MEMORY=0` builds `wolf3d.prx` (879 KB SDL / 1.49 MB raylib) and loads; the game reaches its drawing loop |
 | T1 | **raylib presentation**: replace `vi_sdl.c`'s video with `InitWindow(480,272)`, one 512×320 RGBA texture, a 256-entry palette LUT, `UpdateTexture` + `DrawTexturePro` scaled to the screen (letterbox vs stretch decided), `VW_UpdateScreen` | `done` | the game renders through raylib; a palette change recolours the frame; no SDL video is initialised | `Src/vi_raylib.c` + `Src/sd_null.c` + `RAYLIB=1` build path exist; the game loads (module `wolf3d`), finds its data, and calls `VW_UpdateScreen` (frame 0 with 141 distinct palette indices). **Both blockers fixed and the game renders.** 512×320 RGBA (640 KB) failed VRAM allocation; native **320×200** (256 KB) fits and the screen is real. The palette was not the data: the SDL build re-flips the surface inside `VL_SetPalette` ("Should also do a flip here."), and the raylib version only rebuilt the LUT, so every fade presented the old (black) frame — restoring the re-present makes `VL_FadeIn` visible. The **title screen and the blue menu render through raylib**, and pad input navigates the menu. The SDL control, separately, **hangs inside SDL startup** (our `main` is never reached), so it cannot serve as the control |
-| T2 | **Timing**: `VW_WaitVBL`/`Get_TimeCount` on raylib `WaitTime`/`GetTime`; frame pacing at 60 | `todo` | the game's speed matches the SDL control; no busy-wait | — |
-| T3 | **Input**: pad → Wolf keys (`sc_UpArrow`… `sc_Control` fire, `sc_Alt` strafe, `sc_Escape`, `sc_Enter`), edge vs held semantics preserved | `todo` | every control works in play; the menu accepts select/back | — |
-| T4 | **Audio decision**: keep SDL audio (control) or feed `fmopl` into a raylib `AudioStream`; one measured arm, not a rewrite | `todo` | music/sfx play; the chosen arm is recorded with its cost | — |
-| T5 | **Data staging**: shareware files beside the EBOOT on the card and under `host0:`; the file-finding path works from both | `todo` | the game loads a level from the card and from host0 | — |
+| T2 | **Timing**: `VW_WaitVBL`/`Get_TimeCount` on raylib `WaitTime`/`GetTime`; frame pacing at 60 | `dropped` | the game's speed matches the SDL control; no busy-wait | — |
+| T3 | **Input**: pad → Wolf keys (`sc_UpArrow`… `sc_Control` fire, `sc_Alt` strafe, `sc_Escape`, `sc_Enter`), edge vs held semantics preserved | `dropped` | every control works in play; the menu accepts select/back | — |
+| T4 | **Audio decision**: keep SDL audio (control) or feed `fmopl` into a raylib `AudioStream`; one measured arm, not a rewrite | `dropped` | music/sfx play; the chosen arm is recorded with its cost | — |
+| T5 | **Data staging**: shareware files beside the EBOOT on the card and under `host0:`; the file-finding path works from both | `dropped` | the game loads a level from the card and from host0 | — |
 | T6 | **Measure**: conversion cost (median/p95), frame time and fps for SDL control and raylib arms, control/change/control | `done` | the conversion is quantified; the frame holds 60 fps; the arms are interleaved | **After P10-S33 (driver `b42`) the presentation is 6.3 ms/frame:** 5650 conversion **2.53 ms** (16-bit LUT, 128 KB) + `UpdateTexture` **3.80 ms** (packed 5650 source, driver fast path) — from **~31 ms** on `b41` (2.96 conv + 28.0 upload). The screen texture is created as `R5G6B6`/`PSP_TEXTURE_5650`; the palette LUT builds 5650 words. Gates exact on the rebuilt driver (**613/284**). **In-game FPS (a `WOLF perf` sample every 120 presented frames): 36–39 fps** in the level; the 7–13 samples are menu/fade transitions where the game redraws only occasionally, not frame rate. The presentation is 6.3 ms of a ~26–28 ms frame; the rest is the game's software raycaster. **60 fps is not met** — it needs a raycaster-side or internal-resolution change (follow-up), not more presentation work. The SDL control remains blocked by its startup hang |
-| T7 | **Gates and close**: title and first level captures, input/audio by ear, licence note, evidence archive, sprint close | `todo` | two identical captures per arm; the archive has `SHA256SUMS` | — |
+| T7 | **Gates and close**: title and first level captures, input/audio by ear, licence note, evidence archive, sprint close | `dropped` | two identical captures per arm; the archive has `SHA256SUMS` | — |
 
 ### T1 design
 
@@ -233,6 +238,8 @@ Protocol: device only; reset before every arm; one variable per arm; the clock a
 
 ## 7. Exit criteria
 
+Sprint dropped 2026-12-15; all criteria remain unmet.
+
 - [ ] the port builds and boots on the PSP-1000 from the card
 - [ ] the game renders through raylib with the palette applied
 - [ ] the conversion cost is measured and the frame holds 60 fps
@@ -244,18 +251,19 @@ Protocol: device only; reset before every arm; one variable per arm; the clock a
 
 ## 8. Result
 
-Not started. Record the EBOOT form, the conversion cost, the frame table, the input/audio results and the
-licence decision.
+**Dropped 2026-12-15 by user decision.** No close-out was performed. Historical state at drop:
+3/8 tasks completed — T0 (PRX/660 build form), T1 (raylib presentation: title and blue menu render,
+pad navigates), T6 (presentation after P10-S33 measured 6.3 ms/frame); in-game 36–39 fps with the
+software raycaster as the wall (60 fps not met). T2–T5 and T7 were abandoned. The local port at
+`/home/psp/wolf3d-psp` is not maintained; no gates/capture archive or licence close was produced.
 
 - 2026-12-06 — sprint started: T0 done (PRX/660 form), T1 partial (raylib video + silent sound; texture VRAM failure and zero palette recorded). Port at `/home/psp/wolf3d-psp`, `RAYLIB=1` build path.
 
 - 2026-12-06 — T1 done, T3 by play, T6 partial: title and menu render through raylib, input works; conversion 2.96 ms, `UpdateTexture` 28 ms (uncached per-texel VRAM writes) — need a driver fast path.
 
 - 2026-12-06 — T6 done after P10-S33: presentation 31 → 6.3 ms (2.53 conv + 3.80 upload) with a 5650 screen texture.
+- 2026-12-15 — sprint dropped by user decision; T2–T5 and T7 abandoned.
 
 ## 9. Follow-ups
 
-- **Option B** — walls as GE quads under a raylib camera — only if the visual change is acceptable and the
-  software raycaster is proven not to be the bottleneck; it is a renderer rewrite, not a port.
-- **Audio** — moving `fmopl` to a raylib `AudioStream` is a measured arm of its own if SDL audio is kept here.
-- If the ELF/FW401 form does not boot, the PRX form becomes the port's build for every later task.
+None — Sprint 106 (P14-S7) is dropped; do not reopen without a new explicit request.
