@@ -203,6 +203,16 @@ vs 8888 20.176 ms / 49.6 fps, pixel-identical outside the HUD text; runtime defa
 
 **P10-S54 close (2026-12-15, driver b59):** bulk 2D pinned capacity is **12,288 sprites** (`RLPSP2D_MAX_SPRITES` override; 16,384 opt-in; +384 KiB / +768 KiB BSS, both fit 32 MB). MODE=6 `rlpspDrawTextureQuadsEx` holds 10,000 sprites at 60 fps (avg 17.012, p95 16.745, work 13.410 ms; old 8,192 fallback was 25.089 at 10,000) with 9k–12k parity 0 diff and `PIN2D 200/0/0`. Per-sprite `DrawTexturePro` MODE=1 vs the direct `rlpspDrawQuad` seam MODE=5 at 7,000: work **13.676 vs 11.114 ms**, residual 2.562 ms (API/ABI body; Studio hotpaths: DrawTexturePro 40.1%, main 31.1%, driver memcpy 25.1% in MODE=1). **Threshold: above 8,000 sprites use `rlpspDrawTextureQuadsEx`.** The exact circumsphere radius (`sqrt(3)/2*s`) is the showcase default (hashes unchanged; work −0.01…−0.02 ms over 1400–1600). The exact CLUT8 showcase checker arm (`CLUT_TEX=1`, `gen_checker.py`) is pixel- and hash-identical; 1500 work **7.989 ms** vs 8888 11.211, and 1800 cubes hold clean at avg 16.696 — keep CLUT cooking as the offline-asset recommendation, runtime default 8888. VFPU app trig was dropped from defaults (hashes moved) and is available opt-in as `TRIG_VFPU=1` on `psp_showcase`, `psp_2d_showcase` and the launcher benchmark forks; it calls the library `PSP_SinCos()` helper, whose VFPU-vs-scalar implementation is controlled at library build time by `PSP_VFPU_SINCOS` (default 1; 0 = scalar libm). Follow-up measurements (Lane B, driver b59): 3D 8888+TRIG work at 1500 **11.213→5.619 ms**, 60 fps edge ~1500→~1700 (1700 59.4 fps/1000f, 1800 58.8); CLUT+TRIG holds **1900** clean (1000f 16.696 ms/59.9 fps/work 5.420), 2000 drops (57.7). 2D showcase: 8888 avg 20.905→19.402 ms (47.8→51.5 fps), work 9.674→3.217; CLUT+TRIG stays 59.9 fps with work 3.767 vs CLUT libm 10.073. Fill-loop and GE command compaction were negative.
 
+**P10-S56 follow-up ceiling sweep (2026-12-15, driver `b60` `01e4d472…`, library `9590269c…`, Lane B PSP Street
+333/166 MHz, `FRAMES=1000 VSYNC=1`, 20-wide cube grid):** 3D instanced **1580 cubes holds clean** (20×79;
+runs avg 16.713 / 16.714 ms, 59.8 fps, work 9.823 / 9.812 ms); **1600** is borderline/drops (avg
+16.815 / 16.864 ms, 59.5 / 59.3 fps, work 10.54 / 10.67 ms); 1700+ fails. 2D `psp_2d_bunnymark`
+**MODE=1** ceiling bracket **8650–8675 sprites** (8650 median 16.684, p95 16.961, avg 17.348, work 16.262 ms;
+8675 p95 33.041, avg 17.614; 8600 is a probe layout dip: p95 33.344 there while 8610–8650 recover). **MODE=6
+`QB_ARM=1`** bulk ceiling bracket **10680–10700 sprites** (10680 median 16.685, p95 16.969, avg 17.465, work
+11.420 ms; 10700 p95 32.207, avg 17.547; 11500/12000/12288 run at ~20–22 ms average, so the pinned 12,288
+capacity is not the limiter). Older 2026-12-14 sweep read ~1500 cubes, ~8,150 MODE=1 and ~9,500 MODE=6.
+
 - One cube at 30 fps is ~57 µs of work, so a change worth less than that cannot be seen here — measure the pair or
   free-running time instead.
 - `PROBE=1` (the default) links the matrix probes and shifts the ceiling; it is for attribution, never for a ceiling.

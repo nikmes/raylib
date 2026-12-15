@@ -323,6 +323,14 @@ ms; 2D 6.368 → 3.166 ms), library default libm, `TRIG_VFPU=0`. Default showcas
 `stb_vorbis` and 3D merged path remain separate follow-ups; details in
 [Sprint 131 §8](sprints/131-phase10-profiling-followups.md#8-result).
 
+**Ceilings after Sprint 131 (2026-12-15, driver `b60`, library `9590269c…`, Lane B 333/166, 1000f
+VSYNC=1):** 3D instanced 20-wide grid **1580 cubes clean** (avg 16.713/16.714 ms, 59.8 fps, work
+9.81 ms; 1600 borderline avg 16.815/16.864; 1700 fails); 2D `MODE=1` **8650–8675** sprites (8650
+median 16.684 p95 16.961 avg 17.348; 8675 p95 33.041; 8600 showed the probe layout dip); 2D `MODE=6
+QB_ARM=1` **10680–10700** sprites (10680 median 16.685 p95 16.969 avg 17.465 work 11.420; 10700
+p95 32.207; 12288 capacity not the limiter). Historical 2026-12-14 readings: ~1500 cubes, ~8,150
+MODE=1, ~9,500 MODE=6.
+
 ---
 
 ## 5. Roadmap
