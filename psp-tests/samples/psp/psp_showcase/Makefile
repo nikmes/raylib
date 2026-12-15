@@ -74,3 +74,10 @@ LDFLAGS += -Wl,--wrap=glBegin -Wl,--wrap=glEnd \
            -Wl,--wrap=glDrawArrays -Wl,--wrap=glDrawElements \
            -Wl,--wrap=eglSwapBuffers
 endif
+
+ifdef PSP_PROFILE_SELF
+CFLAGS += -DPSP_PROFILE_SELF=1
+endif
+
+CLUT_TEX ?= 0
+CFLAGS += -DSHOWCASE_CLUT_TEX=$(CLUT_TEX)

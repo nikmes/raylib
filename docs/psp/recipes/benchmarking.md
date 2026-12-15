@@ -201,6 +201,8 @@ CLUT8 showcase arm (`CLUT=1` with `gen_assets.py` + `psp-texcook.py`) reads avg 
 vs 8888 20.176 ms / 49.6 fps, pixel-identical outside the HUD text; runtime default stays 8888.
 `rlSetBlendMode` now supports ALPHA/ADDITIVE/ADD_COLORS/ALPHA_PREMULTIPLY (`blend_gate PASS`).
 
+**P10-S54 close (2026-12-15, driver b59):** bulk 2D pinned capacity is **12,288 sprites** (`RLPSP2D_MAX_SPRITES` override; 16,384 opt-in; +384 KiB / +768 KiB BSS, both fit 32 MB). MODE=6 `rlpspDrawTextureQuadsEx` holds 10,000 sprites at 60 fps (avg 17.012, p95 16.745, work 13.410 ms; old 8,192 fallback was 25.089 at 10,000) with 9k–12k parity 0 diff and `PIN2D 200/0/0`. Per-sprite `DrawTexturePro` MODE=1 vs the direct `rlpspDrawQuad` seam MODE=5 at 7,000: work **13.676 vs 11.114 ms**, residual 2.562 ms (API/ABI body; Studio hotpaths: DrawTexturePro 40.1%, main 31.1%, driver memcpy 25.1% in MODE=1). **Threshold: above 8,000 sprites use `rlpspDrawTextureQuadsEx`.** The exact circumsphere radius (`sqrt(3)/2*s`) is the showcase default (hashes unchanged; work −0.01…−0.02 ms over 1400–1600). The exact CLUT8 showcase checker arm (`CLUT_TEX=1`, `gen_checker.py`) is pixel- and hash-identical; 1500 work **7.989 ms** vs 8888 11.211, and 1800 cubes hold clean at avg 16.696 — keep CLUT cooking as the offline-asset recommendation, runtime default 8888. VFPU app trig was dropped (hashes moved); fill-loop and GE command compaction were negative.
+
 - One cube at 30 fps is ~57 µs of work, so a change worth less than that cannot be seen here — measure the pair or
   free-running time instead.
 - `PROBE=1` (the default) links the matrix probes and shifts the ceiling; it is for attribution, never for a ceiling.

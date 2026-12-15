@@ -5,9 +5,9 @@
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S54 |
 | Branch / base commit | `master` @ `a4d8dde0a`; driver pspgu `b59` |
-| Started / closed | 2026-12-14 (written) / — |
+| Started / closed | 2026-12-14 (written) / 2026-12-15 (closed) |
 | Build number(s) | driver `b59` baseline; bump `PSPGU_BUILD` (`tools/pspgu/pspgu_internal.h:94`) on driver changes; library default native `-O3` |
-| Tasks | 0/8 done |
+| Tasks | 8/8 done |
 
 ## 0. Handover
 
@@ -117,18 +117,26 @@ seven tasks.
 
 | ID | task | status | verification → expected | evidence |
 |---|---|---|---|---|
-| T1 | Pinned bulk 2D capacity above 8,192 | `todo` | test `RLPSP2D_MAX_SPRITES` 12,288 / 16,384; MODE=6 captures diff 0 vs old fallback at 9,000–12,000 (outside HUD), `PIN2D mismatches=0 fallbacks=0`; ceiling rises above 9,500; PSP-1000 32 MB boot/heap ok; record BSS delta | — |
-| T2 | Cheaper per-sprite vertex emission in the bulk 2D path | `todo` | first prove any 16/20-byte or through-mode candidate pixel-identical on a one-quad probe; then ≥0.5 ms less work at 7,000/9,000 or higher ceiling with capture parity; else drop | — |
-| T3 | MODE=1 call-floor audit and bulk recommendation | `todo` | MODE=1 vs MODE=5 seam at 7,000 quantifies remaining per-call overhead; try at most one library-side reduction; gate capture parity; document bulk API threshold if no gain | — |
-| T4 | App-side trig: VFPU sincos or table in instanced showcase | `todo` | hashes `c548…/2d3f…/d4aa…/f8ce…` and merged 400 unchanged; measure work/ceiling (4 trig calls/cube); adopt only exact + ≥0.5 ms or ≥5 % ceiling, else drop | — |
-| T5 | Exact circumsphere culling radius `sqrt(3)/2*s` | `todo` | replace `0.9*s` with exact `0.8660254*s` only (no box test); hashes unchanged; 1500/1540/1600 sweep; adopt if measurable win, else record | — |
-| T6 | Exact CLUT8 3D showcase checker texture | `todo` | cook the 64×64 two-colour checker to PSPTCK1 CLUT8; 8888 vs CLUT capture diff 0 and hashes identical; measure work/GE wait/ceiling; adopt only if exact and faster | — |
-| T7 | GE command/state compaction for `pspguDrawBakedBatch` | `todo` | instrument per-instance list bytes and GE time at 1500; bounded compaction candidates preserving pixels; adopt only ≥0.5 ms work or ≥5 % ceiling with hashes unchanged, else record negative | — |
-| T8 | Close: full default gate sweep, memory ledger, docs, install, commit/push | `todo` | all adopted changes full §7b matrix; 32 MB check if RAM changed; strict docs; `--verify-install`; memory-map updated | — |
+| T1 | Pinned bulk 2D capacity above 8,192 | `done` | test `RLPSP2D_MAX_SPRITES` 12,288 / 16,384; MODE=6 captures diff 0 vs old fallback at 9,000–12,000 (outside HUD), `PIN2D mismatches=0 fallbacks=0`; ceiling rises above 9,500; PSP-1000 32 MB boot/heap ok; record BSS delta | **Adopted 12,288 default** (`src/Makefile` override + source default). 9,000–12,000 parity vs 8,192 fallback: **0 diff** (0 outside HUD); `PIN2D 200/0/0`; work 9k 15.512→10.394, 10k 16.214→10.989, 12k 35.415→12.710 ms; 10,000 avg 17.012 / p95 16.745 (was 25.089), ceiling above old 9,500. BSS delta +393,216 B (+384 KiB; 768→1,152 KiB); 16,384 opt-in (+786,432 B) also boots/runs on PSP-1000 32 MB: resident partition free 782,336 / max 524,288 B on both lanes; ELF BSS 2,676,408 B (12,288) / 3,069,624 B (16,384) |
+| T2 | Cheaper per-sprite vertex emission in the bulk 2D path | `done` | first prove any 16/20-byte or through-mode candidate pixel-identical on a one-quad probe; then ≥0.5 ms less work at 7,000/9,000 or higher ceiling with capture parity; else drop | **Dropped:** tight 24-byte fill loop (pointer increments, 32-bit tint copy) measured 7,000 7.727→7.698 ms, 9,000 9.804→9.738 ms (−0.03 / −0.07 ms, below 0.5 ms bar), reverted. Through-mode/16-byte candidate stays rejected on 079 T4 (exact but slower 0.942→0.972 ms one quad, 8.583→9.531 ms at 1,600 sprites) and 085 T2b |
+| T3 | MODE=1 call-floor audit and bulk recommendation | `done` | MODE=1 vs MODE=5 seam at 7,000 quantifies remaining per-call overhead; try at most one library-side reduction; gate capture parity; document bulk API threshold if no gain | MODE=5 fixed to the current `rlpspDrawQuad` fast seam (old rlBegin sequence measured 19.788 ms). 7,000 200f VSYNC=0: MODE=1 work **13.676**, MODE=5 **11.114** ms; residual **2.562 ms** (0.366 µs/sprite); capture diff 145 px HUD only, **0 outside HUD**. Studio hotpaths MODE=1: samples 4518 / user 3648 / kernel 870, DrawTexturePro 40.1%, main 31.1%, memcpy 25.1%, unknown 0; MODE=5: user 3690, main 59.8%, memcpy 36.2%, unknown 0. Residual is the API/ABI body itself; no library-side change met the bar; recipe records **>8,000 sprites → `rlpspDrawTextureQuadsEx`** |
+| T4 | App-side trig: VFPU sincos or table in instanced showcase | `done` | hashes `c548…/2d3f…/d4aa…/f8ce…` and merged 400 unchanged; measure work/ceiling (4 trig calls/cube); adopt only if exact + ≥0.5 ms or ≥5 % ceiling, else drop | **Dropped on pixel parity:** VFPU `vrot.p` sincos cut 1500 400f VSYNC=1 work **12.489→5.109 ms** and removed libm trig (37.3% of user samples → 0%), but moved hashes: inst400 60/240 `f2709a64/7c5505cb` (vs `c548ce27/ba894810`), inst700 120 `f247212a` (vs `4e498809`), inst800 240 `4577189e` (vs `7c095832`); merged 400 and inst 1500 matched. Rework reverted. Studio baseline 5979/4280/1699, candidate 4862/2430/2432, unknown 0 both |
+| T5 | Exact circumsphere culling radius `sqrt(3)/2*s` | `done` | replace `0.9*s` with exact `0.8660254*s` only (no box test); hashes unchanged; 1500/1540/1600 sweep; adopt if measurable win, else record | **Adopted:** exact `0.8660254f*s`; merged 400 and inst 400/700/800/1500 hashes unchanged; 1000f VSYNC=1 work base→exact: 1400 9.854→9.845, 1500 11.233→11.213, 1540 11.567→11.556, 1560 11.620→11.608, 1600 11.820→11.804 ms (avg 1500 16.813→16.797, 1540 16.963→16.931); consistent small exact gain, no ceiling change |
+| T6 | Exact CLUT8 3D showcase checker texture | `done` | cook the 64×64 two-colour checker to PSPTCK1 CLUT8; 8888 vs CLUT capture diff 0 and hashes identical; measure work/GE wait/ceiling; adopt only if exact and faster | **Adopted as opt-in arm (`CLUT_TEX=1`):** `gen_checker.py` + staged `showcase_checker.psptck`; merged 400 and inst 400/700/800/1500 hashes identical; 1500 raw capture `cmp` identical. 1500 1000f VSYNC=1: 8888 work **11.211** / avg 16.798 vs CLUT **7.989** / **16.698** (−3.222 ms); ceiling 1600 avg 16.697 / work 8.486, 1700 16.697 / 8.906, **1800 16.696 / 11.293 holds clean** (vs 1500 baseline). Runtime default stays 8888; CLUT remains the offline-asset recommendation |
+| T7 | GE command/state compaction for `pspguDrawBakedBatch` | `done` | instrument per-instance list bytes and GE time at 1500; bounded compaction candidates preserving pixels; adopt only ≥0.5 ms work or ≥5 % ceiling with hashes unchanged, else record negative | **Negative:** GE-list capture at 1500: steady list **17,806 words (71,224 B; max 72,860)**, **931 draw commands/frame**, **928 instance matrices**; **19 words (76 B)/instance** = 13 matrix (cmd+12 floats) + 1 vtype + 4 base-address + 1 draw. Aligned path always taken (`models[64*16] aligned(16)`, 64 B chunk stride). `PSPGU_REPLAY` (queue=0 serial attribution): CPU build **8.18 ms** vs GE **12.87–13.33 ms** at 1500 VSYNC=0. Studio sampler 1500: samples 5827 / user 4188 / kernel 1639 / unknown 2; top main 17.2%, `rlpspDrawBakedBatch` 16.7%, libm trig ~36%, `sceGuSetMatrix` 10.3%, `sceGuDrawArray` 4.7%. Chunk 64→512 candidate work 12.478→**13.350 ms** (+0.87, worse), reverted; command-compaction headroom is ≤5/19 fixed words and not worth a raw-list rewrite |
+| T8 | Close: full default gate sweep, memory ledger, docs, install, commit/push | `done` | all adopted changes full §7b matrix; 32 MB check if RAM changed; strict docs; `--verify-install`; memory-map updated | Full §7b gates pass: `basic_shapes` 284 + byte-identical `gl_bs.raw`; `batch_check` 613 + identical `t4_gl_bc.raw`; `colour_gate PASS`; `scene_3d` 9/9 identical `fin_scene_*`; `rtt_probe` 6/6 identical `queue3_rtt_*` (`readback diff=1088`, churn `created=12 delta=0`); `texture_pattern` identical `gd_pattern.raw`; `cooked_probe` `c4228525/54523` identical `gd_cooked_native2.raw`; showcase hashes merged 400 `86b1e3c2/c4b13eb4/670d502c`, inst 400 `c548ce27/2e7b0b17/ba894810`, 700 `2d3f1de2/4e498809/e46549f6`, 800 `d4aab169/baf36316/7c095832`, 1500 `f8ce38c7/dbe347bf/c56011ff`; 2D MODE=1/MODE=6 capture diff 147 px HUD only / **0 outside**, MODE=6 7.730 ms work `PIN2D 200/0/0`; 11 native ELFs zero undefined `gl*`; driver b59 `--verify-install` clean (`c2485ef9…`); memory ledger Lane A/B above; strict docs pass; push |
 
 ### Task log (append-only)
 
 - 2026-12-14 — sprint written, all tasks `todo`
+- 2026-12-15 — T1 `done`: `RLPSP2D_MAX_SPRITES` override; default 12,288 (BSS +384 KiB; 16,384 opt-in +768 KiB, both boot on PSP-1000 32 MB); parity 0 diff 9k–12k, `PIN2D 200/0/0`, 10,000 holds (avg 17.012, p95 16.745).
+- 2026-12-15 — T2 `done` (negative): tight 24-byte fill loop saved 0.03–0.07 ms (<0.5 ms bar), reverted; through-mode rejected on 079 T4 / 085 T2b.
+- 2026-12-15 — T3 `done`: MODE=5 fixed to current fast seam; MODE=1 13.676 vs MODE=5 11.114 ms at 7,000 (residual 2.562 ms); Studio hotpaths both arms; recipe updates bulk threshold >8,000.
+- 2026-12-15 — T4 `done` (dropped on parity): VFPU `vrot.p` sincos 12.489→5.109 ms work but moved four frame hashes; reverted; sampler before/after recorded.
+- 2026-12-15 — T5 `done` (adopted): exact `0.8660254f*s`; hashes unchanged; 1400–1600 sweep shows 0.009–0.020 ms work improvement.
+- 2026-12-15 — T6 `done` (opt-in arm): exact CLUT8 showcase checker; hashes + raw capture identical; 1500 work 11.211→7.989 ms, 1800 holds clean; runtime default stays 8888.
+- 2026-12-15 — T7 `done` (negative): GE list 17,806 words / 931 draws / 19 words per instance; replay build 8.18 vs GE 13.0 ms; chunk 64→512 worse (+0.87 ms); no driver change.
+- 2026-12-15 — T8 `done`: full default gate matrix, memory ledger, docs strict, install verify, commit/push.
 
 ### T1 — Pinned bulk 2D capacity above 8,192
 
@@ -313,14 +321,14 @@ with `CHECKSUM=1 VSYNC=0 FRAMES=241`.
 
 ## 7. Exit criteria
 
-- [ ] each of T1–T7 is `done` with an adopted change + full gates, or a recorded negative
-- [ ] T3/T4/T7 carry Studio profiler evidence: hotpaths top list with sample/unknown counts
+- [x] each of T1–T7 is `done` with an adopted change + full gates, or a recorded negative
+- [x] T3/T4/T7 carry Studio profiler evidence: hotpaths top list with sample/unknown counts
       before (and after where applicable); T7 also has GE-list word/draw counts; timing claims
       remain from plain builds only
-- [ ] all shipped defaults still pass the full §7b matrix
-- [ ] any static RAM change measured on PSP-1000 32 MB and Street
-- [ ] `tools/pspgu-build.sh --verify-install` clean; docs strict; memory-map/phase table updated
-- [ ] Lane A/B unlocked
+- [x] all shipped defaults still pass the full §7b matrix
+- [x] any static RAM change measured on PSP-1000 32 MB and Street
+- [x] `tools/pspgu-build.sh --verify-install` clean; docs strict; memory-map/phase table updated
+- [x] Lane A/B unlocked
 
 ### 7b. Verification
 
@@ -358,7 +366,16 @@ any changed arm; do not quote timing from an instrumented or sampled run.
 
 ## 8. Result
 
-_To be written on close._
+Sprint closed 2026-12-15. Shipped defaults unchanged except the pinned bulk 2D capacity: driver **b59** (content hash `c2485ef9…`, `PSPGU_QUEUE=1`, `PSPGU_VFPU=1`), library native `-O3`, 2D runtime format 8888, `PSP_INSTANCED` opt-in (default merged path). All §7b gates pass byte-for-byte.
+
+- **T1 — pinned 2D capacity (adopted).** `RLPSP2D_MAX_SPRITES` is a Make override; default raised 8,192 → **12,288** (slots BSS 768 → 1,152 KiB, +393,216 B). 9,000–12,000 MODE=6 captures vs the old 8,192 fallback are **0 diff** (0 outside HUD); `PIN2D 200/0/0`; work at 9k/10k/12k 15.512→10.394 / 16.214→10.989 / 35.415→12.710 ms; 10,000 avg **17.012**, p95 16.745 (was 25.089), lifting the 60 fps edge past the old 9,500. **16,384** opt-in (+786,432 B) also boots and runs a 12,000-sprite loop on PSP-1000 32 MB: resident partition free **782,336** / max 524,288 B on both Lane A and Street; ELF BSS 2,676,408 B (12,288) / 3,069,624 B (16,384).
+- **T2 — cheaper 24-byte fill loop (negative, dropped).** Pointer/32-bit-tint fill loop: 7,000 **7.727→7.698 ms**, 9,000 **9.804→9.738 ms** (−0.03/−0.07 ms, below the 0.5 ms bar); source reverted. The 16-byte through-mode candidate stays rejected by 079 T4 (0.942→0.972 ms one quad; 8.583→9.531 ms at 1,600 sprites) and 085 T2b.
+- **T3 — MODE=1 call-floor audit (negative, no library change).** MODE=5 was corrected to call the current `rlpspDrawQuad` seam (the old rlBegin path read 19.788 ms). At 7,000, 200f, VSYNC=0: MODE=1 work **13.676** vs MODE=5 **11.114 ms** — residual **2.562 ms** (0.366 µs/sprite). Capture diff is 145 px in HUD mode text only, **0 outside HUD**. Studio hotpaths (plain build, 0 unknown): MODE=1 samples 4518 / user 3648 / kernel 870 — `DrawTexturePro` 40.1%, main 31.1%, memcpy 25.1%; MODE=5 user 3690 — main 59.8%, memcpy 36.2%. The residual is the public API/ABI call body itself; no library-side change was worth taking. Recipe now states: **above 8,000 sprites use `rlpspDrawTextureQuadsEx`**.
+- **T4 — app-side VFPU trig (dropped on pixel parity).** VFPU `vrot.p` sincos cut 1500-cube work **12.489→5.109 ms** (400f VSYNC=1) and removed all libm trig from user samples (37.3% → 0%), but moved hashes: inst 400 frames 60/240 `f2709a64/7c5505cb` (vs `c548ce27/ba894810`), inst 700 frame 120 `f247212a` (vs `4e498809`), inst 800 frame 240 `4577189e` (vs `7c095832`); merged 400 and inst 1500 matched. Rework reverted; sampler before/after counts (5979/4280/1699 vs 4862/2430/2432) recorded.
+- **T5 — exact circumsphere radius (adopted).** `0.8660254f*s` keeps every hash; 1000f VSYNC=1 work base→exact: 1400 9.854→9.845, 1500 11.233→11.213, 1540 11.567→11.556, 1560 11.620→11.608, 1600 11.820→11.804 ms. Small consistent exact gain, no ceiling change.
+- **T6 — exact CLUT8 showcase checker (positive, opt-in).** `gen_checker.py` cooks the 64×64 checker to a 5,120 B PSPTCK1 T8 texture; all five hash sets and the 1500 capture are identical to 8888. 1500 1000f VSYNC=1: 8888 work **11.211** / avg 16.798 vs CLUT **7.989** / **16.698 ms**; 1600/1700/1800 avg 16.697/16.697/16.696 with work 8.486/8.906/11.293 — **1800 holds clean** against the 1500 baseline. Runtime default stays 8888; `CLUT_TEX=1` is the measured offline-asset arm.
+- **T7 — GE command/state compaction (negative).** GE list at 1500: steady **17,806 words (71,224 B)**, **931 draws**, **928 instance matrices**, **19 words (76 B)/instance** (13 matrix + 1 vtype + 4 base-address + 1 draw); aligned `sceGuSetMatrix` path taken every chunk. `PSPGU_REPLAY` serial split: CPU build **8.18 ms** vs GE **12.87–13.33 ms** (VSYNC=0). Studio sampler 1500: 5827 / user 4188 / kernel 1639 / unknown 2; main 17.2%, `rlpspDrawBakedBatch` 16.7%, libm trig ~36%, `sceGuSetMatrix` 10.3%, `sceGuDrawArray` 4.7%. Chunk 64→512 candidate worsened work 12.478→13.350 ms and was reverted; per-instance command compaction was dropped as bounded headroom (5 of 19 words are redundant fixed state, GE is vertex/fill-bound).
+- **T8 — close.** Full §7b matrix passed (all captures byte-identical; showcase hashes merged 400 `86b1e3c2/c4b13eb4/670d502c`, inst 400 `c548ce27/2e7b0b17/ba894810`, 700 `2d3f1de2/4e498809/e46549f6`, 800 `d4aab169/baf36316/7c095832`, 1500 `f8ce38c7/dbe347bf/c56011ff`; 2D MODE=1/MODE=6 diff 147 px HUD only, 0 outside; MODE=6 7.730 ms `PIN2D 200/0/0`); 11 native ELFs zero undefined `gl*`; `--verify-install` clean; headers staged; strict docs; Lane A/B unlocked.
 
 ## 9. Follow-ups
 

@@ -49,6 +49,7 @@ export PATH=$PATH:$PSPDEV/bin
 - **With the auto heap the program sees ~768 KB free** (782,336 / 786,432 measured) even on a fresh console:
   libcglue takes `largest − 512 KB` at module init, *before* `main`. Moving the counter call to the top of
   `main` changes nothing. Declare the heap instead of chasing the read point.
+- **Bulk-2D slot BSS fits both profiles.** With `RLPSP2D_MAX_SPRITES=12288` (P10-S54 default) `rlpsp_2d.o` BSS is 1,179,712 B (+393,216 B over the old 8,192 cap); `16384` is 1,572,928 B (+786,432 B). A 12,000-sprite `psp_2d_bunnymark` PRX (ELF BSS 2,676,408 B) boots and runs on the PSP-1000 32 MB (resident partition free 782,336 B / max 524,288 B, identical on Street); idle partition 2 is 25,149,440 B on Lane A and 57,655,296 B on Lane B.
 - **`kill` in pspsh leaks the module's heap.** After killing one auto-heap module the partition stayed at
   1,202,944 instead of returning to 25,149,440. `reset` restores it exactly. Reset before any measurement.
 - `mallinfo()` returns `arena=0 fordblks=0` here — unusable as a heap probe. `modinfo` works and gives the

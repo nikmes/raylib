@@ -26,8 +26,11 @@ extern int pspguMergeSlot(void) __attribute__((weak));
 extern int pspguDrawSpritesPinned(const GLvoid *verts, GLsizei count, int slot) __attribute__((weak));
 extern void pspguPinStats(unsigned int *calls, unsigned int *mismatches, unsigned int *fallbacks) __attribute__((weak));
 
+// P10-S54 T1: 8192 was the P10-S53 cap; 12,288 fits both 32 MB and 64 MB profiles
+// (slots BSS 768 -> 1152 KiB) and lifts the bulk 2D ceiling past 9,500 sprites.
+// Override with make RLPSP2D_MAX_SPRITES=<n> (16,384 is opt-in, tested on 32 MB).
 #ifndef RLPSP2D_MAX_SPRITES
-    #define RLPSP2D_MAX_SPRITES 8192
+    #define RLPSP2D_MAX_SPRITES 12288
 #endif
 
 static RLPspVertex rlpsp2dSlots[2][RLPSP2D_MAX_SPRITES*2] __attribute__((aligned(64)));

@@ -28,3 +28,7 @@ LDFLAGS += -Wl,--wrap=glBegin -Wl,--wrap=glEnd \
 endif
 
 LIBS += -lpspfpu
+
+ifdef PSP_PROFILE_SELF
+CFLAGS += -DPSP_PROFILE_SELF=1
+endif

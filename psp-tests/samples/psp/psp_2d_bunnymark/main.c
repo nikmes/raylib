@@ -41,6 +41,40 @@
     #include "../../../bunnymark/psp_counters.h"
 #endif
 
+
+#if defined(PSP_PROFILE_SELF)
+#include <pspiofilemgr.h>
+#include <pspmodulemgr.h>
+#include <string.h>
+
+static void reportSelf(void)
+{
+    sceIoMkdir("host0:/sampler", 0777);
+    SceUID ids[64];
+    int count = 0;
+    if (sceKernelGetModuleIdList(ids, 64, &count) < 0) return;
+    for (int i = 0; i < count; ++i)
+    {
+        SceKernelModuleInfo info;
+        info.size = sizeof(info);
+        if (sceKernelQueryModuleInfo(ids[i], &info) < 0) continue;
+        char clean[28];
+        const char *src = info.name;
+        int n = 0;
+        if (*src == '"') ++src;
+        while (*src != '\0' && *src != '"' && n < 27) clean[n++] = *src++;
+        clean[n] = '\0';
+        if (strcmp(clean, "psp_2d_bunnymark") != 0) continue;
+        char line[128];
+        snprintf(line, sizeof(line), "name=%s\nbase=%u\nsize=%u\n", clean,
+                 (unsigned int)info.text_addr, (unsigned int)info.text_size);
+        SceUID fd = sceIoOpen("host0:/sampler/app.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0666);
+        if (fd >= 0) { sceIoWrite(fd, line, (SceSize)strlen(line)); sceIoClose(fd); }
+        return;
+    }
+}
+#endif
+
 PSP_MODULE_INFO("psp_2d_bunnymark", 0, 1, 1);
 // VFPU on purpose: rotation != 0 (MODE 3) makes DrawTexturePro call rlpsp_sincosf, and a
 // thread that touches the VFPU without this attribute corrupts its state across switch.
@@ -90,25 +124,6 @@ static Rectangle qdst[COUNT + BUNNY_PAD];
 static Color btint[COUNT + BUNNY_PAD];
 #endif
 
-#if (MODE == 5)
-// Kept out of line on purpose: four inlined vertex expansions inside the demo's loop changed
-// the code generation enough to make the first version of this arm slower than raylib's own
-// call (79.9 vs 45.4 ms), which made it useless as a discriminator.
-static __attribute__((noinline)) void emitQuad(float x, float y, float size,
-                                               unsigned char r, unsigned char g,
-                                               unsigned char b, Texture2D tex)
-{
-    rlSetTexture(tex.id);
-    rlBegin(RL_QUADS);
-    rlColor4ub(r, g, b, 255);
-    rlTexCoord2f(0.0f, 0.0f);   rlVertex2f(x, y);
-    rlTexCoord2f(0.0f, 1.0f);   rlVertex2f(x, y + size);
-    rlTexCoord2f(1.0f, 1.0f);   rlVertex2f(x + size, y + size);
-    rlTexCoord2f(1.0f, 0.0f);   rlVertex2f(x + size, y);
-    rlEnd();
-    rlSetTexture(0);
-}
-#endif
 
 static float bx[COUNT + BUNNY_PAD], by[COUNT + BUNNY_PAD], bvx[COUNT + BUNNY_PAD], bvy[COUNT + BUNNY_PAD];
 
@@ -138,6 +153,9 @@ static int cmpFloat(const void *a, const void *b)
 
 int main(void)
 {
+#if defined(PSP_PROFILE_SELF)
+    reportSelf();
+#endif
 #if defined(FPU_OFF) && (FPU_OFF == 1)
     pspFpuSetEnable(0);     // P11-S5 T6: disable FP exception traps for the A/B
 #endif
@@ -219,10 +237,15 @@ int main(void)
                 qdst[i] = (Rectangle){ x, y, SCALE, SCALE };
                 btint[i] = tint;
 #elif (MODE == 5)
-                // The exact sequence DrawTexturePro emits, issued here so the seam runs without
-                // raylib's per-sprite body (cull test, corner maths, source/dest handling).
-                // Same state, same vertices: the difference from MODE 1 is raylib's own work.
-                emitQuad(x, y, SCALE, bc[i][0], bc[i][1], bc[i][2], tex);
+                // P10-S54 T3: the seam DrawTexturePro actually uses now (P10-S30 fast
+                // path), issued inline without raylib's per-sprite body (cull test,
+                // corner maths, wrapper). The old rlBegin/rlVertex2f sequence ran the
+                // pre-fast-path 12-call seam and was 6 ms slower; this isolates the
+                // remaining per-call overhead of the current path.
+                rlpspDrawQuad(tex.id, 0.0f, 0.0f, (float)TEXSIZE, (float)TEXSIZE,
+                              (float)tex.width, (float)tex.height,
+                              x, y, x + SCALE, y + SCALE,
+                              bc[i][0], bc[i][1], bc[i][2], 255);
 #elif (MODE == 0)
                 // Untextured: the PSPRuntime doc's mode 0. If this is much faster than mode 1,
                 // the cost is the texture fetch, not the primitive or the batcher.
