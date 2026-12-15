@@ -91,7 +91,7 @@
     #define PSPGU_VRAM_FLOOR_KB 0
 #endif
 
-#define PSPGU_BUILD "b59"   // P10-S53: queue default + native blend modes (premultiplied)
+#define PSPGU_BUILD "b60"   // P10-S56: exact upload copy/2-bpp path
 
 // P11-S4: the per-frame clip statistics line. Off in every shipped and every benchmark
 // build; =1 for the diagnostic build that watches the classifier.

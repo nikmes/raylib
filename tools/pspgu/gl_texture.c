@@ -251,11 +251,20 @@ static unsigned int texBytes(const PspGuTexture *t)
     return (unsigned int)t->padW*(unsigned int)t->padH*(unsigned int)bytesPerTexel(t->guFormat);
 }
 
-// P10-S42 T2d: the identity 8888 upload read the source into the shadow and then read the
-// shadow back to swizzle it — two full reads of the same 256 KB. This builds each 8-row
-// band once from the source, writes the band to the shadow and the swizzled blocks to
-// VRAM from the same buffer: one source read, one cached write, one uncached write.
+// P10-S56: one source read, one cached write to the shadow, then the swizzled blocks are
+// written to VRAM directly from the shadow (the earlier 8-row band copy was removed).
 // Only used when the source pitch equals tbw and the image is swizzled.
+static inline void pspguCopy16(unsigned char *dst, const unsigned char *src)
+{
+    if ((((unsigned int)dst | (unsigned int)src) & 3u) == 0)
+    {
+        const unsigned int *s = (const unsigned int *)src;
+        unsigned int *d = (unsigned int *)dst;
+        d[0] = s[0]; d[1] = s[1]; d[2] = s[2]; d[3] = s[3];
+    }
+    else memcpy(dst, src, 16);
+}
+
 #if PSPGU_FUSED_UPLOAD
 // srcBpp is the SOURCE stride: 4 copies rows, 3 expands 24-bit rows with an opaque alpha.
 static void uploadTexelsFused(PspGuTexture *t, const unsigned char *pixels, int srcBpp)
@@ -266,53 +275,75 @@ static void uploadTexelsFused(PspGuTexture *t, const unsigned char *pixels, int 
     unsigned int chunkRow = (unsigned int)t->width*(unsigned int)bpp;
     unsigned int copyH = (unsigned int)t->height;
     unsigned char *base = (unsigned char *)0x44000000 + t->offset;
-    unsigned char band[8*512*4];
 
     for (unsigned int by = 0; by < copyH; by += 8)
     {
         unsigned int rows = copyH - by;
         if (rows > 8) rows = 8;
 
-        if (srcBpp == 4)
+        for (unsigned int row = 0; row < rows; row++)
         {
-            for (unsigned int row = 0; row < rows; row++)
-                memcpy(band + row*chunkRow, pixels + (size_t)(by + row)*chunkRow, chunkRow);
-        }
-        else
-        {
-            for (unsigned int row = 0; row < rows; row++)
-            {
-                const unsigned char *src = pixels + (size_t)(by + row)*(unsigned int)t->width*(unsigned int)srcBpp;
-                unsigned char *dst = band + row*chunkRow;
+            const unsigned char *src = pixels + (size_t)(by + row)*(unsigned int)t->width*(unsigned int)srcBpp;
+            unsigned char *dst = t->shadow + (size_t)(by + row)*(size_t)widthBytes;
 
-                for (unsigned int x = 0; x < (unsigned int)t->width; x++)
+            if (srcBpp == 4)
+            {
+                memcpy(dst, src, chunkRow);
+            }
+            else if (srcBpp == 2)
+            {
+                unsigned int *dst32 = (unsigned int *)dst;
+                unsigned int x = 0;
+
+                if (((((unsigned int)src | (unsigned int)dst) & 3u) == 0) &&
+                    (((unsigned int)t->width & 1u) == 0))
+                {
+                    const unsigned int *src32 = (const unsigned int *)src;
+                    for (; x + 1 < (unsigned int)t->width; x += 2, src32++)
+                    {
+                        unsigned int s = *src32;
+                        dst32[x] = (s & 0xFFu)*0x00010101u | ((s & 0xFF00u) << 16);
+                        dst32[x + 1] = ((s >> 16) & 0xFFu)*0x00010101u | (s & 0xFF000000u);
+                    }
+                }
+                else
+                {
+                    const unsigned short *src16 = (const unsigned short *)src;
+                    for (; x + 1 < (unsigned int)t->width; x += 2, src16 += 2)
+                    {
+                        unsigned int s = (unsigned int)src16[0] | ((unsigned int)src16[1] << 16);
+                        dst32[x] = (s & 0xFFu)*0x00010101u | ((s & 0xFF00u) << 16);
+                        dst32[x + 1] = ((s >> 16) & 0xFFu)*0x00010101u | (s & 0xFF000000u);
+                    }
+                }
+                if (x < (unsigned int)t->width)
+                {
+                    unsigned int s = ((const unsigned short *)src)[x];
+                    dst32[x] = (s & 0xFFu)*0x00010101u | ((s & 0xFF00u) << 16);
+                }
+            }
+            else
+            {
+                unsigned int *dst32 = (unsigned int *)dst;
+                for (unsigned int x = 0; x < (unsigned int)t->width; x++, src += srcBpp)
                 {
                     unsigned int p;
 
-                    if (srcBpp == 3)      p = (unsigned)src[0] | ((unsigned)src[1] << 8) | ((unsigned)src[2] << 16);
-                    else if (srcBpp == 2) p = (unsigned)src[0] | ((unsigned)src[0] << 8) | ((unsigned)src[0] << 16) |
-                                              ((unsigned)src[1] << 24);
-                    else                  p = (unsigned)src[0] | ((unsigned)src[0] << 8) | ((unsigned)src[0] << 16) |
-                                              0xFF000000u;
-
-                    *(unsigned int *)(dst + (size_t)x*4) = p;
-                    src += srcBpp;
+                    if (srcBpp == 3) p = (unsigned)src[0] | ((unsigned)src[1] << 8) | ((unsigned)src[2] << 16);
+                    else             p = (unsigned)src[0] | ((unsigned)src[0] << 8) | ((unsigned)src[0] << 16) |
+                                         0xFF000000u;
+                    dst32[x] = p;
                 }
             }
         }
-
-        for (unsigned int row = 0; row < rows; row++)
-            memcpy(t->shadow + (size_t)(by + row)*(size_t)widthBytes, band + row*chunkRow, chunkRow);
 
         for (unsigned int bx = 0; bx < (unsigned int)t->width; bx += texelsPerBlock)
         {
             unsigned int block = (by/8)*(widthBytes/16) + bx/texelsPerBlock;
 
             for (unsigned int row = 0; row < rows; row++)
-            {
-                memcpy(base + (size_t)block*128 + row*16,
-                       band + row*chunkRow + bx*(unsigned int)bpp, 16);
-            }
+                pspguCopy16(base + (size_t)block*128 + row*16,
+                            t->shadow + (size_t)(by + row)*(size_t)widthBytes + bx*(unsigned int)bpp);
         }
     }
 
@@ -320,10 +351,9 @@ static void uploadTexelsFused(PspGuTexture *t, const unsigned char *pixels, int 
 }
 #endif
 
-// Write the packed linear shadow to VRAM. One 8-row band at a time keeps the source reads
-// sequential and cache-resident; the destination is the swizzled block layout, followed
-// by one exact range writeback. A band is copied in 512-pixel chunks so a tbw up to 1024
-// needs no 32 KiB stack. No full-image scratch and no whole-cache invalidate.
+// Write the packed linear shadow to VRAM. The destination is the swizzled block layout,
+// read directly from the cached shadow (P10-S56 removed the 8-row band copy), followed
+// by one exact range writeback. No full-image scratch and no whole-cache invalidate.
 static void uploadShadowToVram(PspGuTexture *t)
 {
     if (t->cooked)
@@ -366,36 +396,18 @@ static void uploadShadowToVram(PspGuTexture *t)
         return;
     }
 
-    unsigned char band[8*512*4];       // 8 rows x 512 px x 8888 = 16 KiB
-
+    // Swizzle directly from the cached shadow (removes the old 8-row band copy).
     for (unsigned int by = 0; by < copyH; by += 8)
     {
         unsigned int rows = copyH - by;
         if (rows > 8) rows = 8;
 
-        for (unsigned int cx = 0; cx < copyW; cx += 512)
+        for (unsigned int bx = 0; bx < copyW; bx += texelsPerBlock)
         {
-            unsigned int chunk = copyW - cx;
-            if (chunk > 512) chunk = 512;
-
-            unsigned int chunkRow = chunk*(unsigned int)bpp;
-
+            unsigned int block = (by/8)*(widthBytes/16) + bx/texelsPerBlock;
             for (unsigned int row = 0; row < rows; row++)
-                memcpy(band + row*chunkRow, t->shadow + (size_t)(by + row)*bandRow + cx*(unsigned int)bpp, chunkRow);
-
-            for (unsigned int bx = 0; bx < chunk; bx += texelsPerBlock)
-            {
-                unsigned int block = (by/8)*(widthBytes/16) + (cx + bx)/texelsPerBlock;
-
-                // P10-S42 T4 measured a gathered 128-byte block copy 0.9 ms SLOWER than
-                // these eight 16-byte writes: the PSP's uncached write path already
-                // combines them, and the stack gather only adds a copy. Kept as measured.
-                for (unsigned int row = 0; row < rows; row++)
-                {
-                    memcpy(base + (size_t)block*128 + row*16,
-                           band + row*chunkRow + bx*(unsigned int)bpp, 16);
-                }
-            }
+                pspguCopy16(base + (size_t)block*128 + row*16,
+                            t->shadow + (size_t)(by + row)*bandRow + bx*(unsigned int)bpp);
         }
     }
 
@@ -1181,11 +1193,19 @@ void glTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint yoffset, G
     {
         if ((bpp == 4) || srcPacked)
         {
-            // The source already has the destination layout: a plain row copy.
+            // The source already has the destination layout: a plain row copy. When the
+            // width equals the padded stride the rows are contiguous, so copy once.
             unsigned int srcRow = (unsigned int)width*(unsigned int)bpp;
-            for (int y = 0; y < height; y++)
-                memcpy(t->shadow + (size_t)y*t->tbw*bpp,
-                       (const unsigned char *)pixels + (size_t)y*srcRow, srcRow);
+            if ((bpp == 4) && ((unsigned int)width == (unsigned int)t->tbw))
+            {
+                memcpy(t->shadow, pixels, (size_t)srcRow*(size_t)height);
+            }
+            else
+            {
+                for (int y = 0; y < height; y++)
+                    memcpy(t->shadow + (size_t)y*t->tbw*bpp,
+                           (const unsigned char *)pixels + (size_t)y*srcRow, srcRow);
+            }
         }
         else
         {

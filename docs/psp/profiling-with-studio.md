@@ -110,6 +110,24 @@ atlas 51.8 ms of 108.8 ms load); `stb_vorbis` music decode **78.0 %** of
 decode/upload 77.8 % of `texture_stress` user samples. Full tables, candidate
 ranking and deep-dives are in [Sprint 130 §8](sprints/130-phase10-whole-library-hotpaths.md#8-result). Follow-up implementation sprint: [Sprint 131 (P10-S56)](sprints/131-phase10-profiling-followups.md).
 
+## Sprint 131 outcomes (2026-12-15)
+
+[Sprint 131 (P10-S56)](sprints/131-phase10-profiling-followups.md#8-result) turned the survey
+into exact, pixel-gated library/driver improvements:
+
+| change | measured result |
+|---|---|
+| 4-entry per-font text glyph cache | `load_path` `textGlyphCacheEnsure` 40.2 % → 0 of user samples; user 199 → 74 samples |
+| glyph-index cache + hoisted validation + direct batch glyph quads | `text_stress` VSYNC=0 2.459 → 1.277 ms/frame (−48.1 %); user 729 → 338 samples |
+| font-atlas packing/conversion/upload + direct-shadow swizzle + 2-bpp path | `load_path` `font_atlas` 52.026 → 39.632 ms; `main_stall` 109.112 → 88.567 ms |
+| exact LZ77 copy + `uploadShadowToVram` direct swizzle + contiguous update copy | `texture_stress` 4.021 → 3.333 ms/frame (−17.1 %); `load_path` decode+upload 16.573 → 13.910 ms |
+
+Driver is `b60` (`01e4d472…`), library `9590269c…`. `TRIG_VFPU` stays opt-in with recorded parity
+evidence (2D work 6.368 → 3.166 ms; 3D instanced 1500 8.694 → 4.833 ms; 2D frame-60 42 px diff,
+32 outside HUD; 3D inst 400 hashes move 2/3) and the library trig default remains libm. All
+default gate captures and showcase hashes are unchanged. The Studio sampler drain fix is
+committed in the Studio repo (`6fa25ce`).
+
 ## Reading the numbers honestly
 
 - Counters count **GE submissions**, not raylib API calls. B10 reads 1 draw per

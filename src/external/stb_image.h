@@ -4419,7 +4419,9 @@ static int stbi__parse_huffman_block(stbi__zbuf *a)
          p = (stbi_uc *) (zout - dist);
          if (dist == 1) { // run of one byte; common in images.
             stbi_uc v = *p;
-            if (len) { do *zout++ = v; while (--len); }
+            if (len) { memset(zout, v, (size_t)len); zout += len; }
+         } else if (dist >= len) {
+            if (len) { memcpy(zout, p, (size_t)len); zout += len; }
          } else {
             if (len) { do *zout++ = *p++; while (--len); }
          }

@@ -325,6 +325,39 @@ static inline void rlpspDrawQuad(unsigned int tex, float sx, float sy, float sw,
     rlpspDrawQuadSlow(tex, sx, sy, sw, sh, texW, texH, x0, y0, x1, y1, r, g, b, a);
 }
 
+// P10-S56: one text glyph quad, emitted without the four-corner staging. The common
+// case is the same axis-aligned sprite pair the generic path picks on the fourth corner;
+// all other cases fall back to the exact rlColor4ub/4x(rlTexCoord2f+rlVertex2f) sequence.
+static inline void rlpspPushGlyphQuad(float x0, float y0, float x1, float y1,
+                                      float u0, float v0, float u1, float v1,
+                                      unsigned char r, unsigned char g, unsigned char b, unsigned char a)
+{
+    RLPspVertex *v;
+
+    rlpsp.r = r; rlpsp.g = g; rlpsp.b = b; rlpsp.a = a;
+
+    if ((rlpsp.quads == 1) && (x0 != x1) && (y0 != y1) && (u0 <= u1) && (v0 <= v1) &&
+        (rlpsp.tex == rlpsp.pendTex) && (rlpsp.mode == RLPSP_GL_SPRITES) &&
+        (rlpsp.count + 2 <= RLPSP_BATCH_CAP) &&
+        (rlpsp.alternations < RLPSP_ALTERNATION_BUDGET))
+    {
+        v = &rlpsp.verts[rlpsp.count];
+        rlpsp.count += 2;
+        v[0].u = u0; v[0].v = v0;
+        v[0].r = r; v[0].g = g; v[0].b = b; v[0].a = a;
+        v[0].x = x0; v[0].y = y0; v[0].z = 0.0f;
+        v[1].u = u1; v[1].v = v1;
+        v[1].r = r; v[1].g = g; v[1].b = b; v[1].a = a;
+        v[1].x = x1; v[1].y = y1; v[1].z = 0.0f;
+        return;
+    }
+
+    rlTexCoord2f(u0, v0); rlPspPushVertex(x0, y0, 0.0f);
+    rlTexCoord2f(u0, v1); rlPspPushVertex(x0, y1, 0.0f);
+    rlTexCoord2f(u1, v1); rlPspPushVertex(x1, y1, 0.0f);
+    rlTexCoord2f(u1, v0); rlPspPushVertex(x1, y0, 0.0f);
+}
+
 static inline void rlVertex3f(float x, float y, float z) { rlPspPushVertex(x, y, z); }
 static inline void rlVertex2f(float x, float y) { rlPspPushVertex(x, y, 0.0f); }
 static inline void rlVertex2i(int x, int y) { rlPspPushVertex((float)x, (float)y, 0.0f); }

@@ -839,7 +839,7 @@ Image GenImageFontAtlas(const GlyphInfo *glyphs, Rectangle **glyphRecs, int glyp
     glyphCount = (glyphCount > 0)? glyphCount : 95;
 
     // NOTE: Rectangles memory is loaded here!
-    Rectangle *recs = (Rectangle *)RL_CALLOC(glyphCount, sizeof(Rectangle));
+    Rectangle *recs = (Rectangle *)RL_MALLOC(glyphCount * sizeof(Rectangle));
 
     // Calculate image size based on total glyph width and glyph row count
     int totalWidth = 0;
@@ -915,18 +915,33 @@ Image GenImageFontAtlas(const GlyphInfo *glyphs, Rectangle **glyphRecs, int glyp
             }
 
             // Copy pixel data from glyph image to atlas
-            for (int y = 0; y < glyphs[i].image.height; y++)
+            if ((glyphs[i].image.data != NULL) &&
+                (offsetX >= 0) && (offsetY >= 0) &&
+                (offsetX + glyphs[i].image.width <= imAtlas.width) &&
+                (offsetY + glyphs[i].image.height <= imAtlas.height))
             {
-                for (int x = 0; x < glyphs[i].image.width; x++)
+                for (int y = 0; y < glyphs[i].image.height; y++)
                 {
-                    int destX = offsetX + x;
-                    int destY = offsetY + y;
-
-                    // Security: check both lower and upper bounds
-                    if ((destX >= 0) && (destX < imAtlas.width) && (destY >= 0) && (destY < imAtlas.height))
+                    memcpy((unsigned char *)imAtlas.data + (offsetY + y)*imAtlas.width + offsetX,
+                           (const unsigned char *)glyphs[i].image.data + y*glyphs[i].image.width,
+                           (size_t)glyphs[i].image.width);
+                }
+            }
+            else
+            {
+                for (int y = 0; y < glyphs[i].image.height; y++)
+                {
+                    for (int x = 0; x < glyphs[i].image.width; x++)
                     {
-                        ((unsigned char *)imAtlas.data)[destY*imAtlas.width + destX] =
-                            ((unsigned char *)glyphs[i].image.data)[y*glyphs[i].image.width + x];
+                        int destX = offsetX + x;
+                        int destY = offsetY + y;
+
+                        // Security: check both lower and upper bounds
+                        if ((destX >= 0) && (destX < imAtlas.width) && (destY >= 0) && (destY < imAtlas.height))
+                        {
+                            ((unsigned char *)imAtlas.data)[destY*imAtlas.width + destX] =
+                                ((unsigned char *)glyphs[i].image.data)[y*glyphs[i].image.width + x];
+                        }
                     }
                 }
             }
@@ -1009,13 +1024,22 @@ Image GenImageFontAtlas(const GlyphInfo *glyphs, Rectangle **glyphRecs, int glyp
         }
     }
 
-    // Convert image data from GRAYSCALE to GRAY_ALPHA
-    unsigned char *dataGrayAlpha = (unsigned char *)RL_CALLOC(imAtlas.width*imAtlas.height*2, sizeof(unsigned char)); // Two channels
-
-    for (int i = 0, k = 0; i < imAtlas.width*imAtlas.height; i++, k += 2)
+    // Convert image data from GRAYSCALE to GRAY_ALPHA (two pixels per 32-bit store)
+    int atlasPixels = imAtlas.width*imAtlas.height;
+    unsigned char *atlasGray = (unsigned char *)imAtlas.data;
+    unsigned char *dataGrayAlpha = (unsigned char *)RL_MALLOC((size_t)atlasPixels*2);
+    if (dataGrayAlpha != NULL)
     {
-        dataGrayAlpha[k] = 255;
-        dataGrayAlpha[k + 1] = ((unsigned char *)imAtlas.data)[i];
+        unsigned int *dst32 = (unsigned int *)dataGrayAlpha;
+        int i = 0;
+        for (; i + 1 < atlasPixels; i += 2)
+            *dst32++ = 0x00FF00FFu | ((unsigned int)atlasGray[i] << 8) |
+                       ((unsigned int)atlasGray[i + 1] << 24);
+        if (i < atlasPixels)
+        {
+            dataGrayAlpha[i*2] = 255;
+            dataGrayAlpha[i*2 + 1] = atlasGray[i];
+        }
     }
 
     RL_FREE(imAtlas.data);
@@ -1249,53 +1273,107 @@ typedef struct {
     float advance;              // advanceX, or rec.width when advanceX == 0
 } RlTextGlyph;
 
-static RlTextGlyph *textGlyphCache = NULL;
-static int textGlyphCacheCount = 0;
-static const GlyphInfo *textGlyphCacheGlyphs = NULL;
-static const Rectangle *textGlyphCacheRecs = NULL;
-static int textGlyphCacheBaseSize = 0;
-static int textGlyphCachePadding = 0;
-static unsigned int textGlyphCacheTexture = 0;
-static int textGlyphCacheTexW = 0;
-static int textGlyphCacheTexH = 0;
+// Several fonts are normally live at once (a loaded UI font plus the default HUD font),
+// so keep a small keyed set rather than one global slot. A slot is reused only when its
+// full font identity changes; the common alternating-font frame keeps both entries hot.
+#define RL_TEXT_GLYPH_CACHE_SLOTS 4
 
-static void textGlyphCacheEnsure(Font font)
+typedef struct {
+    RlTextGlyph *glyphs;
+    int count;
+    const GlyphInfo *fontGlyphs;
+    const Rectangle *fontRecs;
+    int glyphCount;
+    int baseSize;
+    int padding;
+    unsigned int texture;
+    int texW;
+    int texH;
+    unsigned int lastUse;
+    int used;
+} RlTextGlyphCache;
+
+static RlTextGlyphCache textGlyphCaches[RL_TEXT_GLYPH_CACHE_SLOTS];
+static unsigned int textGlyphCacheClock = 0;
+
+#define RL_GLYPH_INDEX_CACHE_SLOTS 4
+typedef struct {
+    const GlyphInfo *glyphs;
+    const Rectangle *recs;
+    int glyphCount;
+    int baseSize;
+    unsigned int textureId;
+    int sequential;
+    int firstValue;
+    int fallbackIndex;
+    int mapCodepoint[256];
+    int mapIndex[256];
+    unsigned int lastUse;
+    int used;
+} RlGlyphIndexCache;
+
+static RlGlyphIndexCache *glyphIndexCacheEnsure(Font font);
+static int glyphIndexLookup(RlGlyphIndexCache *c, Font font, int codepoint);
+
+static RlTextGlyphCache *textGlyphCacheEnsure(Font font)
 {
-    if ((textGlyphCacheGlyphs == font.glyphs) && (textGlyphCacheRecs == font.recs) &&
-        (textGlyphCacheCount == font.glyphCount) && (textGlyphCacheBaseSize == font.baseSize) &&
-        (textGlyphCachePadding == font.glyphPadding) && (textGlyphCacheTexture == font.texture.id) &&
-        (textGlyphCacheTexW == font.texture.width) && (textGlyphCacheTexH == font.texture.height))
+    RlTextGlyphCache *entry = NULL;
+
+    for (int i = 0; i < RL_TEXT_GLYPH_CACHE_SLOTS; i++)
     {
-        return;
+        RlTextGlyphCache *c = &textGlyphCaches[i];
+        if (!c->used) continue;
+        if ((c->fontGlyphs == font.glyphs) && (c->fontRecs == font.recs) &&
+            (c->glyphCount == font.glyphCount) && (c->baseSize == font.baseSize) &&
+            (c->padding == font.glyphPadding) && (c->texture == font.texture.id) &&
+            (c->texW == font.texture.width) && (c->texH == font.texture.height))
+        {
+            c->lastUse = ++textGlyphCacheClock;
+            return c;
+        }
     }
 
-    if (textGlyphCache != NULL)
+    for (int i = 0; i < RL_TEXT_GLYPH_CACHE_SLOTS; i++)
     {
-        RL_FREE(textGlyphCache);
-        textGlyphCache = NULL;
+        if (!textGlyphCaches[i].used) { entry = &textGlyphCaches[i]; break; }
+    }
+    if (entry == NULL)
+    {
+        entry = &textGlyphCaches[0];
+        for (int i = 1; i < RL_TEXT_GLYPH_CACHE_SLOTS; i++)
+        {
+            if (textGlyphCaches[i].lastUse < entry->lastUse) entry = &textGlyphCaches[i];
+        }
     }
 
-    textGlyphCacheCount = 0;
-    textGlyphCacheGlyphs = font.glyphs;
-    textGlyphCacheRecs = font.recs;
-    textGlyphCacheCount = font.glyphCount;
-    textGlyphCacheBaseSize = font.baseSize;
-    textGlyphCachePadding = font.glyphPadding;
-    textGlyphCacheTexture = font.texture.id;
-    textGlyphCacheTexW = font.texture.width;
-    textGlyphCacheTexH = font.texture.height;
+    if (entry->glyphs != NULL)
+    {
+        RL_FREE(entry->glyphs);
+        entry->glyphs = NULL;
+    }
+
+    entry->used = 1;
+    entry->lastUse = ++textGlyphCacheClock;
+    entry->count = 0;
+    entry->fontGlyphs = font.glyphs;
+    entry->fontRecs = font.recs;
+    entry->glyphCount = font.glyphCount;
+    entry->baseSize = font.baseSize;
+    entry->padding = font.glyphPadding;
+    entry->texture = font.texture.id;
+    entry->texW = font.texture.width;
+    entry->texH = font.texture.height;
 
     if ((font.glyphCount <= 0) || (font.texture.width <= 0) || (font.texture.height <= 0))
     {
-        textGlyphCacheCount = 0;
-        return;
+        return entry;
     }
 
-    textGlyphCache = (RlTextGlyph *)RL_MALLOC((size_t)font.glyphCount*sizeof(RlTextGlyph));
-    if (textGlyphCache == NULL)
+    entry->glyphs = (RlTextGlyph *)RL_MALLOC((size_t)font.glyphCount*sizeof(RlTextGlyph));
+    if (entry->glyphs == NULL)
     {
-        textGlyphCacheCount = 0;
-        return;
+        entry->count = 0;
+        return entry;
     }
 
     float pad = (float)font.glyphPadding;
@@ -1306,29 +1384,33 @@ static void textGlyphCacheEnsure(Font font)
     {
         Rectangle rec = font.recs[i];
 
-        textGlyphCache[i].u0 = (rec.x - pad)/texW;
-        textGlyphCache[i].v0 = (rec.y - pad)/texH;
-        textGlyphCache[i].u1 = (rec.x + rec.width + pad)/texW;
-        textGlyphCache[i].v1 = (rec.y + rec.height + pad)/texH;
-        textGlyphCache[i].offX = font.glyphs[i].offsetX;
-        textGlyphCache[i].offY = font.glyphs[i].offsetY;
-        textGlyphCache[i].recW = rec.width;
-        textGlyphCache[i].recH = rec.height;
-        textGlyphCache[i].advance = (font.glyphs[i].advanceX != 0)? (float)font.glyphs[i].advanceX : rec.width;
+        entry->glyphs[i].u0 = (rec.x - pad)/texW;
+        entry->glyphs[i].v0 = (rec.y - pad)/texH;
+        entry->glyphs[i].u1 = (rec.x + rec.width + pad)/texW;
+        entry->glyphs[i].v1 = (rec.y + rec.height + pad)/texH;
+        entry->glyphs[i].offX = font.glyphs[i].offsetX;
+        entry->glyphs[i].offY = font.glyphs[i].offsetY;
+        entry->glyphs[i].recW = rec.width;
+        entry->glyphs[i].recH = rec.height;
+        entry->glyphs[i].advance = (font.glyphs[i].advanceX != 0)? (float)font.glyphs[i].advanceX : rec.width;
     }
+    entry->count = font.glyphCount;
+
+    return entry;
 }
 
 // Emit one glyph quad in DrawTexturePro's corner order (TL, BL, BR, TR). The arithmetic
 // order matches the old DrawTexturePro path so the pixels do not move.
-static void drawGlyphQuad(Font font, int index, Vector2 position, float fontSize, Color tint)
+static void drawGlyphQuad(Font font, int index, Vector2 position, float fontSize, Color tint,
+                          RlTextGlyphCache *cache)
 {
     float scale = fontSize/(float)font.baseSize;
     float pad = (float)font.glyphPadding;
     float x, y, w, h, u0, v0, u1, v1;
 
-    if ((textGlyphCache != NULL) && (index >= 0) && (index < textGlyphCacheCount))
+    if ((cache != NULL) && (cache->glyphs != NULL) && (index >= 0) && (index < cache->count))
     {
-        RlTextGlyph *g = &textGlyphCache[index];
+        RlTextGlyph *g = &cache->glyphs[index];
 
         x = position.x + g->offX*scale - pad*scale;
         y = position.y + g->offY*scale - pad*scale;
@@ -1355,12 +1437,16 @@ static void drawGlyphQuad(Font font, int index, Vector2 position, float fontSize
         v1 = (rec.y + rec.height + pad)/texH;
     }
 
+#if defined(RLPSP_BATCH_ENABLED)
+    rlpspPushGlyphQuad(x, y, x + w, y + h, u0, v0, u1, v1, tint.r, tint.g, tint.b, tint.a);
+#else
     rlColor4ub(tint.r, tint.g, tint.b, tint.a);
 
     rlTexCoord2f(u0, v0); rlVertex2f(x, y);
     rlTexCoord2f(u0, v1); rlVertex2f(x, y + h);
     rlTexCoord2f(u1, v1); rlVertex2f(x + w, y + h);
     rlTexCoord2f(u1, v0); rlVertex2f(x + w, y);
+#endif
 }
 
 // Draw text using Font
@@ -1375,8 +1461,13 @@ void DrawTextEx(Font font, const char *text, Vector2 position, float fontSize, f
     float textOffsetX = 0.0f;       // Offset X to next character to draw
 
     float scaleFactor = fontSize/font.baseSize;         // Character quad scaling factor
+    float scale = fontSize/(float)font.baseSize;
+    float pad = (float)font.glyphPadding;
+    float padScaled = pad*scale;
+    float twoPad = 2.0f*pad;
 
-    textGlyphCacheEnsure(font);
+    RlTextGlyphCache *cache = textGlyphCacheEnsure(font);
+    RlGlyphIndexCache *indexCache = glyphIndexCacheEnsure(font);
 
     rlSetTexture(font.texture.id);
     rlBegin(RL_QUADS);
@@ -1386,7 +1477,7 @@ void DrawTextEx(Font font, const char *text, Vector2 position, float fontSize, f
         // Get next codepoint from byte string and glyph index in font
         int codepointByteCount = 0;
         int codepoint = GetCodepointNext(&text[i], &codepointByteCount);
-        int index = GetGlyphIndex(font, codepoint);
+        int index = glyphIndexLookup(indexCache, font, codepoint);
 
         if (codepoint == '\n')
         {
@@ -1396,15 +1487,31 @@ void DrawTextEx(Font font, const char *text, Vector2 position, float fontSize, f
         }
         else
         {
+            float px = position.x + textOffsetX;
+            float py = position.y + textOffsetY;
+
             if ((codepoint != ' ') && (codepoint != '\t'))
             {
-                drawGlyphQuad(font, index,
-                              (Vector2){ position.x + textOffsetX, position.y + textOffsetY },
-                              fontSize, tint);
+                if ((cache != NULL) && (cache->glyphs != NULL) && (index >= 0) && (index < cache->count))
+                {
+                    const RlTextGlyph *g = &cache->glyphs[index];
+                    float x = px + g->offX*scale - padScaled;
+                    float y = py + g->offY*scale - padScaled;
+                    float w = (g->recW + twoPad)*scale;
+                    float h = (g->recH + twoPad)*scale;
+#if defined(RLPSP_BATCH_ENABLED)
+                    rlpspPushGlyphQuad(x, y, x + w, y + h, g->u0, g->v0, g->u1, g->v1,
+                                       tint.r, tint.g, tint.b, tint.a);
+#else
+                    (void)pad; (void)padScaled; (void)twoPad; (void)scale;
+                    drawGlyphQuad(font, index, (Vector2){ px, py }, fontSize, tint, cache);
+#endif
+                }
+                else drawGlyphQuad(font, index, (Vector2){ px, py }, fontSize, tint, cache);
             }
 
-            if ((textGlyphCache != NULL) && (index >= 0) && (index < textGlyphCacheCount))
-                textOffsetX += (textGlyphCache[index].advance*scaleFactor + spacing);
+            if ((cache != NULL) && (cache->glyphs != NULL) && (index >= 0) && (index < cache->count))
+                textOffsetX += (cache->glyphs[index].advance*scaleFactor + spacing);
             else if (font.glyphs[index].advanceX == 0) textOffsetX += (font.recs[index].width*scaleFactor + spacing);
             else textOffsetX += ((float)font.glyphs[index].advanceX*scaleFactor + spacing);
         }
@@ -1439,10 +1546,10 @@ void DrawTextCodepoint(Font font, int codepoint, Vector2 position, float fontSiz
     // NOTE: In case a codepoint is not available in the font, index returned points to '?'
     int index = GetGlyphIndex(font, codepoint);
 
-    textGlyphCacheEnsure(font);
+    RlTextGlyphCache *cache = textGlyphCacheEnsure(font);
     rlSetTexture(font.texture.id);
     rlBegin(RL_QUADS);
-        drawGlyphQuad(font, index, position, fontSize, tint);
+        drawGlyphQuad(font, index, position, fontSize, tint, cache);
     rlEnd();
     rlSetTexture(0);
 }
@@ -1457,13 +1564,14 @@ void DrawTextCodepoints(Font font, const int *codepoints, int codepointCount, Ve
 
     float scaleFactor = fontSize/font.baseSize;         // Character quad scaling factor
 
-    textGlyphCacheEnsure(font);
+    RlTextGlyphCache *cache = textGlyphCacheEnsure(font);
+    RlGlyphIndexCache *indexCache = glyphIndexCacheEnsure(font);
     rlSetTexture(font.texture.id);
     rlBegin(RL_QUADS);
 
     for (int i = 0; i < codepointCount; i++)
     {
-        int index = GetGlyphIndex(font, codepoints[i]);
+        int index = glyphIndexLookup(indexCache, font, codepoints[i]);
 
         if (codepoints[i] == '\n')
         {
@@ -1477,11 +1585,11 @@ void DrawTextCodepoints(Font font, const int *codepoints, int codepointCount, Ve
             {
                 drawGlyphQuad(font, index,
                               (Vector2){ position.x + textOffsetX, position.y + textOffsetY },
-                              fontSize, tint);
+                              fontSize, tint, cache);
             }
 
-            if ((textGlyphCache != NULL) && (index >= 0) && (index < textGlyphCacheCount))
-                textOffsetX += (textGlyphCache[index].advance*scaleFactor + spacing);
+            if ((cache != NULL) && (cache->glyphs != NULL) && (index >= 0) && (index < cache->count))
+                textOffsetX += (cache->glyphs[index].advance*scaleFactor + spacing);
             else if (font.glyphs[index].advanceX == 0) textOffsetX += (font.recs[index].width*scaleFactor + spacing);
             else textOffsetX += ((float)font.glyphs[index].advanceX*scaleFactor + spacing);
         }
@@ -1632,66 +1740,84 @@ Vector2 MeasureTextCodepoints(Font font, const int *codepoints, int length, floa
 // unordered-charset scan is O(glyphCount). Most fonts are sequential ASCII/Latin-1;
 // the rest get a direct-mapped codepoint->index cache. A miss still runs the original
 // scan, so the returned index (including the '?' fallback) is unchanged.
-typedef struct {
-    const GlyphInfo *glyphs;
-    const Rectangle *recs;
-    int glyphCount;
-    int baseSize;
-    unsigned int textureId;
-    int sequential;
-    int firstValue;
-    int fallbackIndex;
-    int mapCodepoint[256];
-    int mapIndex[256];
-} RlGlyphIndexCache;
+static RlGlyphIndexCache glyphIndexCaches[RL_GLYPH_INDEX_CACHE_SLOTS];
+static unsigned int glyphIndexCacheClock = 0;
 
-static RlGlyphIndexCache glyphIndexCache = { 0 };
-
-static void glyphIndexCacheBuild(Font font)
+static void glyphIndexCacheBuild(RlGlyphIndexCache *c, Font font)
 {
-    glyphIndexCache.glyphs = font.glyphs;
-    glyphIndexCache.recs = font.recs;
-    glyphIndexCache.glyphCount = font.glyphCount;
-    glyphIndexCache.baseSize = font.baseSize;
-    glyphIndexCache.textureId = font.texture.id;
+    c->glyphs = font.glyphs;
+    c->recs = font.recs;
+    c->glyphCount = font.glyphCount;
+    c->baseSize = font.baseSize;
+    c->textureId = font.texture.id;
 
-    glyphIndexCache.sequential = 1;
-    glyphIndexCache.firstValue = font.glyphs[0].value;
-    glyphIndexCache.fallbackIndex = 0;
+    c->sequential = 1;
+    c->firstValue = font.glyphs[0].value;
+    c->fallbackIndex = 0;
 
     for (int i = 0; i < font.glyphCount; i++)
     {
-        if (font.glyphs[i].value == 63) glyphIndexCache.fallbackIndex = i;   // last '?' wins, as before
-        if (font.glyphs[i].value != (glyphIndexCache.firstValue + i)) glyphIndexCache.sequential = 0;
+        if (font.glyphs[i].value == 63) c->fallbackIndex = i;   // last '?' wins, as before
+        if (font.glyphs[i].value != (c->firstValue + i)) c->sequential = 0;
     }
 
     for (int i = 0; i < 256; i++)
     {
-        glyphIndexCache.mapCodepoint[i] = -1;
-        glyphIndexCache.mapIndex[i] = 0;
+        c->mapCodepoint[i] = -1;
+        c->mapIndex[i] = 0;
     }
 }
 
-static int getGlyphIndexFast(Font font, int codepoint)
+static RlGlyphIndexCache *glyphIndexCacheEnsure(Font font)
 {
-    if (!IsFontValid(font)) return 0;
+    if (!IsFontValid(font)) return NULL;
 
-    if ((glyphIndexCache.glyphs != font.glyphs) || (glyphIndexCache.recs != font.recs) ||
-        (glyphIndexCache.glyphCount != font.glyphCount) || (glyphIndexCache.baseSize != font.baseSize) ||
-        (glyphIndexCache.textureId != font.texture.id))
+    for (int i = 0; i < RL_GLYPH_INDEX_CACHE_SLOTS; i++)
     {
-        glyphIndexCacheBuild(font);
+        RlGlyphIndexCache *c = &glyphIndexCaches[i];
+        if (!c->used) continue;
+        if ((c->glyphs == font.glyphs) && (c->recs == font.recs) &&
+            (c->glyphCount == font.glyphCount) && (c->baseSize == font.baseSize) &&
+            (c->textureId == font.texture.id))
+        {
+            c->lastUse = ++glyphIndexCacheClock;
+            return c;
+        }
     }
 
-    if (glyphIndexCache.sequential)
+    RlGlyphIndexCache *entry = NULL;
+    for (int i = 0; i < RL_GLYPH_INDEX_CACHE_SLOTS; i++)
     {
-        int index = codepoint - glyphIndexCache.firstValue;
+        if (!glyphIndexCaches[i].used) { entry = &glyphIndexCaches[i]; break; }
+    }
+    if (entry == NULL)
+    {
+        entry = &glyphIndexCaches[0];
+        for (int i = 1; i < RL_GLYPH_INDEX_CACHE_SLOTS; i++)
+        {
+            if (glyphIndexCaches[i].lastUse < entry->lastUse) entry = &glyphIndexCaches[i];
+        }
+    }
+
+    entry->used = 1;
+    entry->lastUse = ++glyphIndexCacheClock;
+    glyphIndexCacheBuild(entry, font);
+    return entry;
+}
+
+static int glyphIndexLookup(RlGlyphIndexCache *c, Font font, int codepoint)
+{
+    if (c == NULL) return 0;
+
+    if (c->sequential)
+    {
+        int index = codepoint - c->firstValue;
         if ((index >= 0) && (index < font.glyphCount)) return index;
-        return glyphIndexCache.fallbackIndex;
+        return c->fallbackIndex;
     }
 
     unsigned int slot = (((unsigned int)codepoint)*2654435761u) >> 24;
-    if (glyphIndexCache.mapCodepoint[slot] == codepoint) return glyphIndexCache.mapIndex[slot];
+    if (c->mapCodepoint[slot] == codepoint) return c->mapIndex[slot];
 
     int index = 0;
     int fallbackIndex = 0;
@@ -1709,10 +1835,15 @@ static int getGlyphIndexFast(Font font, int codepoint)
 
     if ((index == 0) && (font.glyphs[0].value != codepoint)) index = fallbackIndex;
 
-    glyphIndexCache.mapCodepoint[slot] = codepoint;
-    glyphIndexCache.mapIndex[slot] = index;
+    c->mapCodepoint[slot] = codepoint;
+    c->mapIndex[slot] = index;
 
     return index;
+}
+
+static int getGlyphIndexFast(Font font, int codepoint)
+{
+    return glyphIndexLookup(glyphIndexCacheEnsure(font), font, codepoint);
 }
 
 // Get index position for a unicode character on font

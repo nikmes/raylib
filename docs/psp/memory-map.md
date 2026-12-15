@@ -308,6 +308,21 @@ decode/upload, R5 libc/format copies, R6 3D merged path. Follow-up implementatio
 gates; R3 audio and R6 merged path stay separate. **No library or driver defaults changed** by
 the survey; the only code changes were the profiling tooling, fixtures and Studio sampler fix.
 
+**Follow-up Sprint 131 (P10-S56, 2026-12-15).** Adopted exact wins with 0-pixel gates:
+per-font 4-entry glyph cache (`load_path` `textGlyphCacheEnsure` 40.2 % → 0, user 199 → 74
+samples, ELF BSS +160 B / final +6,432 B); keyed glyph-index cache + direct batch `rlpspPushGlyphQuad`
+(`text_stress` VSYNC=0 2.459 → 1.277 ms/frame, −48.1 %; user 729 → 338); font-atlas packing/
+conversion/upload path (`load_path` `font_atlas` 52.026 → 39.632 ms, `main_stall` 109.112 →
+88.567 ms; driver `b60`, content hash `01e4d472…`); exact LZ77 copies + direct-shadow swizzle +
+contiguous `glTexSubImage2D` copy (`texture_stress` 4.021 → 3.333 ms/frame, −17.1 %; `load_path`
+decode+upload 16.573 → 13.910 ms, −16.1 %). VFPU trig remains opt-in with parity evidence recorded
+(2D frame-60 42 px / 32 outside HUD; 3D inst 400 hashes move 2/3; 3D inst 1500 work 8.694 → 4.833
+ms; 2D 6.368 → 3.166 ms), library default libm, `TRIG_VFPU=0`. Default showcase hashes
+(merged 400 + inst 400/700/800/1500) and all gate captures unchanged; Lane A 32 MB boots (RAM free
+782,336 / max 524,288 B); Studio sampler drain fix committed in Studio (`6fa25ce`). Audio
+`stb_vorbis` and 3D merged path remain separate follow-ups; details in
+[Sprint 131 §8](sprints/131-phase10-profiling-followups.md#8-result).
+
 ---
 
 ## 5. Roadmap
@@ -651,6 +666,7 @@ the techniques clean-room if they are to enter this tree. `3D-PSP-Tutorials` has
 | 2026-12-15 | **P10-S55 closes: whole-library survey + turnkey studio profiling; top candidates trig/soft-float, text/font, stb_vorbis, texture decode/upload; no defaults changed** | `psp-tests/profile/psp_selfreport.h` (guarded `PSP_PROFILE_SELF=1`, `host0:/sampler/app.txt`), migrated showcase/bunnymark inline copies, all surveyed Makefiles expose the flag, `text_stress`/`texture_stress` fixtures and `tools/psp-profile.sh` (lock→clean→reset→app→sampler→capture→hotpaths→unlock). Studio sampler drain fixed (`151fc204…`→`17b039d8…`): 256-record batched hostfs writes + in-loop duration check; matrix 11 workloads ×2 runs on Lane B (0 dropped, unknown 0–5, worst user attribution 98.47 %), `tex_update` plain-only (no-yield loop cannot start sampler). Top findings: `psp_2d_showcase` libm/softfloat **70.2 %** user (plain `TRIG_VFPU=1` work 9.668→3.223 ms), instanced showcase libm 38.2 %; text/font glyph path ~87 % of `text_stress` user and global glyph cache thrash **39.1 %** of `load_path` user (font atlas 51.769 of 108.844 ms load); `audio_smoke MODE=music` `stb_vorbis` **78.0 %** user (~0.64 s CPU/4.8 s); `texture_stress` decode+upload+memcpy 77.8 % user (load path decode 7.743 + upload 8.830 ms). Repeatability top-10 overlap 7–9/10 (MODE=1 tail 5/10), max share delta ≤3.6 pp; sampler work +0.215/+1.039 ms, avg unchanged; Lane A 222/111 MHz rankings hold, `audio_smoke MODE=mix` boots on 32 MB/4096 KB heap. `basic_shapes`/`batch_check` captures identical to `gl_bs.raw`/`t4_gl_bc.raw`; docs strict; lanes unlocked | Sprint 130 §8 |
 | 2026-12-15 | **P10-S56 opened: profiling follow-ups — text, trig, textures (Sprint 131)** | [Sprint 131](sprints/131-phase10-profiling-followups.md) implements the Sprint 130 exact-win candidates with pixel-parity gates: per-font text glyph cache (T1), per-glyph text emission/lookup fast path (T2), font-atlas load path (T3), trig/soft-float parity evidence + exact HUD cleanup (T4), PNG decode/upload exact optimisation (T5), close (T6). Audio `stb_vorbis` decode and the 3D merged path are separate follow-ups; no audio or merged-path files in scope | Sprint 131 §1–§7 |
 | 2026-12-15 | **P10-S57 opened: external reference instruments validation (Sprint 132); external-instruments recipe written** | [Recipe](recipes/external-instruments.md) documents source/licence/SHA, safety boundaries, setup and result template for PSPBench, ElectroBench-ports, Framerater, missyhud and PSP-HUD. [Sprint 132](sprints/132-phase10-external-instruments.md) validates user-mode PSPBench (GEBENCH/GESAMPV), ElectroBench scenes 2/4 and plugin HUD sanity on a separate stick/profile; external rows stay separate from repo gates, no kernel/ME benches without approval, no unlicensed binaries vendored | Sprint 132 §1–§7 |
+| 2026-12-15 | **P10-S56 closes: exact profiling follow-ups adopted; driver b60; VFPU trig stays opt-in** | Per-font glyph cache (`textGlyphCacheEnsure` 40.2 %→0 in `load_path`, user 199→74); glyph lookup/emission fast path (`text_stress` 2.459→1.277 ms/frame, −48.1 %, user 729→338); font-atlas load path (`font_atlas` 52.026→39.632 ms, `main_stall` 109.112→88.567 ms); exact LZ77 copies + direct-shadow swizzle + contiguous update copy (`texture_stress` 4.021→3.333 ms/frame, −17.1 %, decode+upload 16.573→13.910 ms); driver `b60` `01e4d472…`, library `9590269c…`; VFPU trig parity recorded (2D 42 px / 32 outside HUD, 3D inst hashes 2/3 moved; work 6.368→3.166 / 8.694→4.833 ms) but default remains libm / `TRIG_VFPU=0`; all gate captures and default showcase hashes unchanged; Lane A 32 MB boot/RAM free 782,336; Studio sampler fix `6fa25ce` | Sprint 131 §8 |
 ---
 
 ## 9. Traps that will bite here
@@ -1337,7 +1353,7 @@ The `where` column names the file that owns the default.
 | `PSPGU_LIST_VERTEX_BYTES` | `pspgu_internal.h` | `160*1024` | List-local vertex reserve budget (mode 1) |
 | `PSPGU_LIST_COMMAND_HEADROOM` | `pspgu_internal.h` | `16*1024` | Command headroom reserved beside list-local vertices |
 | `PSPGU_SINGLE_ARENA_BYTES` | `pspgu_internal.h` | `0` | Arena in single-list mode (0 = reference model) |
-| `PSPGU_BUILD` | `pspgu_internal.h` | `b59` | Fixed driver build identity printed at boot; bump on driver change |
+| `PSPGU_BUILD` | `pspgu_internal.h` | `b60` | Fixed driver build identity printed at boot; bump on driver change (`b60` = exact upload copy/2-bpp path, Sprint 131) |
 
 Script modes: `tools/pspgu-build.sh` default builds+installs, `--check`, `--restore`,
 `--verify-repeat`, `--verify-install`, `--depth=N`, `--texfmt=auto`. The script still

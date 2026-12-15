@@ -1240,7 +1240,7 @@ Image ImageFromImage(Image image, Rectangle rec)
 
             imResult.width = (int)rec.width;
             imResult.height = (int)rec.height;
-            imResult.data = RL_CALLOC((int)rec.width*(int)rec.height*bytesPerPixel, 1);
+            imResult.data = RL_MALLOC((int)rec.width*(int)rec.height*bytesPerPixel);
             imResult.format = image.format;
             imResult.mipmaps = 1;
 
