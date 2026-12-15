@@ -81,3 +81,10 @@ endif
 
 CLUT_TEX ?= 0
 CFLAGS += -DSHOWCASE_CLUT_TEX=$(CLUT_TEX)
+
+# TRIG_VFPU=1 opts into app-side VFPU vrot.p sincos; it moves frame hashes (Sprint 129 T4).
+TRIG_VFPU ?= 0
+CFLAGS += -DPSP_TRIG_VFPU=$(TRIG_VFPU)
+ifeq ($(TRIG_VFPU),1)
+CFLAGS += -DPSP_VFPU_SINCOS=1 -I$(CURDIR)/../../../../src
+endif
