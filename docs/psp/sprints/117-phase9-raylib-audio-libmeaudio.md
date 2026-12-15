@@ -307,3 +307,8 @@ default was verified by default tone on both lanes.
   modes in device regression so the mapping cannot drift.
 - The same adapter is what METracker's audio uses; a change in the mapping must be
   agreed in libmeaudio, not patched here.
+- **S14b follow-up (proposed):** `../libmeaudio/docs/sprints/S14b-raylib-audio-compat.md`
+  tracks the remaining compatibility gaps: stream callbacks (host feeder), stream
+  and mixed processors (output tap), and same-process `CloseAudioDevice`→
+  `InitAudioDevice` reopen (ME park/ready handshake; cross-process reset still
+  required).
