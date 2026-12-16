@@ -98,6 +98,10 @@ pspsh -e "reset"
 - **`exit` is PSPLink's shutdown command**, not a shell logout. Sending it ends the session and drops the
   console to the XMB; the USB device disappears. Let the pipe close on EOF instead — pspsh disconnects and
   PSPLink stays. `pspsh -e "cmd"` is safe: it never sends `exit`.
+- **End a session on the last rendered frame.** Do not send shell `exit` and do not `reset` after the final run;
+  leave the last app sleeping at `DONE` with its frame on screen. The next `reset` returns to the PSPLink
+  Bootstrap/banner screen with the link still alive (the banner screen itself is black, not a crash). Reaching
+  the XMB via shell `exit` requires relaunching PSPLink manually from the Memory Stick.
 - **Keep the shell attached for the whole run.** `pspsh -e "./app.prx"` returns immediately and the app's
   `TRACELOG` output is lost; a crash then looks exactly like a hang.
 - **The app must not call `sceKernelExitGame`.** `resetonexit=0` only suppresses the reset loop (the log line
