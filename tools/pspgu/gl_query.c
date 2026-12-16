@@ -58,15 +58,44 @@ void glGetFloatv(GLenum pname, GLfloat *params)
 // must carry (24,40,206); the opposite order gives (206,40,24). Bit replication is the
 // correct 5->8 expansion. PSPLink's scrshot writes the same bytes in BGR order, so a
 // comparison swaps its channels first; then the two agree within one 5-bit step (max 7).
-static void expand5650(unsigned short v, unsigned char *rgb)
+static void expand5650(unsigned short v, unsigned char *rgba)
 {
     unsigned int r = (v >> 0) & 0x1F;
     unsigned int g = (v >> 5) & 0x3F;
     unsigned int b = (v >> 11) & 0x1F;
 
-    rgb[0] = (unsigned char)((r << 3) | (r >> 2));
-    rgb[1] = (unsigned char)((g << 2) | (g >> 4));
-    rgb[2] = (unsigned char)((b << 3) | (b >> 2));
+    rgba[0] = (unsigned char)((r << 3) | (r >> 2));
+    rgba[1] = (unsigned char)((g << 2) | (g >> 4));
+    rgba[2] = (unsigned char)((b << 3) | (b >> 2));
+    rgba[3] = 255;
+}
+
+// P7-S7 T7c: 4444 and 5551 readback for alpha render targets. Bit order matches
+// packRGBA(): red low, then green, blue, alpha.
+static void expand4444(unsigned short v, unsigned char *rgba)
+{
+    unsigned int r = (v >> 0) & 0x0F;
+    unsigned int g = (v >> 4) & 0x0F;
+    unsigned int b = (v >> 8) & 0x0F;
+    unsigned int a = (v >> 12) & 0x0F;
+
+    rgba[0] = (unsigned char)((r << 4) | r);
+    rgba[1] = (unsigned char)((g << 4) | g);
+    rgba[2] = (unsigned char)((b << 4) | b);
+    rgba[3] = (unsigned char)((a << 4) | a);
+}
+
+static void expand5551(unsigned short v, unsigned char *rgba)
+{
+    unsigned int r = (v >> 0) & 0x1F;
+    unsigned int g = (v >> 5) & 0x1F;
+    unsigned int b = (v >> 10) & 0x1F;
+    unsigned int a = (v >> 15) & 0x01;
+
+    rgba[0] = (unsigned char)((r << 3) | (r >> 2));
+    rgba[1] = (unsigned char)((g << 3) | (g >> 2));
+    rgba[2] = (unsigned char)((b << 3) | (b >> 2));
+    rgba[3] = a? 255 : 0;
 }
 
 void glReadPixels(GLint x, GLint y, GLsizei width, GLsizei height, GLenum format,
@@ -140,15 +169,18 @@ void glReadPixels(GLint x, GLint y, GLsizei width, GLsizei height, GLenum format
 
         for (int col = 0; col < (x1 - x0); col++)
         {
-            unsigned char rgb[3];
-            expand5650(src[x0 + col], rgb);
+            unsigned char rgba[4];
+
+            if (pspgu.drawPsm == GU_PSM_4444) expand4444(src[x0 + col], rgba);
+            else if (pspgu.drawPsm == GU_PSM_5551) expand5551(src[x0 + col], rgba);
+            else expand5650(src[x0 + col], rgba);
 
             // The destination row is the requested width; clipped columns keep their place
             unsigned char *d = out + ((size_t)row*(unsigned int)width + (x0 - (int)x) + col)*bpp;
-            d[0] = rgb[0];
-            d[1] = rgb[1];
-            d[2] = rgb[2];
-            if (bpp == 4) d[3] = 255;
+            d[0] = rgba[0];
+            d[1] = rgba[1];
+            d[2] = rgba[2];
+            if (bpp == 4) d[3] = rgba[3];
         }
     }
 }

@@ -16,6 +16,7 @@
 
 void rlnGlEnable(GLenum cap) { pspguNativeEnable(cap); }
 void rlnGlDisable(GLenum cap) { pspguNativeDisable(cap); }
+void rlnGlBlendFunc(GLenum sfactor, GLenum dfactor) { pspguNativeBlendFunc(sfactor, dfactor); }
 void rlnGlEnableClientState(GLenum cap) { pspguNativeEnableClientState(cap); }
 void rlnGlDisableClientState(GLenum cap) { pspguNativeDisableClientState(cap); }
 

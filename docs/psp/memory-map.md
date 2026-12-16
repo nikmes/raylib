@@ -96,6 +96,9 @@ Interface gap: the 5.5 `rcore_psp.c` implements **46 of 6.2's 49** platform func
 | VRAM layout, pspgu b16 | colour `0x00000`, `0x44000`, `0x88000`; depth `0xCC000`; textures from `0x110000` (1,114,112) — 1,183,808 B used with the corpus' textures, **913,344 B free** | `[measured: sprint 014]` |
 | Two-buffer layout (superseded) | two 512x272 buffers + depth = 816 KiB, textures from `0xCC000` | `[derived, before sprint 014]` |
 | VRAM layout, 32-bit | three buffers at 557,056 + 557,056 + 278,528 = **1,392,640 B used**, only 704,512 B free | `[external: blueprint §16.3]` |
+| Render targets (pspgu) | one colour attachment + optional 16-bit depth; colour base 8192-byte aligned; fbw/stride a multiple of 64 and ≥64; a 240×136 8888 target pads to 256×256 = **256 KiB**; odd logical sizes need the draw offset rounded up (`2048 - (dim+1)/2`) or the last row/column is clipped | `[measured: P7-S7, PSP Street, 2026-12-16]` |
+| Render-target alpha | 8888, 4444 and 5551 draw buffers all read back **alpha 0**; targets sample as opaque RGB (`GU_TCC_RGB`). Alpha targets are unsupported | `[measured: P7-S7, PSP Street, 2026-12-16]` |
+| Render-target filtering | `GU_NEAREST` by default; `SetTextureFilter(target.texture, TEXTURE_FILTER_BILINEAR)` is honoured after driver `b63` (bilinear seam pixel 165,162,165) | `[measured: P7-S7, PSP Street, 2026-12-16]` |
 | GE texture cache | **8 KiB**, coherent with nothing; only `sceGuTexFlush` empties it. A T8 128x128 texture (16 KiB) already misses within one triangle | `[external: blueprint §16.7]` |
 | Max texture the GE samples | **512 x 512**; larger images must be drawn as 512-wide windows | `[external: blueprint §16.7]` |
 | Vertex colour order | `0xAABBGGRR` | `[measured]` |
@@ -676,6 +679,7 @@ the techniques clean-room if they are to enter this tree. `3D-PSP-Tutorials` has
 | 2026-12-15 | **P10-S57 opened: external reference instruments validation (Sprint 132); external-instruments recipe written** | [Recipe](recipes/external-instruments.md) documents source/licence/SHA, safety boundaries, setup and result template for PSPBench, ElectroBench-ports, Framerater, missyhud and PSP-HUD. [Sprint 132](sprints/132-phase10-external-instruments.md) validates user-mode PSPBench (GEBENCH/GESAMPV), ElectroBench scenes 2/4 and plugin HUD sanity on a separate stick/profile; external rows stay separate from repo gates, no kernel/ME benches without approval, no unlicensed binaries vendored | Sprint 132 §1–§7 |
 | 2026-12-15 | **P10-S56 closes: exact profiling follow-ups adopted; driver b60; VFPU trig stays opt-in** | Per-font glyph cache (`textGlyphCacheEnsure` 40.2 %→0 in `load_path`, user 199→74); glyph lookup/emission fast path (`text_stress` 2.459→1.277 ms/frame, −48.1 %, user 729→338); font-atlas load path (`font_atlas` 52.026→39.632 ms, `main_stall` 109.112→88.567 ms); exact LZ77 copies + direct-shadow swizzle + contiguous update copy (`texture_stress` 4.021→3.333 ms/frame, −17.1 %, decode+upload 16.573→13.910 ms); driver `b60` `01e4d472…`, library `9590269c…`; VFPU trig parity recorded (2D 42 px / 32 outside HUD, 3D inst hashes 2/3 moved; work 6.368→3.166 / 8.694→4.833 ms) but default remains libm / `TRIG_VFPU=0`; all gate captures and default showcase hashes unchanged; Lane A 32 MB boot/RAM free 782,336; Studio sampler fix `6fa25ce` | Sprint 131 §8 |
 | 2026-12-15 | **P10-S57 closes: external reference instruments validated; recipe corrections; no repo code/gate change** | Sources registered with SHA-256/licences: PSPBench v1.6 MIT, ElectroBench-ports **GPL-3.0** (correction), missyhud v0.7, Framerater `2026-JAN-16` (no licence), PSP-HUD page facts only; user-mode PRXs built with Lane B toolchain and launched from locked lane `host0:`. GEBENCH build 12 two runs per console: Lane B 333/166 (`boot_cpu_loop_us` 30232/30233) row B 22.676/22.674 Mtri/s; Lane A raised by GEBENCH to 333/166 (`30287/30286`) row B 22.667/22.670, row I actually 222/111 = **14.763 Mtri/s** (`cpu_loop_us` 45471/45468), Lane B row I stayed 333/166. ElectroBench (SDK libpspgu, `-ffast-math`, GPL-3.0) two identical runs: Lane B scene 2 387f/8.6 fps/worst 116.8 ms, scene 4 1812f/40.3 fps/worst 33.4 ms; Lane A scene 2 271f/6.0 fps/worst 176.4/176.3 ms, scene 4 1350f/30.0 fps/worst 33.4 ms. Plugin HUDs verified via user-approved backed-up temporary profile on Lane B shared stick: ARK config is `ms0:/SEPLUGINS/PLUGINS.TXT`; missyhud 4,342 px bottom-left overlay, Framerater 1,837 px bottom-right, log `SEPLUGINS/framerater/UNK1234/test_0001.txt` 539 lines ending 59 FPS; removed, clean capture 0 diff vs `gl_bs.raw` (only empty `seplugins` dirs remain). Recipe corrected (build workarounds, log/config paths, clock/cwd/rmdir traps); external rows never mixed with raylib `work`; docs strict; lanes unlocked | Sprint 132 §8; `register/tools.md` |
+| 2026-12-16 | **P7-S7 (Sprint 133): 2D lightmap helper, driver b63 multiply/RTT follow-up; alpha targets unsupported; cost budget missed** | `platforms/rlpsp_light2d` half-res 240×136 colour-only FBO (256 KiB, no depth), ambient + additive radial lights, multiply composite; `light2d_probe` PASS (ambient 90,69,41, single 255,56,57, overlap 173,174,57, corner/orient/restore), captures `74229c0f…`; fallback PASS; 12 cycles delta 0; demo 600f VSYNC=1 4 lights 16.686 ms/59.93 fps, 8 lights 16.688/59.92, 2 captures `4fcf7049…` identical; VSYNC=0 0/1/8/32 lights 0.580/3.816/4.127/5.137 ms (light pass +3.55 ms at 8, over ~1.5 budget). Driver `b63` `0fc304b3…`: multiply pair `Cd*Cs`, RTT filter PASS (165,162,165), 25×15 target all rows after ceil offset, 8888/4444/5551 alpha readback 0 → **alpha targets unsupported**, colour-only depth detach PASS (231,36,49/0,0,0), existing 256 RTT direct/rtt 0 diff/readback 1088/churn delta 0. `glClear` opens GU list before clear colour (queue leak fix). Gates: blend_gate PASS, basic_shapes 284, batch `b69830b8…`, showcase FBHASH `86b1e3c2/c4b13eb4/670d502c`, 2D 20.012 ms/50 fps. Core diff empty; lane unlocked | Sprint 133 §9; `/home/psp/evidence/p7s7/` |
 ---
 
 ## 9. Traps that will bite here
@@ -727,8 +731,18 @@ the techniques clean-room if they are to enter this tree. `3D-PSP-Tutorials` has
   (`gl_state.o`), or they will never be linked `[measured: sprint 065]`.
 - **Framebuffer offset 0 is legal.** Screen buffer 0 lives at EDRAM offset 0; a `draw != NULL` guard on FBO restore
   skips it and leaves the target as the draw buffer `[measured: sprint 065, black screen]`.
-- **GE 8888 draw buffers do not retain alpha.** Render targets read back alpha 0; sample them with `GU_TCC_RGB` or
-  the blend erases them `[measured: sprint 065]`.
+- **GE draw buffers do not retain alpha in any tested format.** 8888, 4444 and 5551 targets all read back alpha 0;
+  sample them with `GU_TCC_RGB` or the blend erases them `[measured: sprint 065 for 8888; P7-S7 2026-12-16 for 4444/5551]`.
+- **Open the GU list before clear colour/depth state.** In `GU_SEND` queue mode a `sceGuClearColor` emitted before
+  `pspguBeginFrame()` lands outside the list; the next clear then reuses the previous colour (a target clear's 128
+  grey leaked into the following screen frames). `glClear` now calls `pspguBeginFrame()` first `[measured: P7-S7, PSP Street]`.
+- **Odd-sized render targets lose an edge unless the offset rounds up.** `sceGuOffset(2048 - (dim/2), ...)` with
+  integer floor clipped the bottom row of a 25×15 target; `2048 - ((dim+1)/2)` covers all rows/columns
+  `[measured: P7-S7, PSP Street]`.
+- **A colour-only FBO must detach depth, not just clear colour.** With no depth renderbuffer the screen's depth
+  pointer stays in the GE; the driver sets `depthOffset = NULL` and disables/restores `GU_DEPTH_TEST` while the
+  target is bound; a depth-tested scene after unbind matches the no-FBO reference (231,36,49 at centre, black corner)
+  `[measured: P7-S7, PSP Street]`.
 - **Target depth must span the display height.** The GE keeps 272 rows; a 256-row target depth block let clear/draw
   overwrite 8 rows of the colour block `[measured: sprint 065]`.
 - **Dither once.** Dithering an offscreen target and then the sample doubles the pattern; disable `GU_DITHER` while
@@ -1362,7 +1376,7 @@ The `where` column names the file that owns the default.
 | `PSPGU_LIST_VERTEX_BYTES` | `pspgu_internal.h` | `160*1024` | List-local vertex reserve budget (mode 1) |
 | `PSPGU_LIST_COMMAND_HEADROOM` | `pspgu_internal.h` | `16*1024` | Command headroom reserved beside list-local vertices |
 | `PSPGU_SINGLE_ARENA_BYTES` | `pspgu_internal.h` | `0` | Arena in single-list mode (0 = reference model) |
-| `PSPGU_BUILD` | `pspgu_internal.h` | `b60` | Fixed driver build identity printed at boot; bump on driver change (`b60` = exact upload copy/2-bpp path, Sprint 131) |
+| `PSPGU_BUILD` | `pspgu_internal.h` | `b63` | Fixed driver build identity printed at boot; bump on driver change (`b63` = multiply blend pair, RTT filter/odd-size/alpha-readback/colour-only depth detach, clear list ordering, Sprint 133) |
 
 Script modes: `tools/pspgu-build.sh` default builds+installs, `--check`, `--restore`,
 `--verify-repeat`, `--verify-install`, `--depth=N`, `--texfmt=auto`. The script still
@@ -1422,3 +1436,4 @@ sources do not consume them.
 | Cooked CLUT texture | `PSP_LoadTextureCooked(path)` (`raylib.h`, `rcore_psp.c`) | n/a | Loads pre-swizzled T8/T4 texture blob (exact palette); smaller VRAM and faster 3D fetch than 8888 |
 | Library trig helper | `PSP_SinCos(angle, &sin, &cos)` (`raylib.h`, `rlpsp_math.c`) | deterministic libm-equivalent unless app opts into it; implementation VFPU when `PSP_VFPU_SINCOS=1` | Single public helper for sin+cos; VFPU path removes libm trig cost; sample `TRIG_VFPU=1` is the opt-in that accepts changed pixels |
 | Depth bias | `PSP_SetDepthBias(metres, distance)` | `0` | Per-draw GE depth offset; positive bias pulls decals toward the viewer |
+| 2D lightmap API | `platforms/rlpsp_light2d.h` (`rlpspLoadLight2DTarget`, `rlpspBegin/EndLight2D`, `rlpspDrawLight2D`) | opt-in, 240×136 @ downscale 2 | Colour-only 256 KiB lightmap, ambient + additive radial lights, multiply composite; `ready=0` falls back to direct additive glow sprites (ambient ignored); optional `TEXTURE_FILTER_BILINEAR` on the target |

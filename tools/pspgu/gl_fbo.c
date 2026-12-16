@@ -159,9 +159,11 @@ void glBindFramebuffer(GLenum target, GLuint id)
             // Offset 0 is a legal framebuffer (screen buffer 0); do not treat it as NULL.
             sceGuDrawBufferList(saved.psm? saved.psm : GU_PSM_5650, saved.draw, saved.stride);
             if (saved.depth != NULL) sceGuDepthBuffer(saved.depth, saved.stride);
+            if ((saved.depth != NULL) && pspgu.depthTestEnabled) sceGuEnable(GU_DEPTH_TEST);
+            else sceGuDisable(GU_DEPTH_TEST);
             pspgu.ditherEnabled = saved.dither;
             pspguApplyDither();
-            sceGuOffset(2048 - (saved.width/2), 2048 - (saved.height/2));
+            sceGuOffset(2048 - ((saved.width + 1)/2), 2048 - ((saved.height + 1)/2));
             sceGuViewport(saved.vpX, saved.vpY, saved.vpW, saved.vpH);
             sceGuScissor(saved.scX, saved.scY, saved.scW, saved.scH);
 
@@ -226,12 +228,33 @@ void glBindFramebuffer(GLenum target, GLuint id)
     pspgu.height = h;
     pspgu.stride = stride;
     pspgu.drawPsm = psm;
-    if (rb != NULL) pspgu.depthOffset = (void *)(uintptr_t)rb->offset;
+    if (rb != NULL)
+    {
+        pspgu.depthOffset = (void *)(uintptr_t)rb->offset;
+    }
+    else
+    {
+        // P7-S7 T7d: a colour-only FBO must not leave the screen's depth block
+        // programmed. Nulling the field drops the depth clear bit in glClear; disabling
+        // GU_DEPTH_TEST stops draws from testing/writing the stale screen depth address.
+        pspgu.depthOffset = NULL;
+    }
 
     sceGuDrawBufferList(psm, pspgu.drawOffset, stride);
     sceGuDisable(GU_DITHER);                // dither once, on the screen; not in the target
-    if (pspgu.depthOffset != NULL) sceGuDepthBuffer(pspgu.depthOffset, stride);
-    sceGuOffset(2048 - (w/2), 2048 - (h/2));
+    if (rb != NULL)
+    {
+        sceGuDepthBuffer(pspgu.depthOffset, stride);
+        if (pspgu.depthTestEnabled) sceGuEnable(GU_DEPTH_TEST);
+        else sceGuDisable(GU_DEPTH_TEST);
+    }
+    else
+    {
+        sceGuDisable(GU_DEPTH_TEST);
+    }
+    // P7-S7 T7b: round the half-extent up for odd dimensions; the floor left the last
+    // row/column outside the viewport (a 25x15 target lost its bottom row).
+    sceGuOffset(2048 - ((w + 1)/2), 2048 - ((h + 1)/2));
     pspgu.vpX = 2048; pspgu.vpY = 2048; pspgu.vpW = w; pspgu.vpH = h;
     pspgu.scX = 0; pspgu.scY = 0; pspgu.scW = w; pspgu.scH = h;
     sceGuViewport(pspgu.vpX, pspgu.vpY, w, h);
@@ -328,14 +351,11 @@ void glRenderbufferStorage(GLenum target, GLenum format, GLsizei width, GLsizei 
     PspGuRb *r = rbAt(boundRb);
     if (r == NULL) return;
 
-    if (width < 64)
-    {
-        static int logged = 0;
-        if (!logged) { pspguLog("renderbuffer: width %d < 64 is not a legal GE stride", width); logged = 1; }
-        return;
-    }
-
+    // P7-S7 T7b: the logical width may be below 64; the GE stride (fbw) must be a
+    // multiple of 64 and at least 64. Keep the logical width/height for viewport and
+    // scissor while allocating the legal padded stride.
     int padW = nextPow2(width);
+    if (padW < 64) padW = 64;
     int padH = nextPow2(height);
     // The GE's frame buffer height stays the display's 272 rows; a shorter target depth
     // block would let the clear/draw overflow into the colour block (8 rows at 256x256).

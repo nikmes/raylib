@@ -14,6 +14,7 @@
 
 void rlnGlEnable(GLenum cap);
 void rlnGlDisable(GLenum cap);
+void rlnGlBlendFunc(GLenum sfactor, GLenum dfactor);
 void rlnGlEnableClientState(GLenum cap);
 void rlnGlDisableClientState(GLenum cap);
 void rlnGlBindTexture(GLenum target, GLuint texture);
@@ -32,6 +33,7 @@ const GLubyte *rlnGlGetString(GLenum name);
 
 #define glEnable             rlnGlEnable
 #define glDisable            rlnGlDisable
+#define glBlendFunc          rlnGlBlendFunc
 #define glEnableClientState  rlnGlEnableClientState
 #define glDisableClientState rlnGlDisableClientState
 #define glBindTexture        rlnGlBindTexture

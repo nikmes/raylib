@@ -329,7 +329,8 @@ static void uploadTexelsFused(PspGuTexture *t, const unsigned char *pixels, int 
                 {
                     unsigned int p;
 
-                    if (srcBpp == 3) p = (unsigned)src[0] | ((unsigned)src[1] << 8) | ((unsigned)src[2] << 16);
+                    if (srcBpp == 3) p = (unsigned)src[0] | ((unsigned)src[1] << 8) | ((unsigned)src[2] << 16) |
+                                         0xFF000000u;
                     else             p = (unsigned)src[0] | ((unsigned)src[0] << 8) | ((unsigned)src[0] << 16) |
                                          0xFF000000u;
                     dst32[x] = p;
@@ -716,13 +717,14 @@ static void applyTexture(PspGuTexture *t)
     // batcher always sends as 255) - which is exactly how a 50 %-alpha texel rendered as
     // full opacity and a transparent one as opaque black. Every reference sets this pair;
     // PSPRuntime gpumanager.cpp:126, PGE pgeGfx.c:170.
-    // GE 8888 draw buffers do not retain alpha, so a render target is sampled as RGB
-    // (opaque) rather than letting TCC_RGBA read a zero alpha and blend it away.
+    // GE draw buffers do not retain alpha in any tested format (8888, 4444 and 5551 all
+    // read back alpha 0), so render targets are sampled as opaque RGB rather than letting
+    // TCC_RGBA read a zero alpha and blend them away.
     sceGuTexFunc(pspgu.texEnvMode, t->renderTarget? GU_TCC_RGB : GU_TCC_RGBA);
     sceGuTexEnvColor(pspgu.texEnvColor);
-    // Render targets are sampled 1:1; point sampling avoids half-texel blending at edges.
-    sceGuTexFilter(t->renderTarget? GU_NEAREST : t->minFilter,
-                   t->renderTarget? GU_NEAREST : t->filter);
+    // P7-S7 T7a: honour the texture's own filters on render targets too (defaults stay
+    // GU_NEAREST from rlLoadTexture; apps may request BILINEAR explicitly).
+    sceGuTexFilter(t->minFilter, t->filter);
     sceGuTexWrap(t->wrap, t->wrap);
     // GU's texture coordinate transform is not identity by default, and every reference
     // engine sets it explicitly right here (PSPRuntime gpumanager.cpp:128, PGE pgeGfx.c:174).
@@ -1632,14 +1634,18 @@ int pspguTextureRenderTarget(unsigned int id, unsigned int *offset, int *w, int 
 {
     PspGuTexture *t = lookup(id);
 
-    if ((t == NULL) || !t->used || !t->resident || (t->padW < 64) || (t->padH < 1)) return 0;
+    if ((t == NULL) || !t->used || !t->resident || (t->padW < 1) || (t->padH < 1)) return 0;
 
     int bpp = (t->guFormat == GU_PSM_8888)? 4 : 2;
-    unsigned int bytes = (unsigned int)t->padW*(unsigned int)t->padH*(unsigned int)bpp;
+    // P7-S7 T7b: a logical width below 64 still needs a legal GE stride (fbw >= 64 and a
+    // multiple of 64). Promote tbw/padW and copy the logical rows into the new stride.
+    int newPadW = t->padW;
+    if (newPadW < 64) newPadW = 64;
+    unsigned int bytes = (unsigned int)newPadW*(unsigned int)t->padH*(unsigned int)bpp;
 
     // GU draw buffers need an 8192-byte-aligned base. Textures are 64-aligned, so a fresh
     // target is promoted here; attach happens before the first draw, so a copy is rare.
-    if ((t->offset & 8191u) != 0)
+    if ((newPadW != t->padW) || ((t->offset & 8191u) != 0) || (t->requestedBytes != bytes))
     {
         unsigned int off = pspguVramAllocAligned(bytes, 8192);
 
@@ -1650,10 +1656,25 @@ int pspguTextureRenderTarget(unsigned int id, unsigned int *offset, int *w, int 
         }
 
         unsigned char *base = (unsigned char *)sceGeEdramGetAddr();
-        memcpy(base + off, base + t->offset, bytes);
-        pspguVramFree(t->offset);
+        memset(base + off, 0, bytes);
+
+        if (t->resident && (t->offset != 0))
+        {
+            int oldBpp = bpp;
+            int copyBytes = t->width*oldBpp;
+            if (copyBytes > t->padW*oldBpp) copyBytes = t->padW*oldBpp;
+            for (int y = 0; (y < t->height) && (y < t->padH); y++)
+                memcpy(base + off + (size_t)y*newPadW*oldBpp,
+                       base + t->offset + (size_t)y*t->padW*oldBpp, (size_t)copyBytes);
+            pspguVramFree(t->offset);
+        }
+
         t->offset = off;
         t->requestedBytes = bytes;
+        t->padW = newPadW;
+        t->tbw = newPadW;
+        t->scaleU = (float)t->width/(float)t->padW;
+        t->scaleV = (float)t->height/(float)t->padH;
     }
 
     if (t->shadow != NULL)

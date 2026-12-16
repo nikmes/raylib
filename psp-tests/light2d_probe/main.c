@@ -1,0 +1,260 @@
+/*
+ * light2d_probe - P7-S7 (sprint 133) gate for rlpsp_light2d.
+ *
+ * Deterministic pixel checks against a CPU model: ambient-only, single light, overlapping
+ * lights, corner/edge, vertical orientation, state restoration, and the additive fallback.
+ * Build with FALLBACK=1 (LIGHT2D_FORCE_FALLBACK) to exercise the no-FBO path.
+ */
+
+#include <pspkernel.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+#include "raylib.h"
+#include "platforms/rlpsp_light2d.h"
+
+PSP_MODULE_INFO("light2d_probe", 0, 1, 1);
+PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
+
+#define W 480
+#define H 272
+#define FRAMES 4
+
+static int near(int got, int want, int tol)
+{
+    int d = got - want;
+    if (d < 0) d = -d;
+    return d <= tol;
+}
+
+static int checkPixel(const char *tag, Color got, int er, int eg, int eb, int tol)
+{
+    int ok = near(got.r, er, tol) && near(got.g, eg, tol) && near(got.b, eb, tol);
+    TraceLog(LOG_INFO, "LIGHT2D %-14s at=%d,%d,%d want=%d,%d,%d tol=%d %s",
+             tag, got.r, got.g, got.b, er, eg, eb, tol, ok? "PASS" : "FAIL");
+    return ok;
+}
+
+static void frameScene(Color bg)
+{
+    BeginDrawing();
+        ClearBackground(bg);
+}
+
+static int caseAmbient(PspLight2DTarget *t)
+{
+    for (int f = 0; f < FRAMES; f++)
+    {
+        frameScene((Color){ 200, 150, 100, 255 });
+        rlpspBeginLight2D(t, (Color){ 128, 128, 128, 255 });
+        rlpspEndLight2D(t);
+        EndDrawing();
+    }
+    Image img = LoadImageFromScreen();
+    Color c = GetImageColor(img, W/2, H/2);
+    UnloadImage(img);
+    return checkPixel("ambient", c, (200*128)/255, (150*128)/255, (100*128)/255, 14);
+}
+
+static int caseSingle(PspLight2DTarget *t)
+{
+    PspLight2D l = { { (float)(W/2), (float)(H/2) }, 64.0f, (Color){ 255, 0, 0, 255 } };
+    for (int f = 0; f < FRAMES; f++)
+    {
+        frameScene((Color){ 255, 255, 255, 255 });
+        rlpspBeginLight2D(t, (Color){ 64, 64, 64, 255 });
+        rlpspDrawLight2D(t, &l, 1);
+        rlpspEndLight2D(t);
+        EndDrawing();
+    }
+    Image img = LoadImageFromScreen();
+    Color centre = GetImageColor(img, W/2, H/2);
+    Color corner = GetImageColor(img, 20, 20);
+    UnloadImage(img);
+    int ok = 1;
+    int cPass = near(centre.r, 255, 24) && near(centre.g, 65, 28) && near(centre.b, 65, 28);
+    int oPass = near(corner.r, 65, 16) && near(corner.g, 65, 16) && near(corner.b, 65, 16);
+    TraceLog(LOG_INFO, "LIGHT2D single         centre=%d,%d,%d corner=%d,%d,%d %s",
+             centre.r, centre.g, centre.b, corner.r, corner.g, corner.b,
+             (cPass && oPass)? "PASS" : "FAIL");
+    ok &= cPass && oPass;
+    return ok;
+}
+
+static int caseOverlap(PspLight2DTarget *t)
+{
+    PspLight2D l[2] = {
+        { { 200.0f, (float)(H/2) }, 120.0f, (Color){ 255, 0, 0, 255 } },
+        { { 280.0f, (float)(H/2) }, 120.0f, (Color){ 0, 255, 0, 255 } }
+    };
+    for (int f = 0; f < FRAMES; f++)
+    {
+        frameScene((Color){ 255, 255, 255, 255 });
+        rlpspBeginLight2D(t, (Color){ 64, 64, 64, 255 });
+        rlpspDrawLight2D(t, l, 2);
+        rlpspEndLight2D(t);
+        EndDrawing();
+    }
+    Image img = LoadImageFromScreen();
+    Color mid = GetImageColor(img, 240, H/2);
+    UnloadImage(img);
+    // midpoint is offset 40 screen px from each light: radius 120 -> d=1/3 -> falloff ~0.44
+    int ok = (mid.r > 130) && (mid.g > 130) && (mid.b >= 45) && (mid.b <= 100);
+    TraceLog(LOG_INFO, "LIGHT2D overlap        mid=%d,%d,%d %s",
+             mid.r, mid.g, mid.b, ok? "PASS" : "FAIL");
+    return ok;
+}
+
+static int caseCorner(PspLight2DTarget *t)
+{
+    PspLight2D l = { { 0.0f, 0.0f }, 80.0f, (Color){ 255, 255, 255, 255 } };
+    for (int f = 0; f < FRAMES; f++)
+    {
+        frameScene((Color){ 255, 255, 255, 255 });
+        rlpspBeginLight2D(t, (Color){ 0, 0, 0, 255 });
+        rlpspDrawLight2D(t, &l, 1);
+        rlpspEndLight2D(t);
+        EndDrawing();
+    }
+    Image img = LoadImageFromScreen();
+    Color near0 = GetImageColor(img, 8, 8);
+    Color far = GetImageColor(img, 120, 120);
+    UnloadImage(img);
+    int ok = (near0.r > 100) && (far.r < 30);
+    TraceLog(LOG_INFO, "LIGHT2D corner         near=%d,%d,%d far=%d,%d,%d %s",
+             near0.r, near0.g, near0.b, far.r, far.g, far.b, ok? "PASS" : "FAIL");
+    return ok;
+}
+
+static int caseOrientation(PspLight2DTarget *t)
+{
+    PspLight2D l = { { 120.0f, 40.0f }, 50.0f, (Color){ 255, 255, 255, 255 } };
+    for (int f = 0; f < FRAMES; f++)
+    {
+        frameScene((Color){ 255, 255, 255, 255 });
+        rlpspBeginLight2D(t, (Color){ 0, 0, 0, 255 });
+        rlpspDrawLight2D(t, &l, 1);
+        rlpspEndLight2D(t);
+        EndDrawing();
+    }
+    Image img = LoadImageFromScreen();
+    Color top = GetImageColor(img, 120, 40);
+    Color bottom = GetImageColor(img, 120, H - 40);
+    UnloadImage(img);
+    int ok = (top.r > 160) && (bottom.r < 30);
+    TraceLog(LOG_INFO, "LIGHT2D orient         top=%d,%d,%d bottom=%d,%d,%d %s",
+             top.r, top.g, top.b, bottom.r, bottom.g, bottom.b, ok? "PASS" : "FAIL");
+    return ok;
+}
+
+static int caseRestore(PspLight2DTarget *t)
+{
+    for (int f = 0; f < FRAMES; f++)
+    {
+        frameScene((Color){ 255, 255, 255, 255 });
+        rlpspBeginLight2D(t, (Color){ 128, 128, 128, 255 });
+        rlpspEndLight2D(t);
+        // After the helper: an alpha sprite must blend with the restored alpha pair.
+        DrawRectangle(300, 50, 60, 60, (Color){ 0, 0, 0, 128 });
+        DrawRectangle(370, 50, 40, 40, (Color){ 0, 252, 0, 255 });
+        EndDrawing();
+    }
+    Image img = LoadImageFromScreen();
+    Color a = GetImageColor(img, 330, 80);
+    Color b = GetImageColor(img, 390, 70);
+    UnloadImage(img);
+    // background after ambient = white*128/255 ~= 128; 50% black over it ~= 64
+    int ok = near(a.r, 64, 22) && near(a.g, 64, 22) && near(a.b, 64, 22) &&
+             near(b.r, 0, 12) && near(b.g, 252, 12) && near(b.b, 0, 12);
+    TraceLog(LOG_INFO, "LIGHT2D restore        alpha=%d,%d,%d opaque=%d,%d,%d %s",
+             a.r, a.g, a.b, b.r, b.g, b.b, ok? "PASS" : "FAIL");
+    return ok;
+}
+
+static int caseFallback(PspLight2DTarget *t)
+{
+    PspLight2D l = { { (float)(W/2), (float)(H/2) }, 70.0f, (Color){ 255, 255, 255, 255 } };
+    for (int f = 0; f < FRAMES; f++)
+    {
+        frameScene(BLACK);
+        rlpspBeginLight2D(t, (Color){ 128, 128, 128, 255 });   // ambient ignored in fallback
+        rlpspDrawLight2D(t, &l, 1);
+        rlpspEndLight2D(t);
+        EndDrawing();
+    }
+    Image img = LoadImageFromScreen();
+    Color centre = GetImageColor(img, W/2, H/2);
+    Color corner = GetImageColor(img, 20, 20);
+    UnloadImage(img);
+    int ok = (centre.r > 80) && (corner.r < 25);
+    TraceLog(LOG_INFO, "LIGHT2D fallback       centre=%d,%d,%d corner=%d,%d,%d %s",
+             centre.r, centre.g, centre.b, corner.r, corner.g, corner.b, ok? "PASS" : "FAIL");
+    return ok;
+}
+
+int main(void)
+{
+    InitWindow(W, H, "light2d probe");
+    SetTargetFPS(0);
+
+    PspLight2DTarget target = rlpspLoadLight2DTarget(2);
+    TraceLog(LOG_INFO, "LIGHT2D target ready=%d %dx%d downscale=%d fbo=%u tex=%u falloff=%u",
+             target.ready, target.width, target.height, target.downscale,
+             target.rt.id, target.rt.texture.id, target.falloff.id);
+
+#ifdef LIGHT2D_FORCE_FALLBACK
+    if (target.rt.id != 0)
+    {
+        // Exercise the fallback path on pspgu while keeping the loaded resource alive.
+        target.ready = 0;
+    }
+    TraceLog(LOG_INFO, "LIGHT2D arm=FALLBACK forced ready=0");
+#endif
+
+    {
+        extern unsigned int pspguVramFreeBytes(void) __attribute__((weak));
+        unsigned int free0 = pspguVramFreeBytes? pspguVramFreeBytes() : 0;
+        int created = 0;
+        for (int i = 0; i < 12; i++)
+        {
+            PspLight2DTarget tmp = rlpspLoadLight2DTarget(2);
+            if (!tmp.ready || (tmp.rt.id == 0)) { created = -1; break; }
+            rlpspUnloadLight2DTarget(&tmp);
+            created++;
+        }
+        unsigned int free1 = pspguVramFreeBytes? pspguVramFreeBytes() : 0;
+        TraceLog(LOG_INFO, "LIGHT2D cycles created=%d free_before=%u free_after=%u delta=%d",
+                 created, free0, free1, (int)free1 - (int)free0);
+
+        PspLight2DTarget big = rlpspLoadLight2DTarget(1);
+        TraceLog(LOG_INFO, "LIGHT2D downscale1 ready=%d size=%dx%d", big.ready, big.width, big.height);
+        rlpspUnloadLight2DTarget(&big);
+    }
+
+    int ok = 1;
+#ifdef LIGHT2D_FORCE_FALLBACK
+    ok &= caseFallback(&target);
+#else
+    if (!target.ready)
+    {
+        TraceLog(LOG_WARNING, "LIGHT2D target not ready; running fallback arm only");
+        ok &= caseFallback(&target);
+    }
+    else
+    {
+        ok &= caseAmbient(&target);
+        ok &= caseSingle(&target);
+        ok &= caseOverlap(&target);
+        ok &= caseCorner(&target);
+        ok &= caseOrientation(&target);
+        ok &= caseRestore(&target);
+    }
+#endif
+
+    TraceLog(LOG_INFO, "LIGHT2D_GATE %s", ok? "PASS" : "FAIL");
+    rlpspUnloadLight2DTarget(&target);
+    TraceLog(LOG_INFO, "DONE");
+    sceKernelSleepThread();
+
+    return 0;
+}

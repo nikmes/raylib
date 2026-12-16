@@ -102,6 +102,7 @@ nav:
               - P7-S4 — Sprites and shapes: psp/sprints/021-phase7-sprites-and-shapes.md
               - P7-S5 — Particles: psp/sprints/022-phase7-particles.md
               - P7-S6 — Cache strips and close: psp/sprints/023-phase7-cache-strips-and-close.md
+              - P7-S7 — 2D light-like effects: psp/sprints/133-phase7-2d-light-effects.md
           - 8 — Input:
               - psp/phases/08-input/index.md
               - P8-S1 — Gamepad contract: psp/sprints/041-phase8-gamepad-contract.md
@@ -234,5 +235,6 @@ nav:
           - psp/recipes/backend-ab-pspgu-vs-pspgl.md
           - psp/recipes/sky-and-viewmodel.md
           - psp/recipes/external-instruments.md
+          - psp/recipes/2d-light-effects.md
 
 strict: true

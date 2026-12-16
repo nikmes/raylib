@@ -1033,6 +1033,7 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     OBJS += platforms/rlpsp_math.o
     OBJS += platforms/rlpsp_mesh.o
     OBJS += platforms/rlpsp_2d.o
+    OBJS += platforms/rlpsp_light2d.o
     # P10-S47/P10-S52: the native backend is the default PSP build; RLPSP_NATIVE=0
     # selects the GL control archive.
     RLPSP_NATIVE ?= 1
@@ -1171,6 +1172,10 @@ platforms/rlpsp_native_gl.o : platforms/rlpsp_native_gl.c platforms/rlpsp_native
 # P10-S25 T1: the mesh path has its own translation unit, and its declarations sit in
 # a header rmodels.c includes - a stale object would hide a signature change.
 platforms/rlpsp_mesh.o : platforms/rlpsp_mesh.c platforms/rlpsp_mesh.h
+	$(CC) -c $< $(CFLAGS) $(INCLUDE_PATHS) -o $@
+
+# P7-S7: opt-in 2D lightmap module (sprint 133).
+platforms/rlpsp_light2d.o : platforms/rlpsp_light2d.c platforms/rlpsp_light2d.h raylib.h rlgl.h
 	$(CC) -c $< $(CFLAGS) $(INCLUDE_PATHS) -o $@
 
 # P10-S30: the batched entry is NOT linked. Its first build crashed on device (EPC inside

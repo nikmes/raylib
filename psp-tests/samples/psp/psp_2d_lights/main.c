@@ -1,0 +1,111 @@
+/*
+ * psp_2d_lights - P7-S7 (sprint 133) demo: moving 2D lights over a tiled dark scene.
+ *
+ * Build:
+ *   make                  default 600-frame capture run
+ *   make FRAMES=0         run until power-off
+ *   make LIGHTS=0         no light pass (control arm)
+ *   make LIGHTS=8         default 4; 0/1/8/32 used for cost rows
+ */
+
+#include <pspkernel.h>
+#include <psppower.h>
+#include <stdio.h>
+#include <math.h>
+
+#include "raylib.h"
+#include "platforms/rlpsp_light2d.h"
+
+PSP_MODULE_INFO("psp_2d_lights", 0, 1, 1);
+PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
+
+#ifndef FRAMES
+#define FRAMES 600
+#endif
+#ifndef LIGHTS
+#define LIGHTS 4
+#endif
+#ifndef VSYNC
+#define VSYNC 1
+#endif
+
+#define TILE 32
+
+int main(void)
+{
+    InitWindow(480, 272, "psp 2d lights");
+    PSP_SetVsync(VSYNC);
+    SetTargetFPS(0);
+
+    PspLight2DTarget target = rlpspLoadLight2DTarget(2);
+    TraceLog(LOG_INFO, "LIGHTS target ready=%d %dx%d downscale=%d lights=%d",
+             target.ready, target.width, target.height, target.downscale, LIGHTS);
+
+    PspLight2D lights[32];
+    Color cols[8] = {
+        { 255, 64, 64, 255 }, { 64, 255, 96, 255 }, { 64, 160, 255, 255 }, { 255, 220, 64, 255 },
+        { 255, 96, 255, 255 }, { 64, 255, 255, 255 }, { 255, 128, 32, 255 }, { 180, 128, 255, 255 }
+    };
+
+    int nLights = LIGHTS;
+    if (nLights < 0) nLights = 0;
+    if (nLights > 32) nLights = 32;
+
+    double tStart = GetTime();
+    int frame = 0;
+    for (; (FRAMES <= 0) || (frame < FRAMES); frame++)
+    {
+        if (LIGHTS > 0)
+        {
+            float t = (float)frame*0.025f;
+            for (int i = 0; i < nLights; i++)
+            {
+                float ph = t + (float)i*0.7f;
+                lights[i].position.x = 240.0f + 150.0f*cosf(ph*0.9f) + (float)(i%4)*12.0f;
+                lights[i].position.y = 136.0f + 70.0f*sinf(ph*1.3f) + (float)(i/4)*8.0f;
+                lights[i].radius = 70.0f + 18.0f*sinf(ph*0.6f);
+                lights[i].color = cols[i & 7];
+            }
+        }
+
+        BeginDrawing();
+            ClearBackground((Color){ 24, 28, 40, 255 });
+
+            for (int y = 0; y < 272; y += TILE)
+                for (int x = 0; x < 480; x += TILE)
+                {
+                    int idx = ((x/TILE) + (y/TILE)) & 1;
+                    Color c = idx? (Color){ 70, 84, 104, 255 } : (Color){ 54, 66, 84, 255 };
+                    DrawRectangle(x, y, TILE - 1, TILE - 1, c);
+                }
+
+            if (LIGHTS > 0)
+            {
+                rlpspBeginLight2D(&target, (Color){ 70, 70, 84, 255 });
+                rlpspDrawLight2D(&target, lights, nLights);
+                rlpspEndLight2D(&target);
+            }
+
+            DrawText("2D lights", 10, 8, 20, RAYWHITE);
+            DrawText(TextFormat("LIGHTS=%d frame=%d", LIGHTS, frame), 10, 248, 16, RAYWHITE);
+        EndDrawing();
+
+        if ((frame % 60) == 59)
+            TraceLog(LOG_INFO, "FRAME %d fps %d", frame + 1, GetFPS());
+    }
+
+    double elapsed = GetTime() - tStart;
+    double avgMs = (frame > 0)? (elapsed*1000.0)/(double)frame : 0.0;
+    TraceLog(LOG_INFO, "STATS frames=%d lights=%d vsync=%d avg_ms=%.3f fps=%.2f",
+             frame, LIGHTS, VSYNC, avgMs, (avgMs > 0.0001)? 1000.0/avgMs : 0.0);
+    TraceLog(LOG_INFO, "DONE frames %d", frame);
+    rlpspUnloadLight2DTarget(&target);
+
+    while (1)
+    {
+        scePowerTick(PSP_POWER_TICK_ALL);
+        sceKernelDelayThread(500000);
+    }
+
+    return 0;
+}

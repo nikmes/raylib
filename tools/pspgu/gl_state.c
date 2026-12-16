@@ -34,19 +34,32 @@ void glClearDepth(GLclampd depth)
 void glClear(GLbitfield mask)
 {
     unsigned int bits = 0;
+    int clearDepth = 0;
 
     if (!pspgu.current) return;
 
-    if (mask & GL_COLOR_BUFFER_BIT)
-    {
-        sceGuClearColor(pspgu.clearColor);
-        bits |= GU_COLOR_BUFFER_BIT;
-    }
+    if (mask & GL_COLOR_BUFFER_BIT) bits |= GU_COLOR_BUFFER_BIT;
 
     // The library asks for COLOR|DEPTH on every frame (rlClearScreenBuffers). With no
     // depth buffer the DEPTH bit must be dropped here rather than handed to the GE,
     // which would be told to clear through a null Z pointer.
     if ((mask & GL_DEPTH_BUFFER_BIT) && (pspgu.depthOffset != NULL))
+    {
+        bits |= GU_DEPTH_BUFFER_BIT;
+        clearDepth = 1;
+    }
+
+    if (bits == 0) return;
+
+    // P7-S7: open the frame list BEFORE emitting the clear colour/depth state. In queued
+    // GU_SEND mode a state command written before pspguBeginFrame() lands outside the list;
+    // the GE then clears with the previous clear colour (a target clear's colour could
+    // leak into the next frame's screen clear).
+    pspguBeginFrame();
+
+    if (bits & GU_COLOR_BUFFER_BIT) sceGuClearColor(pspgu.clearColor);
+
+    if (clearDepth)
     {
         // GU's depth range is REVERSED, sceGuDepthRange(65535, 0) - near is 65535, far is 0 -
         // so GL's glClearDepth(1.0) ("far") has to become 0, not 65535. pspGL does exactly
@@ -55,14 +68,9 @@ void glClear(GLbitfield mask)
         // ever rejected and a cube's faces paint over each other in submission order - which
         // is what 722 colours and a mottled cube look like.
         sceGuClearDepth(65535u - (unsigned int)(pspgu.clearDepth * 65535.0f));
-        bits |= GU_DEPTH_BUFFER_BIT;
     }
 
-    if (bits != 0)
-    {
-        pspguBeginFrame();
-        sceGuClear(bits);
-    }
+    sceGuClear(bits);
 }
 
 // Push one light's stored state. GU keeps no query, so glLight* mirrors it here and
@@ -103,7 +111,10 @@ void glEnable(GLenum cap)
     switch (cap)
     {
         case GL_BLEND:          sceGuEnable(GU_BLEND); break;
-        case GL_DEPTH_TEST:     if (pspgu.depthOffset) sceGuEnable(GU_DEPTH_TEST); break;
+        case GL_DEPTH_TEST:
+            pspgu.depthTestEnabled = 1;
+            if (pspgu.depthOffset) sceGuEnable(GU_DEPTH_TEST);
+            break;
         case GL_CULL_FACE:      sceGuEnable(GU_CULL_FACE); break;
         case GL_SCISSOR_TEST:   pspgu.scissorEnabled = 1; sceGuEnable(GU_SCISSOR_TEST); break;
         case GL_TEXTURE_2D:     pspgu.texEnabled = 1; sceGuEnable(GU_TEXTURE_2D); break;
@@ -137,7 +148,10 @@ void glDisable(GLenum cap)
     switch (cap)
     {
         case GL_BLEND:          sceGuDisable(GU_BLEND); break;
-        case GL_DEPTH_TEST:     sceGuDisable(GU_DEPTH_TEST); break;
+        case GL_DEPTH_TEST:
+            pspgu.depthTestEnabled = 0;
+            sceGuDisable(GU_DEPTH_TEST);
+            break;
         case GL_CULL_FACE:      sceGuDisable(GU_CULL_FACE); break;
         case GL_SCISSOR_TEST:   pspgu.scissorEnabled = 0; sceGuDisable(GU_SCISSOR_TEST); break;
         case GL_TEXTURE_2D:     pspgu.texEnabled = 0; sceGuDisable(GU_TEXTURE_2D); break;
@@ -186,6 +200,17 @@ void glBlendFunc(GLenum sfactor, GLenum dfactor)
         // P10-S53: premultiplied alpha. GL_ONE has no GU factor of its own; fixed 1.0 is
         // the same encoding as the additive branches above.
         src = GU_FIX; dst = GU_ONE_MINUS_SRC_ALPHA; srcfix = 0xFFFFFFFF;
+    }
+    else if ((sfactor == GL_ZERO) && (dfactor == GL_SRC_COLOR))
+    {
+        // P7-S7 T1: multiply, Cd * Cs. GU_OTHER_COLOR is dstColor as the source factor
+        // and srcColor as the destination factor; GU_FIX with zero is the zero term.
+        src = GU_FIX; dst = GU_OTHER_COLOR; srcfix = 0;
+    }
+    else if ((sfactor == GL_DST_COLOR) && (dfactor == GL_ZERO))
+    {
+        // Alternate multiply encoding: Cs * Cd via GU_OTHER_COLOR on the source operand.
+        src = GU_OTHER_COLOR; dst = GU_FIX; dstfix = 0;
     }
 
     pspguBeginFrame();

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| State | **done** — sprints 018–023; all exit criteria; cache strips measured as a null |
+| State | **done** — sprints 018–023; all exit criteria; cache strips measured as a null. Follow-on **P7-S7 (Sprint 133)** implemented: opt-in PSP-only 2D lightmap, driver b63; 6/7 tasks done, T5 residual = light-pass cost budget exceeded (3.55 ms vs ~1.5 ms) |
 | Depends on | Phase 5 or 6 (batching and texture residency in place) |
 | Exit criterion | text submissions scale with atlas runs, not glyph count; tile maps with atlas runs, not tile count |
 
@@ -196,7 +196,8 @@ copy, and do not invalidate the whole D-cache in a steady frame.
 ## Sprints and features
 
 The phase is closed: P7-S1–P7-S6 (018–023) are done. The renderer paths are measured and the phase exit table is
-filled below; the strip experiment is a recorded null.
+filled below; the strip experiment is a recorded null. A follow-on sprint, P7-S7 (133), is open for opt-in 2D
+light-like effects (PSP-only platform module, zero core raylib diff).
 
 | sprint | scope | state |
 |---|---|---|
@@ -206,6 +207,7 @@ filled below; the strip experiment is a recorded null.
 | [P7-S4 — 021 — Sprites and shapes](../../sprints/021-phase7-sprites-and-shapes.md) | offscreen rejection for axis-aligned draws; 3-vertex triangle path; bind/run audit | **done** — cull 20k→10k vertices (−27.8 %), triangles 6k→3k, shapes median 33.4→16.7 ms, gate 0 |
 | [P7-S5 — 022 — Particles](../../sprints/022-phase7-particles.md) | one stream per texture run, api/direct probe, 2,049/4,000 cap and arena, tear audit | **done** — direct −27.6 %/−28.6 %, 1 draw at 2,000, 2 at 2,049, captures identical, gate 0 |
 | [P7-S6 — 023 — Cache strips, regression, close](../../sprints/023-phase7-cache-strips-and-close.md) | 16/32/64/128/480 px strip A/B on single and repeated draws; full regression; phase exit table | **done** — natural order fastest, strips null; 018–022 regression, gate 0, `basic_shapes` 284 |
+| [P7-S7 — 133 — 2D light-like effects](../../sprints/133-phase7-2d-light-effects.md) | Opt-in PSP platform module (`rlpsp_light2d`): additive glow fallback, half-res colour-only lightmap with multiply composite; driver b63 adds multiply blend pair, RTT filter, sub-64/odd-size targets, alpha-target gate (unsupported on GE), colour-only depth detach, clear-list ordering; zero core raylib diff | **done except T5 cost residual** — light2d normal/fallback PASS, demo 60 fps, all gates pass; light pass +3.55 ms at 8 lights vs ~1.5 ms budget |
 
 The strip experiment may be a null result (R2 predicts it may be); the phase close and the full regression still
 run in 023, so it does not collapse into 022.

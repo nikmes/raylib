@@ -91,7 +91,7 @@
     #define PSPGU_VRAM_FLOOR_KB 0
 #endif
 
-#define PSPGU_BUILD "b60"   // P10-S56: exact upload copy/2-bpp path
+#define PSPGU_BUILD "b63"   // P7-S7: multiply blend pair + RTT filter/sub-64/alpha/colour-only depth detach
 
 // P11-S4: the per-frame clip statistics line. Off in every shipped and every benchmark
 // build; =1 for the diagnostic build that watches the classifier.
@@ -277,7 +277,8 @@ typedef struct {
     int ditherEnabled;                      // GL_DITHER request, default on
     int ditherScoped;                       // additive blend suppresses GU_DITHER
     void *dispOffset;
-    void *depthOffset;                      // NULL when PSP_GU_DEPTH is 0
+    void *depthOffset;                      // NULL when PSP_GU_DEPTH is 0 or a colour-only FBO is bound
+    int depthTestEnabled;                   // GL_DEPTH_TEST request mirrored for FBO depth detach
     void *readOffset;                       // buffer holding the last completed frame
 
     unsigned int vramEnd;                   // 2 MiB
