@@ -1,0 +1,8 @@
+# Low-poly street tree. Ground z=0.
+
+trunk = cyl(0.2, 2.25, segs=6, at=(0, 0, 1.125)) | mat("trunk", color=(0.2, 0.27, 0.24), roughness=0.8)
+leaf_dark_a = icosphere(1.18, subdiv=0) | move(0, 0, 3.12) | mat("leaf_dark", color=(0.09, 0.25, 0.23), roughness=0.85)
+leaf_dark_b = icosphere(0.94, subdiv=0) | move(-0.86, 0.22, 2.82) | mat("leaf_dark", color=(0.09, 0.25, 0.23), roughness=0.85)
+leaf_dark_c = icosphere(0.86, subdiv=0) | move(0.88, -0.16, 2.95) | mat("leaf_dark", color=(0.09, 0.25, 0.23), roughness=0.85)
+leaf_light_a = icosphere(0.78, subdiv=0) | move(0.12, -0.18, 3.86) | mat("leaf_light", color=(0.18, 0.44, 0.39), roughness=0.8)
+leaf_light_b = icosphere(0.62, subdiv=0) | move(-0.46, -0.26, 3.52) | mat("leaf_light", color=(0.18, 0.44, 0.39), roughness=0.8)

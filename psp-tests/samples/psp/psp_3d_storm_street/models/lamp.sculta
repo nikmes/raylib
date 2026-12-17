@@ -1,0 +1,7 @@
+# Street lamp. Pole base at origin, arm reaches toward -X (road when placed right). Ground z=0.
+
+pole = cyl(0.085, 3.42, segs=6, at=(0, 0, 1.71)) | mat("metal", color=(0.19, 0.27, 0.3), roughness=0.55, metallic=0.35)
+base = cyl(0.17, 0.28, segs=6, at=(0, 0, 0.14)) | mat("metal", color=(0.19, 0.27, 0.3), roughness=0.55, metallic=0.35)
+arm = box(1.02, 0.09, 0.09, at=(-0.46, 0, 3.53)) | mat("metal", color=(0.19, 0.27, 0.3), roughness=0.55, metallic=0.35)
+housing = box(0.54, 0.34, 0.15, at=(-1.04, 0, 3.5)) | bevel(vertical, 0.05, segs=1) | mat("metal", color=(0.19, 0.27, 0.3), roughness=0.55, metallic=0.35)
+lens = box(0.42, 0.23, 0.055, at=(-1.04, 0, 3.405)) | mat("lens", color=(1, 0.9, 0.64), roughness=0.35, emissive=(1, 0.78, 0.42), emissive_strength=2)

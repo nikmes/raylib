@@ -1062,6 +1062,14 @@ void BeginMode3D(Camera camera)
     if (rlpspFogRequested) glEnable(GL_FOG);
     else glDisable(GL_FOG);
 #endif
+
+#if defined(PLATFORM_PSP) && defined(RLPSP_NATIVE)
+    // P11: the baked batch path sets GU_MODEL per instance and never calls
+    // sceGumUpdateMatrix, so a frame whose first draw is a batch (instanced ground) would
+    // otherwise render under the boot identity projection. Push projection/view here,
+    // once per 3D block.
+    rlpspNativeMathFlush();
+#endif
 }
 
 // End 3D mode and returns to default 2D orthographic mode

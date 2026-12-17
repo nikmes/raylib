@@ -1,0 +1,12 @@
+# Low-poly pedestrian. X=right, -Y=forward, Z=up, feet z=0.
+
+pants_l = box(0.2, 0.23, 0.74, at=(-0.13, 0, 0.39)) | mat("pants", color=(0.17, 0.16, 0.19), roughness=0.75)
+pants_r = box(0.2, 0.23, 0.74, at=(0.13, 0, 0.39)) | mat("pants", color=(0.17, 0.16, 0.19), roughness=0.75)
+coat_low = box(0.54, 0.34, 0.3, at=(0, 0, 0.94)) | mat("coat", color=(0.36, 0.26, 0.24), roughness=0.7)
+coat_top = box(0.48, 0.31, 0.52, at=(0, 0, 1.26)) | mat("coat", color=(0.36, 0.26, 0.24), roughness=0.7)
+arm_l = box(0.14, 0.22, 0.56, at=(-0.35, 0, 1.14)) | mat("coat", color=(0.36, 0.26, 0.24), roughness=0.7)
+arm_r = box(0.14, 0.22, 0.56, at=(0.35, 0, 1.14)) | mat("coat", color=(0.36, 0.26, 0.24), roughness=0.7)
+head = icosphere(0.17, subdiv=0) | move(0, 0, 1.66) | mat("skin", color=(0.72, 0.58, 0.48), roughness=0.6)
+hair = box(0.35, 0.35, 0.15, at=(0, 0.01, 1.8)) | mat("hair", color=(0.07, 0.08, 0.1), roughness=0.8)
+umb_shaft = cyl(0.026, 0.92, segs=5, at=(0.34, -0.02, 1.67)) | mat("umbrella", color=(0.42, 0.28, 0.2), roughness=0.65)
+umb_canopy = cone(0.66, 0.06, 0.24, segs=6, z0=2.02) | move(0.34, -0.02, 0) | mat("umbrella", color=(0.42, 0.28, 0.2), roughness=0.65)

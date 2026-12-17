@@ -1,0 +1,12 @@
+# Building facade style 1. Facade at x=0 facing -X; depth +X, y along street, z up.
+
+wall = box(4, 7, 5.2, at=(2, 0, 2.6)) | bevel(vertical, 0.1, segs=1) | mat("wall", color=(0.23, 0.38, 0.41), roughness=0.8)
+cornice = box(4.35, 7.25, 0.22, at=(1.975, 0, 5.31)) | mat("trim", color=(0.13, 0.18, 0.21), roughness=0.6, metallic=0.15)
+plinth = box(0.1, 7.06, 0.32, at=(-0.02, 0, 0.16)) | mat("trim", color=(0.13, 0.18, 0.21), roughness=0.6, metallic=0.15)
+door = box(0.14, 1.1, 1.66, at=(-0.03, 0, 0.87)) | mat("trim", color=(0.13, 0.18, 0.21), roughness=0.6, metallic=0.15)
+door_awning = box(0.42, 1.35, 0.08, at=(-0.2, 0, 1.8)) | mat("trim", color=(0.13, 0.18, 0.21), roughness=0.6, metallic=0.15)
+pane_0_0 = box(0.07, 1.02, 1.36, at=(-0.045, -2.2, 1.45)) | mat("window", color=(1, 0.95, 0.77), roughness=0.5, emissive=(1, 0.88, 0.6), emissive_strength=1.5)
+pane_0_2 = box(0.07, 1.02, 1.36, at=(-0.045, 2.2, 1.45)) | mat("window", color=(1, 0.95, 0.77), roughness=0.5, emissive=(1, 0.88, 0.6), emissive_strength=1.5)
+pane_1_0 = box(0.07, 1.02, 1.36, at=(-0.045, -2.2, 3.15)) | mat("window", color=(1, 0.95, 0.77), roughness=0.5, emissive=(1, 0.88, 0.6), emissive_strength=1.5)
+pane_1_1 = box(0.07, 1.02, 1.36, at=(-0.045, 0, 3.15)) | mat("pane_dark", color=(0.09, 0.17, 0.2), roughness=0.2, metallic=0.2)
+pane_1_2 = box(0.07, 1.02, 1.36, at=(-0.045, 2.2, 3.15)) | mat("pane_dark", color=(0.09, 0.17, 0.2), roughness=0.2, metallic=0.2)

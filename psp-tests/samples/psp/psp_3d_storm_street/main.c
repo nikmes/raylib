@@ -5,8 +5,9 @@
  * rain/thunder sound stream, the same storm schedule, fog, moon, clouds, orange street
  * lamps, flickering bus-stop light, red car, traffic, pedestrians and colour palette.
  *
- * The street is built from merged 3D meshes and drawn with the native PSPGU 3D path
- * (DrawMesh with GE lighting/fog); the car and traffic are small merged box models.
+ * The street and vehicles are built from Sculta models (the models/ directory, baked by
+ * gen_models.py into models_data.h) and drawn with the native PSPGU 3D batch path
+ * (DrawMeshInstanced with GE lighting/fog).
  * The sky, clouds, moon, lightning, rain and thunder glow are 2D overlays using the
  * original virtual 240x136 pixel coordinates scaled 2x.
  *
@@ -30,6 +31,7 @@
 #include "raymath.h"
 #include "rlgl.h"
 #include "psp_counters.h"
+#include "models_data.h"
 #include "psp_selfreport.h"
 
 PSP_MODULE_INFO("psp_3d_storm_street", 0, 1, 1);
@@ -860,6 +862,45 @@ static Mesh mbFinishCentered(MeshBuf *b, Vector3 *centerOut)
     return m;
 }
 
+/* ---------------- Sculta model assets ---------------- */
+
+static const ScultaModelPart *scultaFindPart(const char *model, const char *slot)
+{
+    for (int i = 0; i < SCULTA_MODEL_PART_COUNT; i++)
+    {
+        if ((strcmp(scultaModelParts[i].model, model) == 0) &&
+            (strcmp(scultaModelParts[i].slot, slot) == 0))
+            return &scultaModelParts[i];
+    }
+    return NULL;
+}
+
+static void mbAppendSculta(MeshBuf *b, const ScultaModelPart *p,
+                           float tx, float ty, float tz, float yaw, float scale)
+{
+    if ((p == NULL) || (b->vc + p->vcount > MB_MAX_VERTS)) return;
+    int base = b->vc;
+    float c = cosf(yaw), s = sinf(yaw);
+    for (int i = 0; i < p->vcount; i++)
+    {
+        float x = p->verts[i*3 + 0]*scale;
+        float y = p->verts[i*3 + 1]*scale;
+        float z = p->verts[i*3 + 2]*scale;
+        float nx = p->norms[i*3 + 0];
+        float ny = p->norms[i*3 + 1];
+        float nz = p->norms[i*3 + 2];
+        float rx = x*c + z*s;
+        float rz = -x*s + z*c;
+        float rnx = nx*c + nz*s;
+        float rnz = -nx*s + nz*c;
+        float nl = sqrtf(rnx*rnx + ny*ny + rnz*rnz);
+        if (nl > 1e-6f) { rnx /= nl; ny /= nl; rnz /= nl; }
+        mbVert(b, rx + tx, y + ty, rz + tz, rnx, ny, rnz, 0.0f, 0.0f);
+    }
+    for (int k = 0; k + 2 < p->icount; k += 3)
+        mbTri(b, base + p->indices[k], base + p->indices[k + 1], base + p->indices[k + 2]);
+}
+
 /* ---------------- static world parts ---------------- */
 
 enum {
@@ -917,6 +958,14 @@ typedef struct {
 static PartDef parts[P_COUNT];
 static CellPart cellParts[CELLS][P_COUNT];
 
+static void appendModelSlot(const char *model, const char *slot, int part, int cell,
+                            float tx, float ty, float tz, float yaw, float scale)
+{
+    const ScultaModelPart *p = scultaFindPart(model, slot);
+    if (p != NULL)
+        mbAppendSculta(&cellParts[cell][part].mb, p, tx, ty, tz, yaw, scale);
+}
+
 static Material makeMat(Color c)
 {
     Material m = LoadMaterialDefault();
@@ -941,27 +990,10 @@ static int cellForZ(float z)
     return c;
 }
 
-// Static world geometry is split into 16 m z-cells so each mesh's AABB stays inside
-// the frustum guard band (clean path, one GE draw) or is culled; one huge chunk mesh
-// would be dirty every frame and pay software clipping on all its triangles.
-static void addStaticBox(int id, float cx, float cy, float cz,
-                         float sx, float sy, float sz)
-{
-    float z0 = cz - sz*0.5f;
-    float z1 = cz + sz*0.5f;
-    if (z0 < 0.0f) z0 = 0.0f;
-    if (z1 > CHUNK) z1 = CHUNK;
-
-    while (z0 < z1 - 1e-4f)
-    {
-        int c = cellForZ(z0);
-        float bound = (float)(c + 1)*CELL_SIZE;
-        float ze = (z1 < bound)? z1 : bound;
-        mbAddBox(&cellParts[c][id].mb, cx, cy, (z0 + ze)*0.5f, sx, sy, ze - z0);
-        z0 = ze;
-    }
-}
-
+// Static world geometry is split into 8 m z-cells (one GE draw call per part per cell).
+// Long building and vehicle triangles are also sliced along z in gen_models.py so a
+// near-camera vertex outside the GE guard band cannot drop a triangle that still has
+// visible far geometry; the batch path then needs no CP software clipping.
 static void addStaticCone(int id, float cx, float yTop, float cz, float rTop,
                           float yBot, float rBot)
 {
@@ -976,157 +1008,83 @@ static void addStaticPool(int id, float cx, float y, float cz, float rx, float r
     mbAddDisc(&cellParts[c][id].mb, cx, y + 0.002f, cz, rx*0.55f, rz*0.55f, 12);
 }
 
-static void addLamp(float side, float z, int blinking)
+static void addLamp(float side, int cell, int blinking)
 {
+    float z = cell*CELL_SIZE + CELL_SIZE*0.5f;
     float poleX = side*3.95f;
     float headX = side*2.90f;
+    float yaw = (side > 0.0f)? 0.0f : 3.14159265f;
     int headPart = blinking? P_LAMP_HEAD_BLINK : P_WINDOW_LIT;
     int conePart = blinking? P_LAMP_CONE_BLINK : P_LAMP_CONE_STEADY;
     int poolPart = blinking? P_LAMP_POOL_BLINK : P_LAMP_POOL_STEADY;
 
-    addStaticBox(P_METAL_DARK, poleX, 1.94f, z, 0.14f, 3.60f, 0.14f);
-    addStaticBox(P_METAL_DARK, poleX, 0.30f, z, 0.30f, 0.32f, 0.30f);
-    addStaticBox(P_METAL_DARK, (poleX + headX)*0.5f, 3.68f, z, 1.10f, 0.10f, 0.10f);
-    addStaticBox(P_METAL_DARK, headX, 3.60f, z, 0.52f, 0.14f, 0.36f);
-    addStaticBox(headPart, headX, 3.51f, z, 0.40f, 0.06f, 0.27f);
-    addStaticCone(conePart, headX, 3.48f, z, 0.16f, 0.16f, 1.55f);
+    appendModelSlot("lamp", "metal", P_METAL_DARK, cell, poleX, 0.14f, z, yaw, 1.0f);
+    appendModelSlot("lamp", "lens", headPart, cell, poleX, 0.14f, z, yaw, 1.0f);
+    addStaticCone(conePart, headX, 3.52f, z, 0.16f, 0.16f, 1.55f);
     addStaticPool(poolPart, headX, 0.05f, z, 2.0f, 2.6f);
 }
 
-static void addTree(float side, float z, unsigned int seed)
+static void addTree(float side, int cell, unsigned int seed)
 {
+    float z = cell*CELL_SIZE + CELL_SIZE*0.5f;
     float x = side*5.05f;
-    float h = 2.0f + hf(seed, 741)*0.8f;
-    addStaticBox(P_TRUNK, x, 0.14f + h*0.5f, z, 0.26f, h, 0.26f);
-    addStaticBox(P_TRUNK, x + side*0.18f, 0.14f + h - 0.25f, z, 0.36f, 0.10f, 0.34f);
+    float yaw = hf(seed, 731)*6.2831853f;
+    float scale = 0.90f + hf(seed, 732)*0.20f;
+    appendModelSlot("tree", "trunk", P_TRUNK, cell, x, 0.14f, z, yaw, scale);
+    appendModelSlot("tree", "leaf_dark", P_LEAF_DARK, cell, x, 0.14f, z, yaw, scale);
+    appendModelSlot("tree", "leaf_light", P_LEAF_LIGHT, cell, x, 0.14f, z, yaw, scale);
+}
 
-    for (int k = 0; k < 6; k++)
-    {
-        float ox = (hf(seed*31u + (unsigned)k, 742) - 0.5f)*1.9f;
-        float oy = 1.55f + (hf(seed*31u + (unsigned)k, 743) - 0.5f)*1.1f;
-        float oz = (hf(seed*31u + (unsigned)k, 744) - 0.5f)*1.5f;
-        float sx = 0.7f + hf(seed*31u + (unsigned)k, 745)*0.7f;
-        float sy = 0.65f + hf(seed*31u + (unsigned)k, 746)*0.55f;
-        float sz = 0.7f + hf(seed*31u + (unsigned)k, 747)*0.6f;
-        addStaticBox(P_LEAF_DARK, x + ox, 0.14f + h + oy*0.55f, z + oz, sx, sy, sz);
-    }
-    for (int k = 0; k < 4; k++)
-    {
-        float ox = (hf(seed*47u + (unsigned)k, 748) - 0.5f)*1.5f;
-        float oy = (hf(seed*47u + (unsigned)k, 749) - 0.5f)*0.9f;
-        float oz = (hf(seed*47u + (unsigned)k, 750) - 0.5f)*1.2f;
-        float sx = 0.5f + hf(seed*47u + (unsigned)k, 751)*0.55f;
-        float sy = 0.45f + hf(seed*47u + (unsigned)k, 752)*0.45f;
-        float sz = 0.5f + hf(seed*47u + (unsigned)k, 753)*0.5f;
-        addStaticBox(P_LEAF_DARK, x + ox, 0.14f + h + 0.45f + oy*0.6f, z + oz, sx, sy, sz);
-    }
-    for (int k = 0; k < 3; k++)
-    {
-        float ox = (hf(seed*59u + (unsigned)k, 754) - 0.5f)*1.1f;
-        float oy = (hf(seed*59u + (unsigned)k, 755) - 0.5f)*0.6f;
-        float oz = (hf(seed*59u + (unsigned)k, 756) - 0.5f)*1.0f;
-        addStaticBox(P_LEAF_LIGHT, x + ox, 0.14f + h + 0.85f + oy, z + oz,
-                     0.42f, 0.38f, 0.42f);
-    }
+static void addBuilding(float side, int sideIdx, int cell)
+{
+    float z = cell*CELL_SIZE + CELL_SIZE*0.5f;
+    unsigned int h = hash32((unsigned)cell*131u + (unsigned)sideIdx*73u + 17u);
+    const char *style = (h % 3u == 0u)? "building_1" : ((h % 3u == 1u)? "building_2" : "building_3");
+    int wallPart = (h % 3u == 1u)? P_BLDG_B : P_BLDG_A;
+    float tx = side*6.6f;
+    float yaw = (side > 0.0f)? 0.0f : 3.14159265f;
+    appendModelSlot(style, "wall", wallPart, cell, tx, 0.0f, z, yaw, 1.0f);
+    appendModelSlot(style, "trim", P_FRAME, cell, tx, 0.0f, z, yaw, 1.0f);
+    appendModelSlot(style, "window", P_WINDOW_LIT, cell, tx, 0.0f, z, yaw, 1.0f);
+    appendModelSlot(style, "pane_dark", P_WINDOW_DARK, cell, tx, 0.0f, z, yaw, 1.0f);
 }
 
 static void buildWorld(void)
 {
-    /* Road, pavement and markings span the whole periodic chunk. */
-    addStaticBox(P_ROAD, 0.0f, -0.10f, 32.0f, 7.2f, 0.20f, CHUNK);
-    addStaticBox(P_SIDEWALK, 4.9f, 0.07f, 32.0f, 2.6f, 0.14f, CHUNK);
-    addStaticBox(P_SIDEWALK, -4.9f, 0.07f, 32.0f, 2.6f, 0.14f, CHUNK);
-    addStaticBox(P_SIDEWALK, 3.67f, 0.08f, 32.0f, 0.14f, 0.16f, CHUNK);
-    addStaticBox(P_SIDEWALK, -3.67f, 0.08f, 32.0f, 0.14f, 0.16f, CHUNK);
-
-    for (int i = 0; i < 10; i++)
-        addStaticBox(P_MARKING, 0.0f, 0.02f, 2.0f + (float)i*6.4f, 0.12f, 0.02f, 1.5f);
-
-#if defined(DEBUG_ROAD)
-    return;
-#endif
-    for (int i = 0; i < 5; i++)
-    {
-        float px = (hf((unsigned)i, 721) - 0.5f)*5.0f;
-        float pz = 4.0f + hf((unsigned)i, 722)*56.0f;
-        addStaticBox(P_PUDDLE, px, 0.028f, pz,
-                     1.0f + hf((unsigned)i, 723)*1.8f, 0.01f,
-                     1.6f + hf((unsigned)i, 724)*2.2f);
-    }
-
 #if !defined(NO_BLDG)
-    /* Buildings on both sides with lit/unlit window grids. */
-    static const float blocks[5][2] = {
-        { 1.0f, 9.0f }, { 11.5f, 20.5f }, { 23.0f, 33.0f }, { 35.5f, 46.0f }, { 48.5f, 58.5f }
-    };
-    for (int s = 0; s < 2; s++)
+    /* One Sculta facade module per 8 m cell on each side of the street. */
+    for (int c = 0; c < CELLS; c++)
     {
-        float side = (s == 0)? 1.0f : -1.0f;
-        for (int b = 0; b < 5; b++)
-        {
-            unsigned int seed = (unsigned int)(s*100 + b*7 + 3);
-            float z0 = blocks[b][0];
-            float z1 = blocks[b][1];
-            float depth = 3.4f + hf(seed, 711)*1.8f;
-            float height = 4.6f + hf(seed, 712)*4.6f;
-            float zc = (z0 + z1)*0.5f;
-            float zl = (z1 - z0) - 0.5f;
-            int bpart = (hf(seed, 713) < 0.5f)? P_BLDG_A : P_BLDG_B;
-            addStaticBox(bpart, side*(6.6f + depth*0.5f), height*0.5f, zc,
-                         depth, height, zl);
-
-            for (float wy = 2.25f; wy < height - 0.7f; wy += 1.75f)
-            {
-                for (float wz = z0 + 1.2f; wz < z1 - 0.9f; wz += 2.15f)
-                {
-                    unsigned int ws = seed*37u + (unsigned)(wy*17.0f) + (unsigned)(wz*29.0f);
-                    if (hf(ws, 714) > 0.63f)
-                        addStaticBox(P_WINDOW_LIT, side*6.57f, wy, wz, 0.06f, 0.58f, 0.78f);
-                }
-            }
-        }
+        addBuilding(1.0f, 0, c);
+        addBuilding(-1.0f, 1, c);
     }
-
 #endif
 #if !defined(NO_TREE)
-    /* Trees on the pavements. */
-    addTree(-1.0f, 12.0f, 1u);
-    addTree(-1.0f, 28.0f, 2u);
-    addTree(-1.0f, 52.0f, 3u);
-    addTree(1.0f, 8.0f, 4u);
-    addTree(1.0f, 30.0f, 5u);
-    addTree(1.0f, 49.0f, 6u);
-
+    /* Trees on pavement cell centres. */
+    addTree(-1.0f, 0, 1u);
+    addTree(-1.0f, 2, 2u);
+    addTree(-1.0f, 4, 3u);
+    addTree(-1.0f, 6, 4u);
+    addTree(1.0f, 1, 5u);
+    addTree(1.0f, 3, 6u);
+    addTree(1.0f, 7, 7u);
 #endif
 #if !defined(NO_MISC)
-    /* Street lamps: left steady, right one blinking (same behaviour as the 2D demo). */
-    addLamp(-1.0f, 6.0f, 0);
-    addLamp(-1.0f, 38.0f, 0);
-    addLamp(1.0f, 22.0f, 1);
-    addLamp(1.0f, 54.0f, 0);
+    /* Street lamps: left steady, right lane one blinking. */
+    addLamp(-1.0f, 1, 0);
+    addLamp(-1.0f, 5, 0);
+    addLamp(1.0f, 0, 0);
+    addLamp(1.0f, 4, 1);
 
-    /* Bus stop on the right pavement around z=40. */
-    const float bsz = 40.0f;
-    addStaticBox(P_METAL_DARK, 4.30f, 1.39f, bsz - 1.9f, 0.12f, 2.50f, 0.12f);
-    addStaticBox(P_METAL_DARK, 4.30f, 1.39f, bsz + 1.9f, 0.12f, 2.50f, 0.12f);
-    addStaticBox(P_METAL_DARK, 5.65f, 1.39f, bsz - 1.9f, 0.12f, 2.50f, 0.12f);
-    addStaticBox(P_METAL_DARK, 5.65f, 1.39f, bsz + 1.9f, 0.12f, 2.50f, 0.12f);
-    addStaticBox(P_METAL_DARK, 5.00f, 2.68f, bsz, 1.80f, 0.12f, 4.40f);
-    addStaticBox(P_GLASS, 5.70f, 1.45f, bsz, 0.05f, 1.80f, 4.00f);
-    addStaticBox(P_GLASS, 5.00f, 1.45f, bsz - 1.90f, 1.30f, 1.80f, 0.05f);
-    addStaticBox(P_BENCH, 5.15f, 0.52f, bsz, 0.60f, 0.10f, 2.20f);
-    addStaticBox(P_METAL_DARK, 5.15f, 0.30f, bsz - 0.85f, 0.50f, 0.44f, 0.10f);
-    addStaticBox(P_METAL_DARK, 5.15f, 0.30f, bsz + 0.85f, 0.50f, 0.44f, 0.10f);
-    addStaticBox(P_BENCH, 5.46f, 0.86f, bsz, 0.08f, 0.52f, 2.20f);
-
-    addStaticBox(P_METAL_DARK, 4.45f, 1.41f, 35.8f, 0.09f, 2.54f, 0.09f);
-    addStaticBox(P_SIGN_BLUE, 4.45f, 2.25f, 35.76f, 0.95f, 0.85f, 0.07f);
-    addStaticBox(P_WINDOW_LIT, 4.45f, 2.36f, 35.71f, 0.58f, 0.18f, 0.03f);
-    addStaticBox(P_WINDOW_LIT, 4.45f, 2.08f, 35.71f, 0.58f, 0.12f, 0.03f);
-
-    /* Bus-stop tube light and additive glow (dynamic brightness). */
-    addStaticBox(P_BUS_TUBE, 5.00f, 2.56f, bsz, 0.18f, 0.06f, 2.40f);
-    addStaticCone(P_BUS_CONE, 5.00f, 2.54f, bsz, 0.14f, 0.17f, 1.45f);
+    /* Bus stop on the right pavement, cell 5 centred at z=44. */
+    const float bsz = 44.0f;
+    appendModelSlot("bus_stop", "frame", P_FRAME, 5, 4.30f, 0.14f, bsz, 0.0f, 1.0f);
+    appendModelSlot("bus_stop", "glass", P_GLASS, 5, 4.30f, 0.14f, bsz, 0.0f, 1.0f);
+    appendModelSlot("bus_stop", "bench", P_BENCH, 5, 4.30f, 0.14f, bsz, 0.0f, 1.0f);
+    appendModelSlot("bus_stop", "sign", P_SIGN_BLUE, 5, 4.30f, 0.14f, bsz, 0.0f, 1.0f);
+    appendModelSlot("bus_stop", "pale", P_WINDOW_LIT, 5, 4.30f, 0.14f, bsz, 0.0f, 1.0f);
+    appendModelSlot("bus_stop", "tube", P_BUS_TUBE, 5, 4.30f, 0.14f, bsz, 0.0f, 1.0f);
+    addStaticCone(P_BUS_CONE, 5.00f, 2.42f, bsz, 0.14f, 0.17f, 1.45f);
     addStaticPool(P_BUS_POOL, 5.00f, 0.165f, bsz, 1.55f, 2.10f);
 #endif
 }
@@ -1140,27 +1098,6 @@ static void finishParts(void)
             if (cellParts[c][i].mb.vc == 0) continue;
             cellParts[c][i].mesh = mbFinishCentered(&cellParts[c][i].mb, &cellParts[c][i].center);
             cellParts[c][i].hasMesh = 1;
-
-            Mesh *m = &cellParts[c][i].mesh;
-            float minx=1e9f,maxx=-1e9f,miny=1e9f,maxy=-1e9f,minz=1e9f,maxz=-1e9f;
-            for (int v = 0; v < m->vertexCount; v++)
-            {
-                float x = m->vertices[v*3], y = m->vertices[v*3+1], z = m->vertices[v*3+2];
-                if (x < minx) minx = x;
-                if (x > maxx) maxx = x;
-                if (y < miny) miny = y;
-                if (y > maxy) maxy = y;
-                if (z < minz) minz = z;
-                if (z > maxz) maxz = z;
-            }
-            int bad = 0;
-            for (int q = 0; q < m->triangleCount*3; q++)
-                if (m->indices[q] >= m->vertexCount) bad++;
-            if (bad || maxx > 25.0f || minx < -25.0f || maxy > 15.0f || minz < -0.1f || maxz > 65.0f)
-                TraceLog(LOG_WARNING, "BADMESH c=%d p=%d v=%d t=%d badIdx=%d bounds=(%.1f..%.1f, %.1f..%.1f, %.1f..%.1f)",
-                         c, i, m->vertexCount, m->triangleCount, bad,
-                         (double)minx, (double)maxx, (double)miny, (double)maxy,
-                         (double)minz, (double)maxz);
         }
     }
 }
@@ -1168,7 +1105,6 @@ static void finishParts(void)
 typedef struct {
     int cell;
     Matrix mat;
-    int near;
 } CellDraw;
 
 static CellDraw cellDraws[32];
@@ -1184,16 +1120,98 @@ static void buildCellDraws(float staticOff)
         {
             float z0 = base + (float)k*CHUNK;
             float z1 = z0 + CELL_SIZE;
-            if ((z1 < -3.5f) || (z0 > 64.0f)) continue;
+            if ((z1 <= -4.0f) || (z0 > 64.0f)) continue;
             if (cellDrawCount >= 32) break;
             cellDraws[cellDrawCount].cell = c;
             cellDraws[cellDrawCount].mat = MatrixTranslate(0.0f, 0.0f, staticOff + (float)k*CHUNK);
-            // Cells that may reach the guard-band edge near the camera keep the software
-            // clipper; cells at least 2.8 m in front take the thin baked path.
-            cellDraws[cellDrawCount].near = (z0 < -4.0f);
             cellDrawCount++;
         }
     }
+}
+
+/* Ground strips are uniform along z: draw them as instanced 8 m segments that all
+   start at z >= -4 (2.8 m in front of the camera), so the GE clip is safe and the
+   software clipper is never needed. */
+static int bakeMesh(Mesh *mesh);
+static Mesh groundRoadMesh, groundWalkMesh, groundDashMesh, groundPuddleMesh;
+static Vector3 groundCenters[4];
+static int groundBaked[4];
+static Matrix groundRoadXf[12], groundWalkXf[12], groundDashXf[32], groundPuddleXf[32];
+
+static void buildGroundMeshes(void)
+{
+    MeshBuf b;
+    memset(&b, 0, sizeof(b));
+    mbAddBox(&b, 0.0f, -0.10f, 0.0f, 7.2f, 0.20f, CELL_SIZE);
+    groundRoadMesh = mbFinishCentered(&b, &groundCenters[0]);
+
+    memset(&b, 0, sizeof(b));
+    mbAddBox(&b, 4.9f, 0.07f, 0.0f, 2.6f, 0.14f, CELL_SIZE);
+    mbAddBox(&b, -4.9f, 0.07f, 0.0f, 2.6f, 0.14f, CELL_SIZE);
+    mbAddBox(&b, 3.67f, 0.08f, 0.0f, 0.14f, 0.16f, CELL_SIZE);
+    mbAddBox(&b, -3.67f, 0.08f, 0.0f, 0.14f, 0.16f, CELL_SIZE);
+    groundWalkMesh = mbFinishCentered(&b, &groundCenters[1]);
+
+    memset(&b, 0, sizeof(b));
+    mbAddBox(&b, 0.0f, 0.02f, 0.0f, 0.12f, 0.02f, 1.5f);
+    groundDashMesh = mbFinishCentered(&b, &groundCenters[2]);
+
+    memset(&b, 0, sizeof(b));
+    mbAddBox(&b, 0.0f, 0.0f, 0.0f, 1.0f, 0.01f, 1.0f);
+    groundPuddleMesh = mbFinishCentered(&b, &groundCenters[3]);
+
+    groundBaked[0] = bakeMesh(&groundRoadMesh);
+    groundBaked[1] = bakeMesh(&groundWalkMesh);
+    groundBaked[2] = bakeMesh(&groundDashMesh);
+    groundBaked[3] = bakeMesh(&groundPuddleMesh);
+}
+
+static void drawGround(float staticOff, float *dashCount, float *puddleCount)
+{
+    int rn = 0, wn = 0, dn = 0, pn = 0;
+    for (int i = 0; i < 9; i++)
+    {
+        float z = (float)i*CELL_SIZE;
+        Vector3 c = groundCenters[0];
+        groundRoadXf[rn++] = MatrixMultiply(MatrixTranslate(c.x, c.y, c.z),
+                                            MatrixTranslate(0.0f, 0.0f, z));
+        c = groundCenters[1];
+        groundWalkXf[wn++] = MatrixMultiply(MatrixTranslate(c.x, c.y, c.z),
+                                            MatrixTranslate(0.0f, 0.0f, z));
+    }
+    for (int i = 0; i < 10; i++)
+    {
+        float lz = 2.0f + (float)i*6.4f;
+        for (int k = 0; k <= 1; k++)
+        {
+            float z = lz + staticOff + (float)k*CHUNK;
+            if ((z < -4.0f) || (z > 64.0f)) continue;
+            Vector3 c = groundCenters[2];
+            groundDashXf[dn++] = MatrixMultiply(MatrixTranslate(c.x, c.y, c.z),
+                                                MatrixTranslate(0.0f, 0.0f, z));
+        }
+    }
+    for (int i = 0; i < 5; i++)
+    {
+        float px = (hf((unsigned)i, 721) - 0.5f)*5.0f;
+        float lz = 4.0f + hf((unsigned)i, 722)*56.0f;
+        float sx = 1.0f + hf((unsigned)i, 723)*1.8f;
+        float sz = 1.6f + hf((unsigned)i, 724)*2.2f;
+        for (int k = 0; k <= 1; k++)
+        {
+            float z = lz + staticOff + (float)k*CHUNK;
+            if ((z + sz*0.5f < -4.0f) || (z - sz*0.5f > 64.0f)) continue;
+            Matrix t = MatrixMultiply(MatrixScale(sx, 1.0f, sz), MatrixTranslate(px, 0.028f, z));
+            Vector3 c = groundCenters[3];
+            groundPuddleXf[pn++] = MatrixMultiply(MatrixTranslate(c.x, c.y, c.z), t);
+        }
+    }
+    if (rn > 0) DrawMeshInstanced(groundRoadMesh, parts[P_ROAD].mat, groundRoadXf, rn);
+    if (wn > 0) DrawMeshInstanced(groundWalkMesh, parts[P_SIDEWALK].mat, groundWalkXf, wn);
+    if (dn > 0) DrawMeshInstanced(groundDashMesh, parts[P_MARKING].mat, groundDashXf, dn);
+    if (pn > 0) DrawMeshInstanced(groundPuddleMesh, parts[P_PUDDLE].mat, groundPuddleXf, pn);
+    if (dashCount) *dashCount = (float)dn;
+    if (puddleCount) *puddleCount = (float)pn;
 }
 
 static int bakeMesh(Mesh *mesh)
@@ -1213,13 +1231,13 @@ typedef struct {
 } CarSpec;
 
 static const CarSpec carSpecs[7] = {
-    { 1.80f, 4.20f, 1.35f, 0, 0, {  88, 110, 176, 255 } }, // 0 sedan
-    { 1.80f, 4.20f, 1.35f, 0, 0, { 198, 170,  54, 255 } }, // 1 taxi
-    { 1.90f, 4.80f, 1.90f, 0, 0, {  76, 108, 118, 255 } }, // 2 van
-    { 1.70f, 3.40f, 1.25f, 0, 0, {  62, 128,  86, 255 } }, // 3 compact
-    { 2.30f, 8.20f, 2.80f, 1, 0, { 186, 156,  96, 255 } }, // 4 bus
-    { 2.20f, 6.20f, 2.60f, 0, 1, { 132, 136, 144, 255 } }, // 5 box truck
-    { 1.85f, 4.20f, 1.32f, 0, 0, { 178,  46,  42, 255 } }, // 6 player red
+    { 1.82f, 4.25f, 1.34f, 0, 0, {  88, 110, 176, 255 } }, // 0 sedan
+    { 1.82f, 4.25f, 1.34f, 0, 0, { 198, 170,  54, 255 } }, // 1 taxi
+    { 1.92f, 4.85f, 1.90f, 0, 0, {  76, 108, 118, 255 } }, // 2 van
+    { 1.66f, 3.45f, 1.24f, 0, 0, {  62, 128,  86, 255 } }, // 3 compact
+    { 2.25f, 8.00f, 2.90f, 1, 0, { 186, 156,  96, 255 } }, // 4 bus
+    { 2.18f, 5.80f, 2.68f, 0, 1, { 132, 136, 144, 255 } }, // 5 box truck
+    { 1.86f, 4.30f, 1.32f, 0, 0, { 178,  46,  42, 255 } }, // 6 player red
 };
 
 typedef struct {
@@ -1232,93 +1250,28 @@ typedef struct {
 static CarModel carModels[7];
 static Material matCarTrim, matCarGlass, matCarHead, matCarTail, matSmoke;
 
+static const char *carModelNames[7] = {
+    "car_sedan", "car_taxi", "car_van", "car_compact", "car_bus", "car_truck", "car_player"
+};
+
+static void carSlotMesh(const char *model, const char *slot, Mesh *out, Vector3 *center)
+{
+    MeshBuf b;
+    memset(&b, 0, sizeof(b));
+    const ScultaModelPart *p = scultaFindPart(model, slot);
+    if (p != NULL) mbAppendSculta(&b, p, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f);
+    *out = mbFinishCentered(&b, center);
+}
+
 static void buildCarModel(CarModel *cm, int kind)
 {
-    const CarSpec *sp = &carSpecs[kind];
-    float W = sp->w, L = sp->l, H = sp->h;
-    MeshBuf body, trim, glass, lights, tails;
-    memset(&body, 0, sizeof(body));
-    memset(&trim, 0, sizeof(trim));
-    memset(&glass, 0, sizeof(glass));
-    memset(&lights, 0, sizeof(lights));
-    memset(&tails, 0, sizeof(tails));
-
-    if (sp->bus)
-    {
-        float bh = H - 0.50f;
-        mbAddBox(&body, 0.0f, 0.35f + bh*0.5f, 0.0f, W, bh, L);
-        mbAddBox(&trim, 0.0f, 0.32f, L*0.5f + 0.02f, W*0.96f, 0.22f, 0.12f);
-        mbAddBox(&trim, 0.0f, 0.32f, -L*0.5f - 0.02f, W*0.96f, 0.22f, 0.12f);
-        for (int sx = -1; sx <= 1; sx += 2)
-        {
-            mbAddBox(&trim, (float)sx*(W*0.5f + 0.01f), H*0.63f, -L*0.05f,
-                     0.05f, 0.68f, L*0.74f);
-            mbAddBox(&trim, (float)sx*(W*0.5f - 0.05f), WHEEL_R + 0.06f, L*0.30f,
-                     0.26f, 0.72f, 0.82f);
-            mbAddBox(&trim, (float)sx*(W*0.5f - 0.05f), WHEEL_R + 0.06f, -L*0.30f,
-                     0.26f, 0.72f, 0.82f);
-            mbAddBox(&lights, (float)sx*(W*0.32f), 0.72f, L*0.5f + 0.02f,
-                     0.32f, 0.16f, 0.06f);
-            mbAddBox(&tails, (float)sx*(W*0.36f), 0.82f, -L*0.5f - 0.02f,
-                     0.28f, 0.18f, 0.06f);
-        }
-        mbAddBox(&trim, 0.0f, H*0.64f, L*0.5f + 0.01f, W*0.82f, 0.72f, 0.05f);
-        mbAddBox(&trim, 0.0f, H*0.64f, -L*0.5f - 0.01f, W*0.76f, 0.64f, 0.05f);
-        mbAddBox(&trim, 0.0f, H*0.92f, 0.0f, 0.6f, 0.20f, 1.4f);
-    }
-    else if (sp->truck)
-    {
-        float cabH = H*0.62f;
-        mbAddBox(&body, 0.0f, 0.35f + (H - 0.55f)*0.5f, -L*0.16f,
-                 W, H - 0.55f, L*0.62f);
-        mbAddBox(&body, 0.0f, 0.35f + cabH*0.5f, L*0.31f, W*0.95f, cabH, L*0.28f);
-        mbAddBox(&trim, 0.0f, 0.32f, L*0.46f, W*0.97f, 0.20f, 0.12f);
-        mbAddBox(&trim, 0.0f, 0.32f, -L*0.48f, W*0.97f, 0.20f, 0.12f);
-        for (int sx = -1; sx <= 1; sx += 2)
-        {
-            mbAddBox(&trim, (float)sx*(W*0.5f - 0.04f), WHEEL_R + 0.06f, L*0.30f,
-                     0.26f, 0.72f, 0.82f);
-            mbAddBox(&trim, (float)sx*(W*0.5f - 0.04f), WHEEL_R + 0.06f, -L*0.30f,
-                     0.26f, 0.72f, 0.82f);
-            mbAddBox(&lights, (float)sx*(W*0.32f), 0.64f, L*0.46f + 0.02f,
-                     0.30f, 0.15f, 0.06f);
-            mbAddBox(&tails, (float)sx*(W*0.36f), 0.72f, -L*0.48f - 0.02f,
-                     0.26f, 0.16f, 0.06f);
-            mbAddBox(&trim, (float)sx*(W*0.485f), 0.35f + cabH*0.62f, L*0.31f,
-                     0.04f, cabH*0.34f, L*0.13f);
-        }
-        mbAddBox(&trim, 0.0f, 0.35f + cabH*0.64f, L*0.45f + 0.01f,
-                 W*0.76f, cabH*0.38f, 0.05f);
-    }
-    else
-    {
-        float lowerTop = 0.25f + (H - 0.25f)*0.55f;
-        mbAddBox(&body, 0.0f, (0.25f + lowerTop)*0.5f, 0.0f,
-                 W, lowerTop - 0.25f, L);
-        float gh = H - 0.06f - lowerTop;
-        mbAddBox(&trim, 0.0f, lowerTop + gh*0.5f, -L*0.06f, W*0.86f, gh, L*0.50f);
-        mbAddBox(&body, 0.0f, H - 0.03f, -L*0.06f, W*0.88f, 0.07f, L*0.52f);
-        mbAddBox(&trim, 0.0f, 0.36f, L*0.5f + 0.01f, W*0.96f, 0.16f, 0.08f);
-        mbAddBox(&trim, 0.0f, 0.36f, -L*0.5f - 0.01f, W*0.96f, 0.16f, 0.08f);
-        for (int sx = -1; sx <= 1; sx += 2)
-        {
-            mbAddBox(&trim, (float)sx*(W*0.5f - 0.04f), WHEEL_R, L*0.30f,
-                     0.22f, 0.64f, 0.68f);
-            mbAddBox(&trim, (float)sx*(W*0.5f - 0.04f), WHEEL_R, -L*0.30f,
-                     0.22f, 0.64f, 0.68f);
-            mbAddBox(&lights, (float)sx*(W*0.32f), lowerTop - 0.13f, L*0.5f + 0.02f,
-                     0.26f, 0.13f, 0.05f);
-            mbAddBox(&tails, (float)sx*(W*0.33f), lowerTop - 0.10f, -L*0.5f - 0.02f,
-                     0.24f, 0.12f, 0.05f);
-        }
-    }
-
-    cm->body = mbFinishCentered(&body, &cm->bodyC);
-    cm->trim = mbFinishCentered(&trim, &cm->trimC);
-    cm->glass = mbFinishCentered(&glass, &cm->glassC);
-    cm->lights = mbFinishCentered(&lights, &cm->lightsC);
-    cm->tails = mbFinishCentered(&tails, &cm->tailsC);
-    cm->bodyMat = makeMat(sp->body);
+    const char *model = carModelNames[kind];
+    carSlotMesh(model, "body", &cm->body, &cm->bodyC);
+    carSlotMesh(model, "trim", &cm->trim, &cm->trimC);
+    carSlotMesh(model, "glass", &cm->glass, &cm->glassC);
+    carSlotMesh(model, "headlight", &cm->lights, &cm->lightsC);
+    carSlotMesh(model, "taillight", &cm->tails, &cm->tailsC);
+    cm->bodyMat = makeMat(carSpecs[kind].body);
 }
 
 /* ---------------- pedestrians ---------------- */
@@ -1356,6 +1309,12 @@ static Material pedMatUmb[PED_COUNT];
 static Material matHair;
 static Mesh unitCube;
 static Mesh headPoolMesh;
+
+enum { PEDM_PANTS, PEDM_COAT, PEDM_SKIN, PEDM_HAIR, PEDM_UMBRELLA, PEDM_COUNT };
+static const char *pedModelSlots[PEDM_COUNT] = { "pants", "coat", "skin", "hair", "umbrella" };
+static Mesh pedModelMesh[PEDM_COUNT];
+static Vector3 pedModelCenter[PEDM_COUNT];
+static int pedModelBaked[PEDM_COUNT];
 static Material headPoolMat;
 static int headPoolBaked = 0;
 
@@ -1535,12 +1494,11 @@ static void drawMeshFast(Mesh *mesh, Material *mat, Matrix transform, int *baked
     }
 }
 
-// A near cell keeps DrawMesh's exact classifier + software clip instead of trusting the GE.
-static void drawCellMesh(int cell, int i, Matrix transform, int nearCell)
+static void drawCellMesh(int cell, int i, Matrix transform)
 {
     Vector3 c = cellParts[cell][i].center;
     Matrix tf = MatrixMultiply(MatrixTranslate(c.x, c.y, c.z), transform);
-    if (nearCell || !cellParts[cell][i].baked)
+    if (!cellParts[cell][i].baked)
         DrawMesh(cellParts[cell][i].mesh, parts[i].mat, tf);
     else
         DrawMeshInstanced(cellParts[cell][i].mesh, parts[i].mat, &tf, 1);
@@ -1552,8 +1510,10 @@ static void drawCar(CarModel *cm, Matrix base)
 {
     Matrix mb = MatrixMultiply(MatrixTranslate(cm->bodyC.x, cm->bodyC.y, cm->bodyC.z), base);
     Matrix mt = MatrixMultiply(MatrixTranslate(cm->trimC.x, cm->trimC.y, cm->trimC.z), base);
+    Matrix mg = MatrixMultiply(MatrixTranslate(cm->glassC.x, cm->glassC.y, cm->glassC.z), base);
     drawMeshFast(&cm->body, &cm->bodyMat, mb, &cm->baked[0]);
     drawMeshFast(&cm->trim, &matCarTrim, mt, &cm->baked[1]);
+    drawMeshFast(&cm->glass, &matCarGlass, mg, &cm->baked[2]);
 }
 
 static void drawCarLights(CarModel *cm, Matrix base)
@@ -1583,6 +1543,13 @@ static void setPartAlpha(int id, float mult)
     parts[id].mat.maps[MATERIAL_MAP_DIFFUSE].color = c;
 }
 
+static void drawPedPart(int slot, Material *mat, Matrix base)
+{
+    Vector3 c = pedModelCenter[slot];
+    Matrix tf = MatrixMultiply(MatrixTranslate(c.x, c.y, c.z), base);
+    drawMeshFast(&pedModelMesh[slot], mat, tf, &pedModelBaked[slot]);
+}
+
 static void drawPed(const PedDef *p, float t, float staticOff, float stopZ)
 {
     float x = p->side*5.02f;
@@ -1595,29 +1562,17 @@ static void drawPed(const PedDef *p, float t, float staticOff, float stopZ)
     if (z < -3.0f || z > 54.0f) return;
 
     float cycle = p->idle? 0.0f : (t*(4.6f + fabsf(p->speed)*0.18f) + p->phase);
-    float swing = p->idle? 0.0f : storm_sinf(cycle);
     float bob = p->idle? 0.0f : fabsf(storm_sinf(cycle*2.0f))*0.025f;
     float yaw = (p->dir >= 0.0f)? 0.0f : 3.14159f;
 
     Matrix base = MatrixMultiply(MatrixRotateY(yaw), MatrixTranslate(x, 0.14f + bob, z));
 
-    {
-        Matrix lm = boxMatrix(base, 0.0f, 0.31f, swing*0.10f, 0.38f, 0.62f, 0.24f);
-        drawMeshFast(&unitCube, &pedMatPants[p - peds], lm, &unitCubeBaked);
-    }
-    {
-        Matrix lm = boxMatrix(base, 0.0f, 0.96f, 0.0f, 0.50f, 0.68f, 0.32f);
-        drawMeshFast(&unitCube, &pedMatCoat[p - peds], lm, &unitCubeBaked);
-    }
-    {
-        Matrix lm = boxMatrix(base, 0.0f, 1.44f, 0.0f, 0.30f, 0.32f, 0.27f);
-        drawMeshFast(&unitCube, &pedMatSkin[p - peds], lm, &unitCubeBaked);
-    }
+    drawPedPart(PEDM_PANTS, &pedMatPants[p - peds], base);
+    drawPedPart(PEDM_COAT, &pedMatCoat[p - peds], base);
+    drawPedPart(PEDM_SKIN, &pedMatSkin[p - peds], base);
+    drawPedPart(PEDM_HAIR, &matHair, base);
     if (p->umbrella)
-    {
-        Matrix lm = boxMatrix(base, 0.22f, 2.08f, 0.0f, 1.10f, 0.10f, 1.10f);
-        drawMeshFast(&unitCube, &pedMatUmb[p - peds], lm, &unitCubeBaked);
-    }
+        drawPedPart(PEDM_UMBRELLA, &pedMatUmb[p - peds], base);
 }
 
 static void drawExhaust(const CarMotion *cm, float carX, float t)
@@ -1772,6 +1727,14 @@ int main(void)
     matHair = makeMat((Color){ 20, 26, 30, 255 });
 
     unitCube = GenMeshCube(1.0f, 1.0f, 1.0f);
+    for (int k = 0; k < PEDM_COUNT; k++)
+    {
+        MeshBuf pb;
+        memset(&pb, 0, sizeof(pb));
+        const ScultaModelPart *pp = scultaFindPart("pedestrian", pedModelSlots[k]);
+        if (pp != NULL) mbAppendSculta(&pb, pp, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f);
+        pedModelMesh[k] = mbFinishCentered(&pb, &pedModelCenter[k]);
+    }
     {
         MeshBuf hb;
         memset(&hb, 0, sizeof(hb));
@@ -1779,6 +1742,7 @@ int main(void)
         headPoolMesh = mbFinishCentered(&hb, NULL);
     }
     headPoolMat = makeMat((Color){ 255, 214, 140, 44 });
+    buildGroundMeshes();
 
     for (int c = 0; c < CELLS; c++)
         for (int i = 0; i < P_COUNT; i++)
@@ -1791,6 +1755,7 @@ int main(void)
         carModels[k].baked[3] = bakeMesh(&carModels[k].lights);
         carModels[k].baked[4] = bakeMesh(&carModels[k].tails);
     }
+    for (int k = 0; k < PEDM_COUNT; k++) pedModelBaked[k] = bakeMesh(&pedModelMesh[k]);
     unitCubeBaked = bakeMesh(&unitCube);
     headPoolBaked = bakeMesh(&headPoolMesh);
 
@@ -1841,7 +1806,7 @@ int main(void)
 
         scroll += scrollSpeed*dt;
         float staticOff = -fmodf(scroll, CHUNK);
-        float stopZ = fmodf(40.0f + staticOff + 16.0f, CHUNK) - 16.0f;
+        float stopZ = fmodf(44.0f + staticOff + 16.0f, CHUNK) - 16.0f;
 
         updateTraffic(scrollSpeed, dt, stopZ);
 
@@ -1898,6 +1863,7 @@ int main(void)
 
                 /* Lit opaque static world. */
                 rlpspEnableLighting(1);
+                drawGround(staticOff, NULL, NULL);
                 for (int d = 0; d < cellDrawCount; d++)
                 {
                     int cell = cellDraws[d].cell;
@@ -1908,7 +1874,7 @@ int main(void)
 #if defined(LIT_ONLY)
                         if (i != LIT_ONLY) continue;
 #endif
-                        drawCellMesh(cell, i, cellDraws[d].mat, cellDraws[d].near);
+                        drawCellMesh(cell, i, cellDraws[d].mat);
                     }
                 }
 
@@ -1924,7 +1890,7 @@ int main(void)
                     {
                         const TrafficCar *c = &traffic[i];
                         if (!c->active) continue;
-                        if ((c->z < -4.0f) || (c->z > 56.0f)) continue;
+                        if ((c->z < -14.0f) || (c->z > 58.0f)) continue;
                         float bob = 0.02f*storm_sinf(t*(9.0f + (float)c->kind) + c->phase);
                         Matrix tm = MatrixTranslate(c->x, bob, c->z);
                         drawCar(&carModels[c->kind], tm);
@@ -1949,7 +1915,7 @@ int main(void)
 #endif
                         if (i == P_LAMP_HEAD_BLINK && blink < 0.02f) continue;
                         if (i == P_BUS_TUBE && bus.level < 0.04f) continue;
-                        drawCellMesh(cell, i, cellDraws[d].mat, cellDraws[d].near);
+                        drawCellMesh(cell, i, cellDraws[d].mat);
                     }
                 }
 #if !defined(DEBUG_ROAD) && !defined(NO_DYN)
@@ -1962,7 +1928,7 @@ int main(void)
                     {
                         const TrafficCar *c = &traffic[i];
                         if (!c->active) continue;
-                        if ((c->z < -4.0f) || (c->z > 56.0f)) continue;
+                        if ((c->z < -14.0f) || (c->z > 58.0f)) continue;
                         float bob = 0.02f*storm_sinf(t*(9.0f + (float)c->kind) + c->phase);
                         Matrix tm = MatrixTranslate(c->x, bob, c->z);
                         drawCarLights(&carModels[c->kind], tm);
@@ -1985,10 +1951,10 @@ int main(void)
                             break;
 #endif
                             if (!cellParts[cell][i].hasMesh || !parts[i].additive) continue;
-                            if (i == P_LAMP_HEAD_BLINK) continue;
+                                if (i == P_LAMP_HEAD_BLINK) continue;
                             if ((i == P_LAMP_CONE_BLINK || i == P_LAMP_POOL_BLINK) && blink < 0.02f) continue;
                             if ((i == P_BUS_CONE || i == P_BUS_POOL) && bus.level < 0.04f) continue;
-                            drawCellMesh(cell, i, cellDraws[d].mat, cellDraws[d].near);
+                            drawCellMesh(cell, i, cellDraws[d].mat);
                         }
                     }
                     {
@@ -2008,7 +1974,6 @@ int main(void)
             drawMist(t, storm.flash);
             drawThunderGlow(&storm);
 #endif
-
         EndDrawing();
         sumFrame += GetFrameTime();
 
