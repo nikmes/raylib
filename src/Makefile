@@ -694,6 +694,9 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     # P10-S12 T3: measured 4.703 -> 4.651 ms on bunnymark ROTATE_ODD, 0 pixel diff.
     PSP_VFPU_SINCOS ?= 1
     CUSTOM_CFLAGS += -DPSP_VFPU_SINCOS=$(PSP_VFPU_SINCOS)
+    # P11-S14: compile core math TUs against psp_raymath.h (default 0 until measured).
+    PSP_RAYMATH_CORE ?= 0
+    CUSTOM_CFLAGS += -DPSP_RAYMATH_CORE=$(PSP_RAYMATH_CORE)
     # Sprint 041 (P8-S1): the gamepad contract, plus a test-only failure hook.
     PSP_PAD_STRICT ?= 1
     CUSTOM_CFLAGS += -DPSP_PAD_STRICT=$(PSP_PAD_STRICT)
@@ -1034,6 +1037,9 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     OBJS += platforms/rlpsp_mesh.o
     OBJS += platforms/rlpsp_2d.o
     OBJS += platforms/rlpsp_light2d.o
+    ifeq ($(PSP_RAYMATH_CORE),1)
+        OBJS += platforms/psp_raymath_abi.o
+    endif
     # P10-S47/P10-S52: the native backend is the default PSP build; RLPSP_NATIVE=0
     # selects the GL control archive.
     RLPSP_NATIVE ?= 1
@@ -1139,7 +1145,7 @@ endif
 rcore.o : platforms/*.c
 
 # Compile core module
-rcore.o : rcore.c raylib.h rlgl.h raymath.h rcamera.h rgestures.h
+rcore.o : rcore.c raylib.h rlgl.h raymath.h psp_raymath.h rcamera.h rgestures.h
 	$(CC) -c $< $(CFLAGS) $(INCLUDE_PATHS)
 
 # Compile rglfw module
@@ -1171,7 +1177,11 @@ platforms/rlpsp_native_gl.o : platforms/rlpsp_native_gl.c platforms/rlpsp_native
 
 # P10-S25 T1: the mesh path has its own translation unit, and its declarations sit in
 # a header rmodels.c includes - a stale object would hide a signature change.
-platforms/rlpsp_mesh.o : platforms/rlpsp_mesh.c platforms/rlpsp_mesh.h
+platforms/rlpsp_mesh.o : platforms/rlpsp_mesh.c platforms/rlpsp_mesh.h raymath.h psp_raymath.h
+	$(CC) -c $< $(CFLAGS) $(INCLUDE_PATHS) -o $@
+
+# P11-S14: keep the scalar raymath external symbols in the archive when core uses psp_raymath.h.
+platforms/psp_raymath_abi.o : platforms/psp_raymath_abi.c raymath.h
 	$(CC) -c $< $(CFLAGS) $(INCLUDE_PATHS) -o $@
 
 # P7-S7: opt-in 2D lightmap module (sprint 133).
@@ -1189,7 +1199,7 @@ rtext.o : rtext.c raylib.h
 	$(CC) -c $< $(CFLAGS) $(INCLUDE_PATHS)
 
 # Compile models module
-rmodels.o : rmodels.c raylib.h rlgl.h raymath.h
+rmodels.o : rmodels.c raylib.h rlgl.h raymath.h psp_raymath.h
 	$(CC) -c $< $(CFLAGS) $(INCLUDE_PATHS)
 
 # Compile audio module

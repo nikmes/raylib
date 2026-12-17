@@ -198,6 +198,7 @@ nav:
               - P11-S11 — 2D shape and particle math attribution: psp/sprints/073-phase11-2d-math-attribution.md
               - P11-S12 — VFPU/matrix helper layer: psp/sprints/074-phase11-vfpu-helper-layer.md
               - P11-S13 — Opt-in VFPU-accelerated psp_raymath.h: psp/sprints/135-phase11-psp-raymath.md
+              - P11-S14 — Core raymath adoption: psp/sprints/136-phase11-core-raymath-adoption.md
           - 12 — Release gate:
               - psp/phases/12-release-gate/index.md
           - 13 — Samples porting:

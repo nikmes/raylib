@@ -127,8 +127,12 @@
     #include "platforms/rlpsp_native_gl.h"
 #endif                   // OpenGL abstraction layer to OpenGL 1.1, 3.3+ or ES2
 
-#define RAYMATH_IMPLEMENTATION
-#include "raymath.h"                // Vector2, Vector3, Quaternion and Matrix functionality
+#if defined(PLATFORM_PSP) && defined(PSP_RAYMATH_CORE) && (PSP_RAYMATH_CORE == 1)
+    #include "psp_raymath.h"        // P11-S14: PSP VFPU core math (opt-in build switch)
+#else
+    #define RAYMATH_IMPLEMENTATION
+    #include "raymath.h"            // Vector2, Vector3, Quaternion and Matrix functionality
+#endif
 
 #if SUPPORT_GESTURES_SYSTEM
     #define RGESTURES_IMPLEMENTATION
@@ -600,6 +604,9 @@ void InitWindow(int width, int height, const char *title)
     // NOTE: the PSP platform layer routes tracing through its own handler
     // (CustomLog); without this call TRACELOG output goes nowhere on this target.
     SetTraceLogCallback(CustomLog);
+#endif
+#if defined(PLATFORM_PSP) && defined(PSP_RAYMATH_CORE) && (PSP_RAYMATH_CORE == 1)
+    PSP_RaymathInit();  // P11-S14: core VFPU math needs the calling thread's VFPU attribute
 #endif
 
     TRACELOG(LOG_INFO, "Initializing raylib %s", RAYLIB_VERSION);

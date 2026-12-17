@@ -32,7 +32,11 @@
     #include "rlpsp_native_gl.h"     // P10-S48: the GL names this file still calls
     #include "rl_native_math.h"      // P10-S48: flush the GUM stack before a GU draw
 #endif
-#include "raymath.h"
+#if defined(PLATFORM_PSP) && defined(PSP_RAYMATH_CORE) && (PSP_RAYMATH_CORE == 1)
+    #include "psp_raymath.h"     // P11-S14: PSP VFPU core math (opt-in build switch)
+#else
+    #include "raymath.h"
+#endif
 
 static void mat4Mul(float out[16], const float a[16], const float b[16]);
 

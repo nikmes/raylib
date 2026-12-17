@@ -151,11 +151,12 @@ cp -r src/platforms $PSPDEV/psp/include/     # rlgl.h includes platforms/rlpsp_b
   `platforms/rlpsp_batch.h`, so `src/platforms/` must be staged too or every sample fails to compile
   (`fatal error: platforms/rlpsp_batch.h: No such file or directory`).
 - Apps pass `PSP_LARGE_MEMORY=0`; the PSPSDK default writes `MEMSIZE=2`, a 40 MB request on a 32 MB console.
-- **Opt-in VFPU raymath (P11-S13):** apps that want the PSP VFPU math header include
+- **Opt-in VFPU raymath (P11-S13/S14):** apps that want the PSP VFPU math header include
   `raylib.h` first, then `psp_raymath.h` instead of `raymath.h` (or build with
   `USE_PSP_RAYMATH=1` where the Makefile has the switch). `PSP_RAYMATH_VFPU=0` restores the
-  scalar implementations; apps link `-lpspmath` after `-lraylib` and call `PSP_RaymathInit()`
-  once per thread before first use.
+  scalar implementations. `PSP_RAYMATH_CORE=1` builds `rcore.c`/`rmodels.c`/platform mesh code
+  against `psp_raymath.h`; it stays opt-in because the measured core delta on Street was
+  neutral-to-negative (`PSP_RAYMATH_CORE=0` default).
 - Backups of what pspdev shipped, restorable: `/home/psp/libraylib-pspdev-5.5.a.bak`,
   `/home/psp/libraylib-pspdev-5.5-headers/`, and the 6.2-validated archive
   `/home/psp/libraylib-psp62-validated.a.bak`.
