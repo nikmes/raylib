@@ -55,9 +55,9 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 #define VSYNC 1
 #endif
 
-#define VW 240
-#define VH 136
-#define S 2
+#define VW 480
+#define VH 272
+#define S 1
 
 #define CHUNK 64.0f
 #define WHEEL_R 0.32f
@@ -300,17 +300,19 @@ static float lampBlink(float t)
 
 /* ---------------- sky, moon, clouds, lightning, rain (2D overlay) ---------------- */
 
-#define MOON_X 187
-#define MOON_Y 27
-#define MOON_R 9
+/* ---------------- sky, moon, clouds, lightning, rain (native 480x272 overlay) ---------------- */
+
+#define MOON_X 374
+#define MOON_Y 54
+#define MOON_R 18
 
 static signed char moonHalf[2*MOON_R + 1];
 static signed char cresL0[2*MOON_R + 1], cresL1[2*MOON_R + 1];
 static signed char cresR0[2*MOON_R + 1], cresR1[2*MOON_R + 1];
 
 #define MOON_HALO_BANDS 6
-static const int moonHaloR[MOON_HALO_BANDS] = { 32, 28, 24, 19, 15, 11 };
-static signed char moonHaloHalf[MOON_HALO_BANDS][2*32 + 1];
+static const int moonHaloR[MOON_HALO_BANDS] = { 64, 56, 48, 38, 30, 22 };
+static signed char moonHaloHalf[MOON_HALO_BANDS][2*64 + 1];
 
 static void initMoonTables(void)
 {
@@ -323,13 +325,13 @@ static void initMoonTables(void)
         cresL0[i] = 0; cresL1[i] = -1;
         cresR0[i] = 0; cresR1[i] = 0;
         int d0 = -moonHalf[i], d1 = moonHalf[i];
-        float sdy = (float)dy + 2.0f;
-        float r2 = 8.4f*8.4f;
+        float sdy = (float)dy + 4.0f;
+        float r2 = 16.8f*16.8f;
         if (sdy*sdy < r2)
         {
             float sw = sqrtf(r2 - sdy*sdy);
-            int s0 = (int)(-3.5f - sw);
-            int s1 = (int)(-3.5f + sw);
+            int s0 = (int)(-7.0f - sw);
+            int s1 = (int)(-7.0f + sw);
             int l1 = (d1 < s0)? d1 : s0;
             if (l1 >= d0) { cresL0[i] = (signed char)d0; cresL1[i] = (signed char)l1; }
             int r0 = (d0 > s1)? d0 : s1;
@@ -344,15 +346,13 @@ static void initMoonTables(void)
     for (int b = 0; b < MOON_HALO_BANDS; b++)
     {
         int r = moonHaloR[b];
-        for (int dy = -32; dy <= 32; dy++)
+        for (int dy = -64; dy <= 64; dy++)
         {
             int inside = r*r - dy*dy;
-            moonHaloHalf[b][dy + 32] = (inside > 0)? (signed char)sqrtf((float)inside) : 0;
+            moonHaloHalf[b][dy + 64] = (inside > 0)? (signed char)sqrtf((float)inside) : 0;
         }
     }
 }
-
-/* ---------------- pre-rendered 2D sky / moon / cloud textures ---------------- */
 
 static Texture2D skyTexture;
 static Texture2D cloudTexture;
@@ -401,10 +401,10 @@ static void buildSkyTexture(void)
     unsigned char *px = (unsigned char *)malloc((size_t)W*H*4);
     if (px == NULL) return;
 
-    pixRect(px, W, H, 0, 0, W, H, (Color){ 54, 52, 76, 255 });
-    pixRect(px, W, H, 0, 0, W, 32, (Color){ 28, 32, 50, 255 });
-    pixRect(px, W, H, 0, 32, W, 28, (Color){ 38, 40, 62, 255 });
-    pixRect(px, W, H, 0, 60, W, 34, (Color){ 54, 52, 76, 255 });
+    pixRect(px, W, H, 0, 0, W, H, (Color){ 54,52,76, 255 });
+    pixRect(px, W, H, 0, 0, W, 64, (Color){ 28,32,50, 255 });
+    pixRect(px, W, H, 0, 64, W, 56, (Color){ 38,40,62, 255 });
+    pixRect(px, W, H, 0, 120, W, 68, (Color){ 54,52,76, 255 });
 
     const int mx = MOON_X, my = MOON_Y;
     for (int b = 0; b < MOON_HALO_BANDS; b++)
@@ -413,7 +413,7 @@ static void buildSkyTexture(void)
         unsigned char a = (unsigned char)(5 + b*2);
         for (int dy = -r; dy <= r; dy++)
         {
-            int half = moonHaloHalf[b][dy + 32];
+            int half = moonHaloHalf[b][dy + 64];
             if (half <= 0) continue;
             pixRect(px, W, H, mx - half, my + dy, half*2 + 1, 1,
                     (Color){ 186, 170, 136, a });
@@ -426,7 +426,7 @@ static void buildSkyTexture(void)
         {
             int x0 = cresL0[i], x1 = cresL1[i];
             pixRect(px, W, H, mx + x0, my + dy, x1 - x0 + 1, 1,
-                    (Color){ 224, 212, 180, 255 });
+                    (Color){ 224,212,180, 255 });
             pixRect(px, W, H, mx + x1, my + dy, 1, 1, (Color){ 170, 158, 130, 160 });
         }
         if (cresR1[i] > cresR0[i])
@@ -435,13 +435,13 @@ static void buildSkyTexture(void)
             int w = x1 - x0;
             pixRect(px, W, H, mx + x0, my + dy, 1, 1, (Color){ 188, 176, 146, 210 });
             if (w > 1)
-                pixRect(px, W, H, mx + x0 + 1, my + dy, w - 1, 1, (Color){ 232, 222, 194, 255 });
+                pixRect(px, W, H, mx + x0 + 1, my + dy, w - 1, 1, (Color){ 232,222,194, 255 });
             pixRect(px, W, H, mx + x1, my + dy, 1, 1, (Color){ 174, 162, 134, 160 });
         }
     }
-    pixRect(px, W, H, mx + 4, my - 2, 2, 1, (Color){ 204, 194, 168, 255 });
-    pixRect(px, W, H, mx + 5, my + 2, 2, 2, (Color){ 200, 190, 164, 255 });
-    pixRect(px, W, H, mx + 3, my + 5, 2, 1, (Color){ 206, 196, 170, 255 });
+    pixRect(px, W, H, mx + 8, my - 4, 4, 2, (Color){ 204, 194, 168, 255 });
+    pixRect(px, W, H, mx + 10, my + 4, 4, 4, (Color){ 200, 190, 164, 255 });
+    pixRect(px, W, H, mx + 6, my + 10, 4, 2, (Color){ 206, 196, 170, 255 });
 
     Image img = { 0 };
     img.data = px;
@@ -449,26 +449,30 @@ static void buildSkyTexture(void)
     img.height = H;
     img.mipmaps = 1;
     img.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+    PSP_SetTextureFormat(PSP_TEXTURE_5650);
     skyTexture = LoadTextureFromImage(img);
+    PSP_SetTextureFormat(PSP_TEXTURE_8888);
     free(px);
 }
 
 static void buildCloudTexture(void)
 {
-    const int W = 256, H = 50;
+    const int W = 512, H = 100;
     unsigned char *px = (unsigned char *)calloc((size_t)W*H*4, 1);
     if (px == NULL) return;
 
-    const Color body = { 44, 48, 68, 255 };
-    const Color top  = { 62, 66, 88, 255 };
-    const Color base = { 34, 38, 56, 255 };
+    const Color body = (Color){ 44,48,68, 255 };
+    const Color top  = (Color){ 62,66,88, 255 };
+    const Color base = (Color){ 34,38,56, 255 };
 
     for (int i = 0; i < 7; i++)
     {
-        float cw = 30.0f + hf((unsigned)i, 704)*40.0f;
-        float ch = 5.0f + hf((unsigned)i, 705)*5.0f;
-        float cx = 8.0f + hf((unsigned)i, 701)*200.0f;
-        float cy = 4.0f + hf((unsigned)i, 703)*30.0f;
+        float vcw = 30.0f + hf((unsigned)i, 704)*40.0f;
+        float vch = 5.0f + hf((unsigned)i, 705)*5.0f;
+        float vcx = 8.0f + hf((unsigned)i, 701)*200.0f;
+        float vcy = 4.0f + hf((unsigned)i, 703)*30.0f;
+        float cw = vcw*2.0f, ch = vch*2.0f;
+        float cx = vcx*2.0f, cy = vcy*2.0f;
 
         int rows = (int)(ch*2.0f);
         for (int r = 0; r < rows; r++)
@@ -482,16 +486,16 @@ static void buildCloudTexture(void)
         }
         for (int b = 0; b < 2; b++)
         {
-            float bw = cw*(0.34f + 0.10f*(float)b);
-            float bx = cx + (b == 0? 0.20f : 0.46f)*cw;
-            float by = cy - 0.6f - 0.7f*(float)b;
-            for (int r = 0; r < 4; r++)
+            float bw = vcw*(0.34f + 0.10f*(float)b)*2.0f;
+            float bx = (vcx + (b == 0? 0.20f : 0.46f)*vcw)*2.0f;
+            float by = (vcy - 0.6f - 0.7f*(float)b)*2.0f;
+            for (int r = 0; r < 8; r++)
             {
-                float p = ((float)r + 0.5f)/4.0f;
+                float p = ((float)r + 0.5f)/8.0f;
                 float w = bw*(0.5f + 0.5f*storm_sinf(p*3.14159f*0.85f + 0.25f));
                 pixRectWrap(px, W, H, (int)(bx + (bw - w)*0.5f + 0.5f),
-                            (int)(by + (float)r*0.75f + 0.5f), (int)(w + 0.5f), 1,
-                            (r >= 2)? top : body);
+                            (int)(by + (float)r*1.5f + 0.5f), (int)(w + 0.5f), 1,
+                            (r >= 4)? top : body);
             }
         }
     }
@@ -502,68 +506,65 @@ static void buildCloudTexture(void)
     img.height = H;
     img.mipmaps = 1;
     img.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+    PSP_SetTextureFormat(PSP_TEXTURE_5551);
     cloudTexture = LoadTextureFromImage(img);
+    PSP_SetTextureFormat(PSP_TEXTURE_8888);
     free(px);
 }
 
+static float gCloudScroll = 0.0f;
+
 static void drawSkyTextured(float t)
 {
+    (void)t;
     if (skyTexture.id != 0)
-        DrawTextureEx(skyTexture, (Vector2){ 0.0f, 0.0f }, 0.0f, (float)S, WHITE);
+        DrawTextureEx(skyTexture, (Vector2){ 0.0f, 0.0f }, 0.0f, 1.0f, WHITE);
 
     if (cloudTexture.id != 0)
     {
-        float off = fmodf(t*2.0f, 256.0f);
-        DrawTextureEx(cloudTexture, (Vector2){ (off - 256.0f)*(float)S, 0.0f },
-                      0.0f, (float)S, WHITE);
-        DrawTextureEx(cloudTexture, (Vector2){ off*(float)S, 0.0f },
-                      0.0f, (float)S, WHITE);
+        float x0 = -fmodf(gCloudScroll, 512.0f);
+        DrawTextureEx(cloudTexture, (Vector2){ x0, 0.0f }, 0.0f, 1.0f, WHITE);
+        DrawTextureEx(cloudTexture, (Vector2){ x0 + 512.0f, 0.0f }, 0.0f, 1.0f, WHITE);
     }
 }
 
 static void drawThunderGlow(const StormInfo *st)
 {
     if (!st->active || st->flash <= 0.02f) return;
-
     int f = (int)(255.0f*st->flash);
     if (f > 255) f = 255;
     unsigned int id = (unsigned)st->id;
-    int x = st->x0;
-
+    int x = st->x0*2;
     vr(0, 0, VW, VH, (Color){ 160, 212, 224, (unsigned char)(f*0.14f) });
-
-    int w = 30 + (int)(hf(id, 791)*26.0f);
-    vr(x - w/2, 4, w, 4, (Color){ 154, 206, 216, (unsigned char)(f*0.26f) });
-    vr(x - w/2 + 7, 8, w - 10, 4, (Color){ 136, 190, 200, (unsigned char)(f*0.21f) });
-    vr(x - w/2 - 8, 12, w + 16, 3, (Color){ 118, 172, 184, (unsigned char)(f*0.16f) });
-    vr(x - 52, 16, 104, 2, (Color){ 102, 156, 168, (unsigned char)(f*0.10f) });
-
-    int fx = 16 + (int)(hf(id, 792)*200.0f);
-    vr(fx - 22, 20, 44, 5, (Color){ 134, 186, 198, (unsigned char)(f*0.12f) });
-    vr(fx - 34, 25, 68, 3, (Color){ 114, 166, 180, (unsigned char)(f*0.08f) });
+    int w = (30 + (int)(hf(id, 791)*26.0f))*2;
+    vr(x - w/2, 8, w, 6, (Color){ 154, 206, 216, (unsigned char)(f*0.26f) });
+    vr(x - w/2 + 14, 16, w - 20, 6, (Color){ 136, 190, 200, (unsigned char)(f*0.21f) });
+    vr(x - w/2 - 16, 24, w + 32, 4, (Color){ 118, 172, 184, (unsigned char)(f*0.16f) });
+    vr(x - 104, 32, 208, 3, (Color){ 102, 156, 168, (unsigned char)(f*0.10f) });
+    vr(x - 68, 168, 136, 10, (Color){ 142, 194, 204, (unsigned char)(f*0.16f) });
+    vr(x - 116, 178, 232, 6, (Color){ 122, 172, 184, (unsigned char)(f*0.10f) });
+    int fx = (16 + (int)(hf(id, 792)*200.0f))*2;
+    vr(fx - 44, 40, 88, 8, (Color){ 134, 186, 198, (unsigned char)(f*0.12f) });
+    vr(fx - 68, 50, 136, 5, (Color){ 114, 166, 180, (unsigned char)(f*0.08f) });
 }
 
 static void drawLightning(const StormInfo *st)
 {
     if (!st->active || st->flash <= 0.03f) return;
-
-    int x = st->x0;
-    int y = 4;
-    int yEnd = st->y1;
+    int x = st->x0*2;
+    int y = 8;
+    int yEnd = st->y1*2;
     unsigned int id = (unsigned)st->id;
     int bright = (int)(255.0f*st->flash);
     if (bright > 255) bright = 255;
-
     Color core = { (unsigned char)bright, (unsigned char)(bright*0.98f), (unsigned char)bright, 255 };
     Color glow = { (unsigned char)(bright*0.45f), (unsigned char)(bright*0.55f), (unsigned char)bright, 230 };
-
     while (y < yEnd)
     {
-        int step = 3 + (int)(hf(id*100u + (unsigned)y, 781)*4.0f);
-        int nx = x + (int)((hf(id*100u + (unsigned)y, 782) - 0.5f)*11.0f);
-        if (nx < 8) nx = 8;
-        if (nx > VW - 8) nx = VW - 8;
-
+        int step = 6 + (int)(hf(id*100u + (unsigned)y, 781)*8.0f);
+        int nx = x + (int)((hf(id*100u + (unsigned)y, 782) - 0.5f)*22.0f);
+        if (nx < 16) nx = 16;
+        if (nx > VW - 16) nx = VW - 16;
         for (int yy = y; yy < y + step && yy < yEnd; yy++)
         {
             int xx = x + (nx - x)*(yy - y)/step;
@@ -574,19 +575,17 @@ static void drawLightning(const StormInfo *st)
                 vr(xx + 1, yy, 1, 1, glow);
             }
         }
-
-        if ((y > (yEnd / 3)) && hf(id, 783) > 0.35f && (y % 7) == 0)
+        if ((y > (yEnd / 3)) && hf(id, 783) > 0.35f && (y % 14) == 0)
         {
             int bx = nx, by = y + step;
-            for (int k = 0; k < 5 && by < yEnd - 4; k++)
+            for (int k = 0; k < 5 && by < yEnd - 8; k++)
             {
-                bx += (int)((hf(id*17u + (unsigned)k, 784) - 0.5f)*8.0f);
-                by += 3;
-                vr(bx, by, 1, 2, glow);
-                if (k < 3) vr(bx, by, 1, 1, core);
+                bx += (int)((hf(id*17u + (unsigned)k, 784) - 0.5f)*16.0f);
+                by += 6;
+                vr(bx, by, 1, 4, glow);
+                if (k < 3) vr(bx, by, 1, 2, core);
             }
         }
-
         x = nx;
         y += step;
     }
@@ -594,19 +593,18 @@ static void drawLightning(const StormInfo *st)
 
 static void drawRain(float t)
 {
-    for (int i = 0; i < 120; i++)
+    for (int i = 0; i < 260; i++)
     {
         unsigned int id = (unsigned)i;
         float rx = hf(id, 761);
-        float sp = 155.0f + 95.0f*hf(id, 763);
-        float wind = 14.0f + 20.0f*hf(id, 764);
-        float hitY = 96.0f + 38.0f*hf(id, 765);
-        float startY = -22.0f;
+        float sp = (155.0f + 95.0f*hf(id, 763))*2.0f;
+        float wind = (14.0f + 20.0f*hf(id, 764))*2.0f;
+        float hitY = (96.0f + 38.0f*hf(id, 765))*2.0f;
+        float startY = -44.0f;
         float fallT = (hitY - startY)/sp;
         float totalT = fallT + 0.30f;
         float tt = fmodf(t + hf(id, 766)*totalT, totalT);
-
-        float xh = fmodf(rx*300.0f + wind*(t - (tt > fallT? (tt - fallT) : 0.0f)) + 30.0f, 300.0f) - 30.0f;
+        float xh = fmodf(rx*600.0f + wind*(t - (tt > fallT? (tt - fallT) : 0.0f)) + 60.0f, 600.0f) - 60.0f;
 
         if (tt < fallT)
         {
@@ -614,8 +612,8 @@ static void drawRain(float t)
             float y = startY + p*(hitY - startY);
             float fade = 1.0f;
             if (p > 0.70f) fade = 1.0f - (p - 0.70f)/0.30f*0.82f;
-            int len = 1 + (i % 2);
-            if (p > 0.88f) len = 1;
+            int len = 2 + (i % 3);
+            if (p > 0.88f) len = 1 + (i % 2);
             float baseA = ((i % 5) == 0)? 130.0f : ((i % 5) == 1? 105.0f : ((i % 5) == 2? 88.0f : 118.0f));
             float alpha = baseA*fade;
             if (alpha < 4.0f) continue;
@@ -623,10 +621,10 @@ static void drawRain(float t)
                       ((i % 5) == 1)? (Color){ 166, 214, 220, (unsigned char)alpha } :
                       ((i % 5) == 2)? (Color){ 144, 190, 198, (unsigned char)alpha } :
                                       (Color){ 178, 224, 230, (unsigned char)alpha };
-            int px = (int)xh;
             int py = (int)y;
-            for (int k = 0; k < len; k++)
-                vr(px + (int)((wind/sp)*(float)(k*2)), py + k*2, 1, 2, c);
+            int h = len*3;
+            int px = (int)(xh + (wind/sp)*(float)(h*0.5f));
+            vr(px, py, 1, h, c);
         }
         else
         {
@@ -637,21 +635,16 @@ static void drawRain(float t)
             int iy = (int)hitY;
             int a = (int)((1.0f - u)*185.0f);
             if (a < 5) continue;
-            int hw = 1 + (int)(u*4.5f);
+            int hw = 2 + (int)(u*9.0f);
             vr(ix - hw, iy, 1, 1, (Color){ 158, 208, 214, (unsigned char)(a*0.75f) });
             vr(ix + hw, iy, 1, 1, (Color){ 158, 208, 214, (unsigned char)(a*0.75f) });
             if (u < 0.55f)
-                vr(ix, iy, 2, 1, (Color){ 214, 244, 248, (unsigned char)a });
+                vr(ix - 1, iy, 3, 1, (Color){ 214, 244, 248, (unsigned char)a });
             float rise = storm_sinf(u*3.14159f);
             if (u < 0.75f)
             {
-                int h = 1 + (int)(rise*3.0f);
-                vr(ix, iy - h, 1, 2, (Color){ 190, 232, 238, (unsigned char)a });
-                if (rise > 0.35f)
-                {
-                    vr(ix - 2, iy - (int)(rise*2.0f), 1, 1, (Color){ 176, 220, 226, (unsigned char)(a*0.8f) });
-                    vr(ix + 2, iy - (int)(rise*2.0f), 1, 1, (Color){ 176, 220, 226, (unsigned char)(a*0.8f) });
-                }
+                int h = 1 + (int)(rise*6.0f);
+                vr(ix, iy - h, 1, 3, (Color){ 190, 232, 238, (unsigned char)a });
             }
         }
     }
@@ -661,16 +654,16 @@ static void drawMist(float t, float flash)
 {
     Color base = mixc((Color){ 108, 160, 170, 255 },
                       (Color){ 208, 236, 240, 255 }, flash*0.82f);
-    for (int r = 0; r < 5; r++)
+    for (int r = 0; r < 10; r++)
     {
-        int y = 96 + r*4;
-        int off = (int)(t*(2.0f + (float)r*0.5f)) % 280;
-        int a = (int)(10.0f + 6.0f*hf((unsigned)(r + 40), 905) + 20.0f*flash);
+        int y = 192 + r*4;
+        int off = (int)(t*(4.0f + (float)r*0.5f)) % 560;
+        int a = (int)(10.0f + 6.0f*hf((unsigned)((r % 5) + 40), 905) + 20.0f*flash);
         if (a > 120) a = 120;
         for (int k = -1; k <= 1; k++)
         {
-            int x = k*280 + 18 - off + (int)(hf((unsigned)(r + 50), 906)*40.0f);
-            int w = 180 + (int)(hf((unsigned)(r + 50), 907)*80.0f);
+            int x = k*560 + 36 - off + (int)(hf((unsigned)((r % 5) + 50), 906)*80.0f);
+            int w = 360 + (int)(hf((unsigned)((r % 5) + 50), 907)*160.0f);
             vr(x, y, w, 2, (Color){ base.r, base.g, base.b, (unsigned char)a });
         }
     }
@@ -1848,6 +1841,7 @@ int main(void)
             ClearBackground((Color){ 22, 26, 42, 255 });
             /* Sky background (2D pixel-art overlay, behind the 3D world). */
 #if !defined(NO_2D_BG)
+            gCloudScroll = t*4.0f;
             drawSkyTextured(t);
             drawLightning(&storm);
 #endif
