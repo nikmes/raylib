@@ -4,9 +4,9 @@
 |---|---|
 | Roadmap phase | [Phase 7 — 2D specialisation](../phases/07-2d-specialisation/index.md) (follow-on after P7-S7 / Sprint 133) |
 | Sprint | P7-S8 |
-| Branch / base commit | `master` @ `5775090a8` + uncommitted storm demo / PSP cull fix / bench instrumentation working tree; driver pspgu **b63**; library `libraylib.a` sha256 `70a04721404af1dc…` (Street) / `1f47112df70640da…` (Lane A) after the 2026-12-17 `PSP_VFPU_HELPERS=1` default switch (`opt=-O3 batch=1 merge=1 cull=1 sincos=1`) |
-| Started / closed | 2026-12-17 (written; reviewed and updated for VFPU helpers) / — |
-| Build number(s) | driver `b63` (`0fc304b3…`); library `70a04721404af1dc…` (Street) / `1f47112df70640da…` (Lane A) |
+| Branch / base commit | `master` @ `29b4d3fb9` (storm demo, camera-aware 2D cull fix and bench instrumentation committed in `41bc0cf18`; VFPU-helper default and sample `-lpspmath` links in `9ae1d64ae`); driver pspgu **b63**; library `libraylib.a` sha256 `a0936cee7f1b4bcf…` (Street) / `5b129da21cb76a06…` (Lane A): `PSP_VFPU_HELPERS=1`, `PSP_RAYMATH_CORE=0`, `opt=-O3 batch=1 merge=1 cull=1 sincos=1`; `psp_raymath.h` installed but not used by the storm demo |
+| Started / closed | 2026-12-17 (written; realigned after Sprints 135/136 and current build) / — |
+| Build number(s) | driver `b63` (`0fc304b3…`); library `a0936cee7f1b4bcf…` (Street) / `5b129da21cb76a06…` (Lane A) |
 | Tasks | 0/7 done |
 
 ## 0. Handover
@@ -21,9 +21,10 @@ and `/home/psp/evidence/storm-bench-20261217/`. This sprint separates the work i
 (raylib-psp) changes** that must hold pixel parity and the **demo changes** that may alter visuals or
 are demo-only workload trims.
 
-**Baseline (PSP Street, Lane B, 600 fixed frames, two runs per arm; taken with library
-`5f472a483147833b…` before the `PSP_VFPU_HELPERS=1` default switch — T0 must re-measure the current
-library `70a04721404af1dc…` and record whether the default helper switch moved work):**
+**Historical baseline (PSP Street, Lane B, 600 fixed frames, two runs per arm; taken with library
+`5f472a483147833b…` before the `PSP_VFPU_HELPERS=1` default switch — **T0 must re-measure the current
+library `a0936cee7f1b4bcf…` and current committed demo** and record the new control rows; do not
+assume the old absolute numbers still apply):**
 
 | Arm | avg | fps | work | swap | GE draws/frame |
 |---|---|---|---|---|---|
@@ -47,8 +48,9 @@ library `70a04721404af1dc…` and record whether the default helper switch moved
 | 1.6 % | 59 | `drawLightConeLocal` | demo |
 | 0.5 % | 19 | `gumMultMatrix` | raylib-psp / pspgu |
 
-**Available VFPU math (2026-12-17).** After the `PSP_VFPU_HELPERS=1` default switch, every PSP
-consumer links `-lraylib -lpspmath … -lpspvfpu` and the library exposes:
+**Available VFPU math (2026-12-17, after Sprints 135/136).** `PSP_VFPU_HELPERS=1` is committed as the
+default (`9ae1d64ae`); every PSP consumer links `-lraylib -lpspmath … -lpspvfpu` and the library
+exposes:
 
 - **Public, installed:** `PSP_SinCos(angle, *s, *c)` in `raylib.h` — VFPU `vrot.p` sincos
   (`PSP_VFPU_SINCOS=1`, default); lazily initialises the calling thread's VFPU context on first call,
@@ -62,7 +64,10 @@ consumer links `-lraylib -lpspmath … -lpspvfpu` and the library exposes:
   (`RLPSP_VFPU_GUM=0`, `RLPSP_VFPU_COPY=0`: slower at raylib's sizes, Sprint 056/074).
 - The demo can use `PSP_SinCos` from `raylib.h` today and/or precomputed demo-local sin/cos tables;
   reaching the internal `rlpsp_*` helpers from the demo would require installing `rlpsp_math.h`
-  (not in this sprint unless needed).
+  (not in this sprint unless needed). Sprint 135's opt-in `psp_raymath.h` is installed in both
+  toolchains (VFPU trig, 146-function parity) but the storm demo does not include raymath; T5 uses
+  `PSP_SinCos`/local tables directly. Sprint 136 measured `PSP_RAYMATH_CORE=1` slower on Street, so
+  core stays `PSP_RAYMATH_CORE=0`.
 
 **What is the library, what is the demo.** Library work (raylib-psp) is anything in
 `src/rshapes.c`, `src/rtextures.c`, `src/rlgl.h`, `src/platforms/rl_native*.c`,
@@ -79,22 +84,25 @@ audio generation, without changing default library behaviour.
    `/home/psp/evidence/storm-bench-20261217/profile1/hotpaths.txt`.
 2. [Sprint 131 §8](131-phase10-profiling-followups.md#8-result) — the two-build rule, pixel-parity
    gate and `TRIG_VFPU` parity precedent; [Sprint 133 §9](133-phase7-2d-light-effects.md#9-result) —
-   Light2D target/cost baseline and driver b63.
+   Light2D target/cost baseline and driver b63; [Sprint 135 §9](135-phase11-psp-raymath.md#9-result)
+   and [Sprint 136 §7](136-phase11-core-raymath-adoption.md#7-result) — installed `psp_raymath.h`,
+   VFPU thread contract, and the negative `PSP_RAYMATH_CORE=1` result.
 3. `docs/psp/recipes/benchmarking.md` — fixed-frame STAT/SPLIT/work, counters, lanes.
-4. `src/rshapes.c` (`DrawRectanglePro` cull block), `src/rtextures.c` (`DrawTexturePro` cull block),
-   `src/platforms/rl_native_math.c` (`rlpspNativeGetMatrixModelview`), `src/platforms/rl_native.c`
-   (`rlGetMatrixModelview`), `src/platforms/rlpsp_batch.h` (`rlpspDrawQuad`, `rlPspBatchFlush`),
-   `tools/pspgu/gl_draw.c` (`arenaCopy` / batched layout copy path).
+4. `src/rshapes.c` (cull block at `:622`, `DrawRectanglePro`), `src/rtextures.c` (`:5109`,
+   `DrawTexturePro`), `src/platforms/rl_native_math.c:200` (`rlpspNativeGetMatrixModelview`),
+   `src/platforms/rl_native.c:654` (`rlGetMatrixModelview`), `src/platforms/rlpsp_batch.h`
+   (`rlpspDrawQuad`, `rlPspBatchFlush`), `tools/pspgu/gl_draw.c` (`arenaCopy` at `:967`, batched
+   layout path at `:1414`/`:1480`).
 5. `psp-tests/samples/psp/psp_2d_storm_street/main.c` — `drawSkyBands`, `drawMoon`,
    `drawCloudsTile`, `drawSkylineTile`, `drawMidTile`, `drawGroundTile`, `drawTree`,
    `drawLampBaseLocal`, `drawBusStopBase`, `drawPedestrians`, `drawTraffic`, `drawExhaust`,
    `drawCar`, `drawLightConeLocal`, `drawFog`, `drawRain`, `fillAudioBuffer`.
 
-**First action.** Confirm Lane B is free (`./tools/psp-lane.sh --lane b status`), stage only this
-sprint's paths (the storm demo, the PSP cull blocks in `src/rshapes.c`/`src/rtextures.c`, and the
-measurement/instrumentation diff; other agents' uncommitted `psp_input.h`/`rlpsp_mesh.c`/sample
-work is out of scope), then re-run the two plain benchmark arms (`FRAMES=600 VSYNC=1|0`, two runs
-each) and archive the fixed-frame capture to establish the §7 control row before touching any source.
+**First action.** Confirm Lane B is free (`./tools/psp-lane.sh --lane b status`) and the tree is clean
+at `29b4d3fb9`; the storm demo, cull fix and bench instrumentation are committed. Re-run the two
+plain benchmark arms (`FRAMES=600 VSYNC=1|0`, two runs each) with the current library and archive the
+fixed-frame capture to establish the §7 control row before touching any source. Stage only this
+sprint's paths; other sample/input work is out of scope.
 
 **Hard rules.**
 
@@ -103,9 +111,9 @@ each) and archive the fixed-frame capture to establish the §7 control row befor
   `batch_check`, the showcase hashes and the light2d gate unchanged. T1/T2 edit the existing PSP
   blocks in `src/rshapes.c`/`src/rtextures.c` and `tools/pspgu`/`src/platforms`; desktop paths and
   non-PSP builds must still compile.
-- **Culling correctness is not negotiable.** The `PSP_CULL` transform fix (world x ≥ 480 rectangles
-  must draw when the camera makes them visible) must remain correct; T1 may only make the transform
-  lookup/test cheaper, not reintroduce raw-world-coordinate culling.
+- **Culling correctness is not negotiable.** The committed `PSP_CULL` transform fix (world x ≥ 480
+  rectangles must draw when the camera makes them visible; `41bc0cf18`) must remain correct; T1 may
+  only make the transform lookup/test cheaper, not reintroduce raw-world-coordinate culling.
 - **Two-build rule.** Plain builds only for timing/work; `PSP_PROFILE_SELF=1` builds are
   attribution-only and never quoted as timing.
 - **One lane, one session.** Lock with `PSP_LANE_OWNER=studio-1` via `./tools/psp-lane.sh`, unlock on
@@ -115,10 +123,11 @@ each) and archive the fixed-frame capture to establish the §7 control row befor
 - **32 MB profile.** Any new static allocation keeps `PSP_LARGE_MEMORY=0` and records a Lane A
   32 MB check where applicable.
 - **VFPU math discipline.** Use the public `PSP_SinCos()` (installed `raylib.h`, linked via the
-  existing `-lpspmath -lpspvfpu`) and/or demo-local lookup tables; do not call `vfpu_*`/GUM
-  directly, do not include the uninstalled `rlpsp_math.h` from the demo, and do not set
-  `THREAD_ATTR_VFPU` at boot without an A/B — the library enables the VFPU attribute lazily on the
-  first `PSP_SinCos` call. Keep the libm arm for pixel-diff comparison.
+  existing `-lpspmath -lpspvfpu`), demo-local lookup tables, or the installed `psp_raymath.h` only if
+  the demo explicitly opts in; do not call `vfpu_*`/GUM directly, do not include the uninstalled
+  `rlpsp_math.h` from the demo, and do not set `THREAD_ATTR_VFPU` at boot without an A/B — the
+  library enables the VFPU attribute lazily on the first `PSP_SinCos` call. `PSP_RAYMATH_CORE` stays
+  `0` (Sprint 136 measured it slower). Keep the libm arm for pixel-diff comparison.
 - **Number discipline.** Every claimed gain is a same-lane before/after with two runs per arm and a
   `SPLIT` work number (not only fps); fixed-frame scene is frame-index driven.
 
@@ -130,12 +139,23 @@ L=/home/psp/raylib-psp/tools/psp-lane.sh
 $L --lane b status && $L --lane b lock --purpose "P7-S8 T1"
 eval "$($L --lane b env)"; export PATH="$PSPDEV/bin:$PATH"
 cd /home/psp/raylib-psp
+EV=/home/psp/evidence/p7s8; mkdir -p "$EV"
+cp psp-tests/samples/psp/psp_2d_storm_street/suspense.mod "$HOSTFS/" 2>/dev/null || true
 
 # benchmark build + run (example VSYNC=0)
 (cd psp-tests/samples/psp/psp_2d_storm_street && make clean && make NATIVE=1 FRAMES=600 VSYNC=0)
-timeout 20 pspsh -p 10000 -e reset; sleep 7
-( printf './psp_2d_storm_street.prx\n'; sleep 14 ) | timeout 18 pspsh -p 10000 > /tmp/storm_run.log 2>&1
-grep -E "BUILD |STAT |SPLIT |COUNT STORM|DONE" /tmp/storm_run.log
+cp psp-tests/samples/psp/psp_2d_storm_street/psp_2d_storm_street.prx "$HOSTFS/"
+timeout 20 pspsh -p "$PSP_PORT" -e reset >/dev/null 2>&1; sleep 9
+( printf './psp_2d_storm_street.prx\n'; sleep 18 ) | timeout 26 pspsh -p "$PSP_PORT" > "$EV/storm_run.log" 2>&1
+grep -E "BUILD |STAT |SPLIT |COUNT STORM|DONE" "$EV/storm_run.log"
+
+# fixed-frame capture after DONE (FRAMES=120 VSYNC=1)
+(cd psp-tests/samples/psp/psp_2d_storm_street && make clean && make NATIVE=1 FRAMES=120 VSYNC=1)
+cp psp-tests/samples/psp/psp_2d_storm_street/psp_2d_storm_street.prx "$HOSTFS/"
+timeout 20 pspsh -p "$PSP_PORT" -e reset >/dev/null 2>&1; sleep 9
+( printf './psp_2d_storm_street.prx\n'; sleep 12 ) | timeout 20 pspsh -p "$PSP_PORT" > "$EV/capture.log" 2>&1
+pspsh -p "$PSP_PORT" -e "scrshot host0:/storm_base.raw"
+python3 tools/scrshot2png.py "$HOSTFS/storm_base.raw" "$EV/storm_base.png"
 
 # profile build + sampler (attribution only)
 (cd psp-tests/samples/psp/psp_2d_storm_street && make clean && make NATIVE=1 FRAMES=0 VSYNC=1 PSP_PROFILE_SELF=1)
@@ -143,7 +163,7 @@ $L --lane b unlock
 ./tools/psp-profile.sh --lane b \
   --prx psp-tests/samples/psp/psp_2d_storm_street/psp_2d_storm_street.prx \
   --elf psp-tests/samples/psp/psp_2d_storm_street/psp_2d_storm_street.elf \
-  --module psp_2d_storm_street --seconds 5 --rate 1000 --warmup 2 --out /tmp/storm_profile
+  --module psp_2d_storm_street --seconds 5 --rate 1000 --warmup 2 --out "$EV/profile"
 # after profiling: lock, reset the console, unlock
 ```
 
@@ -200,9 +220,10 @@ committed without the two-build rule.
 
 - [ ] Lane B (`PSP Street`, port 10000, `/home/psp/psp-lanes/street`, `pspdev-street`) free;
   driver pspgu `b63` installed (`./tools/pspgu-build.sh --verify-install`).
-- [ ] Installed `libraylib.a` hash recorded (`70a04721404af1dc…` Street / `1f47112df70640da…` Lane A
-  after the `PSP_VFPU_HELPERS=1` default switch) and library build line
-  `opt=-O3 batch=1 merge=1 cull=1 sincos=1`; apps link `-lpspmath` after `-lraylib`.
+- [ ] Installed `libraylib.a` hash recorded (`a0936cee7f1b4bcf…` Street / `5b129da21cb76a06…` Lane A;
+  `PSP_VFPU_HELPERS=1`, `PSP_RAYMATH_CORE=0`) and library build line
+  `opt=-O3 batch=1 merge=1 cull=1 sincos=1`; apps link `-lpspmath` after `-lraylib`; `psp_raymath.h`
+  installed at sha `a4aac9a7…` (optional; not used by the storm demo).
 - [ ] Benchmark/profiling instrumentation present on the demo (`psp_counters.o`, `WRAP_COUNTERS`,
   `WRAP_GU_ONLY`, `--wrap=sceGuDrawArray/eglSwapBuffers`, `PSP_PROFILE_SELF=1` support, STAT/SPLIT/
   COUNT lines, `suspense.mod` staged at `host0:/suspense.mod`).
@@ -211,36 +232,40 @@ committed without the two-build rule.
 - [ ] Studio sampler/CLI/analyzer paths present (`tools/psp-profile.sh`, `sampler.prx`); evidence
   directory `/home/psp/evidence/p7s8/` created.
 - [ ] A repeatable way to reset/stop the app between runs (reset to PSPLink; lane unlocked).
-- [ ] Working tree staged for this sprint's paths only; unrelated WIP (`psp_input.h`, `rlpsp_mesh.c`,
-      other sample directories) left untouched and not committed.
+- [ ] Working tree clean at `29b4d3fb9`; stage only this sprint's paths when editing. Audio owner boundary
+      remains: do not edit `libmeaudio`/`raudio_meaudio.c`.
 - [ ] Library hashes recorded for both archives if T1/T2 touch shared headers (`rlgl.h`/platforms):
-      rebuild `tools/psp-meaudio-build.sh` for the Street toolchain and reinstall headers.
-- [ ] Fixed-frame capture baseline (`FRAMES=120 VSYNC=1`, captured after `DONE` with `pspsh -p 10000
+      rebuild `tools/psp-meaudio-build.sh` for the Street toolchain and reinstall headers. The Street
+      library baseline is `a0936cee…` (rebuilt 2026-12-17 with current defaults).
+- [ ] Fixed-frame capture baseline (`FRAMES=120 VSYNC=1`, captured after `DONE` with `pspsh -p "$PSP_PORT"
       -e "scrshot host0:/storm_base.raw"`, converted/diffed with `tools/scrshot2png.py`) archived.
+- [ ] Lane B is the primary test lane; a Lane A 32 MB check is only needed if a change alters static
+      allocation/BSS and is optional when Lane A is busy.
 
 ## 5. Tasks
 
 | ID | task | status | verification | evidence |
 |---|---|---|---|---|
-| T0 | Reproduce baseline and archive evidence: record git state (`raylib-psp` HEAD + dirty files), driver `b63`/library hash/build line; build `FRAMES=600 VSYNC=1` and `VSYNC=0` and run twice each on Lane B; build `FRAMES=120 VSYNC=1` and capture `scrshot` after `DONE` for the fixed-frame baseline; build `FRAMES=0 VSYNC=1 PSP_PROFILE_SELF=1` and run `tools/psp-profile.sh --lane b --module psp_2d_storm_street --seconds 5 --rate 1000 --warmup 2` | `todo` | `STAT`/`SPLIT` match the 2026-12-17 baseline within run tolerance (VSYNC=1 avg ~20.46 ms, work ~15.13 ms; VSYNC=0 work ~15.36 ms); baseline capture differs 0 pixels from itself; profile gives ~4933 samples / ~3726 user / 0 unknown with the top ranking matching §0; artifacts stored under `/home/psp/evidence/p7s8/` | — |
-| T1 | **Library — cheap rectangle cull transform**: replace the per-rectangle `rlGetMatrixModelview()` call/struct copy in the `PSP_CULL` block of `src/rshapes.c` (`DrawRectanglePro`) and `src/rtextures.c` (`DrawTexturePro`). Implement a tiny cached cull transform: keep the current 2D scale+translate (`zoom`, `tx`, `ty`, validity) in a static updated by the matrix mutators on both native and GL paths (`src/platforms/rl_native.c`/`rl_native_math.c`, `rlgl.h` GL11 `glLoadIdentity`/`glMultMatrixf`/push/pop/translate/rotate/scale), invalidate on non-affine/rotation/skew, and expose one lightweight getter (e.g. `rlpsp2DGetCullTransform(float *zoom, float *tx, float *ty)`) returning 3 floats with no 64-byte `Matrix` return. Use a compare-based world-bounds test (`cx + w <= targetLeft || cx >= targetRight || …`) that is conservative (1 px margin inward to screen bounds) so no visible rectangle is ever dropped. Fall back to no cull when the cache is invalid. Keep `PSP_CULL=1`, camera-aware correctness (world x ≥ 480 visible rectangles still drawn), exact pixels | `todo` | storm `FRAMES=600 VSYNC=0` work improves ≥1.5 ms (target ≥2 ms, two runs agree); Studio hotpaths `DrawRectanglePro`+`rlpspNativeGetMatrixModelview`+`rlGetMatrixModelview`+`DrawRectangle*` share falls from 53 % (target ≤35 %); fixed-frame storm capture diff 0 px; `basic_shapes`, `batch_check`, showcase hashes and light2d gate identical; `PSP_CULL=0` build still compiles; Lane A 32 MB boot if BSS changes | — |
+| T0 | Reproduce baseline and archive evidence: record git state (`raylib-psp` HEAD `29b4d3fb9` + clean tree), driver `b63`/library hashes `a0936cee…` Street (`5b129da2…` Lane A)/build line; build `FRAMES=600 VSYNC=1` and `VSYNC=0` and run twice each on Lane B; build `FRAMES=120 VSYNC=1` and capture `scrshot` after `DONE` for the fixed-frame baseline; build `FRAMES=0 VSYNC=1 PSP_PROFILE_SELF=1` and run `tools/psp-profile.sh --lane b --module psp_2d_storm_street --seconds 5 --rate 1000 --warmup 2 --out /home/psp/evidence/p7s8/profile` | `todo` | **new control rows recorded in §7 with current library `a0936cee…`** (two runs agree within repeatability; do not merely assume historical 5f472a48 numbers); baseline capture self-diff 0 pixels; profile has ~4-5k samples / low unknown and the ranking still names `DrawRectanglePro`/cull, `memcpy`, demo trig/audio; artifacts under `/home/psp/evidence/p7s8/` | — |
+| T1 | **Library — cheap rectangle cull transform**: replace the per-rectangle `rlGetMatrixModelview()` call/struct copy in the committed `PSP_CULL` block (`41bc0cf18`) of `src/rshapes.c:640` (`DrawRectanglePro`) and `src/rtextures.c:5125` (`DrawTexturePro`). Implement a tiny cached cull transform: keep the current 2D scale+translate (`zoom`, `tx`, `ty`, validity) in a static updated by the matrix mutators on both native and GL paths (`src/platforms/rl_native.c`/`rl_native_math.c`, `rlgl.h` GL11 `glLoadIdentity`/`glMultMatrixf`/push/pop/translate/rotate/scale), invalidate on non-affine/rotation/skew, and expose one lightweight getter (e.g. `rlpsp2DGetCullTransform(float *zoom, float *tx, float *ty)`) returning 3 floats with no 64-byte `Matrix` return. Use a compare-based world-bounds test (`cx + w <= targetLeft || cx >= targetRight || …`) that is conservative (1 px margin inward to screen bounds) so no visible rectangle is ever dropped. Fall back to no cull when the cache is invalid. Keep `PSP_CULL=1`, camera-aware correctness (world x ≥ 480 visible rectangles still drawn), exact pixels | `todo` | storm `FRAMES=600 VSYNC=0` work improves ≥1.5 ms (target ≥2 ms, two runs agree); Studio hotpaths `DrawRectanglePro`+`rlpspNativeGetMatrixModelview`+`rlGetMatrixModelview`+`DrawRectangle*` share falls from 53 % (target ≤35 %); fixed-frame storm capture diff 0 px; `basic_shapes`, `batch_check`, showcase hashes and light2d gate identical; `PSP_CULL=0` build still compiles; Lane A 32 MB boot if BSS changes | — |
 | T2 | **Library — attribute and remove `memcpy` 15.2 %**: first attribute the copies with a temporary attribution build (count bytes and calls around `arenaCopy` in `tools/pspgu/gl_draw.c:967` + `pspguWriteback`, and around raylib batch flushes; optionally a diagnostic `-Wl,--wrap=memcpy` on a scratch build only). Expected main source: the batched 2D path (`drawArraysImpl` batched layout, `gl_draw.c:1480`) copies the whole vertex run from the raylib batch buffer into the per-list pspgu arena on every flush (~17 GE draws/frame). Remove the copy by writing the batched 2D vertices directly into the pspgu list slot (reuse the existing double-buffered list-slot/pinned pattern from `src/platforms/rlpsp_2d.c` / `pspguDrawSpritesPinned`), or otherwise copy once into the list during batch emission; keep vertex order, colors, UVs and primitive mode exact. Do not change audio conversion in this task | `todo` | attribution table (bytes/calls per frame per copy site) recorded; storm VSYNC=0 work improves ≥1.0 ms; `memcpy` user share falls from 15.2 % (target ≤5 %); fixed-frame storm capture 0 diff; all other gates identical; if the attributed source is not arenaCopy, record the finding and retarget within scope rather than guessing | — |
 | T3 | **Library+Demo — storm fixed-frame parity gate**: add a repeatable capture/compare procedure for the storm demo (baseline raw capture at `FRAMES=120 VSYNC=1`, plus optionally a `PSP_FramebufferHash` arm at fixed frames 60/120/240 like `psp_showcase CHECKSUM=1` with no timing/HUD text in the hashed frame). Keep the capture build free of timing-dependent scene changes (the scene is frame-index driven; audio/music may stay enabled since it does not draw; verify by two self-captures being byte-identical) | `todo` | two baseline captures byte-identical; `scrshot2png.py` diff script records differing-pixel count; T3 baseline archived before T1/T2/T4 changes; timing build unaffected | — |
 | T4 | **Demo — per-frame visibility culling of offscreen tiles/objects (exact, no VRAM)**: the three layers currently submit `k=-1..1` tiles every frame regardless of camera (`camFar/Mid/Front` in `[0,period)` cover only ~1.6–2 tiles of 3, and offscreen trees/lamps/clouds/skyline rects still reach `DrawRectanglePro`). Add a cheap view-range check per layer and per object/batch (e.g. visible tile k range with an object-extent margin; skip a tree/lamp/bus-stop/tile function when its screen box cannot touch 0..240; keep the car/bus/peds/traffic/rain/fog unchanged unless proven offscreen). No textures/VRAM; pixels must be identical | `todo` | storm VSYNC=0 work improves (target −2 ms additional); GE draws/frame (`gudraws`) and `DrawRectanglePro` share fall; fixed-frame capture 0 diff; frame-rate unchanged on continuous run; hotpaths draw-tree/skyline/cloud shares fall | — |
-| T5 | **Demo — trig/math path reduction using available VFPU math** (all demo paths, two arms): **(a) exact/no-pixel-change**: precompute the cloud band row widths in `drawCloudsTile` (the `sinf(p*pi)` calls are static per cloud row but currently run on every tile draw, 3 tiles/frame) into a small table at init; compute `carMotion(t)` once per frame instead of three times (exhaust + body + emissive); compute traffic `bob` once per car per frame (draw + emissive) and the bus-stop `busAt`/`lampBlink` components once; hoist tree `gust/wind` once per tree (not per clump). **(b) VFPU/LUT arm** (`STORM_TRIG_VFPU=1` or LUT): replace per-frame `sinf/cosf` with public `PSP_SinCos()` and/or a demo-local 256-entry sin/cos table across: tree clump flutter (up to ~234 `sinf`/frame today), traffic wheel spokes (3 spokes × 2 radii × 2 wheels × `cos+sin` — derive the 120°/240° spokes from one `PSP_SinCos` or table), player car wheels/spokes, exhaust puff sway (`sinf`+`cosf` per puff), pedestrian walk/bob (`sinf(cycle)` and `sinf(2*cycle)` → one `PSP_SinCos` plus double-angle or LUT), rain splash/spray `sinf(u*pi)`/`sinf(ph*pi)`, bus-stop tremor and lightning flicker. Optional secondary: replace per-frame `fmodf` in periodic wraps (pedestrians, exhaust, rain, camera layers) with integer/conditional wraps if profiling shows it. Keep libm as the default arm and record pixel-diff counts/hashes for the VFPU/LUT arm; do not touch library headers or libmeaudio | `todo` | exact group: fixed-frame capture 0 diff and work/trig-call count falls (cloud table removes static draw-time `sinf`; hoists remove duplicate calls); VFPU/LUT arm: `sinf/cosf/__kernel_*/__ieee754_rem_pio2f` leave the top-10 hotpaths (trig share 5.7 % → target ≤1.5 %), storm VSYNC=0 work improves (target ≥0.5–1 ms), pixel-diff counts and hashes recorded vs libm, operator confirms visuals; `PSP_VFPU_HELPERS=1` default library used with `-lpspmath`; no boot-time VFPU attribute change | — |
-| T6 | **Demo — audio generator cost**: switch the rain/thunder stream from 32-bit float to 16-bit integer output (`LoadAudioStream(AUDIO_RATE, 16, 1)` and an `int16_t` buffer from `fillAudioBuffer`) so `me_f32_to_s16`'s per-sample `lrintf` (`raudio_meaudio.c:331`) is bypassed; optionally reduce the generator rate/work (e.g. 22.05 kHz rain+thunder upsample) only if needed and operator checks the sound. Do not edit libmeaudio/raudio_meaudio | `todo` | audio user share (~5 %) falls, `lrintf` leaves hotpaths, storm `SPLIT`/work improves, `STORM audio ready`/mod track still load, no clipping/underrun regression, operator listening check recorded if the sound changes; remaining meaudio adapter share noted as follow-up | — |
+| T5 | **Demo — trig/math path reduction using available VFPU math** (all demo paths, two arms): **(a) exact/no-pixel-change**: precompute the cloud band row widths in `drawCloudsTile` (the `sinf(p*pi)` calls at `main.c:444/459` are static per cloud row but currently run on every tile draw, 3 tiles/frame) into a small table at init; compute `carMotion(t)` once per frame instead of three times (exhaust + body + emissive, currently `main.c:1208/1235/1332`); compute traffic `bob` once per car per frame (draw + emissive, currently duplicated) and the bus-stop `busAt`/`lampBlink` components once; hoist tree `gust/wind` once per tree (not per clump). The audio path already uses a 256-entry `sinTab` (`main.c:56`); extend that pattern to the draw-path trig. **(b) VFPU/LUT arm** (`STORM_TRIG_VFPU=1` or LUT): replace per-frame `sinf/cosf` with public `PSP_SinCos()` and/or a demo-local 256-entry sin/cos table across: tree clump flutter (up to ~234 `sinf`/frame today), traffic wheel spokes (3 spokes × 2 radii × 2 wheels × `cos+sin` — derive the 120°/240° spokes from one `PSP_SinCos` or table), player car wheels/spokes, exhaust puff sway (`sinf`+`cosf` per puff), pedestrian walk/bob (`sinf(cycle)` and `sinf(2*cycle)` → one `PSP_SinCos` plus double-angle or LUT), rain splash/spray `sinf(u*pi)`/`sinf(ph*pi)`, bus-stop tremor and lightning flicker. Optional secondary: replace per-frame `fmodf` in periodic wraps (pedestrians, exhaust, rain, camera layers) with integer/conditional wraps if profiling shows it. Keep libm as the default arm and record pixel-diff counts/hashes for the VFPU/LUT arm; do not touch library headers or libmeaudio | `todo` | exact group: fixed-frame capture 0 diff and work/trig-call count falls (cloud table removes static draw-time `sinf`; hoists remove duplicate calls); VFPU/LUT arm: `sinf/cosf/__kernel_*/__ieee754_rem_pio2f` leave the top-10 hotpaths (trig share 5.7 % → target ≤1.5 %), storm VSYNC=0 work improves (target ≥0.5–1 ms), pixel-diff counts and hashes recorded vs libm, operator confirms visuals; `PSP_VFPU_HELPERS=1` default library used with `-lpspmath`; no boot-time VFPU attribute change | — |
+| T6 | **Demo — audio generator cost**: switch the rain/thunder stream from the current 32-bit float (`LoadAudioStream(AUDIO_RATE, 32, 1)` at `main.c:1620`) to 16-bit integer output (`LoadAudioStream(AUDIO_RATE, 16, 1)` and an `int16_t` buffer from `fillAudioBuffer`) so `me_f32_to_s16`'s per-sample `lrintf` (`raudio_meaudio.c:331`) is bypassed; optionally reduce the generator rate/work (e.g. 22.05 kHz rain+thunder upsample) only if needed and operator checks the sound. Do not edit libmeaudio/raudio_meaudio | `todo` | audio user share (~5 %) falls, `lrintf` leaves hotpaths, storm `SPLIT`/work improves, `STORM audio ready`/mod track still load, no clipping/underrun regression, operator listening check recorded if the sound changes; remaining meaudio adapter share noted as follow-up | — |
 | T7 | **Close**: full gate matrix, update Studio measurement doc (`2026-12-17-storm-demo-benchmark.md` or a follow-up), raylib memory-map/phase-7 table, strict docs, commit/push, lanes unlocked | `todo` | all gates pass; §7 rows filled; `mkdocs build --strict` passes; `git status` clean for this sprint's paths; lanes free | — |
 
 ### Task log (append-only)
 
 - 2026-12-17 — sprint written from the storm-street demo benchmark/profile (Sprint 133 follow-on); all tasks `todo`.
+- 2026-12-17 — realigned after Sprints 135/136 and current build: base `29b4d3fb9`, library `a0936cee…`/`5b129da2…`, storm demo/cull fix committed (`41bc0cf18`), `PSP_VFPU_HELPERS=1`/`PSP_RAYMATH_CORE=0`, T0 must re-baseline; updated line anchors/commands and Lane A optional note.
 
 ## 6. Budgets
 
 | budget | limit | measured | tag |
 |---|---|---|---|
-| frame time (VSYNC=1) | ≤ 16.7 ms median, ideally 60 fps locked | 20.46 ms avg / work 15.13 ms at baseline | Measured (2026-12-17) |
-| work (VSYNC=0 avg) | target ≤ 11 ms after T1/T2/T4 | 15.36 ms at baseline | Measured |
+| frame time (VSYNC=1) | ≤ 16.7 ms median, ideally 60 fps locked | historical 20.46 ms avg / work 15.13 ms (`5f472a48`); T0 re-baseline required | Measured (2026-12-17) |
+| work (VSYNC=0 avg) | target ≤ 11 ms after T1/T2/T4 | historical 15.36 ms (`5f472a48`); T0 re-baseline required | Measured |
 | main-CPU render share | no regression | `DrawRectanglePro`+cull ≈ 53 % at baseline | Measured |
 | heap | PSP 32 MB profile unaffected (`PSP_LARGE_MEMORY=0`) | Lane B 64 MB this baseline | Unavailable on Lane A this run |
 | VRAM | ≤ current budget (T4 adds no textures) | Light2D target 240×136 only | Derived |
@@ -255,9 +280,12 @@ record build/driver/library hash.
 
 | run | build | workload | metric | value | notes |
 |---|---|---|---|---|---|
-| control (2026-12-17) | lib `5f472a48…`, b63 | storm, VSYNC=1, 600 f | avg / work / swap | 20.460–20.488 / 15.134–15.135 / 5.325–5.353 ms | baseline, 48.8–48.9 fps, 10204 gudraws |
-| control (2026-12-17) | lib `5f472a48…`, b63 | storm, VSYNC=0, 600 f | avg / work / swap | 15.436–15.453 / 15.356–15.371 / 0.080–0.081 ms | baseline, 64.7–64.8 fps |
-| control profile (2026-12-17) | lib `5f472a48…`, b63 | storm, PSP_PROFILE_SELF=1, 1000 Hz 5 s | user samples / top share | 3726 user, 4933 total; DrawRectanglePro 39.3 %, memcpy 15.2 %, matrix fetch 9.8 % | 100 % attributed, 0 unknown |
+| **historical** control (2026-12-17) | lib `5f472a48…`, b63 | storm, VSYNC=1, 600 f | avg / work / swap | 20.460–20.488 / 15.134–15.135 / 5.325–5.353 ms | pre-VFPU-helper baseline; do not quote as current |
+| **historical** control (2026-12-17) | lib `5f472a48…`, b63 | storm, VSYNC=0, 600 f | avg / work / swap | 15.436–15.453 / 15.356–15.371 / 0.080–0.081 ms | pre-VFPU-helper baseline |
+| **historical** profile (2026-12-17) | lib `5f472a48…`, b63 | storm, PSP_PROFILE_SELF=1, 1000 Hz 5 s | user samples / top share | 3726 user, 4933 total; DrawRectanglePro 39.3 %, memcpy 15.2 %, matrix fetch 9.8 % | 100 % attributed, 0 unknown |
+| control T0 (to fill) | lib `a0936cee…`, b63 | storm, VSYNC=1, 600 f | avg / work / swap | | current library; two runs |
+| control T0 (to fill) | lib `a0936cee…`, b63 | storm, VSYNC=0, 600 f | avg / work / swap | | current library; two runs |
+| control T0 profile (to fill) | lib `a0936cee…`, b63 | storm, PSP_PROFILE_SELF=1, 1000 Hz 5 s | user samples / top share | | current library/demo |
 
 (Add T1–T6 change rows here; raw logs/traces go under `/home/psp/evidence/p7s8/`.)
 
