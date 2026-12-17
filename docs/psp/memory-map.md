@@ -991,8 +991,12 @@ grep -n "sceAudio" /home/psp/pspdev/psp/sdk/include/pspaudio.h
    written straight into `raudio.c` (less abstraction, more fork). **Resolved (S14/117, closed
    2026-12-14; ME default switched 2026-12-15):** libmeaudio is the default PSP audio arm
    (`PSP_AUDIO_BACKEND ?= meaudio`). `src/Makefile` merges the libmeaudio runtime and ME entry points
-   into a self-contained `libraylib.a` (lane A `9c67c58a…`, Street `a0381b93…`; 0 `ma_*` in
-   `raudio.o`), so applications link `-lraylib` with no extra meaudio libraries or `-Wl,-u` flags.
+   into a self-contained `libraylib.a` (lane A `3bafe72d…` after S14b, Street `a0381b93…`
+   pre-S14b; 0 `ma_*` in `raudio.o`), so applications link `-lraylib` with no extra
+   meaudio libraries or `-Wl,-u` flags. S14b (closed 2026-12-17) adds host stream
+   callbacks/processors, mixed processor output tap (`me_audio_set_output_tap`) and
+   same-process close/reopen via ABI 1.8 park/ready mailbox; cross-process ME reset
+   still required.
    Default boot/tone verified on both lanes (backend=2, 865 blocks, 0 underruns); lane A's 300 s soak
    is 0 underruns with the restored feeder thread (p95 0.038 ms). `PSP_AUDIO_BACKEND=cpu` keeps the
    miniaudio fallback; desktop remains blocked by the fork `rlgl.h`.

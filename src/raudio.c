@@ -2599,17 +2599,18 @@ void SetAudioStreamBufferSizeDefault(int size)
 // Audio thread callback to request new data
 void SetAudioStreamCallback(AudioStream stream, AudioCallback callback)
 {
-#if defined(PSP_AUDIO_MEAUDIO)
-    static bool warned = false;
-    (void)stream; (void)callback;
-    if (!warned) { TRACELOG(LOG_WARNING, "AUDIO: stream callbacks are unsupported on libmeaudio"); warned = true; }
-    return;
-#endif
     if (stream.buffer != NULL)
     {
+#if defined(PSP_AUDIO_MEAUDIO)
         ma_mutex_lock(&AUDIO.System.lock);
         stream.buffer->callback = callback;
         ma_mutex_unlock(&AUDIO.System.lock);
+        raudioMeStreamCallbackChanged(stream);
+#else
+        ma_mutex_lock(&AUDIO.System.lock);
+        stream.buffer->callback = callback;
+        ma_mutex_unlock(&AUDIO.System.lock);
+#endif
     }
 }
 
@@ -2618,12 +2619,7 @@ void SetAudioStreamCallback(AudioStream stream, AudioCallback callback)
 // a given stream, iterate through the list to find the end. That way there is no need to keep a pointer to the last element
 void AttachAudioStreamProcessor(AudioStream stream, AudioCallback process)
 {
-#if defined(PSP_AUDIO_MEAUDIO)
-    static bool warned = false;
-    (void)stream; (void)process;
-    if (!warned) { TRACELOG(LOG_WARNING, "AUDIO: stream processors are unsupported on libmeaudio"); warned = true; }
-    return;
-#endif
+    if (stream.buffer == NULL) return;
     ma_mutex_lock(&AUDIO.System.lock);
 
     rAudioProcessor *processor = (rAudioProcessor *)RL_CALLOC(1, sizeof(rAudioProcessor));
@@ -2646,10 +2642,7 @@ void AttachAudioStreamProcessor(AudioStream stream, AudioCallback process)
 // Remove processor from audio stream
 void DetachAudioStreamProcessor(AudioStream stream, AudioCallback process)
 {
-#if defined(PSP_AUDIO_MEAUDIO)
-    (void)stream; (void)process;
-    return;
-#endif
+    if (stream.buffer == NULL) return;
     ma_mutex_lock(&AUDIO.System.lock);
 
     rAudioProcessor *processor = stream.buffer->processor;
@@ -2679,12 +2672,6 @@ void DetachAudioStreamProcessor(AudioStream stream, AudioCallback process)
 // these two work on the already mixed output before sending it to the sound hardware
 void AttachAudioMixedProcessor(AudioCallback process)
 {
-#if defined(PSP_AUDIO_MEAUDIO)
-    static bool warned = false;
-    (void)process;
-    if (!warned) { TRACELOG(LOG_WARNING, "AUDIO: mixed processors are unsupported on libmeaudio"); warned = true; }
-    return;
-#endif
     ma_mutex_lock(&AUDIO.System.lock);
 
     rAudioProcessor *processor = (rAudioProcessor *)RL_CALLOC(1, sizeof(rAudioProcessor));
@@ -2702,15 +2689,14 @@ void AttachAudioMixedProcessor(AudioCallback process)
     else AUDIO.mixedProcessor = processor;
 
     ma_mutex_unlock(&AUDIO.System.lock);
+#if defined(PSP_AUDIO_MEAUDIO)
+    raudioMeMixedProcessorsChanged();
+#endif
 }
 
 // Remove processor from audio pipeline
 void DetachAudioMixedProcessor(AudioCallback process)
 {
-#if defined(PSP_AUDIO_MEAUDIO)
-    (void)process;
-    return;
-#endif
     ma_mutex_lock(&AUDIO.System.lock);
 
     rAudioProcessor *processor = AUDIO.mixedProcessor;
@@ -2733,6 +2719,9 @@ void DetachAudioMixedProcessor(AudioCallback process)
     }
 
     ma_mutex_unlock(&AUDIO.System.lock);
+#if defined(PSP_AUDIO_MEAUDIO)
+    raudioMeMixedProcessorsChanged();
+#endif
 }
 
 //----------------------------------------------------------------------------------

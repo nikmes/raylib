@@ -267,7 +267,6 @@ static void LevelsMode(void)
 }
 #endif
 
-#if defined(MODE_PAN)
 static int PeakAbs(const short *buf, int n)
 {
     int peak = 0;
@@ -279,6 +278,7 @@ static int PeakAbs(const short *buf, int n)
     return peak;
 }
 
+#if defined(MODE_PAN)
 static void PanMode(void)
 {
 #if defined(PSP_AUDIO_MEAUDIO)
@@ -560,6 +560,7 @@ static void LifecycleMode(void)
     // main() already initialized the device: close it and cycle from a clean state
     CloseAudioDevice();
 
+    int cycles = 0;
     for (int i = 0; i < 10; i++)
     {
         int freeBefore = (int)sceKernelTotalFreeMemSize();
@@ -567,6 +568,7 @@ static void LifecycleMode(void)
 
         InitAudioDevice();
         bool ready = IsAudioDeviceReady();
+        if (ready) cycles++;
         CloseAudioDevice();
 
         int freeAfter = (int)sceKernelTotalFreeMemSize();
@@ -576,7 +578,8 @@ static void LifecycleMode(void)
     }
 
     RunFrames(30, "lifecycle", "10 cycles done");
-    TraceLog(LOG_INFO, "LIFECYCLE DONE cycles=10 ready=%d", IsAudioDeviceReady());
+    TraceLog(LOG_INFO, "LIFECYCLE DONE cycles=%d ready=%d pass=%d", cycles,
+             IsAudioDeviceReady(), cycles == 10);
 }
 #endif
 
@@ -627,6 +630,14 @@ static void TrackChangeMode(void)
 #endif
 
 #if defined(MODE_STREAM)
+#if defined(STREAM_CALLBACK)
+#define STREAM_ARM_NAME "callback"
+#elif defined(STREAM_PROCESSOR)
+#define STREAM_ARM_NAME "processor"
+#else
+#define STREAM_ARM_NAME "update"
+#endif
+
 static void StreamCallback(void *bufferData, unsigned int frames)
 {
     // The callback arm uses a 32-bit float stream, so the callback buffer is f32.
@@ -655,6 +666,12 @@ static void MixedProcessor(void *bufferData, unsigned int frames)
 
 static void AudioStreamMode(void)
 {
+    TraceLog(LOG_INFO, "STREAM ARM=%s streamproc=%d mixed=1", STREAM_ARM_NAME,
+#if defined(STREAM_PROCESSOR)
+             1);
+#else
+             0);
+#endif
     SetAudioStreamBufferSizeDefault(AUDIO_STREAM_BUFFER);
 
 #if defined(STREAM_CALLBACK)
@@ -717,6 +734,21 @@ static void AudioStreamMode(void)
         if ((frame > 0) && ((frame%60) == 0)) TraceLog(LOG_INFO, "STREAM FRAME %d  fps %d", frame, GetFPS());
     }
 
+#if defined(PSP_AUDIO_MEAUDIO)
+    {
+        me_audio *handle = raudio_meaudio_debug_handle();
+        me_scope_snapshot sc;
+        int left = 0, right = 0;
+        memset(&sc, 0, sizeof(sc));
+        sc.struct_size = (uint32_t)sizeof(sc);
+        if (handle != NULL && me_scope_read(handle, &sc) == ME_AUDIO_OK)
+        {
+            left = PeakAbs(sc.left, (int)sc.frames);
+            right = PeakAbs(sc.right, (int)sc.frames);
+        }
+        TraceLog(LOG_INFO, "STREAM PEAK arm=%s L=%d R=%d", STREAM_ARM_NAME, left, right);
+    }
+#endif
     StopAudioStream(stream);
     DetachAudioMixedProcessor(MixedProcessor);
     TraceLog(LOG_INFO, "STREAM mixed processor detached");

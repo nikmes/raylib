@@ -6,7 +6,7 @@
 | Sprint | P9-S9 |
 | Branch / base commit | `master` @ `1e6b94ca`; native PSPGU default driver b59 (`ee72a3cab` + follow-ups); libmeaudio `bf5fe10` (ABI 1.7) |
 | Started / closed | 2026-12-08 (written) / 2026-12-14 |
-| **State** | **closed; ME arm is now the default (2026-12-15)**: `PSP_AUDIO_BACKEND ?= meaudio`, default `libraylib.a` is self-contained (libmeaudio runtime + ME entries merged; lane A `9c67c58a…`, Street `a0381b93…`); feeder thread restored; 300 s soak 0 underruns; desktop blocked by the fork `rlgl.h`; `PSP_AUDIO_BACKEND=cpu` remains explicit fallback |
+| **State** | **closed; ME arm is now the default (2026-12-15)**: `PSP_AUDIO_BACKEND ?= meaudio`, default `libraylib.a` is self-contained (libmeaudio runtime + ME entries merged; lane A `3bafe72d…` after S14b, Street `a0381b93…` pre-S14b); feeder thread restored; 300 s soak 0 underruns; S14b closed (callbacks, processors, mixed output tap, same-process reopen); desktop blocked by the fork `rlgl.h`; `PSP_AUDIO_BACKEND=cpu` remains explicit fallback |
 | Build number(s) | driver pspgu b59; library ABI 1.7 |
 | Tasks | **7/7 done** (see §4) |
 
@@ -153,7 +153,7 @@ The native PSPGU backend is implemented and is the default (`P10-S52`,
   as `libraylib_meaudio.a` compatibility alias). `src/Makefile` now defaults to
   `PSP_AUDIO_BACKEND ?= meaudio` and performs the same merge; `raudio_meaudio.c`
   keeps references to `meLibOnProcess`/`meLibHandler`, so apps need no extra
-  `-lmeaudio*`/`-lme-core*` libraries or `-Wl,-u` flags. Lane A `9c67c58a…`, Street
+  `-lmeaudio*`/`-lme-core*` libraries or `-Wl,-u` flags. Lane A `3bafe72d…` (S14b), Street
   `a0381b93…`; `raudio.o` has 0 defined / 0 undefined `ma_*` in both. Audio tests
   default to the ME arm and link `-lraylib`; `PSP_AUDIO_BACKEND=cpu` builds/links
   the miniaudio fallback. Default build tone verified on both lanes:
@@ -198,7 +198,7 @@ The native PSPGU backend is implemented and is the default (`P10-S52`,
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
 | T0 | **Dependency check.** libmeaudio PSP build, mixer, R08 adapter, pinned commit; the adapter's COMPATIBILITY.md read and summarised | **done** | artifacts exist; commit recorded (`bf5fe10`, ABI 1.7, `COMPATIBILITY.md`) | §8 |
-| T1 | **Backend selection.** `PSP_AUDIO_BACKEND=meaudio|cpu` (`meaudio` = libmeaudio, now default; `cpu` = miniaudio fallback), one definition per symbol, miniaudio leaves the link on the meaudio arm, CPU arm still builds | done | both arms build; default `libraylib.a` self-contained with merged libmeaudio runtime/entries; meaudio `raudio.o` 0/0 `ma_*`; clean archive script; lane A `9c67c58a…`, Street `a0381b93…`; default tone on both lanes backend=2, 865 blocks, 0 underruns | §6 |
+| T1 | **Backend selection.** `PSP_AUDIO_BACKEND=meaudio|cpu` (`meaudio` = libmeaudio, now default; `cpu` = miniaudio fallback), one definition per symbol, miniaudio leaves the link on the meaudio arm, CPU arm still builds | done | both arms build; default `libraylib.a` self-contained with merged libmeaudio runtime/entries; meaudio `raudio.o` 0/0 `ma_*`; clean archive script; lane A `3bafe72d…` after S14b (pre-S14b `9c67c58a…`), Street `a0381b93…`; default tone backend=2, 0 underruns | §6 |
 | T2 | **Sound mapping.** Load/play/stop/pause/resume/volume/pitch/pan, multi-instance voices, `UpdateSound` replacement; equal-power pan translation tested against the CPU arm | done | `api` matrix passes; `MODE=pan` hardware scope peaks match equal-power on both lanes; `MODE=update` before=1 applied=0 replay=1 stopped=0, 0 underruns | §6 |
 | T3 | **Streams and Music.** f32/u8/S16→S16, `AudioStream` rings with backpressure, `IsAudioStreamProcessed`, Music seek/time; redirect `PspMusicDecoder` to `me_stream_write` | done | feeder thread restored (semaphore + `me_stream_write`); `UpdateMusicStream` p95 0.038 ms; `audio_demo` loops 243 frames 0 underruns; `music` p95 0.036 ms/1064 blocks; seek/time via stream position | §6 |
 | T4 | **Channel ownership.** Library owns `sceAudio` at 512; remove the fork device worker from the `meaudio` arm; no 1024 assembly | done | no underrun at the seam; no `sceAudio` in the adapter | §4.1 |
@@ -266,7 +266,7 @@ The default `libraylib.a` now merges libmeaudio and runs this ME arm on both lan
 
 **Closed 2026-12-14.** Raylib's public audio API runs on libmeaudio's ME mixer through the
 `PSP_AUDIO_BACKEND=meaudio` adapter with no public header changes and no miniaudio runtime in
-the default `libraylib.a` (merged runtime/entries; lane A `9c67c58a…`, Street `a0381b93…`;
+the default `libraylib.a` (merged runtime/entries; lane A `3bafe72d…` S14b, Street `a0381b93…` pre-S14b;
 `raudio.o` 0 defined / 0 undefined `ma_*`; same archive aliased as `libraylib_meaudio.a`). The baseline is libmeaudio `bf5fe10` (ABI 1.7, host 51/51), native PSPGU default driver
 b59. `PspMusicDecoder` is restored as a real feeder thread writing `me_stream_write` under a PSP
 semaphore; `UpdateMusicStream` p95 is 0.038 ms in the 300 s soak (was 4.51 ms with main-thread
@@ -285,7 +285,7 @@ frames); its refreshed archive was built and audited, but the console was left i
 mode by the P10-S54 manual test so the new-archive Street re-run is blocked/not re-measured.
 
 Residual limits: desktop remains blocked by the committed fork `rlgl.h` (`RLPSP_FLUSH`/`rlglData`),
-which is graphics work; the `meaudio` arm is one session per boot; stream callbacks/processors are
+which is graphics work; the `meaudio` arm supports same-process close/reopen via ABI 1.8 (cross-process reset still required); stream callbacks/processors are supported through host-side paths in S14b;
 refused with a diagnostic. **Default switch (2026-12-15):** `src/Makefile` now defaults to
 `PSP_AUDIO_BACKEND ?= meaudio`; default `libraylib.a` is self-contained (libmeaudio runtime and ME
 entry points merged), audio tests default to the ME arm and link `-lraylib`, and both lanes boot the
@@ -307,8 +307,11 @@ default was verified by default tone on both lanes.
   modes in device regression so the mapping cannot drift.
 - The same adapter is what METracker's audio uses; a change in the mapping must be
   agreed in libmeaudio, not patched here.
-- **S14b follow-up (proposed):** `../libmeaudio/docs/sprints/S14b-raylib-audio-compat.md`
-  tracks the remaining compatibility gaps: stream callbacks (host feeder), stream
-  and mixed processors (output tap), and same-process `CloseAudioDevice`→
-  `InitAudioDevice` reopen (ME park/ready handshake; cross-process reset still
-  required).
+- **S14b follow-up (closed 2026-12-17):** `../libmeaudio/docs/sprints/S14b-raylib-audio-compat.md`
+  implements the compatibility gaps: stream callbacks (host `stream_feeder`),
+  stream and mixed processors (library output tap `me_audio_set_output_tap`), and
+  same-process `CloseAudioDevice`→`InitAudioDevice` reopen (ABI 1.8 ME park/ready
+  handshake; cross-process reset still required). Lane A evidence: `audio_smoke`
+  stream callback/processor peaks, `me_session` 10 cycles ME/CPU, three sample
+  apps; Lane B was not retested in S14b. Default lane A archive hash
+  `3bafe72d…`.

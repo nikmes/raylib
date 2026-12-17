@@ -359,6 +359,28 @@ static void me_frame_to_s16(const unsigned char *src, unsigned int channels,
     }
 }
 
+static void me_frame_to_f32(const unsigned char *src, unsigned int channels,
+                            unsigned int sampleSize, float out[2])
+{
+    if (sampleSize == 8)
+    {
+        out[0] = ((float)src[0] - 128.0f)/128.0f;
+        out[1] = (channels > 1u)? (((float)src[1] - 128.0f)/128.0f) : out[0];
+    }
+    else if (sampleSize == 16)
+    {
+        const int16_t *s = (const int16_t *)src;
+        out[0] = (float)s[0]/32768.0f;
+        out[1] = (channels > 1u)? ((float)s[1]/32768.0f) : out[0];
+    }
+    else
+    {
+        const float *f = (const float *)src;
+        out[0] = f[0];
+        out[1] = (channels > 1u)? f[1] : f[0];
+    }
+}
+
 static unsigned int me_bytes_per_frame(unsigned int channels, unsigned int sampleSize)
 {
     return channels*(sampleSize/8u);
@@ -417,6 +439,242 @@ static void me_apply_params(AudioBuffer *b)
         (void)me_voice_set_pan(g_meAudio, b->voices[i], pan);
         (void)me_voice_set_pitch(g_meAudio, b->voices[i], (int32_t)step);
     }
+}
+
+#define ME_ADAPTER_MAX_MIXED_PROCESSORS 16
+
+static SceUID g_mixedTapLock = -1;
+static AudioCallback g_mixedTapFns[ME_ADAPTER_MAX_MIXED_PROCESSORS];
+static unsigned int g_mixedTapCount;
+static unsigned int g_mixedTapOverflow;
+
+static void me_mixed_lock_take(void)
+{
+    if (g_mixedTapLock >= 0) sceKernelWaitSema(g_mixedTapLock, 1, NULL);
+}
+
+static void me_mixed_lock_give(void)
+{
+    if (g_mixedTapLock >= 0) sceKernelSignalSema(g_mixedTapLock, 1);
+}
+
+static void me_mixed_output_tap(void *user, int16_t *pcm, uint32_t frames,
+                                uint32_t channels, uint32_t sample_rate)
+{
+    AudioCallback fns[ME_ADAPTER_MAX_MIXED_PROCESSORS];
+    unsigned int count;
+    uint32_t off = 0;
+
+    (void)user;
+    (void)sample_rate;
+    if (pcm == NULL || frames == 0u || channels != 2u) return;
+
+    me_mixed_lock_take();
+    count = g_mixedTapCount;
+    for (unsigned int i = 0; i < count; i++) fns[i] = g_mixedTapFns[i];
+    me_mixed_lock_give();
+    if (count == 0u) return;
+
+    while (off < frames)
+    {
+        uint32_t chunk = frames - off;
+        if (chunk > 256u) chunk = 256u;
+        float fb[256*2];
+        const uint32_t ns = chunk*2u;
+        const uint32_t base = off*2u;
+
+        for (uint32_t i = 0; i < ns; i++) fb[i] = (float)pcm[base + i]/32768.0f;
+        for (unsigned int i = 0; i < count; i++)
+        {
+            if (fns[i] != NULL) fns[i](fb, (unsigned int)chunk);
+        }
+        for (uint32_t i = 0; i < ns; i++) pcm[base + i] = me_f32_to_s16(fb[i]);
+        off += chunk;
+    }
+}
+
+static void me_mixed_refresh(void)
+{
+    AudioCallback snaps[ME_ADAPTER_MAX_MIXED_PROCESSORS];
+    unsigned int count = 0;
+    unsigned int overflow = 0;
+
+    ma_mutex_lock(&AUDIO.System.lock);
+    for (rAudioProcessor *p = AUDIO.mixedProcessor; p != NULL; p = p->next)
+    {
+        if (count < ME_ADAPTER_MAX_MIXED_PROCESSORS) snaps[count++] = p->process;
+        else overflow = 1u;
+    }
+    ma_mutex_unlock(&AUDIO.System.lock);
+
+    me_mixed_lock_take();
+    for (unsigned int i = 0; i < count; i++) g_mixedTapFns[i] = snaps[i];
+    g_mixedTapCount = count;
+    g_mixedTapOverflow = overflow;
+    me_mixed_lock_give();
+    if (overflow) TRACELOG(LOG_WARNING, "AUDIO: mixed processor chain truncated to %u", ME_ADAPTER_MAX_MIXED_PROCESSORS);
+
+    if (g_meAudio != NULL)
+        (void)me_audio_set_output_tap(g_meAudio, (count != 0u)? me_mixed_output_tap : NULL, NULL);
+}
+
+void raudioMeMixedProcessorsChanged(void)
+{
+    if (g_meAudio == NULL || g_mixedTapLock < 0) return;
+    me_mixed_refresh();
+}
+
+typedef struct StreamFeeder StreamFeeder;
+struct StreamFeeder {
+    AudioBuffer *buffer;
+    unsigned int channels;
+    unsigned int sampleSize;
+    unsigned int sampleRate;
+    unsigned int frames;
+    unsigned char *raw;
+    SceUID thread;
+    volatile int stop;
+    StreamFeeder *next;
+};
+
+static StreamFeeder *streamFeeders = NULL;
+
+static void StreamFeederDestroy(AudioBuffer *buffer)
+{
+    StreamFeeder **link = &streamFeeders;
+
+    while (*link != NULL)
+    {
+        StreamFeeder *feeder = *link;
+        if (feeder->buffer == buffer)
+        {
+            *link = feeder->next;
+            feeder->stop = 1;
+            sceKernelWaitThreadEnd(feeder->thread, NULL);
+            sceKernelDeleteThread(feeder->thread);
+            RL_FREE(feeder->raw);
+            RL_FREE(feeder);
+            return;
+        }
+        link = &feeder->next;
+    }
+}
+
+static void StreamFeederDestroyAll(void)
+{
+    while (streamFeeders != NULL)
+    {
+        StreamFeeder *feeder = streamFeeders;
+        streamFeeders = feeder->next;
+        feeder->stop = 1;
+        sceKernelWaitThreadEnd(feeder->thread, NULL);
+        sceKernelDeleteThread(feeder->thread);
+        RL_FREE(feeder->raw);
+        RL_FREE(feeder);
+    }
+}
+
+static int StreamFeederThread(SceSize args, void *argp)
+{
+    StreamFeeder *feeder = *(StreamFeeder **)argp;
+    (void)args;
+
+    while (!feeder->stop)
+    {
+        AudioCallback cb = NULL;
+        int ready = 0;
+
+        ma_mutex_lock(&AUDIO.System.lock);
+        if (!feeder->stop && feeder->buffer != NULL && feeder->buffer->streamReady &&
+            g_meAudio != NULL)
+        {
+            cb = feeder->buffer->callback;
+            if (cb != NULL && feeder->buffer->playing && !feeder->buffer->paused)
+            {
+                me_stream_info info;
+                memset(&info, 0, sizeof(info));
+                info.struct_size = (uint32_t)sizeof(info);
+                if (me_stream_status(g_meAudio, feeder->buffer->stream, &info) == ME_AUDIO_OK &&
+                    info.free_frames >= (feeder->buffer->sizeInFrames/2u))
+                    ready = 1;
+            }
+        }
+        ma_mutex_unlock(&AUDIO.System.lock);
+
+        if (!ready)
+        {
+            sceKernelDelayThread(3000);
+            continue;
+        }
+
+        cb(feeder->raw, feeder->frames);
+
+        ma_mutex_lock(&AUDIO.System.lock);
+        if (!feeder->stop && feeder->buffer != NULL && feeder->buffer->streamReady &&
+            feeder->buffer->callback != NULL)
+        {
+            AudioStream st;
+            memset(&st, 0, sizeof(st));
+            st.buffer = feeder->buffer;
+            st.processor = feeder->buffer->processor;
+            st.sampleRate = feeder->sampleRate;
+            st.sampleSize = feeder->sampleSize;
+            st.channels = feeder->channels;
+            UpdateAudioStreamInLockedState(st, feeder->raw, (int)feeder->frames);
+        }
+        ma_mutex_unlock(&AUDIO.System.lock);
+    }
+    return 0;
+}
+
+static void StreamFeederCreate(AudioStream stream)
+{
+    StreamFeeder *feeder;
+    unsigned int bpf;
+    size_t rawBytes;
+
+    if (stream.buffer == NULL || !stream.buffer->streamReady || g_meAudio == NULL) return;
+    for (feeder = streamFeeders; feeder != NULL; feeder = feeder->next)
+        if (feeder->buffer == stream.buffer) return;
+
+    feeder = (StreamFeeder *)RL_CALLOC(1, sizeof(StreamFeeder));
+    if (feeder == NULL) return;
+    feeder->buffer = stream.buffer;
+    feeder->channels = (stream.channels != 0u)? stream.channels : 2u;
+    feeder->sampleSize = (stream.sampleSize != 0u)? stream.sampleSize : 16u;
+    feeder->sampleRate = (stream.sampleRate != 0u)? stream.sampleRate : 44100u;
+    feeder->frames = stream.buffer->sizeInFrames/2u;
+    if (feeder->frames < 1u) feeder->frames = 1u;
+    bpf = me_bytes_per_frame(feeder->channels, feeder->sampleSize);
+    rawBytes = (size_t)feeder->frames*bpf;
+    feeder->raw = (unsigned char *)RL_CALLOC(1, rawBytes);
+    feeder->thread = sceKernelCreateThread("stream_feeder", StreamFeederThread, 0x40,
+                                           0x10000, PSP_THREAD_ATTR_VFPU, NULL);
+    if (feeder->raw == NULL || feeder->thread < 0)
+    {
+        TRACELOG(LOG_WARNING, "AUDIO: stream feeder could not start");
+        if (feeder->raw != NULL) RL_FREE(feeder->raw);
+        if (feeder->thread >= 0) sceKernelDeleteThread(feeder->thread);
+        RL_FREE(feeder);
+        return;
+    }
+    feeder->next = streamFeeders;
+    streamFeeders = feeder;
+    sceKernelStartThread(feeder->thread, sizeof(feeder), &feeder);
+    TRACELOG(LOG_INFO, "AUDIO: stream feeder thread started (%u frames x %u ch/%u bit)",
+             feeder->frames, feeder->channels, feeder->sampleSize);
+}
+
+void raudioMeStreamCallbackChanged(AudioStream stream)
+{
+    AudioCallback cb;
+
+    if (stream.buffer == NULL) return;
+    ma_mutex_lock(&AUDIO.System.lock);
+    cb = stream.buffer->callback;
+    ma_mutex_unlock(&AUDIO.System.lock);
+    if (cb != NULL) StreamFeederCreate(stream);
+    else StreamFeederDestroy(stream.buffer);
 }
 
 static bool me_upload_static(AudioBuffer *b)
@@ -514,6 +772,20 @@ void InitAudioDevice(void)
         return;
     }
 
+    g_mixedTapLock = sceKernelCreateSema("raudio_mixedtap", 0, 1, 1, NULL);
+    if (g_mixedTapLock < 0)
+    {
+        ma_mutex_uninit(&AUDIO.System.lock);
+        me_audio_close(g_meAudio);
+        g_meAudio = NULL;
+        TRACELOG(LOG_WARNING, "AUDIO: Failed to create mixed tap lock");
+        return;
+    }
+    g_mixedTapCount = 0;
+    g_mixedTapOverflow = 0;
+    memset(g_mixedTapFns, 0, sizeof(g_mixedTapFns));
+    if (AUDIO.mixedProcessor != NULL) me_mixed_refresh();
+
     AUDIO.System.device.sampleRate = 44100;
     AUDIO.System.device.playback.channels = 2;
     AUDIO.System.device.playback.format = ma_format_s16;
@@ -526,6 +798,8 @@ void CloseAudioDevice(void)
 {
     if (!AUDIO.System.isReady) return;
 
+    if (g_meAudio != NULL) (void)me_audio_set_output_tap(g_meAudio, NULL, NULL);
+    StreamFeederDestroyAll();
     PspMusicDecoderDestroyAll();
 
     ma_mutex_lock(&AUDIO.System.lock);
@@ -548,6 +822,12 @@ void CloseAudioDevice(void)
 
     me_audio_close(g_meAudio);
     g_meAudio = NULL;
+    if (g_mixedTapLock >= 0)
+    {
+        sceKernelDeleteSema(g_mixedTapLock);
+        g_mixedTapLock = -1;
+    }
+    g_mixedTapCount = 0;
     ma_mutex_uninit(&AUDIO.System.lock);
     AUDIO.System.isReady = false;
     RL_FREE(AUDIO.System.pcmBuffer);
@@ -640,6 +920,7 @@ void UnloadAudioBuffer(AudioBuffer *buffer)
 {
     if (buffer == NULL) return;
 
+    StreamFeederDestroy(buffer);
     UntrackAudioBuffer(buffer);
 
     if (buffer->streamReady)
@@ -844,10 +1125,11 @@ void UntrackAudioBuffer(AudioBuffer *buffer)
 void UpdateAudioStreamInLockedState(AudioStream stream, const void *data, int frameCount)
 {
     int16_t tmp[1024*2];
+    float proc[1024*2];
     unsigned int bpf;
     me_stream_info info;
 
-    if (stream.buffer == NULL || !stream.buffer->streamReady || frameCount <= 0) return;
+    if (stream.buffer == NULL || !stream.buffer->streamReady || frameCount <= 0 || data == NULL) return;
 
     bpf = me_bytes_per_frame(stream.channels, stream.sampleSize);
     for (int i = 0; i < frameCount; i += 1024)
@@ -856,10 +1138,34 @@ void UpdateAudioStreamInLockedState(AudioStream stream, const void *data, int fr
         uint32_t accepted = 0;
         if (chunk > 1024) chunk = 1024;
 
-        for (int f = 0; f < chunk; f++)
+        if (stream.buffer->processor == NULL)
         {
-            const unsigned char *src = (const unsigned char *)data + (size_t)(i + f)*bpf;
-            me_frame_to_s16(src, stream.channels, stream.sampleSize, &tmp[f*2]);
+            for (int f = 0; f < chunk; f++)
+            {
+                const unsigned char *src = (const unsigned char *)data + (size_t)(i + f)*bpf;
+                me_frame_to_s16(src, stream.channels, stream.sampleSize, &tmp[f*2]);
+            }
+        }
+        else
+        {
+            for (int f = 0; f < chunk; f++)
+            {
+                const unsigned char *src = (const unsigned char *)data + (size_t)(i + f)*bpf;
+                me_frame_to_f32(src, stream.channels, stream.sampleSize, &proc[f*2]);
+            }
+            for (rAudioProcessor *p = stream.buffer->processor; p != NULL; p = p->next)
+            {
+                if (p->process != NULL) p->process(proc, (unsigned int)chunk);
+            }
+            for (int f = 0; f < chunk; f++)
+            {
+                tmp[f*2 + 0] = me_f32_to_s16(proc[f*2 + 0]);
+                tmp[f*2 + 1] = me_f32_to_s16(proc[f*2 + 1]);
+            }
+        }
+        if (stream.channels == 1u)
+        {
+            for (int f = 0; f < chunk; f++) tmp[f] = tmp[f*2];
         }
         if (me_stream_write(g_meAudio, stream.buffer->stream, tmp, (uint32_t)chunk,
                             &accepted) != ME_AUDIO_OK) break;
