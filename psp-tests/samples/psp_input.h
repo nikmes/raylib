@@ -167,6 +167,12 @@ static inline float PspMouseWheel(void)
     return 0.0f;
 }
 
+static inline Vector2 PspMouseWheelV(void)
+{
+    return (Vector2){ 0.0f, PspMouseWheel() };
+}
+
+
 static inline void PspBeginScissorMode(int x, int y, int w, int h)
 {
     BeginScissorMode((int)(x*0.6f), (int)(y*0.6f), (int)(w*0.6f), (int)(h*0.6f));
@@ -181,6 +187,7 @@ static inline void PspBeginScissorMode(int x, int y, int w, int h)
 #define GetMouseX() PspMouseX()
 #define GetMouseY() PspMouseY()
 #define GetMouseWheelMove() PspMouseWheel()
+#define GetMouseWheelMoveV() PspMouseWheelV()
 #define IsMouseButtonDown(b) PspMouseDown(b)
 #define IsMouseButtonPressed(b) PspMousePressed(b)
 #define IsMouseButtonReleased(b) PspMouseReleased(b)
