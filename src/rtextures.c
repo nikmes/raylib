@@ -5116,10 +5116,25 @@ void DrawTexturePro(Texture2D texture, Rectangle srcrec, Rectangle dstrec, Vecto
                 static int pspCullW = 0, pspCullH = 0;
                 float cx = dstrec.x - origin.x;
                 float cy = dstrec.y - origin.y;
+                float cx1 = cx + dstrec.width;
+                float cy1 = cy + dstrec.height;
 
                 if (pspCullW == 0) { pspCullW = GetScreenWidth(); pspCullH = GetScreenHeight(); }
-                if ((cx + dstrec.width <= 0.0f) || (cx >= (float)pspCullW) ||
-                    (cy + dstrec.height <= 0.0f) || (cy >= (float)pspCullH)) return;
+
+                // P10:2D camera: test the modelview-transformed rect, not raw world coords.
+                Matrix mv = rlGetMatrixModelview();
+                if ((mv.m1 == 0.0f) && (mv.m4 == 0.0f) && (mv.m2 == 0.0f) && (mv.m6 == 0.0f) &&
+                    (mv.m3 == 0.0f) && (mv.m7 == 0.0f) && (mv.m15 == 1.0f))
+                {
+                    float sx0 = mv.m0*cx + mv.m4*cy + mv.m12;
+                    float sx1 = mv.m0*cx1 + mv.m4*cy1 + mv.m12;
+                    float sy0 = mv.m1*cx + mv.m5*cy + mv.m13;
+                    float sy1 = mv.m1*cx1 + mv.m5*cy1 + mv.m13;
+                    if (sx0 > sx1) { float t = sx0; sx0 = sx1; sx1 = t; }
+                    if (sy0 > sy1) { float t = sy0; sy0 = sy1; sy1 = t; }
+                    if ((sx1 <= 0.0f) || (sx0 >= (float)pspCullW) ||
+                        (sy1 <= 0.0f) || (sy0 >= (float)pspCullH)) return;
+                }
             }
 #endif
             rlpspDrawQuad(texture.id, srcrec.x, srcrec.y, srcrec.width, srcrec.height,

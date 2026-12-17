@@ -103,6 +103,7 @@ nav:
               - P7-S5 — Particles: psp/sprints/022-phase7-particles.md
               - P7-S6 — Cache strips and close: psp/sprints/023-phase7-cache-strips-and-close.md
               - P7-S7 — 2D light-like effects: psp/sprints/133-phase7-2d-light-effects.md
+              - P7-S8 — Storm-street demo hotpaths: psp/sprints/134-phase7-storm-demo-hotpaths.md
           - 8 — Input:
               - psp/phases/08-input/index.md
               - P8-S1 — Gamepad contract: psp/sprints/041-phase8-gamepad-contract.md
