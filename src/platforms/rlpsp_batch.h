@@ -6,6 +6,7 @@
  * Sprint 095 (P10-S25) T2: moved verbatim, no behaviour change.
  */
 
+#include <stddef.h>
 
 #ifndef RLPSP_BATCH_CAP
     #define RLPSP_BATCH_CAP 4096        // Vertices per batch (2,048 sprites), 24 bytes each
@@ -32,6 +33,9 @@ typedef struct {
 
 typedef struct {
     RLPspVertex verts[RLPSP_BATCH_CAP];
+    RLPspVertex *active;            // Current write buffer (pinned list slot or verts)
+    int activeSlot;                 // >= 0 when active points into rlpsp2dSlots
+    int activeBase;                 // Vertex offset inside that slot
     RLPspVertex quad[4];            // Corners of the quad being assembled
     int count;                      // Vertices buffered
     int mode;                       // GL primitive of the buffered run
@@ -50,12 +54,26 @@ typedef struct {
 extern RLPspBatch rlpsp;            // Defined in platforms/rcore_psp.c
 void rlPspBatchFlush(void);         // Emit buffered vertices as one draw call
 void rlPspBatchFrameEnd(void);      // Emit, then reset the per-frame alternation budget
+RLPspVertex *rlpspBatchSlotBegin(int maxVerts, int *slotOut, int *baseOut);
+void rlpspBatchSlotCommit(int slot, int base, int count);
 
 #define RLPSP_BATCH_ENABLED
 
 // A raw glBindTexture outside the batch (texture upload, update, readback, delete) moves the
 // GE's binding behind the batch's back. Record it, or a later draw skips a bind it needs.
 #define RLPSP_BOUND_TEX(id) (rlpsp.boundTex = (unsigned int)(id))
+
+static inline RLPspVertex *rlPspActiveBuf(void)
+{
+    if (rlpsp.active == NULL)
+    {
+        int slot = -1, base = 0;
+        RLPspVertex *p = rlpspBatchSlotBegin(RLPSP_BATCH_CAP, &slot, &base);
+        if (p != NULL) { rlpsp.active = p; rlpsp.activeSlot = slot; rlpsp.activeBase = base; }
+        else { rlpsp.active = rlpsp.verts; rlpsp.activeSlot = -1; }
+    }
+    return rlpsp.active;
+}
 
 // Claim n contiguous slots: settle the pending texture and the capacity first
 static inline RLPspVertex *rlPspReserve(int n)
@@ -69,7 +87,7 @@ static inline RLPspVertex *rlPspReserve(int n)
     }
     if ((rlpsp.count + n) > RLPSP_BATCH_CAP) rlPspBatchFlush();
 
-    v = &rlpsp.verts[rlpsp.count];
+    v = &rlPspActiveBuf()[rlpsp.count];
     rlpsp.count += n;
 
     return v;
@@ -309,7 +327,7 @@ static inline void rlpspDrawQuad(unsigned int tex, float sx, float sy, float sw,
         if (texW != rlpsp.cacheTexW) { rlpsp.cacheTexW = texW; rlpsp.invTexW = 1.0f/texW; }
         if (texH != rlpsp.cacheTexH) { rlpsp.cacheTexH = texH; rlpsp.invTexH = 1.0f/texH; }
 
-        v = &rlpsp.verts[rlpsp.count];
+        v = &rlPspActiveBuf()[rlpsp.count];
         rlpsp.count += 2;
         v[0].u = sx*rlpsp.invTexW;
         v[0].v = sy*rlpsp.invTexH;
@@ -341,7 +359,7 @@ static inline void rlpspPushGlyphQuad(float x0, float y0, float x1, float y1,
         (rlpsp.count + 2 <= RLPSP_BATCH_CAP) &&
         (rlpsp.alternations < RLPSP_ALTERNATION_BUDGET))
     {
-        v = &rlpsp.verts[rlpsp.count];
+        v = &rlPspActiveBuf()[rlpsp.count];
         rlpsp.count += 2;
         v[0].u = u0; v[0].v = v0;
         v[0].r = r; v[0].g = g; v[0].b = b; v[0].a = a;

@@ -51,6 +51,9 @@
 #if SUPPORT_MODULE_RSHAPES
 
 #include "rlgl.h"       // OpenGL abstraction layer to OpenGL 1.1, 2.1, 3.3+ or ES2
+#if defined(PLATFORM_PSP) && defined(RLPSP_NATIVE)
+    #include "platforms/rl_native_math.h"
+#endif
 
 #include <math.h>       // Required for: sinf(), asinf(), cosf(), acosf(), sqrtf(), fabsf()
 #include <float.h>      // Required for: FLT_EPSILON
@@ -637,6 +640,20 @@ void DrawRectanglePro(Rectangle rec, Vector2 origin, float rotation, Color color
         // P10:2D camera: coordinates are in the current modelview space, not screen space.
         // Cull against the transformed bounds (scale+translation affine); leave rotated/
         // skewed/3D transforms alone rather than guessing.
+#if defined(RLPSP_NATIVE)
+        float cm0, cm5, cm12, cm13;
+        if (rlpspNativeGetCull2D(&cm0, &cm5, &cm12, &cm13))
+        {
+            float sx0 = cm0*cx + cm12;
+            float sx1 = cm0*cx1 + cm12;
+            float sy0 = cm5*cy + cm13;
+            float sy1 = cm5*cy1 + cm13;
+            if (sx0 > sx1) { float t = sx0; sx0 = sx1; sx1 = t; }
+            if (sy0 > sy1) { float t = sy0; sy0 = sy1; sy1 = t; }
+            if ((sx1 <= 0.0f) || (sx0 >= (float)pspCullW) ||
+                (sy1 <= 0.0f) || (sy0 >= (float)pspCullH)) return;
+        }
+#else
         Matrix mv = rlGetMatrixModelview();
         if ((mv.m1 == 0.0f) && (mv.m4 == 0.0f) && (mv.m2 == 0.0f) && (mv.m6 == 0.0f) &&
             (mv.m3 == 0.0f) && (mv.m7 == 0.0f) && (mv.m15 == 1.0f))
@@ -650,6 +667,7 @@ void DrawRectanglePro(Rectangle rec, Vector2 origin, float rotation, Color color
             if ((sx1 <= 0.0f) || (sx0 >= (float)pspCullW) ||
                 (sy1 <= 0.0f) || (sy0 >= (float)pspCullH)) return;
         }
+#endif
     }
 #endif
 

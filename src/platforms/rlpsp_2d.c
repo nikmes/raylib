@@ -35,11 +35,47 @@ extern void pspguPinStats(unsigned int *calls, unsigned int *mismatches, unsigne
 
 static RLPspVertex rlpsp2dSlots[2][RLPSP2D_MAX_SPRITES*2] __attribute__((aligned(64)));
 static int rlpsp2dUsed[2];
+static int rlpsp2dLastSlot = -1;
+
+// The pinned slots belong to the driver's two list buffers. Offsets restart only when the
+// list index changes; a mid-frame rlDrawRenderBatchActive (BeginMode2D/EndMode2D) must not
+// reset them or earlier commands in the same list would point at overwritten vertices.
+static void rlpsp2dSlotResetIfNew(int slot)
+{
+    if (slot != rlpsp2dLastSlot)
+    {
+        rlpsp2dUsed[0] = 0;
+        rlpsp2dUsed[1] = 0;
+        rlpsp2dLastSlot = slot;
+    }
+}
 
 void rlpsp2dFrameEnd(void)
 {
-    rlpsp2dUsed[0] = 0;
-    rlpsp2dUsed[1] = 0;
+    /* Reset happens when the list index changes in rlpsp2dSlotResetIfNew(). */
+}
+
+// P7-S8 T2: the generic batcher can build its sprite run directly in a list slot too.
+// The slot belongs to the current list and pspguBeginFrame waited for its previous run,
+// so pspguDrawSpritesPinned can draw from it after one range writeback (no arena copy).
+RLPspVertex *rlpspBatchSlotBegin(int maxVerts, int *slotOut, int *baseOut)
+{
+    int slot = -1;
+    if ((pspguMergeSlot == NULL) || (pspguDrawSpritesPinned == NULL)) return NULL;
+    slot = pspguMergeSlot();
+    if ((slot < 0) || (slot >= 2)) return NULL;
+    rlpsp2dSlotResetIfNew(slot);
+    /* 64-byte aligned start: each block gets its own cache line range for writeback. */
+    int base = (rlpsp2dUsed[slot] + 7) & ~7;
+    if (base + maxVerts > RLPSP2D_MAX_SPRITES*2) return NULL;
+    if (slotOut != NULL) *slotOut = slot;
+    if (baseOut != NULL) *baseOut = base;
+    return &rlpsp2dSlots[slot][base];
+}
+
+void rlpspBatchSlotCommit(int slot, int base, int count)
+{
+    if ((slot >= 0) && (slot < 2)) rlpsp2dUsed[slot] = base + count;
 }
 
 // Bind the batch's texture if it is not already the bound one. rlPspBatchFlush does this and
@@ -100,8 +136,12 @@ void rlpspDrawTextureQuadsEx(Texture2D tex, const Rectangle *src, const Rectangl
     {
         int slot = pspguMergeSlot();
 
-        if ((slot >= 0) && (slot < 2) && ((rlpsp2dUsed[slot] + 2*count) <= RLPSP2D_MAX_SPRITES*2))
+        if ((slot >= 0) && (slot < 2))
         {
+            rlpsp2dSlotResetIfNew(slot);
+            if ((rlpsp2dUsed[slot] + 2*count) > RLPSP2D_MAX_SPRITES*2) {
+                /* slot full; fall through to the chunked path */
+            } else {
             RLPspVertex *v = &rlpsp2dSlots[slot][rlpsp2dUsed[slot]];
 
             if (rlpsp.count > 0) rlPspBatchFlush();      // keep the frame's order
@@ -153,6 +193,7 @@ void rlpspDrawTextureQuadsEx(Texture2D tex, const Rectangle *src, const Rectangl
                 }
 
                 return;
+            }
             }
             // Refused (slot moved): fall through to the chunked path, which re-reads `src`.
         }

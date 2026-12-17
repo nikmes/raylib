@@ -1422,7 +1422,9 @@ typedef char rlpsp_gl_enum_check[
 // One instance for the whole library. rlgl.h declares it as extern, and six translation
 // units include that header, so anything static there would be six buffers and the flush
 // at EndDrawing() would see an empty one.
-RLPspBatch rlpsp = { .boundTex = 0xFFFFFFFFu };  // Nothing bound yet, so the first flush binds
+RLPspBatch rlpsp = { .boundTex = 0xFFFFFFFFu, .activeSlot = -1 };  // Nothing bound yet, so the first flush binds
+
+extern int pspguDrawSpritesPinned(const void *verts, int count, int slot) __attribute__((weak));
 
 #if defined(RLPSP_LOCK_ARRAYS)
 // pspGL's GL_EXT_vertex_array entry points: locking makes the driver copy the arrays
@@ -1458,20 +1460,36 @@ void rlPspBatchFlush(void)
         rlpsp.boundTex = rlpsp.tex;
     }
 
-    glEnableClientState(GL_VERTEX_ARRAY);
-    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
-    glEnableClientState(GL_COLOR_ARRAY);
-    glVertexPointer(3, GL_FLOAT, sizeof(RLPspVertex), &rlpsp.verts[0].x);
-    glTexCoordPointer(2, GL_FLOAT, sizeof(RLPspVertex), &rlpsp.verts[0].u);
-    glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(RLPspVertex), &rlpsp.verts[0].r);
+    {
+        RLPspVertex *buf = (rlpsp.active != NULL)? rlpsp.active : rlpsp.verts;
+        int direct = 0;
 
+        glEnableClientState(GL_VERTEX_ARRAY);
+        glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+        glEnableClientState(GL_COLOR_ARRAY);
+        glVertexPointer(3, GL_FLOAT, sizeof(RLPspVertex), &buf[0].x);
+        glTexCoordPointer(2, GL_FLOAT, sizeof(RLPspVertex), &buf[0].u);
+        glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(RLPspVertex), &buf[0].r);
+
+        if ((rlpsp.mode == RLPSP_GL_SPRITES) && (rlpsp.activeSlot >= 0) &&
+            (pspguDrawSpritesPinned != NULL) &&
+            pspguDrawSpritesPinned(buf, rlpsp.count, rlpsp.activeSlot))
+        {
+            rlpspBatchSlotCommit(rlpsp.activeSlot, rlpsp.activeBase, rlpsp.count);
+            direct = 1;
+        }
+
+        if (!direct)
+        {
 #if defined(RLPSP_LOCK_ARRAYS)
-    glLockArraysEXT(0, rlpsp.count);
-    glDrawArrays(rlpsp.mode, 0, rlpsp.count);
-    glUnlockArraysEXT();
+            glLockArraysEXT(0, rlpsp.count);
+            glDrawArrays(rlpsp.mode, 0, rlpsp.count);
+            glUnlockArraysEXT();
 #else
-    glDrawArrays(rlpsp.mode, 0, rlpsp.count);
+            glDrawArrays(rlpsp.mode, 0, rlpsp.count);
 #endif
+        }
+    }
 
 #ifdef RLPSP_BATCH_TRACE
     TraceLog(LOG_INFO, "BATCH flush tex=%u mode=%i count=%i alt=%i", rlpsp.tex, rlpsp.mode,
@@ -1484,6 +1502,9 @@ void rlPspBatchFlush(void)
 
     rlpsp.count = 0;
     rlpsp.quadN = 0;
+    rlpsp.active = NULL;
+    rlpsp.activeSlot = -1;
+    rlpsp.activeBase = 0;
 }
 
 // End of frame: emit what is left and start the alternation budget over
