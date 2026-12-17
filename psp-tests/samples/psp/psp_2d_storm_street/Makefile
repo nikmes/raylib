@@ -7,6 +7,8 @@ include ../../Makefile.inc
 
 # The shared file assigns CFLAGS and LDFLAGS, so the demo's own switches come after it.
 CFLAGS += -DFRAMES=$(FRAMES) -DVSYNC=$(VSYNC) -I../../../profile
+TRIG_VFPU ?= 0
+CFLAGS += -DTRIG_VFPU=$(TRIG_VFPU)
 CFLAGS += -DWRAP_COUNTERS
 ifeq ($(NATIVE),1)
 CFLAGS += -DWRAP_GU_ONLY

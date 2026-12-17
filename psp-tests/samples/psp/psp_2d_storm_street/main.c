@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <stdint.h>
 
 #include "raylib.h"
 #include "platforms/rlpsp_light2d.h"
@@ -39,6 +40,9 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 #ifndef VSYNC
 #define VSYNC 1
 #endif
+#ifndef TRIG_VFPU
+#define TRIG_VFPU 0
+#endif
 
 #define VW 240
 #define VH 136
@@ -52,7 +56,7 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 #define AUDIO_RATE 44100
 #define AUDIO_BUF  4096
 
-static float audioBuf[AUDIO_BUF];
+static int16_t audioBuf[AUDIO_BUF];
 static float sinTab[256];
 static unsigned int audioSeed = 0x9e3779b9u;
 static float rainLp1 = 0.0f, rainLp2 = 0.0f;
@@ -66,11 +70,25 @@ static int thunderPending = 0;
 static float audioDcX = 0.0f, audioDcY = 0.0f;
 
 static int tileOx = 0;
+static float stormCamFrontX = 0.0f;
+
+static inline int stormVisX(float x0, float x1, float camX)
+{
+    return (x1 > camX) && (x0 < camX + 240.0f);
+}
+
+#if TRIG_VFPU
+static inline float storm_sinf(float x) { float sv, cv; PSP_SinCos(x, &sv, &cv); return sv; }
+static inline float storm_cosf(float x) { float sv, cv; PSP_SinCos(x, &sv, &cv); return cv; }
+#else
+#define storm_sinf sinf
+#define storm_cosf cosf
+#endif
 
 static void initAudioTables(void)
 {
     for (int i = 0; i < 256; i++)
-        sinTab[i] = sinf(6.28318530718f*(float)i/256.0f);
+        sinTab[i] = storm_sinf(6.28318530718f*(float)i/256.0f);
 }
 
 static void fillAudioBuffer(void)
@@ -150,7 +168,7 @@ static void fillAudioBuffer(void)
 
         if (s > 0.98f) s = 0.98f;
         else if (s < -0.98f) s = -0.98f;
-        audioBuf[i] = s;
+        audioBuf[i] = (int16_t)(s*32767.0f);
     }
 }
 
@@ -248,7 +266,7 @@ static StormInfo stormAt(float t)
     else if (dt < 0.10f) f = 0.55f;
     else f = 0.22f;
 
-    f *= 0.82f + 0.18f*(0.5f + 0.5f*sinf(dt*230.0f));
+    f *= 0.82f + 0.18f*(0.5f + 0.5f*storm_sinf(dt*230.0f));
     if (f < 0.02f) return st;
 
     st.active = 1;
@@ -271,10 +289,10 @@ static BusFlicker busAt(float t)
     BusFlicker b;
 
     // Mostly a steady tube with a tiny slow tremor.
-    b.level = 0.91f + 0.025f*sinf(t*2.3f) + 0.015f*sinf(t*7.7f);
+    b.level = 0.91f + 0.025f*storm_sinf(t*2.3f) + 0.015f*storm_sinf(t*7.7f);
     b.level += (hf((unsigned)((int)(t*4.0f)), 601) - 0.5f)*0.025f;
-    b.jx = 0.12f*sinf(t*1.9f);
-    b.jy = 0.07f*sinf(t*2.8f);
+    b.jx = 0.12f*storm_sinf(t*1.9f);
+    b.jy = 0.07f*storm_sinf(t*2.8f);
 
     // Occasional short tremble/sputter burst (roughly every 4.4 s, not every frame).
     const float period = 4.4f;
@@ -423,6 +441,37 @@ static void drawMoon(void)
     vr(mx + 3, my + 5, 2, 1, (Color){ 206, 196, 170, 255 });
 }
 
+static float cloudBodyW[7][20];
+static int cloudBodyRows[7];
+static float cloudCrownW[7][2][4];
+static float cloudCwT[7];
+
+static void initCloudTables(void)
+{
+    for (int i = 0; i < 7; i++)
+    {
+        float cw = 30.0f + hf((unsigned)i, 704)*40.0f;
+        float ch = 5.0f + hf((unsigned)i, 705)*5.0f;
+        cloudCwT[i] = cw;
+        int rows = (int)(ch*2.0f);
+        cloudBodyRows[i] = rows;
+        for (int r = 0; r < rows; r++)
+        {
+            float p = ((float)r + 0.5f)/(float)rows;
+            cloudBodyW[i][r] = cw*(0.45f + 0.55f*storm_sinf(p*3.14159f));
+        }
+        for (int b = 0; b < 2; b++)
+        {
+            float bw = cw*(0.34f + 0.10f*(float)b);
+            for (int r = 0; r < 4; r++)
+            {
+                float p = ((float)r + 0.5f)/4.0f;
+                cloudCrownW[i][b][r] = bw*(0.5f + 0.5f*storm_sinf(p*3.14159f*0.85f + 0.25f));
+            }
+        }
+    }
+}
+
 static void drawCloudsTile(void)
 {
     const Color body = { 44, 48, 68, 255 };
@@ -433,15 +482,15 @@ static void drawCloudsTile(void)
     {
         float cx = 10.0f + hf((unsigned)i, 701)*200.0f;
         float cy = 4.0f + hf((unsigned)i, 703)*30.0f;
-        float cw = 30.0f + hf((unsigned)i, 704)*40.0f;
+        float cw = cloudCwT[i];
         float ch = 5.0f + hf((unsigned)i, 705)*5.0f;
 
         // rounded body: rows follow a smooth lens curve instead of one flat block
-        int rows = (int)(ch*2.0f);
+        int rows = cloudBodyRows[i];
         for (int r = 0; r < rows; r++)
         {
             float p = ((float)r + 0.5f)/(float)rows;
-            float w = cw*(0.45f + 0.55f*sinf(p*3.14159f));
+            float w = cloudBodyW[i][r];
             float y = cy + ch - ((float)r + 0.5f)*0.5f - 0.5f;
             Color c = (p > 0.75f)? top : ((p < 0.25f)? base : body);
             wrf(tileOx + cx + (cw - w)*0.5f, y, w, 0.75f, c);
@@ -455,8 +504,7 @@ static void drawCloudsTile(void)
             float by = cy - 0.6f - 0.7f*(float)b;
             for (int r = 0; r < 4; r++)
             {
-                float p = ((float)r + 0.5f)/4.0f;
-                float w = bw*(0.5f + 0.5f*sinf(p*3.14159f*0.85f + 0.25f));
+                float w = cloudCrownW[i][b][r];
                 wrf(tileOx + bx + (bw - w)*0.5f, by + (float)r*0.75f, w, 0.8f,
                     (r >= 2)? top : body);
             }
@@ -575,8 +623,8 @@ static void drawTree(int baseX, int groundY, unsigned int seed, float t)
     Color trh = { 76, 96, 86, 255 };
 
     float phase = (float)seed*0.9f;
-    float gust = 0.72f + 0.28f*sinf(t*0.33f + phase*0.6f) + 0.10f*sinf(t*0.87f + phase);
-    float wind = sinf(t*1.08f + phase) * gust;
+    float gust = 0.72f + 0.28f*storm_sinf(t*0.33f + phase*0.6f) + 0.10f*storm_sinf(t*0.87f + phase);
+    float wind = storm_sinf(t*1.08f + phase) * gust;
 
     wr(baseX - 2, groundY - 34, 4, 34, trc);
     wr(baseX - 2, groundY - 34, 1, 34, trh);
@@ -594,7 +642,7 @@ static void drawTree(int baseX, int groundY, unsigned int seed, float t)
         int w = 6 + (int)(hf(seed*31 + k, 743)*8.0f);
         int h = 5 + (int)(hf(seed*31 + k, 744)*6.0f);
         float amp = 0.75f + 0.35f*hf(seed*31 + k, 755) + 0.015f*(float)(-oy);
-        float flutter = sinf(t*2.35f + phase + (float)k*0.63f)*0.18f*gust;
+        float flutter = storm_sinf(t*2.35f + phase + (float)k*0.63f)*0.18f*gust;
         wrf((float)(cx + ox) + (wind + flutter)*amp, (float)(cy + oy),
             (float)w, (float)h, (Color){ 22, 62, 60, 255 });
     }
@@ -605,7 +653,7 @@ static void drawTree(int baseX, int groundY, unsigned int seed, float t)
         int w = 4 + (int)(hf(seed*47 + k, 747)*6.0f);
         int h = 3 + (int)(hf(seed*47 + k, 748)*5.0f);
         float amp = 0.80f + 0.35f*hf(seed*47 + k, 756) + 0.015f*(float)(-oy);
-        float flutter = sinf(t*2.65f + phase + (float)k*0.71f)*0.20f*gust;
+        float flutter = storm_sinf(t*2.65f + phase + (float)k*0.71f)*0.20f*gust;
         wrf((float)(cx + ox) + (wind + flutter)*amp, (float)(cy + oy),
             (float)w, (float)h, (Color){ 32, 84, 78, 255 });
     }
@@ -616,7 +664,7 @@ static void drawTree(int baseX, int groundY, unsigned int seed, float t)
         int w = 3 + (int)(hf(seed*59 + k, 751)*4.0f);
         int h = 2 + (int)(hf(seed*59 + k, 752)*3.0f);
         float amp = 0.85f + 0.35f*hf(seed*59 + k, 757);
-        float flutter = sinf(t*2.9f + phase + (float)k*0.8f)*0.22f*gust;
+        float flutter = storm_sinf(t*2.9f + phase + (float)k*0.8f)*0.22f*gust;
         wrf((float)(cx + ox) + (wind + flutter)*amp, (float)(cy + oy),
             (float)w, (float)h, (Color){ 44, 110, 98, 255 });
     }
@@ -625,7 +673,7 @@ static void drawTree(int baseX, int groundY, unsigned int seed, float t)
         int ox = -18 + (int)(hf(seed*71 + k, 753)*36.0f);
         int oy = -16 + (int)(hf(seed*71 + k, 754)*30.0f);
         float amp = 0.9f + 0.4f*hf(seed*71 + k, 758);
-        float flutter = sinf(t*3.1f + phase + (float)k*0.9f)*0.25f*gust;
+        float flutter = storm_sinf(t*3.1f + phase + (float)k*0.9f)*0.25f*gust;
         wrf((float)(cx + ox) + (wind + flutter)*amp, (float)(cy + oy),
             (float)(1 + (k & 1)), 2.0f, (Color){ 27, 72, 66, 255 });
     }
@@ -649,6 +697,7 @@ typedef struct TrafficCar {
     float dwell;    // bus: >0 while stopped at the bus stop
     float stopCooldown;
     float wheel;    // accumulated wheel rotation
+    float bob;      // per-frame vertical bob (computed once per frame)
     Color body, bodyDark, bodyHi, bodyLo;
 } TrafficCar;
 
@@ -830,8 +879,8 @@ static void drawTrafficWheel(float sx, float wy, float wa, Color tire, Color rim
         float a = wa + (float)sp*(6.2831853f/3.0f);
         for (int rr = 1; rr <= 2; rr++)
         {
-            float px = sx + cosf(a)*(float)rr*1.45f;
-            float py = wy + sinf(a)*(float)rr*1.45f;
+            float px = sx + storm_cosf(a)*(float)rr*1.45f;
+            float py = wy + storm_sinf(a)*(float)rr*1.45f;
             wrf(px - 0.6f, py - 0.6f, 1.3f, 1.3f, rim);
         }
     }
@@ -850,7 +899,7 @@ static void drawTrafficCar(float camX, const TrafficCar *c, float t)
 
     float sx = camX + c->x;
     float yo = c->yOff;
-    float bob = 0.22f*sinf(t*(10.0f + (float)c->kind) + c->phase);
+    float bob = c->bob;
     float wa = c->wheel;
     float w = trafficWidth(c->kind);
 
@@ -995,7 +1044,7 @@ static void drawTrafficEmissive(float camX, float t)
 
         float sx = camX + c->x;
         float yo = c->yOff;
-        float bob = 0.22f*sinf(t*(10.0f + (float)c->kind) + c->phase);
+        float bob = c->bob;
         float fx = sx + trafficFront(c->kind);
 
         float hy = (c->kind == 4)? 123.5f : 121.5f;
@@ -1031,8 +1080,8 @@ typedef struct Pedestrian {
 static void drawPedestrian(float x, const Pedestrian *p, float t)
 {
     float cycle = p->idle? 0.0f : (t*(4.6f + fabsf(p->speed)*0.18f) + p->phase);
-    float swing = p->idle? 0.0f : sinf(cycle);
-    float bob = p->idle? 0.0f : fabsf(sinf(cycle*2.0f))*0.65f;
+    float swing = p->idle? 0.0f : storm_sinf(cycle);
+    float bob = p->idle? 0.0f : fabsf(storm_sinf(cycle*2.0f))*0.65f;
     float yb = p->feetY - bob;
     float sx = tileOx + x;
 
@@ -1095,6 +1144,8 @@ static void drawPedestrians(float t)
             x = fmodf(peds[i].base + peds[i].speed*t, (float)FG_PERIOD);
             if (x < 0.0f) x += (float)FG_PERIOD;
         }
+        float sx = (float)tileOx + x;
+        if (!stormVisX(sx - 12.0f, sx + 12.0f, stormCamFrontX)) continue;
         drawPedestrian(x, &peds[i], t);
     }
 }
@@ -1176,9 +1227,9 @@ static CarMotion carMotion(float t)
 {
     CarMotion m;
     // smooth suspension/engine vibration instead of per-frame pixel teleports
-    m.bob = 0.36f*sinf(t*12.3f) + 0.15f*sinf(t*21.7f + 1.3f);
-    m.jx  = 0.42f*sinf(t*8.6f) + 0.18f*sinf(t*17.4f + 0.6f);
-    m.jy  = 0.16f*sinf(t*15.1f + 2.1f);
+    m.bob = 0.36f*storm_sinf(t*12.3f) + 0.15f*storm_sinf(t*21.7f + 1.3f);
+    m.jx  = 0.42f*storm_sinf(t*8.6f) + 0.18f*storm_sinf(t*17.4f + 0.6f);
+    m.jy  = 0.16f*storm_sinf(t*15.1f + 2.1f);
     m.glitch = 0;
     m.gshift = 0.0f;
     m.tear = 0.0f;
@@ -1202,12 +1253,11 @@ static CarMotion carMotion(float t)
     return m;
 }
 
-static void drawExhaust(float camX, float t, float carX)
+static void drawExhaust(float camX, float t, float carX, const CarMotion *cm)
 {
     // Pixel-art exhaust puffs trailing from the rear bumper; drawn before the car.
-    CarMotion cm = carMotion(t);
-    float backX = camX + carX + 1.5f + cm.jx;
-    float backY = 128.5f + cm.bob + cm.jy;
+    float backX = camX + carX + 1.5f + cm->jx;
+    float backY = 128.5f + cm->bob + cm->jy;
 
     for (int i = 0; i < 12; i++)
     {
@@ -1215,8 +1265,8 @@ static void drawExhaust(float camX, float t, float carX)
         float life = 1.05f + 0.40f*hf(id, 951);
         float age = fmodf(t + hf(id, 952)*life*1.1f, life);
         float u = age/life;
-        float px = backX - 1.5f - age*(26.0f + 14.0f*hf(id, 953)) + sinf(age*7.0f + (float)i)*1.6f;
-        float py = backY - 1.0f - age*(8.0f + 6.0f*hf(id, 954)) - u*3.0f + cosf(age*5.0f + (float)i)*1.0f;
+        float px = backX - 1.5f - age*(26.0f + 14.0f*hf(id, 953)) + storm_sinf(age*7.0f + (float)i)*1.6f;
+        float py = backY - 1.0f - age*(8.0f + 6.0f*hf(id, 954)) - u*3.0f + storm_cosf(age*5.0f + (float)i)*1.0f;
         float sz = 1.8f + u*(5.0f + 2.2f*hf(id, 955));
         float fade = 1.0f - u;
         fade = fade*fade*(0.6f + 0.4f*fade);
@@ -1230,15 +1280,14 @@ static void drawExhaust(float camX, float t, float carX)
     }
 }
 
-static void drawCar(float camX, float t, float wheelA, float carX)
+static void drawCar(float camX, float t, float wheelA, float carX, const CarMotion *cm)
 {
-    CarMotion cm = carMotion(t);
-    float jx = cm.jx;
-    float jy = cm.jy;
-    float bob = cm.bob;
-    int glitch = cm.glitch;
-    float gshift = cm.gshift;
-    float tear = cm.tear;
+    float jx = cm->jx;
+    float jy = cm->jy;
+    float bob = cm->bob;
+    int glitch = cm->glitch;
+    float gshift = cm->gshift;
+    float tear = cm->tear;
 
     const float bx = camX + carX + jx + (glitch? gshift : 0.0f);
     const float by = bob + jy;
@@ -1307,8 +1356,8 @@ static void drawCar(float camX, float t, float wheelA, float carX)
             float a = wa + (float)sp*(6.2831853f/3.0f);
             for (int rr = 1; rr <= 2; rr++)
             {
-                float px = wx + cosf(a)*(float)rr*1.45f;
-                float py = wy + sinf(a)*(float)rr*1.45f;
+                float px = wx + storm_cosf(a)*(float)rr*1.45f;
+                float py = wy + storm_sinf(a)*(float)rr*1.45f;
                 wrf(px - 0.6f, py - 0.6f, 1.3f, 1.3f, rimCol);
             }
         }
@@ -1320,18 +1369,17 @@ static void drawCar(float camX, float t, float wheelA, float carX)
     {
         float ph = fmodf(t*3.6f + (float)i*0.413f, 1.0f);
         float sx = carX - 4.0f - ph*13.0f - (float)(i & 1);
-        float sy = 131.0f - sinf(ph*3.14159f)*4.5f + (float)(i % 3);
+        float sy = 131.0f - storm_sinf(ph*3.14159f)*4.5f + (float)(i % 3);
         int a = (int)(150.0f*(1.0f - ph));
         if (a > 10)
             wrf(camX + sx, sy, 1.2f, 1.2f, (Color){ 150, 198, 206, (unsigned char)a });
     }
 }
 
-static void drawCarEmissive(float camX, float t, float carX)
+static void drawCarEmissive(float camX, float t, float carX, const CarMotion *cm)
 {
-    CarMotion cm = carMotion(t);
-    float jx = cm.jx + (cm.glitch? cm.gshift*0.6f : 0.0f);
-    float bob = cm.bob + cm.jy;
+    float jx = cm->jx + (cm->glitch? cm->gshift*0.6f : 0.0f);
+    float bob = cm->bob + cm->jy;
 
     // headlight lens
     wrf(camX + carX + 41.0f + jx, 122.5f + bob, 3.0f, 2.0f, (Color){ 255, 232, 168, 255 });
@@ -1405,7 +1453,7 @@ static void drawRain(float t)
             vr(ix + hw, iy, 1, 1, (Color){ 158, 208, 214, (unsigned char)(a*0.75f) });
             if (u < 0.55f)
                 vr(ix, iy, 2, 1, (Color){ 214, 244, 248, (unsigned char)a });
-            float rise = sinf(u*3.14159f);
+            float rise = storm_sinf(u*3.14159f);
             if (u < 0.75f)
             {
                 int h = 1 + (int)(rise*3.0f);
@@ -1611,13 +1659,14 @@ int main(void)
     SetTargetFPS(0);
 
     initAudioTables();
+    initCloudTables();
     InitAudioDevice();
     bool audioReady = IsAudioDeviceReady();
     AudioStream rainStream = { 0 };
     if (audioReady)
     {
         SetAudioStreamBufferSizeDefault(AUDIO_BUF);
-        rainStream = LoadAudioStream(AUDIO_RATE, 32, 1);
+        rainStream = LoadAudioStream(AUDIO_RATE, 16, 1);
         if (rainStream.buffer != NULL)
         {
             PlayAudioStream(rainStream);
@@ -1710,6 +1759,10 @@ int main(void)
         wheelAngle += scrollSpeed*0.55f*dt;
         float camFrontX = fmodf(scroll, (float)FG_PERIOD);
         updateTraffic(camFrontX, scrollSpeed, dt);
+        for (int i = 0; i < TRAFFIC_COUNT; i++)
+            traffic[i].bob = 0.22f*storm_sinf(t*(10.0f + (float)traffic[i].kind) + traffic[i].phase);
+        CarMotion carM = carMotion(t);
+        stormCamFrontX = camFrontX;
 
         if (IsGamepadButtonDown(0, GAMEPAD_BUTTON_LEFT_FACE_LEFT)) carScreenX -= 85.0f*dt;
         if (IsGamepadButtonDown(0, GAMEPAD_BUTTON_LEFT_FACE_RIGHT)) carScreenX += 85.0f*dt;
@@ -1747,7 +1800,9 @@ int main(void)
             BeginMode2D(camFar);
                 for (int k = -1; k <= 1; k++)
                 {
-                    tileOx = k*FAR_PERIOD;
+                    int ox = k*FAR_PERIOD;
+                    if (!stormVisX((float)ox, (float)ox + 300.0f, camFarX)) continue;
+                    tileOx = ox;
                     drawCloudsTile();
                     drawSkylineTile();
                 }
@@ -1756,7 +1811,9 @@ int main(void)
             BeginMode2D(camMid);
                 for (int k = -1; k <= 1; k++)
                 {
-                    tileOx = k*MID_PERIOD;
+                    int ox = k*MID_PERIOD;
+                    if (!stormVisX((float)ox, (float)ox + 260.0f, camMidX)) continue;
+                    tileOx = ox;
                     drawMidTile();
                 }
             EndMode2D();
@@ -1764,24 +1821,33 @@ int main(void)
             BeginMode2D(camFront);
                 for (int k = -1; k <= 1; k++)
                 {
-                    tileOx = k*FG_PERIOD;
+                    int ox = k*FG_PERIOD;
+                    if (!stormVisX((float)ox, (float)ox + 320.0f, camFrontX)) continue;
+                    tileOx = ox;
                     drawGroundTile();
                 }
                 for (int k = -1; k <= 1; k++)
                 {
                     int ox = k*FG_PERIOD;
-                    drawTree(ox + 26, 97, 1u, t);
-                    drawTree(ox + 218, 97, 2u, t);
+                    if (!stormVisX((float)ox, (float)ox + 320.0f, camFrontX)) continue;
                     tileOx = ox;
-                    drawLampBaseLocal(70, +1, 1.0f);
-                    drawLampBaseLocal(198, -1, blink);
-                    drawLampBaseLocal(288, -1, 1.0f);
-                    drawBusStopBase();
+                    if (stormVisX((float)ox + 26.0f - 30.0f, (float)ox + 26.0f + 30.0f, camFrontX))
+                        drawTree(ox + 26, 97, 1u, t);
+                    if (stormVisX((float)ox + 218.0f - 30.0f, (float)ox + 218.0f + 30.0f, camFrontX))
+                        drawTree(ox + 218, 97, 2u, t);
+                    if (stormVisX((float)ox + 45.0f, (float)ox + 95.0f, camFrontX))
+                        drawLampBaseLocal(70, +1, 1.0f);
+                    if (stormVisX((float)ox + 173.0f, (float)ox + 223.0f, camFrontX))
+                        drawLampBaseLocal(198, -1, blink);
+                    if (stormVisX((float)ox + 263.0f, (float)ox + 313.0f, camFrontX))
+                        drawLampBaseLocal(288, -1, 1.0f);
+                    if (stormVisX((float)ox + 96.0f, (float)ox + 166.0f, camFrontX))
+                        drawBusStopBase();
                     drawPedestrians(t);
                 }
                 drawTraffic(camFrontX, t);
-                drawExhaust(camFrontX, t, carScreenX);
-                drawCar(camFrontX, t, wheelAngle, carScreenX);
+                drawExhaust(camFrontX, t, carScreenX, &carM);
+                drawCar(camFrontX, t, wheelAngle, carScreenX, &carM);
             EndMode2D();
 
             drawRain(t);
@@ -1793,6 +1859,7 @@ int main(void)
             for (int k = -1; k <= 1; k++)
             {
                 int ox = k*FG_PERIOD;
+                if (!stormVisX((float)ox - 64.0f, (float)ox + 384.0f, camFrontX)) continue;
                 addLight(lights, &n, 24, &dummy, 0, camFrontX,
                          (float)ox + 81.0f, 67.0f, 48.0f,
                          (Color){ 255, 176, 84, 210 });
@@ -1850,7 +1917,9 @@ int main(void)
             BeginMode2D(camFront);
                 for (int k = -1; k <= 1; k++)
                 {
-                    tileOx = k*FG_PERIOD;
+                    int ox = k*FG_PERIOD;
+                    if (!stormVisX((float)ox, (float)ox + 320.0f, camFrontX)) continue;
+                    tileOx = ox;
 
                     // volumetric pixel-art cones under the lamp heads and bus tube
                     drawLightConeLocal(81, 64, 101, 2, 23, (Color){ 255, 176, 84, 255 }, 54.0f);
@@ -1884,7 +1953,7 @@ int main(void)
                     tr(125, 111, 7, 1, (Color){ 250, 142, 58, (unsigned char)(58.0f*bus.level) });
                 }
                 drawTrafficEmissive(camFrontX, t);
-                drawCarEmissive(camFrontX, t, carScreenX);
+                drawCarEmissive(camFrontX, t, carScreenX, &carM);
             EndMode2D();
 
             drawFog(t, storm.flash);
