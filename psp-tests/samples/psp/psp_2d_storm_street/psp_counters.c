@@ -8,11 +8,17 @@ PspCounters pspCounters = { 0 };
 static double swapSeconds;
 static unsigned int swapCalls;
 
+// Driver-level bind stats: the --wrap counter cannot see the native backend, and the
+// driver exports these from libGL.a in both modes. Weak so host builds still link.
+extern void pspguTextureBindStats(unsigned int *binds, unsigned int *unbinds) __attribute__((weak));
+extern void pspguTextureBindReset(void) __attribute__((weak));
+
 void PspCountersReset(void)
 {
     memset(&pspCounters, 0, sizeof(pspCounters));
     swapSeconds = 0.0;
     swapCalls = 0;
+    if (pspguTextureBindReset != NULL) pspguTextureBindReset();
 }
 
 #include <pspgu.h>
@@ -116,9 +122,11 @@ unsigned int PspCountersSwapCalls(void) { return swapCalls; }
 
 void PspCountersDump(const char *tag, int frames)
 {
-    TraceLog(LOG_INFO, "COUNT %s frames=%d begins=%u ends=%u verts=%u binds=%u unbinds=%u arrays=%u arrayVerts=%u gudraws=%u",
+    if (pspguTextureBindStats != NULL)
+        pspguTextureBindStats(&pspCounters.driverBinds, &pspCounters.driverUnbinds);
+    TraceLog(LOG_INFO, "COUNT %s frames=%d begins=%u ends=%u verts=%u binds=%u unbinds=%u arrays=%u arrayVerts=%u gudraws=%u driver_binds=%u driver_unbinds=%u",
              tag, frames, pspCounters.begins, pspCounters.ends, pspCounters.vertices,
              pspCounters.binds, pspCounters.unbinds,
              pspCounters.drawArrays + pspCounters.drawElements, pspCounters.arrayVertices,
-             pspCounters.guDraws);
+             pspCounters.guDraws, pspCounters.driverBinds, pspCounters.driverUnbinds);
 }

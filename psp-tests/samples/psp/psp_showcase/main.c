@@ -218,6 +218,7 @@ int main(void)
     // Frame statistics for the capture log.
     int frames = 0;
     double sum = 0.0;
+    PspCountersReset();
 #if defined(PSP_INSTANCED)
     Frustum liveFrustum;
 #endif

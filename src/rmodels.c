@@ -1516,7 +1516,7 @@ void DrawMesh(Mesh mesh, Material material, Matrix transform)
     // A culled instance emits nothing, so it does not end the run; a clean one joins it.
     // The texture is touched only by the per-object path, so a run pays one bind, not one
     // per instance.
-    if (pspClass == 0) { PSP_CALL_DONE(); rlDisableTexture(); return; }
+    if (pspClass == 0) { PSP_CALL_DONE(); rlPspBatchFlush(); return; }
     if ((pspClass == 1) && pspMergeEligible(&mesh, &material, transform) && pspMergeRoom(&mesh))
     {
         pspMergeAppend(&mesh, &material, transform);

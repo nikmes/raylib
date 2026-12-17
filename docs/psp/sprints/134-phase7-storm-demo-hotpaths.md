@@ -355,3 +355,37 @@ record build/driver/library hash.
   this sprint.
 - If T1's cached-transform cull can be generalized into a reusable library helper, consider exposing it
   for all `DrawRectanglePro`/`DrawTexturePro` users and recording in `memory-map.md`.
+
+## 11. Follow-up: texture-bind measurement and culled-instance unbind fix (2026-12-17)
+
+`psp_counters.c/h` now resolve the driver's weak `pspguTextureBindStats`/`pspguTextureBindReset`
+and print `driver_binds`/`driver_unbinds`; the timed loop resets the counters first. This is the
+backend-independent count (both the GL and native arms), unlike the userland `--wrap` `binds` field.
+
+Measured on PSP Street (Lane B), lib `eec74419…`, b63, VSYNC=0:
+
+| workload | frames | driver binds | binds/frame | unbinds/frame | work |
+|---|---:|---:|---:|---:|---:|
+| `psp_2d_storm_street` | 600 | 1801 | 3.0 | 0 | 8.462 ms |
+| `psp_2d_showcase` | 120 | 361 | 3.0 | 0 | 6.484 ms |
+| `psp_2d_bunnymark` | 120 | 240 | 2.0 | 0 | 13.311 ms |
+| `psp_showcase` | 120 | 480 | 4.0 | 27.4 | 21.140 ms |
+
+The 3D showcase's unbinds came from culled instances: in `src/rmodels.c`, the `PSP_MERGE_DRAWS` path
+called `rlDisableTexture()` when `pspClass == 0`. That flushed the batch and emitted a
+`glBindTexture(0)`/`applyTexture(default)` pair about 27 times per frame for draws that emit nothing.
+Replaced with `rlPspBatchFlush()`, matching the non-merge culled path and leaving the current texture
+binding untouched.
+
+After (`src/rmodels.c:1519`, library `1cfe16b2…`, b63):
+
+- `psp_showcase`: driver unbinds **3284 → 240** (27.4 → 2.0/frame), binds unchanged 480; work
+  **21.140 ms control → 20.913 ms fixed** (~−0.23 ms, −1.1 %; two fixed runs 20.910/20.915).
+- `psp_2d_storm_street`: work 8.465 ms and 1801 binds / 0 unbinds unchanged.
+- Gates: `psp_showcase` `FBHASH frame=60 hash=86b1e3c2` unchanged; `basic_shapes` 600 frames `DONE`;
+  `batch_check` `driver_binds=4 driver_unbinds=0`; `light2d_probe` `LIGHT2D_GATE PASS`.
+
+**Verdict:** the sprite batch and `boundTex` cache already hold 2D/3D workloads at 2–4 real texture
+binds per frame. Bind count is not a throughput bottleneck, so no driver same-id fast path was added;
+the only worthwhile change was removing the redundant unbind for culled merge instances. Raw logs:
+`/home/psp/evidence/binds/`.

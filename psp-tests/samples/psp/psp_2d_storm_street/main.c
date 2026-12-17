@@ -1737,6 +1737,7 @@ int main(void)
     TraceLog(LOG_INFO, "STORM target ready=%d %dx%d downscale=%d",
              lt.ready, lt.width, lt.height, lt.downscale);
 
+    PspCountersReset();
     double startTime = GetTime();
     double sumFrame = 0.0;
     int frame = 0;

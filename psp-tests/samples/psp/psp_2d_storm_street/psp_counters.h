@@ -27,6 +27,8 @@ typedef struct {
     unsigned int drawElements;
     unsigned int arrayVertices; // vertices submitted through glDrawArrays
     unsigned int guDraws;       // sceGuDrawArray calls: every GE submission, either backend
+    unsigned int driverBinds;   // pspgu driver glBindTexture(non-zero): visible in both backends
+    unsigned int driverUnbinds; // pspgu driver glBindTexture(0)
 } PspCounters;
 
 extern PspCounters pspCounters;

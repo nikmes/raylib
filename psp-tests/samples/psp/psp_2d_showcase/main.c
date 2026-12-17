@@ -208,6 +208,7 @@ int main(void)
 
     int frames = 0;
     double sum = 0.0;
+    PspCountersReset();
 
     for (;;)
     {
