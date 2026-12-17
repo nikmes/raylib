@@ -197,6 +197,7 @@ nav:
               - P11-S10 — Mesh upload and packing: psp/sprints/072-phase11-mesh-upload-packing.md
               - P11-S11 — 2D shape and particle math attribution: psp/sprints/073-phase11-2d-math-attribution.md
               - P11-S12 — VFPU/matrix helper layer: psp/sprints/074-phase11-vfpu-helper-layer.md
+              - P11-S13 — Opt-in VFPU-accelerated psp_raymath.h: psp/sprints/135-phase11-psp-raymath.md
           - 12 — Release gate:
               - psp/phases/12-release-gate/index.md
           - 13 — Samples porting:

@@ -142,7 +142,7 @@ pspsh -e "reset"
 ```sh
 cd /home/psp/raylib-psp/src && make PLATFORM=PLATFORM_PSP     # -> libraylib.a
 cp libraylib.a $PSPDEV/psp/lib/libraylib.a                    # samples resolve -lraylib here
-for h in raylib.h rlgl.h raymath.h rcamera.h; do cp src/$h $PSPDEV/psp/include/$h; done
+for h in raylib.h rlgl.h raymath.h psp_raymath.h rcamera.h; do cp src/$h $PSPDEV/psp/include/$h; done
 cp -r src/platforms $PSPDEV/psp/include/     # rlgl.h includes platforms/rlpsp_batch.h
 ```
 
@@ -151,6 +151,11 @@ cp -r src/platforms $PSPDEV/psp/include/     # rlgl.h includes platforms/rlpsp_b
   `platforms/rlpsp_batch.h`, so `src/platforms/` must be staged too or every sample fails to compile
   (`fatal error: platforms/rlpsp_batch.h: No such file or directory`).
 - Apps pass `PSP_LARGE_MEMORY=0`; the PSPSDK default writes `MEMSIZE=2`, a 40 MB request on a 32 MB console.
+- **Opt-in VFPU raymath (P11-S13):** apps that want the PSP VFPU math header include
+  `raylib.h` first, then `psp_raymath.h` instead of `raymath.h` (or build with
+  `USE_PSP_RAYMATH=1` where the Makefile has the switch). `PSP_RAYMATH_VFPU=0` restores the
+  scalar implementations; apps link `-lpspmath` after `-lraylib` and call `PSP_RaymathInit()`
+  once per thread before first use.
 - Backups of what pspdev shipped, restorable: `/home/psp/libraylib-pspdev-5.5.a.bak`,
   `/home/psp/libraylib-pspdev-5.5-headers/`, and the 6.2-validated archive
   `/home/psp/libraylib-psp62-validated.a.bak`.
@@ -165,9 +170,9 @@ cp -r src/platforms $PSPDEV/psp/include/     # rlgl.h includes platforms/rlpsp_b
   `$PSPDEV/psp/lib/libGL.a.pspgl-backup`; `--restore` puts it back. Another session can switch this library: run
   `--check` before any renderer gate build.
 - **Link lines.** The default native app links
-  `-lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower`
+  `-lraylib -lpspmath -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower`
   and then `-lpspaudio -lpthread -latomic`. The GL control (`RLPSP_NATIVE=0` library + `NATIVE=0` app) links
-  `-lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu`. Direct-GL probes stay on the GL-only Makefile
+  `-lraylib -lpspmath -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu`. Direct-GL probes stay on the GL-only Makefile
   defaults and require the `RLPSP_NATIVE=0` archive.
 - **Pre-Phase-5 pspGL fallback.** `TheMrIron2/pspgl` @ `ae9a668` built with
   `PSPGL_DLIST_SIZE_WORDS=8192`; rebuild with `tools/pspgl-build.sh --check` (content hash `2ab7378e…`;

@@ -19,11 +19,15 @@
 #include <math.h>
 
 #include "raylib.h"
-#include "raymath.h"
+#if defined(USE_PSP_RAYMATH)
+    #include "psp_raymath.h"
+#else
+    #include "raymath.h"
+#endif
 #include "psp_counters.h"
 
 PSP_MODULE_INFO("matrix_probe", 0, 1, 1);
-#if defined(PSP_GUM_VFPU)
+#if defined(PSP_GUM_VFPU) || defined(USE_PSP_RAYMATH)
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 #else
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);

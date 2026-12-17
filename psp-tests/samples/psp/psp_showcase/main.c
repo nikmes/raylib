@@ -22,12 +22,20 @@
 #include "raylib.h"
 #include "psp_regress.h"   // P11-S4: per-frame call counters
 #include "rlgl.h"
-#include "raymath.h"
+#if defined(USE_PSP_RAYMATH)
+    #include "psp_raymath.h"
+#else
+    #include "raymath.h"
+#endif
 #include "psp_counters.h"
 #include "psp_selfreport.h"
 
 PSP_MODULE_INFO("psp_showcase", 0, 1, 1);
+#if defined(USE_PSP_RAYMATH)
+PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
+#else
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
+#endif
 
 #ifndef SHOWCASE_FRAMES
     #define SHOWCASE_FRAMES 0

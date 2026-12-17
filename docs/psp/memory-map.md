@@ -680,6 +680,7 @@ the techniques clean-room if they are to enter this tree. `3D-PSP-Tutorials` has
 | 2026-12-15 | **P10-S56 closes: exact profiling follow-ups adopted; driver b60; VFPU trig stays opt-in** | Per-font glyph cache (`textGlyphCacheEnsure` 40.2 %→0 in `load_path`, user 199→74); glyph lookup/emission fast path (`text_stress` 2.459→1.277 ms/frame, −48.1 %, user 729→338); font-atlas load path (`font_atlas` 52.026→39.632 ms, `main_stall` 109.112→88.567 ms); exact LZ77 copies + direct-shadow swizzle + contiguous update copy (`texture_stress` 4.021→3.333 ms/frame, −17.1 %, decode+upload 16.573→13.910 ms); driver `b60` `01e4d472…`, library `9590269c…`; VFPU trig parity recorded (2D 42 px / 32 outside HUD, 3D inst hashes 2/3 moved; work 6.368→3.166 / 8.694→4.833 ms) but default remains libm / `TRIG_VFPU=0`; all gate captures and default showcase hashes unchanged; Lane A 32 MB boot/RAM free 782,336; Studio sampler fix `6fa25ce` | Sprint 131 §8 |
 | 2026-12-15 | **P10-S57 closes: external reference instruments validated; recipe corrections; no repo code/gate change** | Sources registered with SHA-256/licences: PSPBench v1.6 MIT, ElectroBench-ports **GPL-3.0** (correction), missyhud v0.7, Framerater `2026-JAN-16` (no licence), PSP-HUD page facts only; user-mode PRXs built with Lane B toolchain and launched from locked lane `host0:`. GEBENCH build 12 two runs per console: Lane B 333/166 (`boot_cpu_loop_us` 30232/30233) row B 22.676/22.674 Mtri/s; Lane A raised by GEBENCH to 333/166 (`30287/30286`) row B 22.667/22.670, row I actually 222/111 = **14.763 Mtri/s** (`cpu_loop_us` 45471/45468), Lane B row I stayed 333/166. ElectroBench (SDK libpspgu, `-ffast-math`, GPL-3.0) two identical runs: Lane B scene 2 387f/8.6 fps/worst 116.8 ms, scene 4 1812f/40.3 fps/worst 33.4 ms; Lane A scene 2 271f/6.0 fps/worst 176.4/176.3 ms, scene 4 1350f/30.0 fps/worst 33.4 ms. Plugin HUDs verified via user-approved backed-up temporary profile on Lane B shared stick: ARK config is `ms0:/SEPLUGINS/PLUGINS.TXT`; missyhud 4,342 px bottom-left overlay, Framerater 1,837 px bottom-right, log `SEPLUGINS/framerater/UNK1234/test_0001.txt` 539 lines ending 59 FPS; removed, clean capture 0 diff vs `gl_bs.raw` (only empty `seplugins` dirs remain). Recipe corrected (build workarounds, log/config paths, clock/cwd/rmdir traps); external rows never mixed with raylib `work`; docs strict; lanes unlocked | Sprint 132 §8; `register/tools.md` |
 | 2026-12-16 | **P7-S7 (Sprint 133): 2D lightmap helper, driver b63 multiply/RTT follow-up; alpha targets unsupported; cost budget missed** | `platforms/rlpsp_light2d` half-res 240×136 colour-only FBO (256 KiB, no depth), ambient + additive radial lights, multiply composite; `light2d_probe` PASS (ambient 90,69,41, single 255,56,57, overlap 173,174,57, corner/orient/restore), captures `74229c0f…`; fallback PASS; 12 cycles delta 0; demo 600f VSYNC=1 4 lights 16.686 ms/59.93 fps, 8 lights 16.688/59.92, 2 captures `4fcf7049…` identical; VSYNC=0 0/1/8/32 lights 0.580/3.816/4.127/5.137 ms (light pass +3.55 ms at 8, over ~1.5 budget). Driver `b63` `0fc304b3…`: multiply pair `Cd*Cs`, RTT filter PASS (165,162,165), 25×15 target all rows after ceil offset, 8888/4444/5551 alpha readback 0 → **alpha targets unsupported**, colour-only depth detach PASS (231,36,49/0,0,0), existing 256 RTT direct/rtt 0 diff/readback 1088/churn delta 0. `glClear` opens GU list before clear colour (queue leak fix). Gates: blend_gate PASS, basic_shapes 284, batch `b69830b8…`, showcase FBHASH `86b1e3c2/c4b13eb4/670d502c`, 2D 20.012 ms/50 fps. Core diff empty; lane unlocked | Sprint 133 §9; `/home/psp/evidence/p7s7/` |
+| 2026-12-17 | **P11-S13 (Sprint 135): opt-in VFPU-accelerated `psp_raymath.h` implemented** | `src/psp_raymath.h`: raymath v2.1 fork, 146/146 `RMAPI` + 63/63 C++ operators parity, `RMAPI static inline`, `PSP_RAYMATH_VFPU` (default 1 on PSP), VFPU trig (`vfpu_sinf/cosf/atan2f` + Cody-Waite, max err 5.36e-7) adopted for 17 functions at ≥10 % (1.14–1.91×), rest scalar; `PSP_RaymathInit()` sets VFPU attr `0x800000FF`→`0x800040FF` with zero heap; probe Lane B (Street): `COVERAGE 146/146`, `PARITY PASS` (16 input rows), edge/contract tests PASS, mutation FAILs; `MatrixMultiply` `vmmul.q` candidate rejected (1.072 vs 1.071 µs inline); app `USE_PSP_RAYMATH=1` arm measured; gate `basic_shapes`/`batch_check`/`light2d_probe` PASS; Lane A skipped (Street-only instruction) | Sprint 135 §9; `/home/psp/evidence/p11s13/` |
 ---
 
 ## 9. Traps that will bite here
@@ -862,6 +863,20 @@ bulk that ends up as GE-bound data.
 bias walks. Per-vertex skinning — the GE skins in hardware. Anything compared bit-for-bit with PC tools —
 compare at ≥ 2^-22 relative. And before optimising maths at all, count soft-float `double`: every double
 operation is a libgcc call (5,633 `__adddf3`-class call sites were counted in one PC port).
+
+**Update 2026-12-17 (P11-S13 — psp_raymath):** `src/psp_raymath.h` (installed in both toolchains) is an
+opt-in replace-include fork of raymath v2.1: `raylib.h` must be included first when both are used; include it
+instead of `raymath.h` (the header defines `RAYMATH_H` so later includes are skipped and errors if
+`raymath.h` came first). Functions are `RMAPI static inline` so calls never fall through to the archive's
+scalar symbols. `PSP_RAYMATH_VFPU=0` gives the exact scalar baseline; default `1` routes `sinf`/`cosf`/
+`atan2f` to `vfpu_*` with Cody-Waite reduction (measured max error 5.36e-7; 17 functions at ≥10 % on Street,
+`Vector2Rotate` 1.50→0.80 µs, `MatrixRotateZYX` 4.32→2.27 µs). `PSP_RaymathInit()` calls
+`sceKernelChangeCurrentThreadAttr(0, PSP_THREAD_ATTR_VFPU)` (attr `0x800000FF`→`0x800040FF`, no heap);
+`pspvfpu_initcontext()` is avoided (objdump shows `memalign` 528 B). Probe `psp-tests/psp_raymath_probe` is
+146/146 parity (16 input rows) and its edge/contract tests pass (FPU/VFPU visibility, NaN bit check,
+GUM 0–3, 4-byte alignment); a deliberate `+0.01f` trig mutation gives `PARITY FAIL fails=10`. An inline
+`vmmul.q` `MatrixMultiply` candidate was measured and rejected (`matrix_probe` 1.071→1.072 µs inline), so
+algebraic functions remain scalar. Full results in Sprint 135 §9.
 
 ### 10.2 Media Engine — the second MIPS core
 
@@ -1312,6 +1327,7 @@ The `where` column names the file that owns the default.
 | `PSP_CULL_WORDCMP` | `src/Makefile` | `1` | Word-wise 16-float matrix compare in the cull cache (faster than byte `memcmp`) |
 | `PSP_VFPU_HELPERS` | `src/Makefile` | `0` | `1` enables the broader SDK/VFPU helper layer; `0` keeps scalar fallbacks |
 | `PSP_VFPU_SINCOS` | `src/Makefile` | `1` | Controls VFPU `vrot.p` sincos in library trig and public `PSP_SinCos()`; `0` = scalar libm |
+| `PSP_RAYMATH_VFPU` | `src/psp_raymath.h` (macro) | `1` on `PLATFORM_PSP` | `1` = VFPU trig wrappers + `PSP_RaymathInit()`; `0` = exact scalar raymath copy (host/A-B) |
 | `PSP_LOAD_IO` | `src/Makefile` | `1` | `1` = `sceIo` + one allocation for `LoadFileData`; `0` = stdio/calloc control |
 | `PSP_BOOT_ZONES` | `src/Makefile` | `0` | One-shot boot timing zones (measurement only) |
 | `PSP_AUDIO_BACKEND` | `src/Makefile` | `meaudio` | `meaudio` = libmeaudio ME-backed arm merged into default `libraylib.a`; `cpu` = miniaudio fallback |
@@ -1404,6 +1420,8 @@ sources do not consume them.
 | `psp_showcase` `CHECKSUM` | showcase Makefile (if defined) | off | Frame-indexed deterministic scene + `FBHASH` logs at frames 60/120/240 and fixed HUD |
 | `psp_showcase` `CLUT_TEX` | showcase Makefile | `0` | `1` loads `host0:/showcase_checker.psptck` cooked CLUT8 checker (faster 3D texture fetch; hash-identical) |
 | `psp_showcase` `TRIG_VFPU` | showcase Makefile | `0` | `1` calls library `PSP_SinCos()` instead of libm `sinf`/`cosf` (VFPU speed; moves hashes; library `PSP_VFPU_SINCOS` chooses VFPU vs scalar) |
+| `psp_showcase` / `matrix_probe` `USE_PSP_RAYMATH` | sample/probe Makefile | `0` | `1` includes `psp_raymath.h` (after `raylib.h`) and sets the VFPU thread attribute; opt-in only, default unchanged |
+| `psp_raymath` | app include | `psp_raymath.h` | Include after `raylib.h` instead of `raymath.h`; `PSP_RaymathInit()` once per calling thread; scalar fallback `PSP_RAYMATH_VFPU=0` |
 | `psp_showcase` `HUD_CACHE` | showcase Makefile | `1` | Cache HUD strings once per second; `0` = per-frame `TextFormat` control |
 | `psp_showcase` `NO_FOG` / `NO_LIGHT` / `NO_GROUND` / `NO_HUD` | showcase Makefile (if defined) | off | Isolate renderer cost by disabling each feature |
 | `psp_showcase` `PHASE_PROBE` | showcase Makefile (if defined) | off | Per-50-frame phase timing log (HUD/begin3D/body/end3D/swap) |
@@ -1439,5 +1457,6 @@ sources do not consume them.
 | Texture upload format | `PSP_SetTextureFormat(format)` (`raylib.h`, `rcore_psp.c`) | `PSP_TEXTURE_8888` (`3`) | Format for subsequent uploads: `0`=5650, `1`=5551, `2`=4444, `3`=8888, `4`=AUTO; 8888 preserves pixel parity; 16-bit saves VRAM/bandwidth |
 | Cooked CLUT texture | `PSP_LoadTextureCooked(path)` (`raylib.h`, `rcore_psp.c`) | n/a | Loads pre-swizzled T8/T4 texture blob (exact palette); smaller VRAM and faster 3D fetch than 8888 |
 | Library trig helper | `PSP_SinCos(angle, &sin, &cos)` (`raylib.h`, `rlpsp_math.c`) | deterministic libm-equivalent unless app opts into it; implementation VFPU when `PSP_VFPU_SINCOS=1` | Single public helper for sin+cos; VFPU path removes libm trig cost; sample `TRIG_VFPU=1` is the opt-in that accepts changed pixels |
+| PSP VFPU math header | `psp_raymath.h` + `PSP_RaymathInit()` | opt-in include; `PSP_RAYMATH_VFPU=1` | Drop-in raymath v2.1 with VFPU trig; call `PSP_RaymathInit()` once per thread before first use (or set `THREAD_ATTR_VFPU`) |
 | Depth bias | `PSP_SetDepthBias(metres, distance)` | `0` | Per-draw GE depth offset; positive bias pulls decals toward the viewer |
 | 2D lightmap API | `platforms/rlpsp_light2d.h` (`rlpspLoadLight2DTarget`, `rlpspBegin/EndLight2D`, `rlpspDrawLight2D`) | opt-in, 240×136 @ downscale 2 | Colour-only 256 KiB lightmap, ambient + additive radial lights, multiply composite; `ready=0` falls back to direct additive glow sprites (ambient ignored); optional `TEXTURE_FILTER_BILINEAR` on the target |

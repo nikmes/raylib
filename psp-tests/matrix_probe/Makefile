@@ -63,10 +63,16 @@ ifeq ($(MODE),gum)
     endif
 endif
 
+# P11-S13: opt-in psp_raymath.h header for the integration arm.
+USE_PSP_RAYMATH ?= 0
+ifeq ($(USE_PSP_RAYMATH),1)
+    CFLAGS += -DUSE_PSP_RAYMATH=1
+endif
+
 ifeq ($(NATIVE),1)
-LIBS = -lraylib -lpng -lz -lpspgu_native $(GUM_LIB) -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower
+LIBS = -lraylib -lpspmath -lpng -lz -lpspgu_native $(GUM_LIB) -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower
 else
-LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu $(GUM_LIB)
+LIBS = -lraylib -lpspmath -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu $(GUM_LIB)
 endif
 
 EXTRA_TARGETS = EBOOT.PBP

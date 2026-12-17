@@ -13,7 +13,7 @@ LDFLAGS += -Wl,--wrap=sceGuDrawArray
 ifeq ($(NATIVE),1)
 CFLAGS += -DWRAP_GU_ONLY
 LDFLAGS += -Wl,--wrap=eglSwapBuffers
-LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower -lpspaudio -lpthread -latomic
+LIBS = -lraylib -lpspmath -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower -lpspaudio -lpthread -latomic
 endif
 
 # The shared file assigns CFLAGS and LDFLAGS, so the demo's own switches come after it.
@@ -85,3 +85,9 @@ CFLAGS += -DSHOWCASE_CLUT_TEX=$(CLUT_TEX)
 # TRIG_VFPU=1 opts into library PSP_SinCos() trig; VFPU vs scalar is the library build switch PSP_VFPU_SINCOS (default 1). Moves frame hashes.
 TRIG_VFPU ?= 0
 CFLAGS += -DPSP_TRIG_VFPU=$(TRIG_VFPU)
+
+# P11-S13: opt-in psp_raymath.h header.
+USE_PSP_RAYMATH ?= 0
+ifeq ($(USE_PSP_RAYMATH),1)
+CFLAGS += -DUSE_PSP_RAYMATH=1
+endif
