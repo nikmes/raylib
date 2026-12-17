@@ -4,9 +4,9 @@ OBJS = main.o
 CFLAGS = -Wall -O2
 NATIVE ?= 1
 ifeq ($(NATIVE),1)
-LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower -lpspaudio -lpthread -latomic
+LIBS = -lraylib -lpspmath -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower -lpspaudio -lpthread -latomic
 else
-LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu -lpsppower -lpspaudio -lpthread -latomic
+LIBS = -lraylib -lpspmath -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu -lpsppower -lpspaudio -lpthread -latomic
 endif
 EXTRA_TARGETS = EBOOT.PBP
 PSP_EBOOT_TITLE = suspend probe (P11-S8)

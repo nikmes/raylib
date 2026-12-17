@@ -15,11 +15,11 @@ CFLAGS = -Wall
 # -lpspgu: the pspgu driver reaches the GE through GU (pspGL used libpspge directly), so
 # every app that links it needs the GU library. Missed here in sprint 013, which is why its
 # basic_shapes build failed and ran a stale binary.
-LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
+LIBS = -lraylib -lpspmath -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
 
 # P10-S47 (N1): the native arm links the driver's native archive, not libGL.
 ifeq ($(NATIVE),1)
-    LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower
+    LIBS = -lraylib -lpspmath -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower
 endif
 
 EXTRA_TARGETS = EBOOT.PBP

@@ -26,7 +26,7 @@ else
 endif
 
 PSPGU_LIB ?= ../../tools/pspgu/libGL.a
-LIBS = -lraylib -lpng -lz -lglut -lGLU $(PSPGU_LIB) -lpspgu -lpspvfpu
+LIBS = -lraylib -lpspmath -lpng -lz -lglut -lGLU $(PSPGU_LIB) -lpspgu -lpspvfpu
 
 EXTRA_TARGETS = EBOOT.PBP
 PSP_EBOOT_TITLE = gu state probe (b37)

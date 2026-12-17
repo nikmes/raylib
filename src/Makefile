@@ -688,8 +688,9 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     ifdef PSP_MERGE_DIAG
         CUSTOM_CFLAGS += -DPSP_MERGE_DIAG
     endif
-    # P11-S12: internal VFPU/matrix helpers; 0 keeps the scalar fallback and adds no SDK link.
-    PSP_VFPU_HELPERS ?= 0
+    # P11-S12: internal VFPU/matrix helpers (default 1 since P7-S8 follow-up); 0 keeps the
+    # scalar fallback and adds no SDK link. =1 requires -lpspmath at app link time.
+    PSP_VFPU_HELPERS ?= 1
     CUSTOM_CFLAGS += -DPSP_VFPU_HELPERS=$(PSP_VFPU_HELPERS)
     # P10-S12 T3: measured 4.703 -> 4.651 ms on bunnymark ROTATE_ODD, 0 pixel diff.
     PSP_VFPU_SINCOS ?= 1

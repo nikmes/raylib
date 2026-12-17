@@ -7,9 +7,9 @@ CLOCK_MHZ ?= 0
 CFLAGS += -DCLOCK_MHZ=$(CLOCK_MHZ)
 NATIVE ?= 1
 ifeq ($(NATIVE),1)
-LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower -lpspaudio -lpthread -latomic
+LIBS = -lraylib -lpspmath -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower -lpspaudio -lpthread -latomic
 else
-LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu -lpspaudio -lpthread -latomic -lpsppower
+LIBS = -lraylib -lpspmath -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu -lpspaudio -lpthread -latomic -lpsppower
 endif
 EXTRA_TARGETS = EBOOT.PBP
 PSP_EBOOT_TITLE = boot probe (P11-S8)

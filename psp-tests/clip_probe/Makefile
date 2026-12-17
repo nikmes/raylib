@@ -10,7 +10,7 @@ endif
 ifeq ($(NEAR),1)
     CFLAGS += -DNEAR_VERT
 endif
-LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
+LIBS = -lraylib -lpspmath -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
 EXTRA_TARGETS = EBOOT.PBP
 PSP_EBOOT_TITLE = clip probe
 PSP_LARGE_MEMORY = 0

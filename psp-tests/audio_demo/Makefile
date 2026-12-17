@@ -20,7 +20,7 @@ CFLAGS = -Wall -DDEMO_MUSIC_PATH=\"$(DEMO_MUSIC)\" -DDEMO_LOOPS=$(DEMO_LOOPS)
 # PSP_AUDIO_BACKEND=cpu selects the old miniaudio build as an explicit fallback.
 PSP_AUDIO_BACKEND ?= meaudio
 ME_AUDIO_ROOT ?= $(abspath $(dir $(firstword $(MAKEFILE_LIST)))../../../libmeaudio)
-RAYLIB_LIB = -lraylib
+RAYLIB_LIB = -lraylib -lpspmath
 ME_AUDIO_LIBS =
 ifeq ($(PSP_AUDIO_BACKEND),meaudio)
     CFLAGS += -DPSP_AUDIO_MEAUDIO=1

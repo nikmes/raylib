@@ -29,7 +29,7 @@ ifdef PRIORITY_SWAP
     CFLAGS += -DPRIORITY_SWAP
 endif
 
-LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
+LIBS = -lraylib -lpspmath -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
 
 EXTRA_TARGETS = EBOOT.PBP
 PSP_EBOOT_TITLE = texture residency (raylib 6.5-dev)

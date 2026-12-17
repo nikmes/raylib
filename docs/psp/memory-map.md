@@ -1116,8 +1116,15 @@ A GU program links `-lpspgum -lpspgu` (that is the samples' line). GUM usually n
 from `libpspmath` only if it is called directly.
 
 **Update 2026-12-14 (P10-S52):** the driver's own VFPU clip/matrix helpers are now enabled by default
-(`PSPGU_VFPU=1` in `tools/pspgu/Makefile`), while the library still links scalar `libpspgum.a` and leaves
-`PSP_VFPU_HELPERS=0` (the only live library VFPU path is the scoped `vrot.p` sincos in rotated `DrawTexturePro`).
+(`PSPGU_VFPU=1` in `tools/pspgu/Makefile`), while the library links scalar `libpspgum.a`.
+
+**Update 2026-12-17 (P7-S8 follow-up):** `PSP_VFPU_HELPERS` now defaults to **1** in `src/Makefile`, so the
+broader helper layer in `src/rlpsp_math.h` is active (`vfpu_sinf/cosf/sincos/atan2f/powf/expf/logf`; GUM
+vec/mat/quat and the 64-byte copy stay opt-in off). `PSP_VFPU_SINCOS` remains **1**, and `PSP_SinCos` /
+rotated `DrawTexturePro` now route through `vfpu_sincos`. Because the library references `libpspmath`,
+consumer link lines in `psp-tests/**` now include `-lpspmath` after `-lraylib` (`-lpspvfpu` was already
+there); builds with `PSP_VFPU_HELPERS=0` need no `-lpspmath`.
+
 A 700-cube A/B on the default native build read 9.142 ms work with the driver VFPU on vs 9.264 ms with
 `PSPGU_VFPU=0` — neutral to slightly positive. M3D uses its own VFPU matrix stack (AMG_VFPU.cpp) throughout;
 psp-forge uses one VFPU `vmmul.q` kernel for skeletal matrices and scalar GUM for static meshes. The
@@ -1328,7 +1335,7 @@ The `where` column names the file that owns the default.
 | `PSP_INSTANCED_EXACT` | `src/Makefile` | `0` | `0` = instanced batch trusts the GE clip (fast); `1` = exact per-instance AABB classify/fallback (pixel-identical to per-object) |
 | `PSP_CULL_LINEAR` | `src/Makefile` | `0` | Linear culling test A/B |
 | `PSP_CULL_WORDCMP` | `src/Makefile` | `1` | Word-wise 16-float matrix compare in the cull cache (faster than byte `memcmp`) |
-| `PSP_VFPU_HELPERS` | `src/Makefile` | `0` | `1` enables the broader SDK/VFPU helper layer; `0` keeps scalar fallbacks |
+| `PSP_VFPU_HELPERS` | `src/Makefile` | `1` | `1` (default) enables the broader SDK/VFPU helper layer (`vfpu_*` from `libpspmath`; apps must link `-lpspmath`); `0` keeps scalar fallbacks and adds no SDK link |
 | `PSP_VFPU_SINCOS` | `src/Makefile` | `1` | Controls VFPU `vrot.p` sincos in library trig and public `PSP_SinCos()`; `0` = scalar libm |
 | `PSP_RAYMATH_CORE` | `src/Makefile` | `0` | `1` compiles `rcore.c`/`rmodels.c`/`platforms/rlpsp_mesh.c` against `psp_raymath.h` (plus scalar ABI TU); measured slower on Street, default `0` |
 | `PSP_RAYMATH_VFPU` | `src/psp_raymath.h` (macro) | `1` on `PLATFORM_PSP` | `1` = VFPU trig wrappers + `PSP_RaymathInit()`; `0` = exact scalar raymath copy (host/A-B) |

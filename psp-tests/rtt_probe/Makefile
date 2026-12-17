@@ -56,13 +56,13 @@ else
     $(error MODE must be direct, rtt, readback, depth, churn, size, filter, small, alpha, detach or detachref)
 endif
 
-LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
+LIBS = -lraylib -lpspmath -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
 
 # P10-S49 (N3): the native arm links libpspgu_native and needs the src include for the
 # readback mapping header.
 ifeq ($(NATIVE),1)
     CFLAGS += -DRLPSP_NATIVE=1 -I../../src
-    LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower
+    LIBS = -lraylib -lpspmath -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower
 endif
 
 EXTRA_TARGETS = EBOOT.PBP

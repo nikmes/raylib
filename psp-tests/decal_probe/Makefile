@@ -5,9 +5,9 @@ OBJS = main.o
 CFLAGS = -Wall -O2 -DPLATFORM_PSP -I../../../src   # header must match the library just built
 NATIVE ?= 1
 ifeq ($(NATIVE),1)
-LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower -lpspaudio -lpthread -latomic
+LIBS = -lraylib -lpspmath -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower -lpspaudio -lpthread -latomic
 else
-LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu -lpspaudio -lpthread -latomic
+LIBS = -lraylib -lpspmath -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu -lpspaudio -lpthread -latomic
 endif
 EXTRA_TARGETS = EBOOT.PBP
 PSP_EBOOT_TITLE = decal probe (P10-S37)

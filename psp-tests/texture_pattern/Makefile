@@ -24,9 +24,9 @@ ifdef UPLOAD_PROBE
 endif
 
 # -lpspgu: the pspgu driver reaches the GE through GU (pspGL used libpspge directly)
-LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
+LIBS = -lraylib -lpspmath -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
 ifeq ($(NATIVE),1)
-    LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower
+    LIBS = -lraylib -lpspmath -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower
 endif
 
 EXTRA_TARGETS = EBOOT.PBP

@@ -46,7 +46,7 @@ endif
 CFLAGS += -Wall -O2 -DPLATFORM_PSP -DGRAPHICS_API_OPENGL_11 -DPSP_BATCH=1
 CFLAGS += -I../../../src     # header must match the library just built
 
-RAYLIB_LIB ?= -lraylib
+RAYLIB_LIB ?= -lraylib -lpspmath
 LIBS = $(RAYLIB_LIB) -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
 
 EXTRA_TARGETS = EBOOT.PBP

@@ -69,11 +69,11 @@ endif
 
 # -lpspgu: the pspgu driver talks to the GE through GU, where pspGL used libpspge
 # directly. The archive supplies the GL symbols; GU comes from the SDK.
-LIBS = -lraylib -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
+LIBS = -lraylib -lpspmath -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
 
 # P10-S47 (N1): the native arm links the driver's native archive, not libGL.
 ifeq ($(NATIVE),1)
-    LIBS = -lraylib -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower
+    LIBS = -lraylib -lpspmath -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower
 endif
 
 EXTRA_TARGETS = EBOOT.PBP
