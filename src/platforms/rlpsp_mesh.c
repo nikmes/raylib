@@ -116,8 +116,8 @@ int rlpspDrawBakedBatch(Mesh *mesh, Material *material, const Matrix *transforms
 
     Matrix viewMat = rlGetMatrixModelview();
     const float *vw = (const float *)&viewMat;      // GUM row-major rows of the view
-    const float *pm = pg->model;                    // bake matrix rows: row3 = translation
-    float sc = pm[0], tx = pm[12], ty = pm[13], tz = pm[14];
+    const float *pm = pg->model;                    // raymath Matrix memory: m12/m13/m14 at 3/7/11
+    float sc = pm[0], tx = pm[3], ty = pm[7], tz = pm[11];
 
     rlPspBatchFlush();
 
@@ -1378,7 +1378,10 @@ void pspGePack(Mesh *mesh, bool dynamic)
         float *mm = pspGe[pspGeCount].model;
         for (int i = 0; i < 16; i++) mm[i] = 0.0f;
         mm[0] = sc; mm[5] = sc; mm[10] = sc; mm[15] = 1.0f;
-        mm[12] = sc*cx; mm[13] = sc*cy; mm[14] = sc*cz;
+        // raymath Matrix memory layout: fields m12,m13,m14 (translation) are at linear
+        // indices 3,7,11; indices 12,13,14 are the m3/m7/m11 w-row and distorted any
+        // off-origin mesh (GenMeshCubicmap is centred around 15.5,0.5,7.5).
+        mm[3] = cx; mm[7] = cy; mm[11] = cz;
     }
     pspGe[pspGeCount].bmin[0] = minx; pspGe[pspGeCount].bmin[1] = miny; pspGe[pspGeCount].bmin[2] = minz;
     pspGe[pspGeCount].bmax[0] = maxx; pspGe[pspGeCount].bmax[1] = maxy; pspGe[pspGeCount].bmax[2] = maxz;
