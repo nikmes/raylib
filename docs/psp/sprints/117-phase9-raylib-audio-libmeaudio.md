@@ -188,7 +188,7 @@ The native PSPGU backend is implemented and is the default (`P10-S52`,
 - **Gates:** graphics gates remain exact (`284/613` byte-identical, native default,
   P10-S52/S53); the audio arm touches no draw/VRAM path and adds no VRAM.
 - **Residual limits:** desktop remains blocked by the committed fork `rlgl.h`
-  issue (graphics); `meaudio` is one session per boot; stream callbacks/processors
+  issue (graphics); `meaudio` supports same-process close/reopen via ABI 1.8 (cross-process reset still required); stream callbacks/processors
   are refused with a diagnostic. The ME arm is the default; the miniaudio CPU arm
   is an explicit fallback (`PSP_AUDIO_BACKEND=cpu`).
 
@@ -285,8 +285,7 @@ frames); its refreshed archive was built and audited, but the console was left i
 mode by the P10-S54 manual test so the new-archive Street re-run is blocked/not re-measured.
 
 Residual limits: desktop remains blocked by the committed fork `rlgl.h` (`RLPSP_FLUSH`/`rlglData`),
-which is graphics work; the `meaudio` arm supports same-process close/reopen via ABI 1.8 (cross-process reset still required); stream callbacks/processors are supported through host-side paths in S14b;
-refused with a diagnostic. **Default switch (2026-12-15):** `src/Makefile` now defaults to
+which is graphics work; the `meaudio` arm supports same-process close/reopen via ABI 1.8 (cross-process reset still required); stream callbacks/processors are supported through host-side paths in S14b. **Default switch (2026-12-15):** `src/Makefile` now defaults to
 `PSP_AUDIO_BACKEND ?= meaudio`; default `libraylib.a` is self-contained (libmeaudio runtime and ME
 entry points merged), audio tests default to the ME arm and link `-lraylib`, and both lanes boot the
 default build with `libmeaudio backend=2`, 865 blocks, 0 underruns. `PSP_AUDIO_BACKEND=cpu` remains the
@@ -313,5 +312,6 @@ default was verified by default tone on both lanes.
   same-process `CloseAudioDevice`→`InitAudioDevice` reopen (ABI 1.8 ME park/ready
   handshake; cross-process reset still required). Lane A evidence: `audio_smoke`
   stream callback/processor peaks, `me_session` 10 cycles ME/CPU, three sample
-  apps; Lane B was not retested in S14b. Default lane A archive hash
+  apps; `audio_demo` completed two full loops (`loops=2 frames=11160 length=93.56`,
+  16,124 blocks, 0 underruns/0 clips); Lane B was not retested in S14b. Default lane A archive hash
   `3bafe72d…`.
