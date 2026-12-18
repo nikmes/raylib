@@ -1608,6 +1608,14 @@ Music LoadMusicStream(const char *fileName)
     Music music = { 0 };
     bool musicLoaded = false;
 
+#if defined(PSP_AUDIO_MEAUDIO)
+    {
+        const int me_rc = psp_me_music_try_load_file(fileName, &music);
+
+        if (me_rc != 0) return music;
+    }
+#endif
+
     if (false) { }
 #if SUPPORT_FILEFORMAT_WAV
     else if (IsFileExtension(fileName, ".wav"))
@@ -1732,6 +1740,10 @@ Music LoadMusicStream(const char *fileName)
 #if SUPPORT_FILEFORMAT_XM
     else if (IsFileExtension(fileName, ".xm"))
     {
+#if defined(PSP_AUDIO_MEAUDIO)
+        music = PspMusicModuleLoadFile(fileName, MUSIC_MODULE_XM);
+        musicLoaded = (music.ctxData != NULL);
+#else
         jar_xm_context_t *ctxXm = NULL;
         int result = jar_xm_create_context_from_file(&ctxXm, AUDIO.System.device.sampleRate, fileName);
 
@@ -1751,16 +1763,24 @@ Music LoadMusicStream(const char *fileName)
             music.looping = true;   // Looping enabled by default
             jar_xm_reset(ctxXm);    // Make sure to start at the beginning of the song
             musicLoaded = true;
+#if defined(PLATFORM_PSP)
+            TRACELOG(LOG_INFO, "AUDIO: music fmt=xm path=cpu_jar");
+#endif
         }
         else
         {
             jar_xm_free_context(ctxXm);
         }
+#endif
     }
 #endif
 #if SUPPORT_FILEFORMAT_MOD
     else if (IsFileExtension(fileName, ".mod"))
     {
+#if defined(PSP_AUDIO_MEAUDIO)
+        music = PspMusicModuleLoadFile(fileName, MUSIC_MODULE_MOD);
+        musicLoaded = (music.ctxData != NULL);
+#else
         jar_mod_context_t *ctxMod = (jar_mod_context_t *)RL_CALLOC(1, sizeof(jar_mod_context_t));
         jar_mod_init(ctxMod);
         int result = jar_mod_load_file(ctxMod, fileName);
@@ -1774,12 +1794,16 @@ Music LoadMusicStream(const char *fileName)
             music.frameCount = (unsigned int)jar_mod_max_samples(ctxMod);    // NOTE: Always 2 channels (stereo)
             music.looping = true;   // Looping enabled by default
             musicLoaded = true;
+#if defined(PLATFORM_PSP)
+            TRACELOG(LOG_INFO, "AUDIO: music fmt=mod path=cpu_jar");
+#endif
         }
         else
         {
             jar_mod_unload(ctxMod);
             RL_FREE(ctxMod);
         }
+#endif
     }
 #endif
     else TRACELOG(LOG_WARNING, "STREAM: [%s] File format not supported", fileName);
@@ -1799,7 +1823,15 @@ Music LoadMusicStream(const char *fileName)
     }
 
 #if defined(PLATFORM_PSP)
+#if defined(PSP_AUDIO_MEAUDIO)
+    if (musicLoaded && !PspMusicModuleActive(music) && !PspMeMusicActive(music))
+    {
+        PspMusicLogCpuPath(music.ctxType);
+        PspMusicDecoderCreate(music);
+    }
+#else
     if (musicLoaded) PspMusicDecoderCreate(music);   // the feeder filters supported formats
+#endif
 #endif
 
     return music;
@@ -1815,6 +1847,14 @@ Music LoadMusicStreamFromMemory(const char *fileType, const unsigned char *data,
     // Security checks for input data
     if ((data == NULL) || (dataSize <= 0)) { TRACELOG(LOG_WARNING, "MUSIC: Invalid file data"); return music; }
     if (fileType == NULL) { TRACELOG(LOG_WARNING, "MUSIC: Missing file extension"); return music; }
+
+#if defined(PSP_AUDIO_MEAUDIO)
+    {
+        const int me_rc = psp_me_music_try_load_memory(fileType, data, dataSize, &music);
+
+        if (me_rc != 0) return music;
+    }
+#endif
 
     if (false) { }
 #if SUPPORT_FILEFORMAT_WAV
@@ -1939,6 +1979,10 @@ Music LoadMusicStreamFromMemory(const char *fileType, const unsigned char *data,
 #if SUPPORT_FILEFORMAT_XM
     else if ((strcmp(fileType, ".xm") == 0) || (strcmp(fileType, ".XM") == 0))
     {
+#if defined(PSP_AUDIO_MEAUDIO)
+        music = PspMusicModuleLoadMemory(data, dataSize, MUSIC_MODULE_XM);
+        musicLoaded = (music.ctxData != NULL);
+#else
         jar_xm_context_t *ctxXm = NULL;
         int result = jar_xm_create_context_safe(&ctxXm, (const char *)data, dataSize, AUDIO.System.device.sampleRate);
         if (result == 0)    // XM AUDIO.System.context created successfully
@@ -1958,16 +2002,24 @@ Music LoadMusicStreamFromMemory(const char *fileType, const unsigned char *data,
             jar_xm_reset(ctxXm);    // Make sure to start at the beginning of the song
 
             musicLoaded = true;
+#if defined(PLATFORM_PSP)
+            TRACELOG(LOG_INFO, "AUDIO: music fmt=xm path=cpu_jar");
+#endif
         }
         else
         {
             jar_xm_free_context(ctxXm);
         }
+#endif
     }
 #endif
 #if SUPPORT_FILEFORMAT_MOD
     else if ((strcmp(fileType, ".mod") == 0) || (strcmp(fileType, ".MOD") == 0))
     {
+#if defined(PSP_AUDIO_MEAUDIO)
+        music = PspMusicModuleLoadMemory(data, dataSize, MUSIC_MODULE_MOD);
+        musicLoaded = (music.ctxData != NULL);
+#else
         int result = 0;
         jar_mod_context_t *ctxMod = (jar_mod_context_t *)RL_CALLOC(1, sizeof(jar_mod_context_t));
         jar_mod_init(ctxMod);
@@ -1990,12 +2042,16 @@ Music LoadMusicStreamFromMemory(const char *fileType, const unsigned char *data,
             music.frameCount = (unsigned int)jar_mod_max_samples(ctxMod);    // NOTE: Always 2 channels (stereo)
             music.looping = true;   // Looping enabled by default
             musicLoaded = true;
+#if defined(PLATFORM_PSP)
+            TRACELOG(LOG_INFO, "AUDIO: music fmt=mod path=cpu_jar");
+#endif
         }
         else
         {
             jar_mod_unload(ctxMod);
             RL_FREE(ctxMod);
         }
+#endif
     }
 #endif
     else TRACELOG(LOG_WARNING, "STREAM: Data format not supported");
@@ -2015,7 +2071,15 @@ Music LoadMusicStreamFromMemory(const char *fileType, const unsigned char *data,
     }
 
 #if defined(PLATFORM_PSP)
+#if defined(PSP_AUDIO_MEAUDIO)
+    if (musicLoaded && !PspMusicModuleActive(music) && !PspMeMusicActive(music))
+    {
+        PspMusicLogCpuPath(music.ctxType);
+        PspMusicDecoderCreate(music);
+    }
+#else
     if (musicLoaded) PspMusicDecoderCreate(music);   // the feeder filters supported formats
+#endif
 #endif
 
     return music;
@@ -2034,6 +2098,10 @@ bool IsMusicValid(Music music)
 // Unload music stream
 void UnloadMusicStream(Music music)
 {
+#if defined(PSP_AUDIO_MEAUDIO)
+    if (PspMusicModuleActive(music)) { PspMusicModuleUnload(music); return; }
+    if (PspMeMusicActive(music)) { PspMeMusicUnload(music); return; }
+#endif
     if (IsMusicStreamPlaying(music)) StopMusicStream(music);
 
 #if defined(PLATFORM_PSP)
@@ -2072,24 +2140,40 @@ void UnloadMusicStream(Music music)
 // Start music playing (open stream) from beginning
 void PlayMusicStream(Music music)
 {
+#if defined(PSP_AUDIO_MEAUDIO)
+    if (PspMusicModuleActive(music)) { PspMusicModulePlay(music); return; }
+    if (PspMeMusicActive(music)) { PspMeMusicPlay(music); return; }
+#endif
     PlayAudioStream(music.stream);
 }
 
 // Pause music playing
 void PauseMusicStream(Music music)
 {
+#if defined(PSP_AUDIO_MEAUDIO)
+    if (PspMusicModuleActive(music)) { PspMusicModulePause(music); return; }
+    if (PspMeMusicActive(music)) { PspMeMusicPause(music); return; }
+#endif
     PauseAudioStream(music.stream);
 }
 
 // Resume music playing
 void ResumeMusicStream(Music music)
 {
+#if defined(PSP_AUDIO_MEAUDIO)
+    if (PspMusicModuleActive(music)) { PspMusicModuleResume(music); return; }
+    if (PspMeMusicActive(music)) { PspMeMusicResume(music); return; }
+#endif
     ResumeAudioStream(music.stream);
 }
 
 // Stop music playing (close stream)
 void StopMusicStream(Music music)
 {
+#if defined(PSP_AUDIO_MEAUDIO)
+    if (PspMusicModuleActive(music)) { PspMusicModuleStop(music); return; }
+    if (PspMeMusicActive(music)) { PspMeMusicStop(music); return; }
+#endif
     StopAudioStream(music.stream);
 
 #if defined(PLATFORM_PSP)
@@ -2130,6 +2214,10 @@ void StopMusicStream(Music music)
 // Seek music to a certain position (in seconds)
 void SeekMusicStream(Music music, float position)
 {
+#if defined(PSP_AUDIO_MEAUDIO)
+    if (PspMusicModuleActive(music)) { PspMusicModuleSeek(music, position); return; }
+    if (PspMeMusicActive(music)) { PspMeMusicSeek(music, position); return; }
+#endif
     // Seeking is not supported in module formats
     if ((music.ctxType == MUSIC_MODULE_XM) || (music.ctxType == MUSIC_MODULE_MOD)) return;
 
@@ -2189,6 +2277,10 @@ void SeekMusicStream(Music music, float position)
 // Update (re-fill) music buffers if data already processed
 void UpdateMusicStream(Music music)
 {
+#if defined(PSP_AUDIO_MEAUDIO)
+    if (PspMusicModuleActive(music)) { PspMusicModuleUpdate(music); return; }
+    if (PspMeMusicActive(music)) { PspMeMusicUpdate(music); return; }
+#endif
     if (music.stream.buffer == NULL) return;
 #if defined(PLATFORM_PSP)
     if (PspMusicDecoderExists(music))
@@ -2374,24 +2466,40 @@ void UpdateMusicStream(Music music)
 // Check if any music is playing
 bool IsMusicStreamPlaying(Music music)
 {
+#if defined(PSP_AUDIO_MEAUDIO)
+    if (PspMusicModuleActive(music)) return PspMusicModuleIsPlaying(music);
+    if (PspMeMusicActive(music)) return PspMeMusicIsPlaying(music);
+#endif
     return IsAudioStreamPlaying(music.stream);
 }
 
 // Set volume for music
 void SetMusicVolume(Music music, float volume)
 {
+#if defined(PSP_AUDIO_MEAUDIO)
+    if (PspMusicModuleActive(music)) { PspMusicModuleSetVolume(music, volume); return; }
+    if (PspMeMusicActive(music)) { PspMeMusicSetVolume(music, volume); return; }
+#endif
     SetAudioStreamVolume(music.stream, volume);
 }
 
 // Set pitch for music
 void SetMusicPitch(Music music, float pitch)
 {
+#if defined(PSP_AUDIO_MEAUDIO)
+    if (PspMusicModuleActive(music)) { PspMusicModuleSetPitch(music, pitch); return; }
+    if (PspMeMusicActive(music)) { PspMeMusicSetPitch(music, pitch); return; }
+#endif
     SetAudioBufferPitch(music.stream.buffer, pitch);
 }
 
 // Set pan for music
 void SetMusicPan(Music music, float pan)
 {
+#if defined(PSP_AUDIO_MEAUDIO)
+    if (PspMusicModuleActive(music)) { PspMusicModuleSetPan(music, pan); return; }
+    if (PspMeMusicActive(music)) { PspMeMusicSetPan(music, pan); return; }
+#endif
     SetAudioBufferPan(music.stream.buffer, pan);
 }
 
@@ -2399,6 +2507,10 @@ void SetMusicPan(Music music, float pan)
 float GetMusicTimeLength(Music music)
 {
     float totalSeconds = 0.0f;
+#if defined(PSP_AUDIO_MEAUDIO)
+    if (PspMusicModuleActive(music)) return PspMusicModuleTimeLength(music);
+    if (PspMeMusicActive(music)) return PspMeMusicTimeLength(music);
+#endif
 
     totalSeconds = (float)music.frameCount/music.stream.sampleRate;
 
@@ -2409,6 +2521,10 @@ float GetMusicTimeLength(Music music)
 float GetMusicTimePlayed(Music music)
 {
     float secondsPlayed = 0.0f;
+#if defined(PSP_AUDIO_MEAUDIO)
+    if (PspMusicModuleActive(music)) return PspMusicModuleTimePlayed(music);
+    if (PspMeMusicActive(music)) return PspMeMusicTimePlayed(music);
+#endif
 #if defined(PSP_AUDIO_MEAUDIO)
     if ((music.stream.buffer != NULL) && music.stream.buffer->streamReady && (g_meAudio != NULL))
     {

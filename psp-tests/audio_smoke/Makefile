@@ -31,6 +31,7 @@ MODE ?= tone
 COUNT ?= 16
 FRAMES ?= 600
 PITCH ?= 1.0
+EOF_TEST ?= 0
 MUSIC ?= /p9s4_target.ogg
 MUSIC_WAV ?= /p9s4_sound.wav
 STREAM_ARM ?= update
@@ -108,6 +109,10 @@ endif
 
 ifdef LOGFILE
     CFLAGS += -DLOG_FILE=\"$(LOGFILE)\"
+endif
+
+ifeq ($(EOF_TEST),1)
+    CFLAGS += -DMUSIC_NATURAL_END=1
 endif
 
 CFLAGS += -DAUDIO_COUNT=$(COUNT) -DAUDIO_FRAMES=$(FRAMES) \

@@ -19,6 +19,8 @@
 #include <pspkernel.h>
 #include <pspthreadman.h>
 
+#include "host/music_input.h"
+
 #define ME_ADAPTER_STREAM_MIN 1024u
 #define ME_ADAPTER_STREAM_MAX 32768u
 
@@ -174,22 +176,6 @@ static int PspMusicDecoderThread(SceSize args, void *argp)
             frames = qoaplay_decode((qoaplay_desc *)music->ctxData, (float *)decoder->pcm, (int)decoder->pcmFrames);
         }
 #endif
-#if SUPPORT_FILEFORMAT_XM
-        else if (music->ctxType == MUSIC_MODULE_XM)
-        {
-            if (music->stream.sampleSize == 32) jar_xm_generate_samples((jar_xm_context_t *)music->ctxData, (float *)decoder->pcm, decoder->pcmFrames);
-            else if (music->stream.sampleSize == 16) jar_xm_generate_samples_16bit((jar_xm_context_t *)music->ctxData, (short *)decoder->pcm, decoder->pcmFrames);
-            else jar_xm_generate_samples_8bit((jar_xm_context_t *)music->ctxData, (char *)decoder->pcm, decoder->pcmFrames);
-            frames = decoder->pcmFrames;
-        }
-#endif
-#if SUPPORT_FILEFORMAT_MOD
-        else if (music->ctxType == MUSIC_MODULE_MOD)
-        {
-            jar_mod_fillbuffer((jar_mod_context_t *)music->ctxData, (short *)decoder->pcm, decoder->pcmFrames, 0);
-            frames = decoder->pcmFrames;
-        }
-#endif
 
         if (frames == 0)
         {
@@ -256,8 +242,7 @@ static void PspMusicDecoderCreate(Music music)
 {
     if (music.stream.buffer == NULL || g_meAudio == NULL) return;
     if ((music.ctxType != MUSIC_AUDIO_OGG) && (music.ctxType != MUSIC_AUDIO_WAV) &&
-        (music.ctxType != MUSIC_AUDIO_MP3) && (music.ctxType != MUSIC_AUDIO_QOA) &&
-        (music.ctxType != MUSIC_MODULE_XM) && (music.ctxType != MUSIC_MODULE_MOD)) return;
+        (music.ctxType != MUSIC_AUDIO_MP3) && (music.ctxType != MUSIC_AUDIO_QOA)) return;
 
     PspMusicDecoder *decoder = (PspMusicDecoder *)RL_CALLOC(1, sizeof(PspMusicDecoder));
     if (decoder == NULL) return;
@@ -320,6 +305,1281 @@ static void PspMusicDecoderDestroyAll(void)
         RL_FREE(decoder->pcm);
         RL_FREE(decoder);
     }
+}
+
+/*----------------------------------------------------------------------------------
+ * S15j: raylib module Music on the library sequencer (one-module policy)
+ *---------------------------------------------------------------------------------*/
+#define PSP_MODULE_MUSIC_MAGIC 0x4D4F4455u /* 'UMOD' little-endian */
+#define PSP_MODULE_MAX_BYTES   (4u * 1024u * 1024u)
+
+typedef struct PspModuleMusic {
+    uint32_t magic;
+    int ctxType;
+    bool playing;
+    bool paused;
+    bool ended;
+    bool loop;
+    uint32_t rows;
+    uint32_t songLength;
+    uint32_t patterns;
+    uint32_t channels;
+    unsigned int warns;
+    float lengthSeconds;
+    uint32_t initialSpeed;
+    uint32_t initialBpm;
+    double playedBase;
+    double playStart;
+    bool timerActive;
+    float volume;
+    float pan;
+    float pitch;
+    uint64_t durationFrames;
+} PspModuleMusic;
+
+static PspModuleMusic *g_pspModuleMusic = NULL;
+static bool g_pspModuleRejectWarned = false;
+
+static PspModuleMusic *PspMusicModuleState(Music music)
+{
+    PspModuleMusic *m;
+
+    if (music.ctxData == NULL || music.stream.buffer != NULL) return NULL;
+    if (music.ctxType != MUSIC_MODULE_XM && music.ctxType != MUSIC_MODULE_MOD) return NULL;
+    m = (PspModuleMusic *)music.ctxData;
+    if (m->magic != PSP_MODULE_MUSIC_MAGIC) return NULL;
+    return m;
+}
+
+static bool PspMusicModuleActive(Music music)
+{
+    return PspMusicModuleState(music) != NULL;
+}
+
+static void PspMusicModuleWarn(PspModuleMusic *m, unsigned int bit, const char *what)
+{
+    if (m == NULL || (m->warns & bit) != 0u) return;
+    m->warns |= bit;
+    TRACELOG(LOG_WARNING, "AUDIO: %s is unsupported for module Music on the me_seq path", what);
+}
+
+static Music PspMusicModuleLoadBytes(const unsigned char *data, uint32_t dataSize,
+                                     int ctxType)
+{
+    Music music = { 0 };
+    PspModuleMusic *m;
+    me_result rc;
+    me_seq_song song;
+    double seconds;
+    uint32_t init_speed = 6u;
+    uint32_t init_bpm = 125u;
+
+    if (g_meAudio == NULL)
+    {
+        TRACELOG(LOG_WARNING, "AUDIO: module Music requires an open audio device");
+        return music;
+    }
+    if ((data == NULL) || (dataSize == 0u)) return music;
+    if (g_pspModuleMusic != NULL)
+    {
+        if (!g_pspModuleRejectWarned)
+        {
+            TRACELOG(LOG_WARNING, "AUDIO: module Music rejected: one-module policy (a module is already loaded)");
+            g_pspModuleRejectWarned = true;
+        }
+        return music;
+    }
+    if (dataSize > PSP_MODULE_MAX_BYTES)
+    {
+        TRACELOG(LOG_WARNING, "AUDIO: module Music rejected: file exceeds %u bytes",
+                 (unsigned)PSP_MODULE_MAX_BYTES);
+        return music;
+    }
+
+    rc = me_seq_load(g_meAudio, data, dataSize);
+    if (rc != ME_AUDIO_OK)
+    {
+        TRACELOG(LOG_WARNING, "AUDIO: me_seq_load failed rc=%d", (int)rc);
+        return music;
+    }
+
+    m = (PspModuleMusic *)RL_CALLOC(1, sizeof(PspModuleMusic));
+    if (m == NULL)
+    {
+        (void)me_seq_stop(g_meAudio);
+        return music;
+    }
+    m->magic = PSP_MODULE_MUSIC_MAGIC;
+    m->ctxType = ctxType;
+    m->loop = true;
+
+    memset(&song, 0, sizeof(song));
+    song.struct_size = (uint32_t)sizeof(song);
+    if (me_seq_get_song(g_meAudio, &song) == ME_AUDIO_OK)
+    {
+        m->rows = (song.rows != 0u) ? song.rows : 64u;
+        m->songLength = (song.song_length != 0u) ? song.song_length : 1u;
+        m->patterns = song.patterns;
+        m->channels = song.channels;
+    }
+    else
+    {
+        m->rows = 64u;
+        m->songLength = 1u;
+    }
+    if ((ctxType == MUSIC_MODULE_XM) && (dataSize >= 80u) &&
+        (memcmp(data, "Extended Module: ", 17u) == 0))
+    {
+        const uint32_t s = (uint32_t)data[76] | ((uint32_t)data[77] << 8);
+        const uint32_t b = (uint32_t)data[78] | ((uint32_t)data[79] << 8);
+
+        if ((s >= 1u) && (s <= 31u)) init_speed = s;
+        if ((b >= 32u) && (b <= 255u)) init_bpm = b;
+    }
+    m->initialSpeed = init_speed;
+    m->initialBpm = init_bpm;
+    m->volume = 1.0f;
+    m->pan = 0.0f;
+    m->pitch = 1.0f;
+    {
+        uint64_t duration_frames = 0u;
+
+        if ((me_seq_get_duration(g_meAudio, &duration_frames) == ME_AUDIO_OK) &&
+            (duration_frames > 0u))
+        {
+            seconds = (double)duration_frames / 44100.0;
+            m->durationFrames = duration_frames;
+            m->lengthSeconds = (float)seconds;
+            music.frameCount = (duration_frames > 0xFFFFFFFFull) ?
+                               0xFFFFFFFFu : (unsigned int)duration_frames;
+        }
+        else
+        {
+            /* Fallback estimate from initial speed/BPM when the scan fails. */
+            seconds = (double)m->songLength * (double)m->rows * (double)init_speed *
+                      (2.5 / (double)init_bpm);
+            m->lengthSeconds = (float)seconds;
+            m->durationFrames = (uint64_t)(seconds * 44100.0);
+            music.frameCount = (unsigned int)(seconds * 44100.0);
+            if (music.frameCount == 0u) music.frameCount = 1u;
+        }
+    }
+    music.ctxType = ctxType;
+    music.ctxData = m;
+    music.looping = true;
+    music.stream.buffer = NULL;
+    music.stream.processor = NULL;
+    music.stream.sampleRate = 44100u;
+    music.stream.sampleSize = 16u;
+    music.stream.channels = 2u;
+    g_pspModuleMusic = m;
+    TRACELOG(LOG_INFO, "AUDIO: music fmt=%s path=me_seq",
+             (ctxType == MUSIC_MODULE_XM) ? "xm" : "mod");
+    return music;
+}
+
+static Music PspMusicModuleLoadFile(const char *fileName, int ctxType)
+{
+    Music music = { 0 };
+    FILE *file;
+    long size;
+    unsigned char *data;
+    size_t got;
+
+    if (fileName == NULL) return music;
+    file = fopen(fileName, "rb");
+    if (file == NULL)
+    {
+        TRACELOG(LOG_WARNING, "AUDIO: could not open module file [%s]", fileName);
+        return music;
+    }
+    if (fseek(file, 0, SEEK_END) != 0) { fclose(file); return music; }
+    size = ftell(file);
+    if (fseek(file, 0, SEEK_SET) != 0) { fclose(file); return music; }
+    if (size <= 0 || (unsigned long)size > PSP_MODULE_MAX_BYTES)
+    {
+        TRACELOG(LOG_WARNING, "AUDIO: module file [%s] rejected (size %ld)", fileName, size);
+        fclose(file);
+        return music;
+    }
+    data = (unsigned char *)RL_CALLOC((size_t)size, 1);
+    if (data == NULL) { fclose(file); return music; }
+    got = fread(data, 1u, (size_t)size, file);
+    fclose(file);
+    if (got != (size_t)size)
+    {
+        RL_FREE(data);
+        return music;
+    }
+    music = PspMusicModuleLoadBytes(data, (uint32_t)size, ctxType);
+    RL_FREE(data);
+    return music;
+}
+
+static Music PspMusicModuleLoadMemory(const unsigned char *data, int dataSize,
+                                      int ctxType)
+{
+    Music music = { 0 };
+
+    if (data == NULL || dataSize <= 0) return music;
+    return PspMusicModuleLoadBytes(data, (uint32_t)dataSize, ctxType);
+}
+
+static void PspMusicModuleFoldTimer(PspModuleMusic *m)
+{
+    if (m == NULL || !m->timerActive) return;
+    m->playedBase += (GetTime() - m->playStart) * (double)m->pitch;
+    m->playStart = GetTime();
+}
+
+static void PspMusicModulePlay(Music music)
+{
+    PspModuleMusic *m = PspMusicModuleState(music);
+
+    if (m == NULL || g_meAudio == NULL) return;
+    (void)me_seq_set_loop(g_meAudio, music.looping ? 1 : 0);
+    m->loop = music.looping;
+    m->playing = (me_seq_start(g_meAudio) == ME_AUDIO_OK);
+    m->paused = false;
+    m->ended = false;
+    m->playedBase = 0.0;
+    m->playStart = GetTime();
+    m->timerActive = m->playing;
+}
+
+static void PspMusicModuleStop(Music music)
+{
+    PspModuleMusic *m = PspMusicModuleState(music);
+
+    if (m == NULL) return;
+    if (g_meAudio != NULL) (void)me_seq_stop(g_meAudio);
+    PspMusicModuleFoldTimer(m);
+    m->timerActive = false;
+    m->playing = false;
+    m->paused = false;
+    m->ended = false;
+}
+
+static void PspMusicModulePause(Music music)
+{
+    PspModuleMusic *m = PspMusicModuleState(music);
+
+    if (m == NULL || !m->playing || m->paused || g_meAudio == NULL) return;
+    if (me_seq_pause(g_meAudio, 1) == ME_AUDIO_OK) {
+        PspMusicModuleFoldTimer(m);
+        m->timerActive = false;
+        m->paused = true;
+    }
+}
+
+static void PspMusicModuleResume(Music music)
+{
+    PspModuleMusic *m = PspMusicModuleState(music);
+
+    if (m == NULL || !m->playing || !m->paused || g_meAudio == NULL) return;
+    if (me_seq_pause(g_meAudio, 0) == ME_AUDIO_OK) {
+        m->paused = false;
+        m->playStart = GetTime();
+        m->timerActive = true;
+    }
+}
+
+static bool PspMusicModuleIsPlaying(Music music)
+{
+    PspModuleMusic *m = PspMusicModuleState(music);
+
+    return (m != NULL) && m->playing && !m->paused && !m->ended;
+}
+
+static void PspMusicModuleUpdate(Music music)
+{
+    PspModuleMusic *m = PspMusicModuleState(music);
+    me_audio_position pos;
+
+    if (m == NULL || !m->playing || g_meAudio == NULL) return;
+    if (music.looping != m->loop)
+    {
+        (void)me_seq_set_loop(g_meAudio, music.looping ? 1 : 0);
+        m->loop = music.looping;
+    }
+    if (m->paused) return;
+    memset(&pos, 0, sizeof(pos));
+    pos.struct_size = (uint32_t)sizeof(pos);
+    if (me_seq_position(g_meAudio, &pos) != ME_AUDIO_OK) return;
+    if (pos.playing == 0u)
+    {
+        (void)me_seq_stop(g_meAudio);
+        PspMusicModuleFoldTimer(m);
+        m->timerActive = false;
+        m->playing = false;
+        m->paused = false;
+        m->ended = true;
+    }
+}
+
+static void PspMusicModuleSeek(Music music, float position)
+{
+    PspModuleMusic *m = PspMusicModuleState(music);
+    uint64_t duration_frames;
+    uint64_t target_frames;
+    double target_seconds;
+    me_result rc;
+
+    if (m == NULL) return;
+    if (g_meAudio == NULL) return;
+    if (!m->playing || m->ended)
+    {
+        PspMusicModuleWarn(m, 1u << 0, "SeekMusicStream while stopped");
+        return;
+    }
+    duration_frames = m->durationFrames;
+    if (duration_frames == 0u)
+    {
+        PspMusicModuleWarn(m, 1u << 0, "SeekMusicStream");
+        return;
+    }
+    if (position < 0.0f) position = 0.0f;
+    target_frames = (uint64_t)((double)position * 44100.0);
+    if (target_frames >= duration_frames) target_frames = duration_frames - 1u;
+    PspMusicModuleFoldTimer(m);
+    rc = me_seq_seek_frame(g_meAudio, target_frames);
+    if (rc != ME_AUDIO_OK)
+    {
+        PspMusicModuleWarn(m, 1u << 0, "SeekMusicStream");
+        return;
+    }
+    target_seconds = (double)target_frames / 44100.0;
+    m->playedBase = target_seconds;
+    if (m->timerActive) m->playStart = GetTime();
+}
+
+static void PspMusicModuleSetVolume(Music music, float volume)
+{
+    PspModuleMusic *m = PspMusicModuleState(music);
+    int32_t q15;
+
+    if (m == NULL) return;
+    if (volume < 0.0f) volume = 0.0f;
+    if (volume > 1.0f) volume = 1.0f;
+    m->volume = volume;
+    q15 = (int32_t)lrintf(volume * 32767.0f);
+    if (q15 < 0) q15 = 0;
+    if (q15 > 32767) q15 = 32767;
+    if (g_meAudio != NULL) (void)me_seq_set_gain(g_meAudio, q15);
+}
+
+static void PspMusicModuleSetPan(Music music, float pan)
+{
+    PspModuleMusic *m = PspMusicModuleState(music);
+    int32_t q15;
+
+    if (m == NULL) return;
+    if (pan < -1.0f) pan = -1.0f;
+    if (pan > 1.0f) pan = 1.0f;
+    m->pan = pan;
+    q15 = (pan >= 0.0f) ? (int32_t)lrintf(pan * 32767.0f) :
+                          (int32_t)lrintf(pan * 32768.0f);
+    if (q15 < -32768) q15 = -32768;
+    if (q15 > 32767) q15 = 32767;
+    if (g_meAudio != NULL) (void)me_seq_set_pan(g_meAudio, q15);
+}
+
+static void PspMusicModuleSetPitch(Music music, float pitch)
+{
+    PspModuleMusic *m = PspMusicModuleState(music);
+    int32_t q16;
+
+    if (m == NULL) return;
+    if (pitch < 0.25f) pitch = 0.25f;
+    if (pitch > 4.0f) pitch = 4.0f;
+    PspMusicModuleFoldTimer(m);
+    m->pitch = pitch;
+    q16 = (int32_t)lrintf(pitch * 65536.0f);
+    if (q16 < 16384) q16 = 16384;
+    if (q16 > 262144) q16 = 262144;
+    if (g_meAudio != NULL) (void)me_seq_set_pitch(g_meAudio, q16);
+}
+
+static void PspMusicModuleUnload(Music music)
+{
+    PspModuleMusic *m = PspMusicModuleState(music);
+
+    if (m == NULL) return;
+    if (m->playing && g_meAudio != NULL) (void)me_seq_stop(g_meAudio);
+    if (g_pspModuleMusic == m)
+    {
+        g_pspModuleMusic = NULL;
+        g_pspModuleRejectWarned = false;
+    }
+    m->magic = 0u;
+    RL_FREE(m);
+}
+
+static float PspMusicModuleTimeLength(Music music)
+{
+    PspModuleMusic *m = PspMusicModuleState(music);
+
+    return (m != NULL) ? m->lengthSeconds : 0.0f;
+}
+
+static float PspMusicModuleTimePlayed(Music music)
+{
+    PspModuleMusic *m = PspMusicModuleState(music);
+    double seconds;
+
+    if (m == NULL) return 0.0f;
+    if (m->ended) return (m->lengthSeconds > 0.0f) ? m->lengthSeconds : 0.0f;
+    seconds = m->playedBase;
+    if (m->timerActive) seconds += (GetTime() - m->playStart) * (double)m->pitch;
+    if (seconds < 0.0) seconds = 0.0;
+    if ((m->lengthSeconds > 0.0f) && (seconds > (double)m->lengthSeconds)) {
+        seconds = (double)m->lengthSeconds;
+    }
+    return (float)seconds;
+}
+
+
+/*----------------------------------------------------------------------------------
+ * S15n: ME-decoded compressed Music (one me_music slot, explicit path routing)
+ *---------------------------------------------------------------------------------*/
+#define PSP_ME_MUSIC_MAGIC 0x4D454D55u /* 'UMEM' little-endian */
+#define PSP_ME_MUSIC_STAGE 4096u
+#define PSP_ME_MUSIC_FORMAT_MP3 1u
+#define PSP_ME_MUSIC_FORMAT_QOA 2u
+#define PSP_ME_MUSIC_FORMAT_OGG 3u
+#ifndef PSP_MUSIC_BACKEND_MODE
+#define PSP_MUSIC_BACKEND_MODE 0
+#endif
+
+typedef struct PspMeMusic {
+    uint32_t magic;
+    int ctxType;
+    uint32_t format;
+    me_music_handle handle;
+    FILE *file;
+    const unsigned char *mem;
+    size_t mem_size;
+    size_t mem_off;
+    me_music_input validator;
+    unsigned char pending[PSP_ME_MUSIC_STAGE];
+    uint32_t pending_len;
+    uint32_t pending_off;
+    uint32_t source_done;
+    uint32_t flushed;
+    uint32_t error;
+    uint32_t ended;
+    uint32_t playing;
+    uint32_t paused;
+    uint32_t sample_rate;
+    uint32_t channels;
+    uint64_t length_frames;
+    float length_seconds;
+    float gain;
+    float pan;
+    float pitch;
+    unsigned int warns;
+} PspMeMusic;
+
+static PspMeMusic *g_pspMeMusic = NULL;
+static const char *g_pspMeFallbackReason = NULL;
+
+static PspMeMusic *PspMeMusicState(Music music)
+{
+    PspMeMusic *m;
+
+    if (music.ctxData == NULL || music.stream.buffer != NULL) return NULL;
+    if (music.ctxType != MUSIC_AUDIO_MP3 && music.ctxType != MUSIC_AUDIO_QOA &&
+        music.ctxType != MUSIC_AUDIO_OGG) return NULL;
+    m = (PspMeMusic *)music.ctxData;
+    if (m->magic != PSP_ME_MUSIC_MAGIC) return NULL;
+    return m;
+}
+
+static bool PspMeMusicActive(Music music)
+{
+    return PspMeMusicState(music) != NULL;
+}
+
+static const char *psp_fmt_name_for_ctx(int ctxType)
+{
+    switch (ctxType)
+    {
+        case MUSIC_AUDIO_MP3: return "mp3";
+        case MUSIC_AUDIO_QOA: return "qoa";
+        case MUSIC_AUDIO_OGG: return "ogg";
+        case MUSIC_AUDIO_WAV: return "wav";
+        case MUSIC_AUDIO_FLAC: return "flac";
+        default: return NULL;
+    }
+}
+
+static const char *psp_me_codec_name(uint32_t format)
+{
+    if (format == PSP_ME_MUSIC_FORMAT_MP3) return "libmad";
+    if (format == PSP_ME_MUSIC_FORMAT_QOA) return "qoa";
+    if (format == PSP_ME_MUSIC_FORMAT_OGG) return "tremor";
+    return "codec";
+}
+
+static int psp_me_ext_is(const char *name, const char *ext)
+{
+    size_t n, e;
+
+    if (name == NULL || ext == NULL) return 0;
+    n = strlen(name);
+    e = strlen(ext);
+    if (n < e) return 0;
+    name += n - e;
+    for (size_t i = 0; i < e; i++)
+    {
+        unsigned char a = (unsigned char)name[i];
+        unsigned char b = (unsigned char)ext[i];
+
+        if (a >= 'A' && a <= 'Z') a = (unsigned char)(a - 'A' + 'a');
+        if (b >= 'A' && b <= 'Z') b = (unsigned char)(b - 'A' + 'a');
+        if (a != b) return 0;
+    }
+    return 1;
+}
+
+static int psp_me_detect_format(const char *name, int *ctxType, uint32_t *format)
+{
+    if (psp_me_ext_is(name, ".mp3"))
+    {
+        *ctxType = MUSIC_AUDIO_MP3;
+        *format = PSP_ME_MUSIC_FORMAT_MP3;
+        return 1;
+    }
+    if (psp_me_ext_is(name, ".qoa"))
+    {
+        *ctxType = MUSIC_AUDIO_QOA;
+        *format = PSP_ME_MUSIC_FORMAT_QOA;
+        return 1;
+    }
+    if (psp_me_ext_is(name, ".ogg"))
+    {
+        *ctxType = MUSIC_AUDIO_OGG;
+        *format = PSP_ME_MUSIC_FORMAT_OGG;
+        return 1;
+    }
+    return 0;
+}
+
+static int psp_me_select(uint32_t format, const char **reason)
+{
+    uint32_t mask = 0u;
+    uint32_t need;
+    const int mode = (int)PSP_MUSIC_BACKEND_MODE;
+
+    *reason = NULL;
+    if (mode == 2)
+    {
+        *reason = "forced";
+        return 0;
+    }
+    if (g_meAudio == NULL)
+    {
+        *reason = "backend";
+        return (mode == 1) ? -1 : 0;
+    }
+    if (me_audio_backend(g_meAudio) != ME_AUDIO_BACKEND_ME)
+    {
+        *reason = "backend";
+        return (mode == 1) ? -1 : 0;
+    }
+    (void)me_music_capabilities(g_meAudio, &mask);
+    need = (format == PSP_ME_MUSIC_FORMAT_MP3) ? ME_MUSIC_CAP_MP3 :
+           (format == PSP_ME_MUSIC_FORMAT_QOA) ? ME_MUSIC_CAP_QOA :
+                                                 ME_MUSIC_CAP_OGG;
+    if ((mask & need) == 0u)
+    {
+        *reason = "cap";
+        return (mode == 1) ? -1 : 0;
+    }
+    if (g_pspMeMusic != NULL)
+    {
+        *reason = "busy";
+        return (mode == 1) ? -1 : 0;
+    }
+    return 1;
+}
+
+static uint32_t psp_me_source_read(PspMeMusic *m, unsigned char *dst, uint32_t max)
+{
+    if (m == NULL || dst == NULL || max == 0u) return 0u;
+    if (m->file != NULL)
+    {
+        size_t n = fread(dst, 1u, (size_t)max, m->file);
+        return (uint32_t)n;
+    }
+    if (m->mem == NULL || m->mem_off >= m->mem_size) return 0u;
+    {
+        size_t left = m->mem_size - m->mem_off;
+        uint32_t n = (left < (size_t)max) ? (uint32_t)left : max;
+
+        memcpy(dst, m->mem + m->mem_off, (size_t)n);
+        m->mem_off += (size_t)n;
+        return n;
+    }
+}
+
+static int psp_me_source_rewind(PspMeMusic *m)
+{
+    if (m == NULL) return 0;
+    if (m->file != NULL)
+    {
+        clearerr(m->file);
+        return fseek(m->file, 0, SEEK_SET) == 0;
+    }
+    m->mem_off = 0u;
+    return 1;
+}
+
+static int psp_me_metadata(PspMeMusic *m, const char *fileName,
+                           const unsigned char *data, int dataSize,
+                           uint32_t *rate_out, uint32_t *ch_out,
+                           uint64_t *frames_out)
+{
+    uint32_t rate = 0u, ch = 0u;
+    uint64_t frames = 0u;
+
+    if (m->format == PSP_ME_MUSIC_FORMAT_MP3)
+    {
+#if SUPPORT_FILEFORMAT_MP3
+        drmp3 mp3;
+        memset(&mp3, 0, sizeof(mp3));
+        if (fileName != NULL)
+        {
+            if (!drmp3_init_file(&mp3, fileName, NULL)) return 0;
+        }
+        else
+        {
+            if (!drmp3_init_memory(&mp3, (const void *)data, (size_t)dataSize, NULL)) return 0;
+        }
+        rate = (uint32_t)mp3.sampleRate;
+        ch = (uint32_t)mp3.channels;
+        frames = (uint64_t)drmp3_get_pcm_frame_count(&mp3);
+        drmp3_uninit(&mp3);
+#else
+        (void)fileName;
+        (void)data;
+        (void)dataSize;
+        return 0;
+#endif
+    }
+    else if (m->format == PSP_ME_MUSIC_FORMAT_QOA)
+    {
+        uint32_t n = psp_me_source_read(m, m->pending, PSP_ME_MUSIC_STAGE);
+        uint32_t accepted = 0u;
+        int vrc;
+
+        if (n == 0u) return 0;
+        vrc = me_music_input_feed(&m->validator, m->pending, n, &accepted);
+        if (vrc == ME_MUSIC_INPUT_ERR_FORMAT || vrc == ME_MUSIC_INPUT_ERR_ARG ||
+            accepted != n) return 0;
+        if (m->validator.channels == 0u || m->validator.sample_rate == 0u ||
+            m->validator.samples_total == 0u) return 0;
+        rate = m->validator.sample_rate;
+        ch = m->validator.channels;
+        frames = (uint64_t)m->validator.samples_total;
+        if (!psp_me_source_rewind(m)) return 0;
+        if (me_music_input_init(&m->validator, m->format) != ME_MUSIC_INPUT_OK) return 0;
+        m->pending_len = 0u;
+        m->pending_off = 0u;
+    }
+    else if (m->format == PSP_ME_MUSIC_FORMAT_OGG)
+    {
+#if SUPPORT_FILEFORMAT_OGG
+        stb_vorbis *v = NULL;
+        stb_vorbis_info info;
+
+        if (fileName != NULL)
+        {
+            FILE *f = fopen(fileName, "rb");
+            if (f == NULL) return 0;
+            v = stb_vorbis_open_file(f, TRUE, NULL, NULL);
+            if (v == NULL) { fclose(f); return 0; }
+        }
+        else
+        {
+            v = stb_vorbis_open_memory((unsigned char *)data, dataSize, NULL, NULL);
+            if (v == NULL) return 0;
+        }
+        info = stb_vorbis_get_info(v);
+        rate = (uint32_t)info.sample_rate;
+        ch = (uint32_t)info.channels;
+        frames = (uint64_t)stb_vorbis_stream_length_in_samples(v);
+        stb_vorbis_close(v);
+#else
+        (void)fileName;
+        (void)data;
+        (void)dataSize;
+        return 0;
+#endif
+    }
+    else return 0;
+
+    if (rate < 8000u || rate > 192000u) return 0;
+    if (ch != 1u && ch != 2u) return 0;
+    if (frames == 0u) return 0;
+    if (rate_out != NULL) *rate_out = rate;
+    if (ch_out != NULL) *ch_out = ch;
+    if (frames_out != NULL) *frames_out = frames;
+    return 1;
+}
+
+static void psp_me_free_context(PspMeMusic *m)
+{
+    if (m == NULL) return;
+    if (m->file != NULL)
+    {
+        fclose(m->file);
+        m->file = NULL;
+    }
+    m->magic = 0u;
+    RL_FREE(m);
+}
+
+/* Returns 1 on a successfully created me_music context; 0 on failure with
+ * *reason naming the fallback/rejection reason. */
+static int psp_me_create_context(PspMeMusic *m, int ctxType, uint32_t format,
+                                 const char *fileName, const unsigned char *data,
+                                 int dataSize, const char **reason)
+{
+    me_music_desc desc;
+    me_result rc;
+    uint32_t rate = 0u, ch = 0u;
+    uint64_t frames = 0u;
+
+    *reason = "metadata";
+    m->magic = PSP_ME_MUSIC_MAGIC;
+    m->ctxType = ctxType;
+    m->format = format;
+    m->gain = 1.0f;
+    m->pan = 0.0f;
+    m->pitch = 1.0f;
+    if (me_music_input_init(&m->validator, format) != ME_MUSIC_INPUT_OK) return 0;
+    if (fileName != NULL)
+    {
+        m->file = fopen(fileName, "rb");
+        if (m->file == NULL) { *reason = "format"; return 0; }
+    }
+    else
+    {
+        if (data == NULL || dataSize <= 0) { *reason = "format"; return 0; }
+        m->mem = data;
+        m->mem_size = (size_t)dataSize;
+        m->mem_off = 0u;
+    }
+    if (!psp_me_metadata(m, fileName, data, dataSize, &rate, &ch, &frames))
+    {
+        *reason = "metadata";
+        return 0;
+    }
+    memset(&desc, 0, sizeof(desc));
+    desc.struct_size = (uint32_t)sizeof(desc);
+    desc.format = format;
+    desc.channels = ch;
+    desc.sample_rate = rate;
+    desc.pcm_frames = 0u;
+    rc = me_music_create(g_meAudio, &desc, &m->handle);
+    if (rc != ME_AUDIO_OK)
+    {
+        *reason = (rc == ME_AUDIO_ERR_LIMIT) ? "busy" :
+                  (rc == ME_AUDIO_ERR_BACKEND) ? "cap" : "create";
+        return 0;
+    }
+    m->sample_rate = rate;
+    m->channels = ch;
+    m->length_frames = frames;
+    m->length_seconds = (float)((double)frames / (double)rate);
+    m->pending_len = 0u;
+    m->pending_off = 0u;
+    return 1;
+}
+
+static void psp_me_publish(PspMeMusic *m, Music *out, int ctxType)
+{
+    uint32_t fc = (m->length_frames > 0xFFFFFFFFull) ? 0xFFFFFFFFu
+                                                      : (uint32_t)m->length_frames;
+
+    if (fc == 0u) fc = 1u;
+    memset(out, 0, sizeof(*out));
+    out->ctxType = ctxType;
+    out->ctxData = m;
+    out->frameCount = fc;
+    out->looping = true;
+    out->stream.buffer = NULL;
+    out->stream.processor = NULL;
+    out->stream.sampleRate = m->sample_rate;
+    out->stream.sampleSize = 16u;
+    out->stream.channels = 2u;
+    g_pspMeMusic = m;
+}
+
+static int psp_me_music_try_load_file(const char *fileName, Music *out)
+{
+    int ctxType = 0;
+
+    uint32_t format = 0u;
+    const char *reason = NULL;
+    PspMeMusic *m;
+    int sel;
+
+    g_pspMeFallbackReason = NULL;
+    if (!psp_me_detect_format(fileName, &ctxType, &format)) return 0;
+    sel = psp_me_select(format, &reason);
+    if (sel == 0)
+    {
+        if (reason != NULL) g_pspMeFallbackReason = reason;
+        return 0;
+    }
+    if (sel < 0)
+    {
+        TRACELOG(LOG_WARNING, "AUDIO: music fmt=%s path=unsupported reason=%s",
+                 psp_fmt_name_for_ctx(ctxType), reason ? reason : "backend");
+        return -1;
+    }
+    m = (PspMeMusic *)RL_CALLOC(1, sizeof(PspMeMusic));
+    if (m == NULL)
+    {
+        if (PSP_MUSIC_BACKEND_MODE == 1)
+        {
+            TRACELOG(LOG_WARNING, "AUDIO: music fmt=%s path=unsupported reason=memory",
+                     psp_fmt_name_for_ctx(ctxType));
+            return -1;
+        }
+        g_pspMeFallbackReason = "memory";
+        return 0;
+    }
+    if (!psp_me_create_context(m, ctxType, format, fileName, NULL, 0, &reason))
+    {
+        psp_me_free_context(m);
+        if (PSP_MUSIC_BACKEND_MODE == 1)
+        {
+            TRACELOG(LOG_WARNING, "AUDIO: music fmt=%s path=unsupported reason=%s",
+                     psp_fmt_name_for_ctx(ctxType), reason ? reason : "metadata");
+            return -1;
+        }
+        g_pspMeFallbackReason = reason;
+        return 0;
+    }
+    psp_me_publish(m, out, ctxType);
+    TRACELOG(LOG_INFO, "AUDIO: music fmt=%s path=me_music codec=%s",
+             psp_fmt_name_for_ctx(ctxType), psp_me_codec_name(format));
+    return 1;
+}
+
+static int psp_me_music_try_load_memory(const char *fileType, const unsigned char *data,
+                                       int dataSize, Music *out)
+{
+    int ctxType = 0;
+    uint32_t format = 0u;
+    const char *reason = NULL;
+    PspMeMusic *m;
+    int sel;
+
+    g_pspMeFallbackReason = NULL;
+    if (!psp_me_detect_format(fileType, &ctxType, &format)) return 0;
+    sel = psp_me_select(format, &reason);
+    if (sel == 0)
+    {
+        if (reason != NULL) g_pspMeFallbackReason = reason;
+        return 0;
+    }
+    if (sel < 0)
+    {
+        TRACELOG(LOG_WARNING, "AUDIO: music fmt=%s path=unsupported reason=%s",
+                 psp_fmt_name_for_ctx(ctxType), reason ? reason : "backend");
+        return -1;
+    }
+    m = (PspMeMusic *)RL_CALLOC(1, sizeof(PspMeMusic));
+    if (m == NULL)
+    {
+        if (PSP_MUSIC_BACKEND_MODE == 1)
+        {
+            TRACELOG(LOG_WARNING, "AUDIO: music fmt=%s path=unsupported reason=memory",
+                     psp_fmt_name_for_ctx(ctxType));
+            return -1;
+        }
+        g_pspMeFallbackReason = "memory";
+        return 0;
+    }
+    if (!psp_me_create_context(m, ctxType, format, NULL, data, dataSize, &reason))
+    {
+        psp_me_free_context(m);
+        if (PSP_MUSIC_BACKEND_MODE == 1)
+        {
+            TRACELOG(LOG_WARNING, "AUDIO: music fmt=%s path=unsupported reason=%s",
+                     psp_fmt_name_for_ctx(ctxType), reason ? reason : "metadata");
+            return -1;
+        }
+        g_pspMeFallbackReason = reason;
+        return 0;
+    }
+    psp_me_publish(m, out, ctxType);
+    TRACELOG(LOG_INFO, "AUDIO: music fmt=%s path=me_music codec=%s",
+             psp_fmt_name_for_ctx(ctxType), psp_me_codec_name(format));
+    return 1;
+}
+
+static void PspMusicLogCpuPath(int ctxType)
+{
+    const char *fmt = psp_fmt_name_for_ctx(ctxType);
+    const char *reason = g_pspMeFallbackReason;
+
+    g_pspMeFallbackReason = NULL;
+    if (fmt == NULL) return;
+    if (reason != NULL)
+    {
+        TRACELOG(LOG_INFO, "AUDIO: music fmt=%s path=cpu_stream codec=cpu reason=%s",
+                 fmt, reason);
+    }
+    else
+    {
+        TRACELOG(LOG_INFO, "AUDIO: music fmt=%s path=cpu_stream codec=cpu", fmt);
+    }
+}
+
+static void psp_me_warn(PspMeMusic *m, unsigned int bit, const char *what)
+{
+    if (m == NULL || (m->warns & bit) != 0u) return;
+    m->warns |= bit;
+    TRACELOG(LOG_WARNING, "AUDIO: %s is unsupported for Music on the me_music path", what);
+}
+
+static void psp_me_fail(PspMeMusic *m, const char *why)
+{
+    const char *fmt;
+
+    if (m == NULL) return;
+    if (!m->error)
+    {
+        fmt = psp_fmt_name_for_ctx(m->ctxType);
+        m->error = 1u;
+        m->ended = 1u;
+        m->playing = 0u;
+        TRACELOG(LOG_WARNING, "AUDIO: music fmt=%s path=me_music error=%s",
+                 fmt ? fmt : "?", why);
+    }
+    if (g_meAudio != NULL && m->handle != 0u) (void)me_music_stop(g_meAudio, m->handle);
+}
+
+static int psp_me_write_pending(PspMeMusic *m)
+{
+    uint32_t accepted = 0u;
+    me_result rc;
+
+    if (m->pending_len == 0u) return 1;
+    rc = me_music_write(g_meAudio, m->handle, m->pending + m->pending_off,
+                        m->pending_len, &accepted);
+    if (rc != ME_AUDIO_OK)
+    {
+        psp_me_fail(m, "write");
+        return 0;
+    }
+    if (accepted == 0u) return 1;
+    m->pending_off += accepted;
+    m->pending_len -= accepted;
+    if (m->pending_len == 0u) m->pending_off = 0u;
+    return 1;
+}
+
+static void psp_me_pump_one(PspMeMusic *m)
+{
+    uint32_t n, accepted = 0u;
+    int vrc;
+
+    if (m == NULL || m->error != 0u || g_meAudio == NULL || m->handle == 0u) return;
+    if (m->pending_len > 0u)
+    {
+        (void)psp_me_write_pending(m);
+        return;
+    }
+    if (m->source_done != 0u) return;
+    n = psp_me_source_read(m, m->pending, PSP_ME_MUSIC_STAGE);
+    if (n == 0u)
+    {
+        if (m->file != NULL && ferror(m->file))
+        {
+            psp_me_fail(m, "read");
+            return;
+        }
+        if (me_music_input_finish(&m->validator) != ME_MUSIC_INPUT_OK)
+        {
+            psp_me_fail(m, "malformed");
+            return;
+        }
+        if (m->flushed == 0u)
+        {
+            me_result rc = me_music_flush(g_meAudio, m->handle);
+
+            if (rc != ME_AUDIO_OK && rc != ME_AUDIO_ERR_STATE)
+            {
+                psp_me_fail(m, "flush");
+                return;
+            }
+            m->flushed = 1u;
+        }
+        m->source_done = 1u;
+        return;
+    }
+    vrc = me_music_input_feed(&m->validator, m->pending, n, &accepted);
+    if (vrc == ME_MUSIC_INPUT_ERR_FORMAT || vrc == ME_MUSIC_INPUT_ERR_ARG ||
+        accepted != n)
+    {
+        psp_me_fail(m, "malformed");
+        return;
+    }
+    m->pending_len = accepted;
+    m->pending_off = 0u;
+    (void)psp_me_write_pending(m);
+}
+
+static void psp_me_prefill(PspMeMusic *m)
+{
+    for (int i = 0; i < 4; i++)
+    {
+        if (m->error != 0u || m->source_done != 0u) break;
+        psp_me_pump_one(m);
+        if (m->pending_len > 0u) break; /* ring full/backpressure */
+    }
+}
+
+static void psp_me_apply_controls(PspMeMusic *m)
+{
+    int32_t gain = (int32_t)lrintf(m->gain * 32767.0f);
+    int32_t pan = (m->pan >= 0.0f) ? (int32_t)lrintf(m->pan * 32767.0f)
+                                   : (int32_t)lrintf(m->pan * 32768.0f);
+    int32_t pitch = (int32_t)lrintf(m->pitch * 65536.0f);
+
+    if (gain < 0) gain = 0;
+    if (gain > 32767) gain = 32767;
+    if (pan < -32768) pan = -32768;
+    if (pan > 32767) pan = 32767;
+    if (pitch < 16384) pitch = 16384;
+    if (pitch > 262144) pitch = 262144;
+    if (g_meAudio == NULL || m->handle == 0u) return;
+    (void)me_music_set_gain(g_meAudio, m->handle, gain);
+    (void)me_music_set_pan(g_meAudio, m->handle, pan);
+    (void)me_music_set_pitch(g_meAudio, m->handle, pitch);
+}
+
+static int psp_me_restart(PspMeMusic *m)
+{
+    me_result rc;
+
+    if (m == NULL || g_meAudio == NULL || m->handle == 0u) return 0;
+    rc = me_music_reset(g_meAudio, m->handle);
+    if (rc != ME_AUDIO_OK)
+    {
+        psp_me_fail(m, "reset");
+        return 0;
+    }
+    if (!psp_me_source_rewind(m))
+    {
+        psp_me_fail(m, "seek");
+        return 0;
+    }
+    if (me_music_input_init(&m->validator, m->format) != ME_MUSIC_INPUT_OK)
+    {
+        psp_me_fail(m, "validator");
+        return 0;
+    }
+    m->pending_len = 0u;
+    m->pending_off = 0u;
+    m->source_done = 0u;
+    m->flushed = 0u;
+    m->error = 0u;
+    m->ended = 0u;
+    m->paused = 0u;
+    psp_me_apply_controls(m);
+    psp_me_prefill(m);
+    if (m->error != 0u) return 0;
+    rc = me_music_play(g_meAudio, m->handle);
+    if (rc != ME_AUDIO_OK)
+    {
+        psp_me_fail(m, "play");
+        return 0;
+    }
+    m->playing = 1u;
+    return 1;
+}
+
+static void PspMeMusicPlay(Music music)
+{
+    PspMeMusic *m = PspMeMusicState(music);
+
+    if (m == NULL || g_meAudio == NULL) return;
+    (void)psp_me_restart(m);
+}
+
+static void PspMeMusicStop(Music music)
+{
+    PspMeMusic *m = PspMeMusicState(music);
+
+    if (m == NULL) return;
+    if (g_meAudio != NULL && m->handle != 0u) (void)me_music_stop(g_meAudio, m->handle);
+    m->playing = 0u;
+    m->paused = 0u;
+}
+
+static void PspMeMusicPause(Music music)
+{
+    PspMeMusic *m = PspMeMusicState(music);
+
+    if (m == NULL || !m->playing || m->paused || g_meAudio == NULL) return;
+    if (me_music_pause(g_meAudio, m->handle, 1) == ME_AUDIO_OK) m->paused = 1u;
+}
+
+static void PspMeMusicResume(Music music)
+{
+    PspMeMusic *m = PspMeMusicState(music);
+
+    if (m == NULL || !m->playing || !m->paused || g_meAudio == NULL) return;
+    if (me_music_pause(g_meAudio, m->handle, 0) == ME_AUDIO_OK) m->paused = 0u;
+}
+
+static bool PspMeMusicIsPlaying(Music music)
+{
+    PspMeMusic *m = PspMeMusicState(music);
+
+    return (m != NULL) && m->playing && !m->paused && !m->ended && !m->error;
+}
+
+static void PspMeMusicUpdate(Music music)
+{
+    PspMeMusic *m = PspMeMusicState(music);
+    me_music_info info;
+
+    if (m == NULL || !m->playing || m->paused || m->error != 0u ||
+        g_meAudio == NULL) return;
+    psp_me_pump_one(m);
+    if (m->error != 0u) return;
+    memset(&info, 0, sizeof(info));
+    info.struct_size = (uint32_t)sizeof(info);
+    if (me_music_status(g_meAudio, m->handle, &info) != ME_AUDIO_OK) return;
+    if (info.last_error != 0u)
+    {
+        psp_me_fail(m, "decoder");
+        return;
+    }
+    if (m->source_done != 0u && m->flushed != 0u &&
+        info.state == ME_MUSIC_STOPPED)
+    {
+        if (music.looping)
+        {
+            (void)psp_me_restart(m);
+        }
+        else
+        {
+            m->ended = 1u;
+            m->playing = 0u;
+            m->paused = 0u;
+            (void)me_music_stop(g_meAudio, m->handle);
+        }
+    }
+}
+
+static void PspMeMusicSeek(Music music, float position)
+{
+    PspMeMusic *m = PspMeMusicState(music);
+
+    (void)position;
+    if (m != NULL) psp_me_warn(m, 1u << 0, "SeekMusicStream");
+}
+
+static void PspMeMusicSetVolume(Music music, float volume)
+{
+    PspMeMusic *m = PspMeMusicState(music);
+    int32_t q15;
+
+    if (m == NULL) return;
+    if (volume < 0.0f) volume = 0.0f;
+    if (volume > 1.0f) volume = 1.0f;
+    m->gain = volume;
+    q15 = (int32_t)lrintf(volume * 32767.0f);
+    if (q15 < 0) q15 = 0;
+    if (q15 > 32767) q15 = 32767;
+    if (g_meAudio != NULL && m->handle != 0u)
+        (void)me_music_set_gain(g_meAudio, m->handle, q15);
+}
+
+static void PspMeMusicSetPan(Music music, float pan)
+{
+    PspMeMusic *m = PspMeMusicState(music);
+    int32_t q15;
+
+    if (m == NULL) return;
+    if (pan < -1.0f) pan = -1.0f;
+    if (pan > 1.0f) pan = 1.0f;
+    m->pan = pan;
+    q15 = (pan >= 0.0f) ? (int32_t)lrintf(pan * 32767.0f)
+                        : (int32_t)lrintf(pan * 32768.0f);
+    if (q15 < -32768) q15 = -32768;
+    if (q15 > 32767) q15 = 32767;
+    if (g_meAudio != NULL && m->handle != 0u)
+        (void)me_music_set_pan(g_meAudio, m->handle, q15);
+}
+
+static void PspMeMusicSetPitch(Music music, float pitch)
+{
+    PspMeMusic *m = PspMeMusicState(music);
+    int32_t q16;
+
+    if (m == NULL) return;
+    if (pitch < 0.25f) pitch = 0.25f;
+    if (pitch > 4.0f) pitch = 4.0f;
+    m->pitch = pitch;
+    q16 = (int32_t)lrintf(pitch * 65536.0f);
+    if (q16 < 16384) q16 = 16384;
+    if (q16 > 262144) q16 = 262144;
+    if (g_meAudio != NULL && m->handle != 0u)
+        (void)me_music_set_pitch(g_meAudio, m->handle, q16);
+}
+
+static float PspMeMusicTimeLength(Music music)
+{
+    PspMeMusic *m = PspMeMusicState(music);
+
+    return (m != NULL) ? m->length_seconds : 0.0f;
+}
+
+static float PspMeMusicTimePlayed(Music music)
+{
+    PspMeMusic *m = PspMeMusicState(music);
+    me_music_info info;
+    double seconds;
+
+    if (m == NULL || g_meAudio == NULL || m->handle == 0u) return 0.0f;
+    memset(&info, 0, sizeof(info));
+    info.struct_size = (uint32_t)sizeof(info);
+    if (me_music_status(g_meAudio, m->handle, &info) != ME_AUDIO_OK) return 0.0f;
+    {
+        const uint32_t rate = (info.sample_rate != 0u) ? info.sample_rate : m->sample_rate;
+
+        if (rate == 0u) return 0.0f;
+        seconds = (double)info.position / (double)rate;
+    }
+    if (seconds < 0.0) seconds = 0.0;
+    if (m->length_seconds > 0.0f && seconds > (double)m->length_seconds)
+        seconds = (double)m->length_seconds;
+    return (float)seconds;
+}
+
+static void PspMeMusicUnload(Music music)
+{
+    PspMeMusic *m = PspMeMusicState(music);
+
+    if (m == NULL) return;
+    if (g_meAudio != NULL && m->handle != 0u)
+    {
+        (void)me_music_stop(g_meAudio, m->handle);
+        if (me_music_close(g_meAudio, m->handle) != ME_AUDIO_OK)
+            TRACELOG(LOG_WARNING, "AUDIO: me_music_close failed while unloading Music");
+    }
+    if (g_pspMeMusic == m) g_pspMeMusic = NULL;
+    psp_me_free_context(m);
 }
 
 static void raudio_psp_log_stats(void) { }
@@ -820,6 +2080,20 @@ void CloseAudioDevice(void)
         }
     }
 
+    if (g_pspModuleMusic != NULL)
+    {
+        if (g_meAudio != NULL) (void)me_seq_stop(g_meAudio);
+        g_pspModuleMusic->playing = false;
+        g_pspModuleMusic->paused = false;
+        g_pspModuleMusic = NULL;
+    }
+    if (g_pspMeMusic != NULL)
+    {
+        g_pspMeMusic->playing = 0u;
+        g_pspMeMusic->paused = 0u;
+        g_pspMeMusic->handle = 0u;
+        g_pspMeMusic = NULL;
+    }
     me_audio_close(g_meAudio);
     g_meAudio = NULL;
     if (g_mixedTapLock >= 0)

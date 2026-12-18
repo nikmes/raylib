@@ -11,12 +11,17 @@
 ********************************************************************************************/
 
 #include <pspkernel.h>
+#include <string.h>
 #include "raylib.h"
+
+#ifndef MODULE_FILE
+#define MODULE_FILE "resources/mini1111.xm"
+#endif
 
 PSP_MODULE_INFO("audio_module_playing", 0, 1, 1);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 
-#define MAX_CIRCLES  64
+#define MAX_CIRCLES  16
 
 typedef struct {
     Vector2 position;
@@ -50,9 +55,12 @@ int main(void)
         circles[i].color = colors[GetRandomValue(0, 13)];
     }
 
-    Music music = LoadMusicStream("resources/mini1111.xm");
+    Music music = LoadMusicStream(MODULE_FILE);
     music.looping = false;
     float pitch = 1.0f;
+    TraceLog(LOG_INFO, "MUSIC loaded file=%s valid=%d ctx=%d length=%.3f",
+             MODULE_FILE, (int)IsMusicValid(music), (int)music.ctxType,
+             (double)GetMusicTimeLength(music));
 
     PlayMusicStream(music);
 
@@ -65,6 +73,22 @@ int main(void)
     for (int frame = 0; frame < 600; frame++)
     {
         UpdateMusicStream(music);
+
+        if (frame == 10)
+        {
+            int dataSize = 0;
+            unsigned char *data = LoadFileData(MODULE_FILE, &dataSize);
+            const char *ext = (strstr(MODULE_FILE, ".mod") != NULL) ? ".mod" : ".xm";
+            Music second = { 0 };
+
+            if (data != NULL)
+            {
+                second = LoadMusicStreamFromMemory(ext, data, dataSize);
+                UnloadFileData(data);
+            }
+            TraceLog(LOG_INFO, "MUSIC one_module second_valid=%d", (int)IsMusicValid(second));
+            if (IsMusicValid(second)) UnloadMusicStream(second);
+        }
 
         if ((frame == 30) || IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_FACE_DOWN))
         {
@@ -91,6 +115,14 @@ int main(void)
         SetMusicPitch(music, pitch);
 
         timePlayed = GetMusicTimePlayed(music)/GetMusicTimeLength(music)*(screenWidth - 40);
+        if ((frame == 60) || (frame == 300) || (frame == 330) ||
+            (frame == 420) || (frame == 480) || (frame == 599))
+        {
+            TraceLog(LOG_INFO, "MUSIC frame=%d playing=%d time=%.3f length=%.3f",
+                     frame, (int)IsMusicStreamPlaying(music),
+                     (double)GetMusicTimePlayed(music),
+                     (double)GetMusicTimeLength(music));
+        }
 
         for (int i = MAX_CIRCLES - 1; (i >= 0) && !pause; i--)
         {

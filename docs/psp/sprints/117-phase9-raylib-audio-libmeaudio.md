@@ -315,3 +315,63 @@ default was verified by default tone on both lanes.
   apps; `audio_demo` completed two full loops (`loops=2 frames=11160 length=93.56`,
   16,124 blocks, 0 underruns/0 clips); Lane B was not retested in S14b. Default lane A archive hash
   `3bafe72d…`.
+- **S15j follow-up (closed 2026-12-17, Lane A verified; Lane B not tested):**
+  `../libmeaudio/docs/sprints/S15j-xm-mod-sequencer.md` adds ABI 1.10
+  `me_seq_pause`/`me_seq_set_loop` and routes XM/MOD `Music` on the `meaudio` arm
+  through the library sequencer (`path=me_seq`, one-module policy, no jar context,
+  no `AudioBuffer`/`me_stream` feeder; `raudio.c` + `raudio_meaudio.c`). Lane A
+  `module_playing` XM and MOD: 600 frames, 60 fps, 0 underruns, one-module
+  rejection, pause freeze/resume; `me_seq_pause` ME/CPU pass; library regressions
+  unchanged; host 57/57. `PSP_AUDIO_BACKEND=cpu` source path is unchanged and was
+  not rerun in S15j. Seek and per-Music volume/pan/pitch are unsupported for the
+  sequencer path and log once; time length/played are Partial.
+  - **Lane B / CPU-arm follow-up (2026-12-17):** the S15j sample pair and
+    `me_seq_pause` reran on Lane B (Street): XM/MOD 600 frames/60 fps/0
+    underruns, ME/CPU pause harness pass (`491`/`503` blocks); the
+    `PSP_AUDIO_BACKEND=cpu` control sample built in a temporary jar archive and
+    ran on Lane B (`fmt=xm path=cpu_jar`, `second_valid=1`, 600 frames at
+    59 fps, one startup underrun); METracker rebuilt with the current archive
+    (needs `-lpspmath` for `vfpu_sincos`) and ran on Lane B with
+    `host0:/mod.mod` (`open=0 load=0 start=0 backend=2`).
+  - **Lane A rerun (2026-12-17):** the same follow-up PRXs ran on PSP-1000:
+    `me_seq_pause` ME 492 / CPU 503 blocks (0 underruns), XM/MOD samples 600
+    frames/60 fps/0 underruns, CPU-arm control 60 fps `path=cpu_jar`
+    (callbacks 0 underruns), METracker `open=0 load=0 start=0 backend=2`
+    (screenshot hash `29710e71`).
+- **S15p follow-up (closed 2026-12-17, Lane A verified; Lane B not tested):**
+  `../libmeaudio/docs/sprints/S15p-sequencer-transport.md` adds exact module
+  duration, row-granular seek, and per-module gain/pan via ABI 1.11 descriptor
+  reserved words. The raylib module path now maps `GetMusicTimeLength`
+  (exact), `SeekMusicStream` (row granular), `SetMusicVolume`/`SetMusicPan`
+  (sequencer output only); `SetMusicPitch` remains unsupported. New
+  `module_transport` sample XM/MOD: 300 frames 60 fps, 0 underruns, exact
+  lengths 62.021/144.167 s, seek/time progression, no volume/pan warnings;
+  existing module_playing/module/harness regressions unchanged.
+- **S15q follow-up (closed 2026-12-18, Lane A verified; Lane B not tested):**
+  `../libmeaudio/docs/sprints/S15q-module-pitch-resampler.md` adds the bounded
+  Q16.16 output resampler, ABI 1.12 pitch word, and raylib `SetMusicPitch`
+  (0.25–4.0) plus pitch-scaled media-time `GetMusicTimePlayed`. New
+  `module_pitch` sample XM/MOD: 300 frames 60 fps, 0 underruns, lengths
+  62.021/144.167 s, 1.5× media-time during pitch 1.5 then 1.0× after restore;
+  `me_seq_pitch` ME/CPU unity and pitch-1.5 hashes identical (`7756d219`/
+  `993ea5b7` XM, `ec55beff`/`5739d51d` MOD); regressions at unity unchanged.
+- **S15n follow-up (closed 2026-12-18, Lane A verified; Lane B not tested):**
+  `../libmeaudio/docs/sprints/S15n-raylib-music-matrix.md` routes raylib Music
+  through one logged path and adds `PSP_MUSIC_BACKEND=auto|me_offload|cpu_stream`
+  (`src/Makefile`, `-DPSP_MUSIC_BACKEND_MODE=0|1|2`).
+  - MP3 and QOA now use libmeaudio `me_music` on the ME backend (`path=me_music
+    codec=libmad|qoa`): file or caller memory source (no copy), 4 KiB
+    validator/pending staging (`host/music_input.h`), one read+write attempt per
+    `UpdateMusicStream`, 4-chunk prefill on Play, metadata-only load scan.
+  - OGG stays `path=cpu_stream codec=cpu reason=cap` until S15l; WAV/FLAC stay
+    `cpu_stream`; modules remain `me_seq`; `me_offload` rejects unavailable
+    formats (`path=unsupported reason=cap|busy`). One `me_music` slot: a second
+    compressed Music falls back to `cpu_stream reason=busy` in auto.
+  - Matrix on Lane A (default archive `133e05d8…`): MP3/QOA 600 frames 60 fps
+    0 underruns/0 clips, blocks 1043, writes 0; OGG 477 writes/487,832 frames;
+    WAV 477 writes/488,104 frames; XM `me_seq` length 62.021, blocks 871;
+    natural end (`EOF_TEST=1`) `ended=1 playing=0`; trackchange/lifecycle pass.
+    Forced `cpu_stream` MP3 `reason=forced`; forced `me_offload` MP3 valid and
+    second MP3/OGG rejected. Default archive restored after forced builds.
+  - Residuals: `me_music` seek unsupported (logs once), loop is adapter reset,
+    played time one-block lag, 44.1 kHz fixtures only; Lane B not tested.

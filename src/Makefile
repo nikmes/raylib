@@ -604,6 +604,17 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
         CUSTOM_CFLAGS += -I$(ME_AUDIO_ROOT)/libs/libmeaudio/include
         CUSTOM_CFLAGS += -I$(ME_AUDIO_ROOT)/libs/libmeruntime/include
         CUSTOM_CFLAGS += -I$(ME_AUDIO_ROOT)/libs/libmeaudio/src
+        PSP_MUSIC_BACKEND ?= auto
+        ifeq ($(PSP_MUSIC_BACKEND),auto)
+            PSP_MUSIC_BACKEND_MODE ?= 0
+        else ifeq ($(PSP_MUSIC_BACKEND),me_offload)
+            PSP_MUSIC_BACKEND_MODE ?= 1
+        else ifeq ($(PSP_MUSIC_BACKEND),cpu_stream)
+            PSP_MUSIC_BACKEND_MODE ?= 2
+        else
+            $(error PSP_MUSIC_BACKEND must be auto, me_offload or cpu_stream)
+        endif
+        CUSTOM_CFLAGS += -DPSP_MUSIC_BACKEND_MODE=$(PSP_MUSIC_BACKEND_MODE)
     endif
     ifdef PSP_DISABLE_VSYNC
         CUSTOM_CFLAGS += -DPSP_DISABLE_VSYNC

@@ -423,6 +423,9 @@ static void MusicBaseline(const char *tag, int withSounds)
     }
 
     TraceLog(LOG_INFO, "MUSIC %s valid=1 length=%.3f", tag, GetMusicTimeLength(music));
+#if defined(MUSIC_NATURAL_END)
+    music.looping = false;
+#endif
     SetMusicVolume(music, 0.5f);
     PlayMusicStream(music);
 
@@ -473,6 +476,10 @@ static void MusicBaseline(const char *tag, int withSounds)
 
     TraceLog(LOG_INFO, "MUSIC %s measured=%d p95=%.3fms max=%.3fms spikes>2ms=%d time=%.2f length=%.2f",
              tag, n, p95, max, spikes, GetMusicTimePlayed(music), GetMusicTimeLength(music));
+#if defined(MUSIC_NATURAL_END)
+    TraceLog(LOG_INFO, "MUSIC %s ended=%d playing=%d", tag,
+             (int)!IsMusicStreamPlaying(music), (int)IsMusicStreamPlaying(music));
+#endif
 
     StopMusicStream(music);
     UnloadMusicStream(music);
@@ -498,7 +505,8 @@ static void MusicApiMode(void)
     unsigned char *memMusic = LoadFileData(TextFormat("host0:%s", MUSIC_PATH), &memMusicSize);
     if (memMusic != NULL)
     {
-        const char *memType = (strstr(MUSIC_PATH, ".wav") != NULL)? ".wav" : ".ogg";
+        const char *dot = strrchr(MUSIC_PATH, '.');
+        const char *memType = (dot != NULL) ? dot : ".ogg";
         Music fromMemory = LoadMusicStreamFromMemory(memType, memMusic, memMusicSize);
         TraceLog(LOG_INFO, "MUSIC API frommemory valid=%d", IsMusicValid(fromMemory));
         if (IsMusicValid(fromMemory)) UnloadMusicStream(fromMemory);
