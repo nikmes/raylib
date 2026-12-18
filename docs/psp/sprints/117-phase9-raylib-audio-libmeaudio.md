@@ -375,3 +375,28 @@ default was verified by default tone on both lanes.
     second MP3/OGG rejected. Default archive restored after forced builds.
   - Residuals: `me_music` seek unsupported (logs once), loop is adapter reset,
     played time one-block lag, 44.1 kHz fixtures only; Lane B not tested.
+
+### S15n Lane B regression and pins (2026-12-18)
+
+- **Pinned commits:** libmeaudio `e7caa58` (S15h–S15q + S15n docs), raylib-psp
+  `7e14639` (S15n adapter). Default archives: Lane A `60422631…`, Lane B
+  (Street) `f1cf817b…`, both self-contained ME arm with 0 `ma_*` symbols.
+- **Lane B (Street, E1000) results:** MP3/QOA `path=me_music` 600 frames 60 fps
+  0 underruns/0 clips blocks 1040 (second compressed `cpu_stream reason=busy`);
+  OGG `cpu_stream reason=cap` blocks 1054; WAV `cpu_stream` blocks 1041;
+  `musicmix` 1004; natural-end MP3 `ended=1 playing=0` blocks 1472; trackchange
+  792; lifecycle 10/10 cycles pass; stream update/callback/processor 0
+  underruns; XM/MOD `path=me_seq` module_playing/transport/pitch 0 underruns,
+  exact lengths 62.021/144.167; sample apps (`stream_callback`, `stream_effects`,
+  `mixed_processor`, `sound_loading`, `sound_multi`, `music_stream`,
+  `raw_stream`, `audio_demo`) 0 underruns; library harnesses `me_music_me`
+  `e58b1526…` / `_qoa` `42f261cd…` `match=1`, `me_seq_pause`/`transport`/`pitch`
+  ME/CPU pass, `me_wav_stream` 441,000 frames 0 underruns, `me_session` ME+CPU
+  pass=1 10 cycles. Evidence:
+  `/home/psp/evidence/libmeaudio/2026-12-18/lane-b-regression/`.
+- **Build note:** the `src/Makefile` street branch expects libmeaudio archives in
+  `build/psp-release`; that tree held a stale lane-A build, so the Lane B
+  archive was built with `ME_AUDIO_BUILD=/home/psp/libmeaudio/build/psp-release-street/libs/libmeaudio`.
+- **Found follow-up:** sample apps without `resources/` fixtures trap in
+  `GetMusicTimeLength` because raylib divides by `sampleRate` 0 for an invalid
+  `Music`; a guard would make invalid-Music calls safe on PSP.
