@@ -17,7 +17,7 @@ comes next.
 6. Use the templates in §13 for every sprint, feature and recipe. The method is not paperwork — it is what
    makes a change attributable and a measurement repeatable.
 
-Last verified: 2026-11-20. Branch `psp-6.2` (tag `6.2`, commit `02566453`).
+Last verified: 2026-12-18 against `master` @ `edc6d2975` plus uncommitted Phase 13/15 docs and audio/sample WIP; installed driver `b63` (`0fc304b3…`). Branch `psp-6.2` (tag `6.2`, `02566453`) is the historical baseline.
 
 ---
 
@@ -25,62 +25,51 @@ Last verified: 2026-11-20. Branch `psp-6.2` (tag `6.2`, commit `02566453`).
 
 | item | state |
 |---|---|
-| Base | raylib **6.2**, tag `02566453`, full history, branch `psp-6.2` |
-| `master` | **merged** (`2fe3e5fb`): `psp-6.2` merged into 6.5-dev. **Validated on device** — 600 frames, 30 fps, 284 colours, no exception |
+| Base | upstream raylib history; PSP port started from 6.2 tag `02566453`, kept as branch `psp-6.2` for provenance; active tree is `master` (6.5.0-dev lineage with upstream merges) |
+| `master` | `edc6d2975` (2026-12-17) + working-tree WIP; native PSPGU backend is the default (`RLPSP_NATIVE=1`), driver installed: pspgu `b63` (`0fc304b3…`) |
 | Remotes | `origin` = `nikmes/raylib` (fork), `upstream` = `raysan5/raylib`, `consoles` = `mcidclan/raylib4Consoles` |
-| PSP platform code | **imported** — sprint 001 closed: 824 lines across 5 files |
-| Build on PSP | works: `libraylib.a` 1,718,210 B (6.2), 0 warnings, 0 stub warnings |
-| Device validation | **6.2 only** — 600 frames, 30 fps, 284 colours; the `master`/6.5-dev build is unvalidated |
-| Hardware | PSP-1000, 32 MB, firmware 6.60 with ARK CFW — see [Environment](environment.md) |
-| Build / deploy | `make PLATFORM=PLATFORM_PSP`, stage archive **and headers** into pspdev, run over PSPLink — procedures in [Environment](environment.md) |
-| Toolchain | pspdev v20261101, `psp-gcc 15.2.0`, PSPSDK at `~/pspdev/psp/sdk` |
+| PSP platform code | `src/platforms/` (rcore/raudio, batcher, native backend, mesh/cull, bulk 2D, lightmap, math/VFPU raymath) + driver `tools/pspgu/`; new capability follows the Ring 0–3 rules in [Phase 15](phases/15-asset-pipeline/index.md) |
+| Build on PSP | `make PLATFORM=PLATFORM_PSP` (native default, `-O3`, `PSP_BATCH=1`, queue submission); stage archive **and headers** incl. `psp_raymath.h` and `platforms/`; driver built/installed with `tools/pspgu-build.sh` |
+| Device validation | both lanes in use: Lane A PSP-1000 32 MB (`/home/psp/pspdev`, port 11000, 222/111 MHz) and Lane B PSP Street E1000 64 MB (`/home/psp/pspdev-street`, port 10000, 333/166 MHz) |
+| Current gates | `basic_shapes` 284 colours, `batch_check` 613 / capture `b69830b8…`, `blend_gate` PASS, `light2d_probe` `LIGHT2D_GATE PASS`; showcase default `PSP_MERGE_GE=1` FBHASH 400 `c548ce27 / 2e7b0b17 / ba894810` (700 `2d3f1de2 / 4e498809 / e46549f6`, 800 `d4aab169 / baf36316 / 7c095832`); `PSP_MERGE_GE=0` merged control 400 `86b1e3c2 / c4b13eb4 / 670d502c`; `PSP_LARGE_MEMORY=0` |
+| Hardware | PSP-1000 (32 MB, Lane A) and PSP Street E1000 (64 MB, Lane B), firmware 6.60 with ARK CFW — see [Environment](environment.md) |
+| Build / deploy | library `src/Makefile`, driver `tools/pspgu-build.sh`, lane-pinned runs via `tools/psp-lane.sh` / `psp-bench.sh` — procedures in [Environment](environment.md) |
+| Toolchain | pspdev v20261101 (`/home/psp/pspdev`), `psp-gcc 15.2.0`, PSPSDK at `~/pspdev/psp/sdk`; Lane B uses `/home/psp/pspdev-street` |
 
 ---
 
 ## 2. Memory map: where the work happens
 
-Line numbers are 6.2 unless stated. `src/` is 13 files; these six matter.
+The port keeps upstream raylib in the core files and puts PSP-specific code in the platform
+layer and the GU driver. Line numbers drift; use the file roles and symbol names.
 
-| file | size | why it matters |
+| layer | files | why it matters |
 |---|---|---|
-| `src/platforms/rcore_template.c` | 542 lines, 49 functions | **the exact interface a platform must implement.** Start here, not from another platform |
-| `src/rcore.c` | 4,704 lines | calls `InitPlatform()`/`ClosePlatform()` (declared ~488), includes the platform `.c` behind `#elif defined(PLATFORM_*)` (~516+). Rest is platform-agnostic |
-| `src/rlgl.h` | 5,432 lines, 147 distinct GL entry points | the renderer. Backends selected by `GRAPHICS_API_*`; **immediate mode under GL11** |
-| `src/rtextures.c` | — | `DrawTexturePro` = the per-sprite draw path (bind, 1 quad, unbind) |
-| `src/rtext.c` | — | every glyph goes through `DrawTexturePro` |
-| `src/rshapes.c` | — | shapes quads path; the 5.5 port forces PSP off it |
-| `src/raudio.c` + `src/external/miniaudio.h` | — | audio. miniaudio has **no PSP backend** — zero references to PSP in 100k+ lines — but it does support a *custom* backend (`MA_ENABLE_CUSTOM` / `ma_backend_custom`) |
-| `src/Makefile` | — | where `PLATFORM_PSP` must be added (the 5.5 port has 29 references) |
+| Platform contract | `src/platforms/rcore_template.c` | the platform interface a backend must implement; start here, not from another platform |
+| Platform core | `src/platforms/rcore_psp.c`, `raudio_psp.c`, `raudio_meaudio.c` | window, input, timing; audio output and libmeaudio adapter. `src/rcore.c` includes the platform file behind `#elif defined(PLATFORM_PSP)` |
+| Batcher | `src/platforms/rlpsp_batch.h`, included from `src/rlgl.h` | 2D batch seam under `PSP_BATCH=1`: vertex pushes, deferred texture bind, flush on state/capacity; `rlpsp_2d.c` adds bulk/pinned sprites |
+| Native backend | `src/platforms/rl_native.c`, `rl_native_math.c`, `rlpsp_native_gl.c/.h` | `RLPSP_NATIVE=1` default: supplies the `rl*` surface over pspgu and shims remaining `gl*` names (`rlnGl*`); no GL symbols in the native ELF |
+| 3D path | `src/platforms/rlpsp_mesh.c/.h`, guarded call sites in `src/rmodels.c` | baked meshes, bounds/culling, merged clean runs, GE-native vertex packs |
+| 2D light effects | `src/platforms/rlpsp_light2d.c/.h` | opt-in 2D lightmap/glow module (P7-S7) |
+| Math / VFPU | `src/platforms/rlpsp_math.c/.h`, `src/psp_raymath.h`, `platforms/psp_raymath_abi.c` | `PSP_SinCos`, VFPU helpers, opt-in VFPU raymath |
+| Core raylib | `src/rcore.c`, `rlgl.h`, `rshapes.c`, `rtext.c`, `rtextures.c`, `rmodels.c`, `raudio.c`, `raylib.h`, `config.h` | upstream code with small guarded PSP call sites; new capability uses the Ring 0–3 rules in Phase 15 (platform extension in `platforms/rlpsp_*`, host tools under `tools/`, probes in `psp-tests/`) |
+| Driver | `tools/pspgu/` (`egl.c`, `gl_state.c`, `gl_draw.c`, `gl_texture.c`, `gl_fbo.c`, `gl_immediate.c`, `gl_matrix.c`, `gl_query.c`) | GE driver implementing the GL 1.1 subset and the native `pspguNative*` symbols; installed over `$PSPDEV/psp/lib/libGL.a` and `libpspgu_native.a`; current build tag `b63` |
+| Build | `src/Makefile` (`PLATFORM=PLATFORM_PSP` block), `tools/pspgu/Makefile`, `tools/pspgu-build.sh` | library/archive flags, driver build and verification |
 
-Input is deliberately not a separate file. `IsKeyDown`, `IsGamepadButtonDown` and
-`GetGamepadAxisMovement` (rcore.c ~3903/4033/4089) read `CORE.Input` and are platform-agnostic; a
-platform only has to fill that struct inside `PollInputEvents()`. Whatever we do with buttons and the
-nub lands there, in the platform file — not in rcore.c.
+Facts that shape the code:
 
-Facts about `rlgl.h` that shape every decision:
-
-- `GRAPHICS_API_OPENGL_11` maps `rlBegin`->`glBegin`, `rlEnd`->`glEnd`, `rlVertex2i`->`glVertex2i`
-  (lines ~1429–1440). The batched implementation is the `#else` branch (~1452) and is compiled out.
-  **There is no CPU/GPU render batch on the GL11 path.** `[public: src/rlgl.h]`
-- `rlSetTexture(0)` under GL11 becomes `rlDisableTexture()` (~1638–1643), i.e. an unbind. `[public]`
-- `GRAPHICS_API_OPENGL_SOFTWARE` is not a rasterizer: it is `#define GRAPHICS_API_OPENGL_11`
-  (~178). raylib's model is "rlgl speaks GL 1.1; whatever library supplies those symbols is the
-  backend". This is the license raylib itself gives us to add a GU backend. `[public]`
-
-What the 5.5 port (in `consoles/raylib4Consoles`) touches — the whole delta, measured:
-
-- `src/platforms/rcore_psp.c` — new, 730 lines (window, EGL surface, input, timer).
-- `src/rcore.c` — additive only: the include, three log strings, the `InitPlatform()` call site, PSP in
-  the `clock_gettime` platform list (~15 lines).
-- `src/rlgl.h` — two one-line guards: skip `glHint(GL_PERSPECTIVE_CORRECTION_HINT)`, skip
-  `glGetTexImage` (so `rlReadScreenPixels` returns a blank buffer instead of calling a missing
-  symbol).
-- `src/rshapes.c` — `SUPPORT_QUADS_DRAW_MODE && !defined(PLATFORM_PSP)` (two sites): PSP takes the
-  per-triangle path.
-- `src/Makefile` — the `PLATFORM=PLATFORM_PSP` block.
-
-Interface gap: the 5.5 `rcore_psp.c` implements **46 of 6.2's 49** platform functions. Missing:
-`GetClipboardImage`, `GetKeyName`, `SetGamepadVibration`. `[measured: symbol diff, 2026-11-20]`
+- raylib's GL11 backend is "speak GL 1.1; a library supplies the symbols". On PSP the
+  `GRAPHICS_API_OPENGL_11` path includes `platforms/rlpsp_batch.h` when `PSP_BATCH=1`, so 2D is
+  batched; `RLPSP_NATIVE=1` replaces the `rl*` bodies with `rl_native.c` and the driver's
+  `pspguNative*` entry points. `RLPSP_NATIVE=0` builds the GL-control archive for pspGL/pspgu GL.
+- Input accessors (`IsKeyDown`, `IsGamepadButtonDown`, `GetGamepadAxisMovement`) read
+  `CORE.Input`; `PollInputEvents()` in `rcore_psp.c` fills it. Pad→keyboard/mouse emulation is
+  opt-in (`PSP_PAD_AS_KEYBOARD`/`PSP_PAD_AS_MOUSE`, default 0).
+- `src/raudio.c` keeps the upstream audio implementation; PSP playback is in `raudio_psp.c`, with
+  libmeaudio as the default ME-backed arm (`PSP_AUDIO_BACKEND=meaudio`, `cpu` = miniaudio fallback).
+- The old 5.5 port delta (in `consoles/raylib4Consoles`) is historical: imported in sprint 001 and
+  since rewritten/expanded. Current PSP platform code lives under `src/platforms/` and
+  `tools/pspgu/`; core files retain only guarded call sites (see Sprint 095).
 
 ---
 
@@ -88,7 +77,8 @@ Interface gap: the 5.5 `rcore_psp.c` implements **46 of 6.2's 49** platform func
 
 | fact | value | tag |
 |---|---|---|
-| RAM | 32 MB total on a 1000; user partition 2 is 25,165,824 B, 25,149,440 free idle | `[measured]` |
+| RAM | Lane A PSP-1000: 32 MB total; partition 2 is 25,165,824 B, 25,149,440 free idle. Lane B PSP Street (E1000): 64 MB; partition 2 idle 57,655,296 B | `[measured]` |
+| Lane clocks | Lane A PSP-1000 222/111 MHz; Lane B PSP Street 333/166 MHz (record per run; GEBENCH can raise Lane A to 333/166) | `[measured: Sprint 130/132]` |
 | Free memory a program sees with a declared 1 MB heap | 23,128 KB (1 MB heap + 256 KB main stack + 4 KB) | `[measured]` |
 | EDRAM for GE | 2 MiB, at `0x04000000` | `[public: pspgu/pspge]` |
 | Framebuffers (pspgu: 5650, 512x272 stride **x3**) + 16-bit depth | **1,088 KiB**, of which 272 KiB is depth | `[measured: sprint 014]` |
@@ -334,6 +324,33 @@ QB_ARM=1` **10680–10700** sprites (10680 median 16.685 p95 16.969 avg 17.465 w
 p95 32.207; 12288 capacity not the limiter). Historical 2026-12-14 readings: ~1500 cubes, ~8,150
 MODE=1, ~9,500 MODE=6.
 
+### Current state (2026-12-17/18)
+
+- **Default build:** native PSPGU (`RLPSP_NATIVE=1`, `-O3`, `PSP_BATCH=1`, queued submission), driver
+  `b63`, `PSP_MERGE_GE=1`; gates green at last check: `basic_shapes` 284, `batch_check` 613/capture
+  `b69830b8…`, `blend_gate` PASS, `light2d_probe` `LIGHT2D_GATE PASS`, showcase FBHASH 400
+  `c548ce27/2e7b0b17/ba894810` (700 `2d3f1de2/4e498809/e46549f6`, 800 `d4aab169/baf36316/7c095832`),
+  merged control `PSP_MERGE_GE=0` 400 `86b1e3c2/c4b13eb4/670d502c`.
+- **Standard 3D path GE-transform batch (P10-S58 / Sprint 140, default `PSP_MERGE_GE=1`, 2026-12-18):**
+  eligible `DrawMesh`/`DrawModel` merge runs flush through `pspguDrawBakedBatch`; 400-cube work
+  22.34 → 15.15 ms (−32 %), VSYNC=1 30.0 → 59.7 fps; 700 33.67 → 23.31 ms (30.0 fps), 800
+  38.66 → 25.77 ms (29.9 fps); `scene_3d` 9/9 and `clip_probe` 4/4 byte-identical, 400/800 checksum
+  hashes match the per-object reference, 700 frame120 11 px vs per-object (matches instanced batch,
+  shared composition float association); classifier is the residual (25.4 % user + VFPU helpers),
+  `rlpspMergeFlush` 32.6 % → 5.1 %. White-first b63 colour-cache bug fixed library-side
+  (`pspGeWhiteColorGuard`); see [Sprint 140](sprints/140-phase10-drawmesh-standard-path.md) §7/§9.
+- **2D lightmap (P7-S7 / Sprint 133, opt-in `platforms/rlpsp_light2d.h`):** half-res 240×136 colour-only
+  FBO (256 KiB, no depth), ambient + additive radial lights, multiply composite; `psp_2d_lights` holds
+  60 fps at 4/8 lights (VSYNC=1 avg 16.686 ms) but costs 0.580/3.816/4.127/5.137 ms at 0/1/8/32 lights
+  VSYNC=0 — light pass **+3.55 ms at 8 lights vs ~1.5 ms budget**, T5 residual open. Alpha render
+  targets are unsupported (8888/4444/5551 read back alpha 0).
+- **Storm-street demo (P7-S8 / Sprint 134):** hotpath work **15.36 → 8.45 ms (−45.0 %)** at 600f
+  VSYNC=0 (VSYNC=1 16.789 ms / 59.6 fps), `TRIG_VFPU=1` 7.97 ms; remaining profile `DrawRectanglePro`
+  53 % of user. 3D companion demos `psp_3d_storm_street` / `_ortho` hold ~59.9 fps.
+- **Raymath (P11-S13/S14, Sprints 135–136):** opt-in `psp_raymath.h` implemented (146/146 parity,
+  17 VFPU trig functions 1.14–1.91×); `PSP_RAYMATH_CORE=1` measured slower and default stays **0**.
+  Details in §10.1.
+
 ---
 
 ## 5. Roadmap
@@ -348,7 +365,7 @@ performance; it is a sequence for finding out.
 Fork, branch `psp-6.2` at tag `6.2`, remotes wired, identity repo-local, branch pushed.
 Exit: branch visible on `origin`, contents identical to tag `6.2`. **Met.**
 
-### Phase 1 — 6.2 boots on pspGL
+### Phase 1 — 6.2 boots on pspGL — **done**
 Goal: 6.2 rendering on the console, no batching work yet.
 - Import `rcore_psp.c` from `consoles/raylib4Consoles`; add `PLATFORM_PSP` to `src/Makefile`
   (and `CMakeLists.txt` if we want the CMake path).
@@ -359,7 +376,7 @@ Goal: 6.2 rendering on the console, no batching work yet.
 - Run `basic_shapes`, `collision_area`, `logo_raylib_anim`, `cubicmap`, `bunnymark` over PSPLink.
 Exit: all five render; screenshots captured; no crash; framebuffer dumps archived per sample.
 
-### Phase 2 — Instrumentation and baseline
+### Phase 2 — Instrumentation and baseline — **done**
 Goal: numbers that exist before optimisation, so no change is unattributable.
 - Modify `bunnymark` so its `batched draw calls` figure comes from the backend, not from
   `1 + count/MAX_BATCH_ELEMENTS` — on PSP that formula is fiction. `[public: bunnymark source]`
@@ -370,14 +387,14 @@ Goal: numbers that exist before optimisation, so no change is unattributable.
 - Cross-check with a direct-GU reference (`PSPRuntime`'s bunnymark) once its list overflow is fixed.
 Exit: two runs of the same build agree within 5%; every optimisation category below has a baseline.
 
-### Phase 3 — pspGL upgrade A/B
+### Phase 3 — pspGL upgrade A/B — **done**
 Goal: find out how much of the cost is the library, before writing any of our own.
 - Build `TheMrIron2/pspgl` HEAD against pspdev; same raylib binary, same workload, same clocks.
 - Compare against the shipped 2022 PSPGL, one control run and one control-again.
 - Decide: adopt the fork as our pspGL, or stay on the package.
 Exit: quantified delta with the counters from phase 2, and a recorded decision either way.
 
-### Phase 4 — PSP fixed-function `rlgl` batcher (over GL11)
+### Phase 4 — PSP fixed-function `rlgl` batcher (over GL11) — **done**
 Goal: collapse per-object submission without leaving OpenGL yet.
 - Add a batch selected by `PLATFORM_PSP && GRAPHICS_API_OPENGL_11`; keep the portable GL11 path intact.
 - Vertex layout: textured 24 B (`u16`-based or float UV + `u32` colour + 3 floats), colour-only 16 B,
@@ -414,7 +431,7 @@ unbatched path; no per-sprite allocation measurable.
 pixel-identical on a deterministic scene. Per-sprite marginal cost 62.6 → 16.7 µs. The residual is per submitted
 vertex (2.4–2.6 µs), which batching cannot remove — see §4 and the sprint's §9.
 
-### Phase 5 — Native GU backend (`GRAPHICS_API_PSP_GU`)
+### Phase 5 — Native GU backend (`GRAPHICS_API_PSP_GU`) — **done**
 Goal: remove GL and pspGL from the hot path. This is the phase the whole fork exists for.
 - Implement the rlgl API surface over `sceGu` as a new backend, keeping the platform layer untouched.
 - Display lists: two rotating lists, 16-byte aligned, sized from a real worst case; submit frame N,
@@ -427,7 +444,7 @@ Goal: remove GL and pspGL from the hot path. This is the phase the whole fork ex
 Exit: all samples render identically to phase 4; frame time no worse than the best available pspGL;
 VRAM accounting printed at boot and matching the budget in §3.
 
-### Phase 6 — Textures and VRAM
+### Phase 6 — Textures and VRAM — **done**
 - Swizzle directly into the destination (no memcpy to VRAM, no `sceGuCopyImage`).
 - POT padding, CLUT for glyph atlases, no mipmaps unless measured to pay.
 - Best-fit allocator over 512-byte blocks with coalescing; track free bytes and largest block
@@ -438,15 +455,18 @@ VRAM accounting printed at boot and matching the budget in §3.
 Exit: no eviction when the working set fits; upload benchmarks by format and size; fragmentation
 bounded under load/unload churn.
 
-### Phase 7 — 2D specialisation
+### Phase 7 — 2D specialisation — **done**
 - Text: accumulate glyphs of one atlas into one run; measure short labels, paragraphs, counters.
 - Sprites/tile maps: reject fully offscreen sprites before generating vertices; fast path for
   unrotated/uniformly-scaled; optional horizontal slicing for large sprites if the cache pays.
 - Shapes: keep the shapes texture bound across consecutive calls; batch rectangles/triangles/lines.
 - Particles: one dynamic stream per texture run, double or triple buffered.
 Exit: text submissions scale with atlas runs, not glyph count; tile maps with atlas runs, not tiles.
+**Outcome:** P7-S1–S6 (018–023) done 2026-11-21; P7-S7 (Sprint 133) added the opt-in 2D lightmap
+(driver `b63`), with T5 composite-cost residual open; P7-S8 (Sprint 134) cut storm-street demo work
+15.36 → 8.45 ms and closed 7/7. See [Phase 7](phases/07-2d-specialisation/index.md).
 
-### Phase 8 — Input
+### Phase 8 — Input — **done**
 Goal: every control on the device reachable through raylib's normal API, with a nub that behaves.
 The imported platform file already polls `sceCtrlReadBufferPositive()` once per frame in `PollInputEvents()` and
 maps buttons to `GAMEPAD_BUTTON_*` with a 0.2 deadzone — start from that, then close its gaps.
@@ -478,7 +498,7 @@ Exit: a sample that draws every button's live state plus raw and normalised axis
 pressed and confirmed; measured nub range recorded on this console; `GetGamepadButtonPressed` returns the
 pressed button for exactly the frame whose poll saw it.
 
-### Phase 9 — Audio
+### Phase 9 — Audio — **done**
 Goal: `InitAudioDevice()` works and sounds play without stealing frame time. This is the phase with
 the least upstream help: miniaudio has **no PSP backend**, so something has to be written.
 - Choose the integration: miniaudio's custom backend (`MA_ENABLE_CUSTOM`, `ma_backend_custom`,
@@ -500,16 +520,27 @@ the least upstream help: miniaudio has **no PSP backend**, so something has to b
   optimisation, not a design assumption.
 Exit: a sample playing several sounds plus one streamed track, 60 fps held on the device, audio thread
 CPU cost measured, five minutes without a dropout, and no `sceAudio` call on the main thread.
+**Outcome:** route A closed; libmeaudio (Media Engine mixer/streams) became the default PSP audio arm
+2026-12-15 (`PSP_AUDIO_BACKEND=meaudio`, `cpu` keeps the miniaudio fallback); S14b added host stream
+callbacks/processors and same-process close/reopen (ABI 1.8, 2026-12-17). See [Phase 9](phases/09-audio/index.md).
 
-### Phase 10 — 3D and advanced
+### Phase 10 — 3D and advanced — **done**
 - Model vertex data converted once to GE-native formats; index buffers where type and alignment allow.
 - Fog, lighting and texture-environment mapped to GE state; document what cannot be expressed.
 - Render-to-texture with explicit read-after-write hazard tracking; synchronise only on real
   dependencies.
 - Culling: GE-side object culling and static bounds, as in the reference engines.
 Exit: a 3D sample at target frame rate with no per-frame full waits.
+**Outcome:** closed 2026-12-06; P10-S52 (2026-12-14) made the native PSPGU backend and instanced fast
+batch the default, with the showcase holding ~1500 cubes clean at 60 fps (1040 without culling);
+P10-S53–S57 closed the queue/blend/RTT/culling follow-ups, whole-library profiling (Sprint 130),
+profiling follow-ups (Sprint 131, driver `b60`) and external-instrument validation (Sprint 132).
+P10-S58 (Sprint 140, closed 2026-12-18) made the standard `DrawMesh`/`DrawModel` path flush through
+`pspguDrawBakedBatch` by default (`PSP_MERGE_GE=1`): 400-cube work 22.34→15.15 ms (−32 %), VSYNC=1
+30.0→59.7 fps, 700/800 work 33.67→23.31 / 38.66→25.77 ms, all gates 0 diff, driver `b63` unchanged.
+See [Phase 10](phases/10-3d-advanced/index.md).
 
-### Phase 11 — General optimisation outside the renderer
+### Phase 11 — General optimisation outside the renderer — **done** (2026-12-06; follow-ons 135/136)
 Goal: remove costs that never show up in a draw-call count — compiler and linker flags, raylib's compile-time
 feature surface, soft-float `double`, heap allocation and fragmentation, Memory Stick I/O, logging and startup.
 `-O2` is the first measured example (33.367 → 16.683 ms at N=1,000, sprint 008); `-O3`/`-Os`, LTO, fast-math and
@@ -523,30 +554,30 @@ same levers: `PSP_HEAP_SIZE_KB(-256)`, 333 MHz, VFPU sin/cos/pow but not sqrt/fa
 ROM chunks, and partition-5 volatile memory. Its first-fit heap does not coalesce — a counter-example, not a
 model. `[external: DaedalusX64]` Sprints 052–059 are written: the harness first, then flags, feature surface,
 frame CPU, VFPU, heap/stacks, load path and the startup/close. They are blocked on phases 7–10.
+**Outcome:** closed 2026-12-06 (052–054, 056–059 done; 055 6/7 with integer clock parked; 071/072 deferred,
+073 dropped, 074 delivered). Follow-ons P11-S13 (Sprint 135) added opt-in `psp_raymath.h` (Street parity
+146/146; 17 VFPU trig functions 1.14–1.91×) and P11-S14 (Sprint 136) kept `PSP_RAYMATH_CORE=0` after core
+adoption measured slower; existing `PSP_VFPU_HELPERS=1` and `-lpspmath` link updates landed with P7-S8.
+See [Phase 11](phases/11-general-optimisation.md).
 
-### Phase 12 — Release gate
+### Phase 12 — Release gate — **not started**
 Four configurations on the same console, same workload, same clocks, and the same Phase 11 build flags:
 original pspGL + unbatched raylib; upgraded pspGL + unbatched; upgraded pspGL + batched; native GU. Report
 frame-time percentiles, submission counts, GE waits, VRAM high-water, screenshots. Decide from the results
 whether anything still needs the direct-GU path. Input and audio are checked in the same run: neither may
 appear in the frame profile.
 
-### Phase 13 — Samples porting — **proposed, continuous**
-The whole upstream example corpus is the regression suite: **227 samples in eight categories** — core 49, shapes
-45, textures 33, text 17, models 32, shaders 36, audio 11, others 4. A 2026-11-21 audit of the 127
-core/shapes/textures samples found **13 drop-in**, **60 that render but need input remapped**, **49 blocked**
-(16 render targets, 11 texture size/VRAM, 9 input hardware, 8 desktop-only, 2 input+asset, 2 clipboard, 1 texture
-readback), and **40 ported**. Phase 9 closed the audio gate on 2026-11-22, so the 11 `examples/audio` samples
-joined the scope: **nine are ported** in P13-S12/S13, two are deferred (`sound_positioning` → Phase 10;
-`spectrum_visualizer` → CPU-FFT rewrite or drop). Text, models, shaders and others are not yet audited; models
-wait on Phase 10 (`G8`), shaders need a rewrite/drop policy (`G9`). Progress is **77/227 ported**. A 768-wide
-sheet (scarfy) fits through two 512 windows; a GIF is a frame-sized image with stacked data, not a stacked
-texture. The phase is capability-gated and runs alongside phases 6–11; it never blocks them. Sprints 024–034 plus
-063–064: S1 done (9), S2 done (12), P13-S7 samples captured with its T1b `batch_check` gate blocked by a shared
-`libraylib.a` rebuild, audio S12/S13 done, S3/S4 done and S5 in progress (35 Tier B samples). S6/S8–S11 and the
-future corpus waves S14–S18 remain. Full
-corpus map, tier lists, gates, the per-sample [sample ledger](phases/13-samples-porting/ledger.md) and the
-porting recipe: [Phase 13](phases/13-samples-porting/index.md).
+### Phase 13 — Samples porting — **in progress** (continuous)
+The whole upstream example corpus is the regression suite: **227 samples in eight categories** — core 49,
+shapes 45, textures 33, text 17, models 32, shaders 36, audio 11, others 4. The ledger currently records
+**96/227 ported** (core 24, shapes 41, textures 21, audio 9, others 1; text, models and shaders 0), **10
+possible** (all text), **108 blocked**, **13 drop**. Latest updates (working tree, 2026-12-17/18):
+`textures_sprite_button` and `embedded_files_loading` ported; the remaining 17 shapes ported (P13-S5 17/17;
+P13-S6 shapes 16/16). Remaining capability gates include `G1` input mapping, `G4` render targets, `G6`
+clipboard, `G7` readback, `G8` 3D/models and `G9` shader policy. A 768-wide sheet (scarfy) fits through two
+512 windows; a GIF is frame-sized image data, not a stacked texture. The phase is capability-gated and runs
+alongside phases 6–11; it never blocks them. Per-sample state and the full corpus map:
+[sample ledger](phases/13-samples-porting/ledger.md), [Phase 13](phases/13-samples-porting/index.md).
 
 ### Phase 14 — PSP Raylib Games — **done**
 Complete third-party games as integration tests with gameplay, starting with **CppGalaga v3**
@@ -565,11 +596,26 @@ criteria: [Phase 14](phases/14-raylib-games/index.md). A seventh sprint added la
 Wolfenstein 3D through raylib (Sprint 106), was dropped 2026-12-15 (3/8 completed; details in the
 sprint file).
 
+### Phase 15 — Asset pipeline — **in progress (sprints written, not started)**
+Host-side asset cookers (PSP-Forge concept, raylib style) and opt-in runtime loaders. Current state: the
+legacy `tools/psp-texcook.py` + `PSPTCK1` CLUT texture path and `PSP_LoadTextureCooked("*.psptck")` exist and
+stay byte-compatible; **none of the Phase 15 code is implemented yet** — driver in the tree is `b63`, and
+`src/platforms/rlpsp_asset.c` / `tools/psp-asset/` are planned, not present. Planned: versioned `PSPA1`
+container (`docs/psp/specs/psp-cooked-assets.md`) with pre-swizzled textures in all six PSM formats and
+deduplicated 16-bit indexed meshes, loaded through `PSP_LoadTextureCooked` (PSPA1 branch) / planned
+`PSP_LoadCookedMesh` in `src/platforms/rlpsp_asset.c`, with a planned driver cooked-raw-texture path (`b64`,
+Sprint 137), plus planned `tools/psp-asset/` cookers. The PSP-Forge micro-engine (`libpspforge`) is not
+imported. Written sprints (all 0 tasks done): P15-S1 (137) foundation, texture + mesh cookers and loaders;
+P15-S2 (138) transparent sibling resolution `<path>.pspa`, recursive/incremental `psp-cook` with rules,
+`PSP_COOKED_ASSETS` hooks in `LoadTexture`/`LoadModel`; P15-S3 (139) audio (PSPA1 kind 3) and font (kind 5)
+cookers/loaders via `LoadWave`/`LoadSound` and `LoadFontEx`. P15-S4 (tilemaps, mesh materials and glTF) is
+not written. Full phase: [Phase 15](phases/15-asset-pipeline/index.md).
+
 ---
 
 ## 6. Measurement protocol
 
-- Measure on the PSP-1000 only. PPSSPP answers "does it render", never "how fast" or "how much".
+- Measure on hardware, not PPSSPP (PPSSPP answers "does it render", never "how fast" or "how much"). Current lanes: Lane A PSP-1000 32 MB (222/111 MHz) and Lane B PSP Street E1000 64 MB (333/166 MHz); lock the lane with `tools/psp-lane.sh` and record the lane, clock and driver build with every result.
 - `reset` in `pspsh` before any memory or performance measurement: `kill` leaks the module's heap and
   leaves later runs in a shrunken partition `[measured]`.
 - Build samples with `PSP_LARGE_MEMORY=0`; the PSPSDK default asks for a 40 MB partition on a 32 MB
@@ -688,7 +734,11 @@ the techniques clean-room if they are to enter this tree. `3D-PSP-Tutorials` has
 | 2026-12-17 | **`psp_3d_storm_street_ortho` added: the 2D storm street rebuilt as a 3D orthographic side-view diorama, 59.91 fps VSYNC=1** | New sample under `psp-tests/samples/psp/psp_3d_storm_street_ortho/`: orthographic camera pitched 20° down along -Z, 1 world unit = 1 virtual 240x136 pixel (camera fovy 136, 480x272), three parallax layers scrolling 0.25x / 0.5x / 1x like `psp_2d_storm_street`; raised sidewalk/curb/road as real 3D slabs (pitch turns z depth into the 2D screen bands), road markings/drain/manhole/puddles as flat 3D meshes, trees/lamps/bus stop as Sculta models merged per 320 px tile, bus sign/tube and lamp face as camera-visible 3D boxes, pedestrians/cars as scaled Sculta models (vehicle y-stretch 1.08–1.6 to match the 2D silhouette), low-poly 3D ellipsoid bushes and Sculta houses in the mid layer, 3D box skyline with quads in the far layer, additive 3D light cones/pools/headlight beams; uses the 2D demo's hf hash and 2D weather/lightning passes so rain/storm/mid/skyline layout matches. Lane B Street: 600 f VSYNC=1 16.691 ms / 59.91 fps (work 8.065), VSYNC=0 300 f 12.267 ms / 81.52 fps (work 5.650); 60-frame capture matches 2D frame composition (mean 42,62,63 vs 35,59,58; sidewalk/tree/mid samples match; bus tube 248,180,88 vs 232,148,56) | `/home/psp/evidence/p3d/` |
 | 2026-12-17 | **`psp_3d_storm_street` redeployed on Sculta models; ground instanced; 59.99 fps VSYNC=1 with near cells drawn in batch (z-sliced guard-band fix)** | 14 models authored in `models/*.sculta` (63 material parts, 3588 tris; `gen_models.py` bakes `models_data.h`, slicing only long z triangles: buildings/bus stop across z=0, traffic vehicles at 0.8 m); static road/sidewalk/dashes/puddles moved to instanced 8 m templates (`drawGround`); cells drawn from `z1 > -4` (was `z0 < -4`, which popped visible near-cell objects); near-camera cells/vehicles draw through the baked batch and rely on GE clipping, no software clip; native batch now gets projection/view from `rlpspNativeMathFlush()` in `BeginMode3D` (previously a frame whose first draw was a batch ran under boot identity projection); Lane B Street: 600 f VSYNC=1 16.669 ms / 59.99 fps (work 8.698), VSYNC=0 300 f 12.079 ms / 82.79 fps (work 5.847); frozen-offset A/B vs software clip at -8/-7/-6.2/-5/-2/-12 showed batch complete (remaining diffs were software-clip dropping trim/window/tree tris) | `/home/psp/evidence/p3d/` |
 | 2026-12-17 | **P7-S8 (Sprint 134) closes: storm demo work 15.36 → 8.45 ms (−45 %); cull cache + pinned sprite batch + demo culling** | Lane B Street, lib `eec74419…` b63: T0 VSYNC=0 15.369/15.360 ms, profile 4932/3694 user; T1 `rlpspNativeGetCull2D` cached affine getter 13.915/13.912 ms; T2 generic sprite batch writes directly into per-list pinned slots (`rlpspBatchSlotBegin/Commit`, `pspguDrawSpritesPinned`) 11.970/11.975 ms (slot offsets reset only when listIndex changes — mid-frame `BeginMode2D` reset bug fixed); T4/T5/T6 tile/object view culling + cloud-width table + carMotion/traffic-bob hoists + 16-bit rain stream 8.450/8.450 ms (−45.0 %), VSYNC=1 16.789/16.790 ms 59.6 fps, gudraws 9118; `TRIG_VFPU=1` 7.972/7.977 ms (−48.1 %) capture pixel diff 0; profile 4882/2604 user, `memcpy`/`lrintf` leave top paths; gates `basic_shapes`/`batch_check`/showcase `86b1e3c2`/`light2d` all pass | Sprint 134 §9; `/home/psp/evidence/p7s8/` |
+| 2026-12-17 | **Phase 15 opened: asset pipeline cookers/loaders (Sprints 137–139 written, not started)** | [Phase 15](phases/15-asset-pipeline/index.md) and [PSPA1 spec](specs/psp-cooked-assets.md) define the planned host cooker (`tools/psp-asset/`) and `src/platforms/rlpsp_asset.c` with `PSP_LoadTextureCooked` PSPA1 dispatch / `PSP_LoadCookedMesh` plus a planned driver cooked-texture path (`b64`; tree remains `b63`); legacy `PSPTCK1` stays byte-compatible. Reference `/home/psp/ref/psp-forge` (MIT) ideas only; `libpspforge` is not imported. Sprints 137 (0/7), 138 (0/6), 139 (0/7) written, none started | Phase 15 page; Sprints 137–139 |
+| 2026-12-18 | **P10-S58 (Sprint 140) opened: wrap the standard DrawMesh/DrawModel 3D path in the GE-transform batch** | [Sprint 140](sprints/140-phase10-drawmesh-standard-path.md) targets R6: standard `psp_showcase` merged 400 cubes work 21.537 ms / 30 fps vs instanced 1500 10.135 ms / 59.9 fps. Plan: keep the existing `PspMergeRun` ordering queue + per-instance classification, flush eligible consecutive `DrawMesh`/`DrawModel` runs through existing `pspguDrawBakedBatch` (`PSP_MERGE_GE=0/1`, driver `b63` unchanged), add ordering/DrawModel/edge probe, A/B and default decision; no driver change (avoids Phase 15 planned `b64`) | Sprint 140 §1–§5; Phase 10 page |
 ---
+
+| 2026-12-18 | **P10-S58 (Sprint 140) closes: standard `DrawMesh`/`DrawModel` flush through the GE-transform batch; adopted as default `PSP_MERGE_GE=1`** | Lane B (Street, driver b63 `0fc304b3…`): ge0 22.344/22.346 → ge1 15.151/15.153 ms work at 400 cubes (−32.2 %), VSYNC=1 avg 33.350 → 16.751 ms (30.0 → 59.7 fps); 700 33.666→23.306 ms (30.0 fps), 800 38.662→25.774 ms (29.9 fps); `MERGEBATCH` 200 batches / 0 fallbacks; two runs within 0.01 ms. Gates: `scene_3d` 9/9 and `clip_probe` 4 edges 0 diff ge0==ge1==refs, `basic_shapes` 284/`batch_check` 613 byte-identical, blend/light2d PASS; probe 17/17 both arms (ge1 `batches=52 instances=80 fallbacks=8`; stripped-driver fallback 17/17 `batches=0 fallbacks=60`). Checksums: 400 ge1 `c548ce27/2e7b0b17/ba894810` and 800 `d4aab169/baf36316/7c095832` match per-object exact; 700 `2d3f1de2/4e498809/e46549f6` matches instanced batch with 11 px frame-120 edge-rounding delta vs per-object `5cff0d61` (shared `rlpspComposeModel` association, classifier counts identical). Old merged control remains `86b1e3c2/c4b13eb4/670d502c` (`=0`). Fixed b63 white-colour cache trap library-side (`pspGeWhiteColorGuard`: white material as first global-colour draw rendered black through baked paths; `scene_3d` flat/tex/light/fog black before, 0 px after). Profile ge1: classifier 25.4 % user (+11.1 % VFPU helpers), `rlpspMergeFlush` 32.6 %→5.1 %, MatrixMultiply 11.7 %. v0 build 15.15 ms is 1.15 ms short of the 14 ms goal (phase build 13.13 ms, VSYNC=1 14.48 ms; build-layout spread); residual is classifier + app-side transform/trig. Lane A 32 MB probe 17/17 + showcase boot clean; driver unchanged; lanes restored/unlocked | Sprint 140 §7/§9; `/home/psp/evidence/p10s58/final/` |
 
 ## 9. Traps that will bite here
 
@@ -726,6 +776,12 @@ the techniques clean-room if they are to enter this tree. `3D-PSP-Tutorials` has
 - **A format without a colour field uses `sceGuColor`.** Emit the current `glColor*` before the draw; the register
   keeps GU's reset value (transparent black) otherwise, and a correctly packed mesh draws nothing
   `[measured: sprint 060]`.
+- **pspgu b63's colour cache starts at opaque white, but GU boots transparent black.** The first
+  global-colour draw with a white material (`0xFFFFFFFF`) skips `sceGuColor` in
+  `pspguDrawBakedMesh`/`pspguDrawBakedBatch`, so untextured/white meshes render black (texture
+  replace hides it). Library-side workaround: `pspGeWhiteColorGuard()` writes white directly on the
+  merge/instanced/per-object baked entries; driver `b64` should initialise the cache to GU's reset
+  value or always apply the first draw. `[measured: scene_3d, 2026-12-18]`
 - **GE-native packs must be driver-gated.** pspGL rendered zero pixels from the interleaved `GL_SHORT` layout
   (stride 28, three aliased arrays). Detect `GL_VENDOR` once and fall back to float arrays on anything that is not
   pspgu; one `libraylib.a` must serve both `[measured: sprint 061 A/B]`.
@@ -756,6 +812,11 @@ the techniques clean-room if they are to enter this tree. `3D-PSP-Tutorials` has
 - **A colour-only FBO must detach depth, not just clear colour.** With no depth renderbuffer the screen's depth
   pointer stays in the GE; the driver sets `depthOffset = NULL` and disables/restores `GU_DEPTH_TEST` while the
   target is bound; a depth-tested scene after unbind matches the no-FBO reference (231,36,49 at centre, black corner)
+  `[measured: P7-S7, PSP Street]`.
+- **Multiply blending needs the GU colour-factor encoding.** `glBlendFunc(GL_ZERO, GL_SRC_COLOR)` maps to
+  `GU_FIX(0)` + `GU_OTHER_COLOR`, giving `Cd*Cs`; `(GL_DST_COLOR, GL_ZERO)` is the alternate encoding
+  (driver `b63`, `light2d_probe` PASS). A full-screen render-target multiply composite costs a fixed ~3.2 ms
+  on the demo (VSYNC=0 0.58 ms at 0 lights vs 4.13 ms at 8; +3.55 ms vs ~1.5 ms budget, P7-S7 T5 residual)
   `[measured: P7-S7, PSP Street]`.
 - **Target depth must span the display height.** The GE keeps 272 rows; a 256-row target depth block let clear/draw
   overwrite 8 rows of the colour block `[measured: sprint 065]`.
@@ -922,6 +983,9 @@ watchdog that hands work back to the main CPU.
 
 Where this touches our roadmap: Phase 9 (audio) is the natural first customer, Phase 10 (3D) the second.
 Neither is a premise for earlier phases.
+**Update 2026-12-15/17:** libmeaudio is now the default PSP audio arm (`PSP_AUDIO_BACKEND=meaudio`), using
+the ME for mixer/streams with host stream callbacks/processors and same-process close/reopen (ABI 1.8,
+S14b); cross-process ME reset is still required. `PSP_AUDIO_BACKEND=cpu` keeps the miniaudio fallback.
 
 ---
 
@@ -934,7 +998,7 @@ written down.
 
 | path | what | open it for |
 |---|---|---|
-| `/home/psp/raylib-psp` | this fork, branch `psp-6.2` | the work |
+| `/home/psp/raylib-psp` | this fork, branch `master` (6.5.0-dev lineage); `psp-6.2` keeps the 6.2 baseline; platform layer in `src/platforms/`, driver in `tools/pspgu/` | the work |
 | `/home/psp/raylib-psp/docs/psp/memory-map.md` | this file | — |
 | `/home/psp/raylib-performance-doc.md` | another agent's performance plan (written against 5.5) | phasing ideas, counter lists; verify claims against 6.2 |
 | `/home/psp/hello-psp/NOTES.md` | environment notes: toolchain, device, PSPLink quirks, measured facts | before any hardware run |
@@ -959,6 +1023,7 @@ written down.
 | `/home/psp/ref/openTRI` | GPL-2.0 | allocator, residency, particle rings (same constraint) |
 | `/home/psp/ref/daedalus` | GPL-2.0-or-later | `AI_MEMORY_MAP.md` §12 PSP performance map; `SysPSP/main.cpp`, `Math/Math.h`, `Utility/FastMemcpyPSP.cpp`, `Utility/MemoryHeap.cpp`, `RomFile/` — ideas only |
 | `/home/psp/ref/3D-PSP-Tutorials` | **none** | clean-room benchmark designs; never copy |
+| `/home/psp/ref/psp-forge` | MIT | Phase 15 host asset cooker reference (`cli/cookers/{texture,mesh,audio,font,tilemap,gltf}.py`, `docs/ASSET_PIPELINE.md`): POT padding, 16×8-byte swizzle, PSM/CLUT formats, OBJ dedupe/16-bit indices, budget warnings. Concepts/reimplementation; its `libpspforge` runtime engine is not imported |
 
 ### 11.4 SDK, toolchain, skill
 
@@ -1006,14 +1071,17 @@ grep -n "sceAudio" /home/psp/pspdev/psp/sdk/include/pspaudio.h
 
 ## 12. Open questions
 
-1. Track 6.2 or 6.5.0-dev? Merging later is a normal merge, but every platform-interface change is
-   rework. Revisit after phase 1.
+1. Track 6.2 or 6.5.0-dev? **Resolved (2026-12)** — active tree is `master` (6.5.0-dev lineage with
+   upstream merges); the 6.2 port baseline stays on branch `psp-6.2` / tag `6.2` for provenance.
 2. Does the PSP platform file ever go upstream? A `PLATFORM_PSP` in raylib proper would end the fork's
-   maintenance burden; the GL11 guards are the same trade-off upstream accepted for other consoles.
-3. Is pspGL a permanent dependency or a bootstrap? Phase 5 assumes bootstrap; phase 3 may show the
-   upgraded library is good enough for 2D.
-4. Which PSM for the framebuffer: 5551 (cheaper, half the bandwidth) unless dithering or specific
-   blending forces 8888 — decide in phase 5 by screenshot comparison, not preference.
+   maintenance burden; the guarded GL11/platform seams are the same trade-off upstream accepted for other
+   consoles. Still open.
+3. Is pspGL a permanent dependency or a bootstrap? **Resolved (2026-12)** — native PSPGU (`RLPSP_NATIVE=1`)
+   is the default and the in-tree pspgu driver is installed over `libGL.a` / as `libpspgu_native.a`; pspGL is
+   kept only as the GL-control backup (`tools/pspgu-build.sh --restore`).
+4. Which PSM for the framebuffer? **Resolved (Phase 5/14)** — pspgu display buffers are 5650 at 512 stride ×3
+   (plus 16-bit depth when 3D needs it); 8888 remains the texture-upload default for pixel parity, with
+   per-app `PSP_SetTextureFormat` choosing 16-bit formats.
 5. **Resolved (2026-11-22, sprint 044)** — pad **plus** optional keyboard/mouse emulation. `PSP_PAD_AS_KEYBOARD=1`
    maps the D-pad/nub to the arrow keys (with `previousKeyState` and the press queue filled); `PSP_PAD_AS_MOUSE=1`
    moves the cursor. Both are **off by default**, so a game keeps the old meaning unless the switch is built in.
@@ -1031,13 +1099,18 @@ grep -n "sceAudio" /home/psp/pspdev/psp/sdk/include/pspaudio.h
    Default boot/tone verified on both lanes (backend=2, 865 blocks, 0 underruns); lane A's 300 s soak
    is 0 underruns with the restored feeder thread (p95 0.038 ms). `PSP_AUDIO_BACKEND=cpu` keeps the
    miniaudio fallback; desktop remains blocked by the fork `rlgl.h`.
-7. How much audio work belongs on the Media Engine? It can decode while the CPU draws, but it is a
-   second CPU with no libc and its own cache protocol — an optimisation for phase 9, never a premise.
-8. Does anything in the asset path need CLUT/T4/T8 textures, or is RGBA8 + POT enough? The reference
-   engine ran everything through 5551 and used T4 only for glyph atlases.
+7. How much audio work belongs on the Media Engine? **Resolved (2026-12-15/17)** — libmeaudio runs the
+   ME mixer/streams as the default audio arm (`PSP_AUDIO_BACKEND=meaudio`); host stream callbacks/processors
+   and same-process close/reopen are supported (ABI 1.8, S14b); cross-process ME reset is still required.
+8. Does anything in the asset path need CLUT/T4/T8 textures, or is RGBA8 + POT enough? **Open; Phase 15
+   addresses it** — PSPA1 plans pre-swizzled textures in all six PSM formats (including CLUT8/CLUT4) and
+   deduplicated 16-bit indexed meshes; the legacy `PSPTCK1` CLUT path stays byte-compatible.
 9. **Resolved** — bunnymark's "noise" was a torn capture, not a rendering fault: the same binary gave
    18 and 9,381 colours on different runs. See the capture rules in §6. The question remains open only for the
    throughput numbers, which sprint 003's counters will make meaningful.
+10. **Open (P7-S7 T5 residual)** — the 2D lightmap full-screen multiply composite costs a fixed ~3.2 ms
+    (8 lights +3.55 ms vs ~1.5 ms budget on the demo). Price a cheaper composite (5650 lightmap, smaller
+    target, split fill, or cheaper sampling path) before calling the lightmap cost budget met.
 
 ---
 
@@ -1239,10 +1312,11 @@ comment in `pspgu.h` is explicit that `sceGuDrawArray` does *not* apply the affi
 - **Full texture uploads use an 8-row band**, not a full-image scratch: the band is ≤16 KiB at 512×8888, the
   source reads stay sequential, and the swizzled blocks are written to a cached EDRAM base followed by one exact
   range writeback. A 256×256 8888 upload measured **21.088 → 19.849 ms** with the heap allocation removed. A
-  literal 128-byte block path through the uncached alias measured 26.2 ms and was rejected. Widths above 512 are
-  **not rejected**: the block is allocated and the texture marked used, but the swizzled upload returns early
-  (`gl_texture.c:231`) and the GE samples uninitialised VRAM. A wide-but-short texture (640×64 8888 = 262,144 B,
-  `tbw` 1024) therefore fits and is silently wrong. Phase 7 sprint 020 splits or fails loudly (sprint 018 audit).
+  literal 128-byte block path through the uncached alias measured 26.2 ms and was rejected. **Fixed in Phase 7
+  sprint 020:** wide textures are uploaded with `tbw` up to 1024 and drawn as ≤512-pixel windows (`glDrawArrays`
+  splits sprites/clipped triangles with UV remap); the pre-fix sprint 018 audit recorded the failure
+  (`gl_texture.c:231` returned early and the GE sampled uninitialised VRAM). See §3 and §15 for the current
+  limits (buffer ≤1024, 512-pixel sampling window).
 - **Upload cost with the residency shadow (b23, 30-run median):** 8888 32² 4,096 B/0.499 ms, 64² 16,384/1.998,
   128² 65,536/8.228, 256² 262,144/33.332. Logical 384² and 512² pad to 512² = 1,048,576 B and **do not fit** the
   916,992 B free tail. `auto` halves the bytes for 5650/4444: 512² is 524,288 B at 113–130 ms.
@@ -1288,10 +1362,11 @@ comment in `pspgu.h` is explicit that `sceGuDrawArray` does *not* apply the affi
   is +2.9 %/+6.1 %, and every point is one draw and one bind, so the difference is texture-read locality. No
   strip width is adopted. `basic_shapes` remains 284 colours and the gate `b69830b8…`; Phase 7 closed with
   018–023.
-- **CLUT and mipmaps are dropped for phase 6, with measurements.** A 128×128 T4 glyph atlas is 8,192 B + 64 B
-  palette vs 32,768 B at 4444, and a raw copy is 0.080 vs 0.532 ms — but that is 2.7 % of free and no workload is
-  VRAM-bound. A 256×256 mip chain costs +33 % (349,504 vs 262,144 B) and produced an identical capture at 4× in
-  the raw-GU probe. 3D mipmaps are phase 10; the CLUT can be revisited if a UI working set becomes tight.
+- **CLUT and mipmaps were dropped for phase 6, with measurements** — a 128×128 T4 glyph atlas is 8,192 B + 64 B
+  palette vs 32,768 B at 4444, and a raw copy is 0.080 vs 0.532 ms; a 256×256 mip chain costs +33 % (349,504 vs
+  262,144 B) and produced an identical capture at 4× in the raw-GU probe. **Later:** P10-S35 added the offline
+  `/home/psp/raylib-psp/tools/psp-texcook.py` CLUT8/T4/T8 cooker and `PSP_LoadTextureCooked` (opt-in); mipmaps
+  remain non-default, runtime texture default stays 8888. Phase 15 PSPA1 plans all six PSM formats.
 
 ### Samples worth reading
 
@@ -1317,7 +1392,8 @@ call order for each feature. `doublelist` is directly relevant to phase 5's list
 
 ## 15. Build and runtime parameter reference
 
-Defaults reflect the tree at commit `555ee869d` (2026-12-15), driver **b59**. Build
+Defaults reflect the tree at `master` @ `edc6d2975` (2026-12-17) plus the current working tree;
+driver **b63** (driver `b64` is planned in Sprint 137/P15-S1, not yet in the tree). Build
 parameters are compile-time unless marked runtime; Make variables are overridden on the
 command line, and presence flags marked "if defined" are active even when given `=0`.
 The `where` column names the file that owns the default.
@@ -1330,6 +1406,7 @@ The `where` column names the file that owns the default.
 | `RLPSP_NATIVE` | `src/Makefile` | `1` | Native PSPGU backend (no GL entry points); `0` selects the GL/pspGL control |
 | `PSP_OPT` | `src/Makefile` | `-O3` | Library optimisation level; `-O3` measured best for native default (`-O2` A/B control) |
 | `PSP_CONFIG_FLAGS` | `src/Makefile` | empty | Arbitrary extra `CUSTOM_CFLAGS` for experimental configs |
+| `PSP_BUILD_ID` | `src/Makefile` (`git describe`) | build string | Build identifier embedded in the boot log (`PSP_BUILD_ID`) |
 | `RLPSP2D_MAX_SPRITES` | `src/Makefile` / `rlpsp_2d.c` | `12288` source (override) | Pinned bulk-2D sprite capacity; 12,288 fits 32 MB and lifts MODE=6 60 fps edge past 9,500; `16384` tested opt-in |
 | `PSP_BATCH` | `src/Makefile` | `1` | `1` = batched vertex submission; `0` = immediate-mode reference |
 | `PSP_BATCH_CAP` | `src/Makefile` | `4096` | Batcher vertex capacity (`RLPSP_BATCH_CAP`); larger values trade batch memory for fewer flushes |
@@ -1337,6 +1414,7 @@ The `where` column names the file that owns the default.
 | `PSP_TRI_FAST` | `src/Makefile` | `1` | 3-vertex triangle path for untextured triangle gradients (saves one vertex per shape) |
 | `PSP_MERGE_DIRECT` | `src/Makefile` | `1` | Draw merged runs from raylib's two direct slots, avoiding the per-run driver arena copy |
 | `PSP_MERGE_DRAWS` | `src/Makefile` | `1` | Enable merged clean 3D runs (fast default); `0` = per-object reference path |
+| `PSP_MERGE_GE` | `src/Makefile` | `1` | Flush eligible merged runs through `pspguDrawBakedBatch` (adopted P10-S58 2026-12-18); `0` = CPU-expanded merged control (400-cube 86b1… hashes) |
 | `PSP_MERGE_HINT` | `src/Makefile` | `1` | Trust the per-instance clean proof and skip the merged-run clip scan; `0` = scan |
 | `PSP_MERGE_IDX_REUSE` | `src/Makefile` (if defined) | unset/off | Optional merge index-reuse experimental arm |
 | `PSP_MERGE_FAST_NORMAL` | `src/Makefile` (if defined) | unset/off | Optional fast-normal arm |
@@ -1425,7 +1503,8 @@ The `where` column names the file that owns the default.
 Script modes: `tools/pspgu-build.sh` default builds+installs, `--check`, `--restore`,
 `--verify-repeat`, `--verify-install`, `--depth=N`, `--texfmt=auto`. The script still
 forwards `PSPGU_FAST2D`, `PSPGU_FAST_CLEAR` and `PSPGU_VFPU_CLIP`, but current driver
-sources do not consume them.
+sources do not consume them. Driver `b64` (PSPA1 cooked raw texture path) is planned in
+Sprint 137 (P15-S1); the tree is at `b63`.
 
 ### 15.3 Samples and benchmarks (`psp-tests/samples/**/Makefile`, `psp-tests/launcher/Makefile`)
 
@@ -1433,7 +1512,7 @@ sources do not consume them.
 |---|---|---:|---|
 | `NATIVE` | sample `Makefile.inc`, launcher, probes | `1` | Native PSPGU link line and headers; `0` = GL/pspGL control |
 | `PSP_LARGE_MEMORY` | sample Makefiles | `0` | Keeps the 32 MB-compatible partition request; 1 requests the 40 MB partition (never on PSP-1000) |
-| `PSP_PROFILE_SELF` | `psp_showcase`, `psp_2d_bunnymark`, `psp_2d_showcase`, `load_path`, `audio_smoke`, `pad_api`, `tex_update`, `profile/text_stress`, `profile/texture_stress` Makefiles | off | Builds with `-DPSP_PROFILE_SELF=1` and `psp_selfreport.h`; app writes `host0:/sampler/app.txt` for PSP Performance Studio symbol attribution; default build compiles the call out |
+| `PSP_PROFILE_SELF` | `psp_showcase`, `psp_2d_bunnymark`, `psp_2d_showcase`, `psp_2d_storm_street`, `psp_3d_storm_street`, `psp_3d_storm_street_ortho`, `load_path`, `audio_smoke`, `pad_api`, `tex_update`, `profile/text_stress`, `profile/texture_stress` Makefiles | off | Builds with `-DPSP_PROFILE_SELF=1` and `psp_selfreport.h`; app writes `host0:/sampler/app.txt` for PSP Performance Studio symbol attribution; default build compiles the call out |
 | `tools/psp-profile.sh` | script arguments `--lane a\|b`, `--prx`, `--elf`, `--module`, `--seconds` (5), `--rate` (1000), `--warmup` (2), `--out`, `--label` | — | Turnkey app-first sampler run: lane lock/trap, pre-flight validation, stale `sampler/` cleanup, reset, app, warm-up, sampler, poll `done.txt`/`samples.bin`, `capture --samples`, `hotpaths --symbols module=elf --top 20`, provenance logs; requires a `PSP_PROFILE_SELF=1` PRX and records `unknown=0` when absent |
 | `text_stress` / `texture_stress` `FRAMES`, `VSYNC`, `PSP_PROFILE_SELF` | fixture Makefiles | `600`, `1`, off | Guarded whole-library sampling fixtures: default-font text lines/HUD and embedded-PNG decode/upload/update/draw; no external asset |
 | `psp_showcase` `FRAMES` | showcase Makefile | `0` | `0` runs continuously; N > 0 stops after N frames (capture/DONE/sleep workflow) |
@@ -1466,6 +1545,11 @@ sources do not consume them.
 | `psp_2d_showcase` `CLUT` | 2D showcase Makefile | `0` | `1` uses cooked CLUT glow/ring assets (`glow.psptck`, `ring.psptck`) |
 | `psp_2d_showcase` `PSP_2D_BATCH` | 2D showcase Makefile | `1` | `1` bulk 2D sprite path; `0` per-sprite reference |
 | `psp_2d_showcase` `TRIG_VFPU` | 2D showcase Makefile | `0` | `1` calls library `PSP_SinCos()` in the particle/star/core/ring trig loops; moves hashes; library `PSP_VFPU_SINCOS` chooses VFPU vs scalar |
+| `psp_2d_lights` `FRAMES` / `LIGHTS` / `VSYNC` | lightmap demo Makefile | `600` / `4` / `1` | Deterministic 2D lightmap demo; `LIGHTS=0` control arm, `0/1/8/32` cost rows; `ready=0` exercises additive fallback |
+| `psp_2d_storm_street` `FRAMES` / `VSYNC` / `TRIG_VFPU` | storm demo Makefile | `600` / `1` / `0` | Bounded storm-street 2D demo; `PSP_PROFILE_SELF` guarded; `WRAP_COUNTERS` / `WRAP_GU_ONLY` on native |
+| `psp_3d_storm_street` / `psp_3d_storm_street_ortho` `FRAMES` / `VSYNC` | storm demo Makefiles | `600` / `1` | Bounded 3D storm demos; isolation flags `NO_2D_BG`, `NO_2D_OVERLAY`, `NO_3D`, `NO_ADDITIVE`, `NO_DYN`, `NO_UNLIT`, `NO_BLDG`, `NO_TREE`, `NO_MISC`, `UNLIT_ONLY`/`LIT_ONLY`; `PSP_PROFILE_SELF` guarded |
+| `light2d_probe` `FALLBACK` / `NATIVE` | probe Makefile | `0` / `1` | `FALLBACK=1` forces the no-FBO additive fallback arm; `NATIVE=0` GL-control link; logs `LIGHT2D_GATE PASS/FAIL` |
+| `psp_raymath_probe` `PSP_RAYMATH_VFPU` / `OPT` | probe Makefile | `1` / `-O2` | Two-arm raymath parity/timing/contract probe; `=0` scalar baseline |
 | `launcher` `NATIVE` | launcher Makefile | `1` | Native sample set; excludes the 3 direct-GL samples under `LAUNCHER_NATIVE=1` |
 | `launcher` `TRIG_VFPU` | launcher Makefile | `0` | `1` passes `PSP_TRIG_VFPU=1` to the 3D and 2D benchmark forks, using library `PSP_SinCos()` |
 | `launcher` `AUTOLAUNCH` / `AUTO_INDEX` | launcher Makefile | off / `0` | Auto-start a named sample index for automated launcher tests |
@@ -1480,8 +1564,16 @@ sources do not consume them.
 |---|---|---:|---|
 | Vsync | `PSP_SetVsync(enable)` (`raylib.h`, `rcore_psp.c`) | on (`pspVsync=1`) | `1` locks frame presentation to the 59.94 Hz panel; `0` frees CPU for attribution/throughput |
 | Texture upload format | `PSP_SetTextureFormat(format)` (`raylib.h`, `rcore_psp.c`) | `PSP_TEXTURE_8888` (`3`) | Format for subsequent uploads: `0`=5650, `1`=5551, `2`=4444, `3`=8888, `4`=AUTO; 8888 preserves pixel parity; 16-bit saves VRAM/bandwidth |
-| Cooked CLUT texture | `PSP_LoadTextureCooked(path)` (`raylib.h`, `rcore_psp.c`) | n/a | Loads pre-swizzled T8/T4 texture blob (exact palette); smaller VRAM and faster 3D fetch than 8888 |
+| Cooked CLUT texture | `PSP_LoadTextureCooked(path)` (`raylib.h`, `rcore_psp.c`) | n/a | Loads legacy `PSPTCK1` pre-swizzled T8/T4 CLUT blob (exact palette); smaller VRAM and faster 3D fetch than 8888. PSPA1 texture loading is planned in Phase 15 (Sprint 137), not yet implemented |
 | Library trig helper | `PSP_SinCos(angle, &sin, &cos)` (`raylib.h`, `rlpsp_math.c`) | deterministic libm-equivalent unless app opts into it; implementation VFPU when `PSP_VFPU_SINCOS=1` | Single public helper for sin+cos; VFPU path removes libm trig cost; sample `TRIG_VFPU=1` is the opt-in that accepts changed pixels |
 | PSP VFPU math header | `psp_raymath.h` + `PSP_RaymathInit()` | opt-in include; `PSP_RAYMATH_VFPU=1` | Drop-in raymath v2.1 with VFPU trig; call `PSP_RaymathInit()` once per thread before first use (or set `THREAD_ATTR_VFPU`) |
 | Depth bias | `PSP_SetDepthBias(metres, distance)` | `0` | Per-draw GE depth offset; positive bias pulls decals toward the viewer |
-| 2D lightmap API | `platforms/rlpsp_light2d.h` (`rlpspLoadLight2DTarget`, `rlpspBegin/EndLight2D`, `rlpspDrawLight2D`) | opt-in, 240×136 @ downscale 2 | Colour-only 256 KiB lightmap, ambient + additive radial lights, multiply composite; `ready=0` falls back to direct additive glow sprites (ambient ignored); optional `TEXTURE_FILTER_BILINEAR` on the target |
+| Clear depth region | `PSP_ClearDepthRegion(x, y, width, height)` | n/a | Clear only depth inside a top-left screen rectangle; no colour clear (sky/viewmodel and split-pass helper) |
+| Residency stats | `PSP_GetResidencyStats(&resident, &evictions, &reloads, &failed)` | n/a | Copy pspgu texture-residency counters for probes/tests (also printed in `RESIDENCY`) |
+| Active upload format | `PSP_GetTextureFormat()` | `PSP_TEXTURE_8888` (`3`) | Query the current upload format after `PSP_SetTextureFormat` |
+| Framebuffer hash | `PSP_FramebufferHash()` (weak, pspgu only) | n/a | FNV-1a hash of the visible 480×272 frame after waiting for its list; checksum gate |
+| 2D lightmap API | `platforms/rlpsp_light2d.h` (`rlpspLoadLight2DTarget`, `rlpspBegin/EndLight2D`, `rlpspDrawLight2D`) | opt-in, 240×136 @ downscale 2 | Colour-only 256 KiB lightmap, ambient + additive radial lights, multiply composite; `ready=0` falls back to direct additive glow sprites (ambient ignored); optional `TEXTURE_FILTER_BILINEAR` on the target. Measured light pass +3.55 ms at 8 lights vs ~1.5 ms budget (P7-S7 T5 residual) |
+
+Planned, not yet in the tree (Phase 15, Sprints 137–139): `PSP_LoadCookedMesh`/`PSP_UnloadCookedMesh` and
+`src/platforms/rlpsp_asset.c`, `tools/psp-asset/` cookers, `PSP_COOKED_ASSETS` hooks in
+`LoadTexture`/`LoadModel`, `PSPTCK1`-compatible PSPA1 audio/font loaders, and driver `b64`.

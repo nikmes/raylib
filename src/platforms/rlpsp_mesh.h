@@ -57,8 +57,8 @@ typedef struct {
 #endif
 
 void rlpspEnableCulling(int enable);
-int rlpspDrawThinBaked(PspGeMesh *pg);
-int rlpspDrawThinBakedM(PspGeMesh *pg, const float *model);
+int rlpspDrawThinBaked(PspGeMesh *pg, unsigned int color);
+int rlpspDrawThinBakedM(PspGeMesh *pg, const float *model, unsigned int color);
 int rlpspDrawBakedBatch(Mesh *mesh, Material *material, const Matrix *transforms, int instances);
 void pspSetCleanHint(int on);
 
@@ -78,10 +78,20 @@ int pspMergeRoom(Mesh *mesh);
 void pspMergeAppend(Mesh *mesh, Material *material, Matrix transform);
 void rlpspMergeFlush(void);
 
+// P10-S58: standard DrawMesh/DrawModel merge flush through the baked GE-transform batch
+// instead of CPU world-space vertex expansion. 0 = existing merged path (control);
+// 1 = experimental GE batch arm (native backend; GL control falls back to merge).
+#ifndef PSP_MERGE_GE
+    #define PSP_MERGE_GE 0
+#endif
+
 // Counters and probe helpers, defined in rlpsp_mesh.c and used by DrawMesh's call sites.
 extern unsigned int rlpspMergeRuns;
 extern unsigned int rlpspMergeInstances;
 extern unsigned int rlpspMergeReplays;
+extern unsigned int rlpspMergeGeBatches;
+extern unsigned int rlpspMergeGeInstances;
+extern unsigned int rlpspMergeGeFallbacks;
 extern unsigned int rlpspClassClean;
 extern unsigned int rlpspClassDirty;
 extern unsigned int rlpspClassCull;

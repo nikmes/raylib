@@ -1627,7 +1627,11 @@ void DrawMesh(Mesh mesh, Material material, Matrix transform)
             if (pspClass == 1)
             {
                 PSP_DRIVER_BEGIN();
-                int thin = rlpspDrawThinBaked(pg);
+                Color thinCol = material.maps[MATERIAL_MAP_DIFFUSE].color;
+                int thin = rlpspDrawThinBaked(pg, ((unsigned int)thinCol.a << 24) |
+                                             ((unsigned int)thinCol.b << 16) |
+                                             ((unsigned int)thinCol.g << 8) |
+                                             (unsigned int)thinCol.r);
                 PSP_DRIVER_END();
                 if (thin) { pspThinDrawn = 1; goto psp_baked_done; }
             }

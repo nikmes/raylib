@@ -472,11 +472,14 @@ int main(void)
 
     {
         extern unsigned int rlpspMergeRuns, rlpspMergeInstances, rlpspMergeReplays;
+        extern unsigned int rlpspMergeGeBatches, rlpspMergeGeInstances, rlpspMergeGeFallbacks;
         extern unsigned int rlpspClassClean, rlpspClassDirty, rlpspClassCull;
 
         TraceLog(LOG_INFO, "MERGEPROBE runs=%u instances=%u replays=%u clean=%u dirty=%u cull=%u",
                  rlpspMergeRuns, rlpspMergeInstances, rlpspMergeReplays,
                  rlpspClassClean, rlpspClassDirty, rlpspClassCull);
+        TraceLog(LOG_INFO, "MERGEBATCH batches=%u instances=%u fallbacks=%u",
+                 rlpspMergeGeBatches, rlpspMergeGeInstances, rlpspMergeGeFallbacks);
     }
     TraceLog(LOG_INFO, "STAT n=%d avg=%.3f fps=%.1f", frames, avg, (avg > 0.0)? 1000.0/avg : 0.0);
     TraceLog(LOG_INFO, "SPLIT n=%d work=%.3f swap=%.3f", frames, avg - swapAvg, swapAvg);

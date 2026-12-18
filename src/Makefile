@@ -673,6 +673,11 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     # from 43.2 to 27.7 ms. PSP_MERGE_DRAWS=0 rebuilds the per-object reference.
     PSP_MERGE_DRAWS ?= 1
     CUSTOM_CFLAGS += -DPSP_MERGE_DRAWS=$(PSP_MERGE_DRAWS)
+    # P10-S58: standard DrawMesh/DrawModel flush via the baked GE-transform batch instead of
+    # CPU world-space vertex expansion. Adopted 2026-12-18: 400-cube work 22.34 -> 15.15 ms
+    # (VSYNC=1 30.0 -> 59.7 fps), scene_3d 9/9 and 400/800 hashes unchanged; =0 is the control.
+    PSP_MERGE_GE ?= 1
+    CUSTOM_CFLAGS += -DPSP_MERGE_GE=$(PSP_MERGE_GE)
     # P10-S52: the thin baked-mesh entry (1, default) and its sphere clean test (0, an A/B
     # arm; the AABB classifier is the default until the sphere proves equal on the scene).
     PSP_THIN_DRAW ?= 1

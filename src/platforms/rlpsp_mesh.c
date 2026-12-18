@@ -46,13 +46,28 @@ static void mat4Mul(float out[16], const float a[16], const float b[16]);
 extern int pspguDrawBakedMesh(const PspGuBakedDraw *d) __attribute__((weak));
 extern int pspguDrawBakedBatch(const PspGuBakedDraw *d, const float *models, int count) __attribute__((weak));
 
-int rlpspDrawThinBakedM(PspGeMesh *pg, const float *model)
+#if defined(RLPSP_NATIVE)
+// pspgu b63 initialises its GE colour cache to opaque white although GU boots with
+// transparent black. A first global-colour draw whose material is white therefore skips
+// the colour command and rasterises black (texture replace hides it). Set the register
+// directly for that value so the driver cache stays consistent without a driver rebuild.
+static inline void pspGeWhiteColorGuard(unsigned int packed)
+{
+    if (packed == 0xFFFFFFFFu) sceGuColor(0xFFFFFFFFu);
+}
+#else
+#define pspGeWhiteColorGuard(c) ((void)0)
+#endif
+
+int rlpspDrawThinBakedM(PspGeMesh *pg, const float *model, unsigned int color)
 {
 #if PSP_THIN_DRAW
     PspGuBakedDraw d;
 
     if ((pg == NULL) || (pspguDrawBakedMesh == NULL)) return 0;
     if ((pg->verts == NULL) || (pg->fmt == 0)) return 0;
+
+    pspGeWhiteColorGuard(color);
 
     d.verts = pg->verts;
     d.idx = pg->idx;
@@ -62,14 +77,14 @@ int rlpspDrawThinBakedM(PspGeMesh *pg, const float *model)
 
     return pspguDrawBakedMesh(&d);
 #else
-    (void)pg; (void)model;
+    (void)pg; (void)model; (void)color;
     return 0;
 #endif
 }
 
-int rlpspDrawThinBaked(PspGeMesh *pg)
+int rlpspDrawThinBaked(PspGeMesh *pg, unsigned int color)
 {
-    return rlpspDrawThinBakedM(pg, NULL);
+    return rlpspDrawThinBakedM(pg, NULL, color);
 }
 
 // P10-S52: the combined GUM modelview for one instance is pgModel^T * (transform^T * view).
@@ -99,6 +114,9 @@ static inline void rlpspComposeModel(float out[16], const float *tm, const float
 }
 
 #define RLPSP_BATCH_CHUNK 64
+// Shared scratch for both baked-batch loops (DrawMeshInstanced and the merge GE flush).
+// The draw path is single-threaded; one 4 KiB aligned buffer keeps the BSS delta at 4 KiB.
+static float rlpspBakedModels[RLPSP_BATCH_CHUNK*16] __attribute__((aligned(16)));
 
 // P10-S52: DrawMeshInstanced's PSP loop. One texture/colour setup per batch, one camera
 // read per batch, and per instance one composed modelview loaded by the driver (no
@@ -125,7 +143,10 @@ int rlpspDrawBakedBatch(Mesh *mesh, Material *material, const Matrix *transforms
         rlEnableTexture(material->maps[MATERIAL_MAP_DIFFUSE].texture.id);
 
     Color col = material->maps[MATERIAL_MAP_DIFFUSE].color;
+    unsigned int packedCol = ((unsigned int)col.a << 24) | ((unsigned int)col.b << 16) |
+                             ((unsigned int)col.g << 8) | (unsigned int)col.r;
     glColor4ub(col.r, col.g, col.b, col.a);
+    pspGeWhiteColorGuard(packedCol);
 
     rlPushMatrix();
 
@@ -152,16 +173,15 @@ int rlpspDrawBakedBatch(Mesh *mesh, Material *material, const Matrix *transforms
 
         rlPushMatrix();
         rlMultMatrixf(MatrixToFloat(drawMat));
-        rlpspDrawThinBaked(pg);
+        rlpspDrawThinBaked(pg, packedCol);
         rlPopMatrix();
     }
 #else
     if (pspguDrawBakedBatch != NULL)
     {
-        // The chunked batch keeps one driver call per 64 instances; the scratch is static
-        // because the draw path is single-threaded and a 4 KiB frame temp is not worth the
-        // stack on this platform.
-        static float models[RLPSP_BATCH_CHUNK*16] __attribute__((aligned(16)));
+        // The chunked batch keeps one driver call per 64 instances; the scratch is the
+        // shared file-scope buffer (4 KiB) because a frame temp is not worth the stack here.
+        float *models = rlpspBakedModels;
         PspGuBakedDraw d;
         d.verts = pg->verts;
         d.idx = pg->idx;
@@ -196,7 +216,7 @@ int rlpspDrawBakedBatch(Mesh *mesh, Material *material, const Matrix *transforms
             float out[16];
             rlpspComposeModel(out, (const float *)&transforms[i], vw, sc, tx, ty, tz);
 
-            if (!rlpspDrawThinBakedM(pg, out))
+            if (!rlpspDrawThinBakedM(pg, out, packedCol))
             {
                 rlLoadIdentity();
                 rlMultMatrixf(MatrixToFloat(viewMat));
@@ -862,6 +882,12 @@ void pspMergeAppend(Mesh *mesh, Material *material, Matrix transform)
     if (!pspMergeKeyMatches(mesh, tex, color))
     {
         rlpspMergeFlush();
+#if defined(PSP_MERGE_GE) && (PSP_MERGE_GE == 1)
+        // P10-S58: procedural meshes drawn through the standard merge path never reached
+        // DrawMesh's lazy bake (the merge branch returns first), so the GE-batch flush would
+        // always miss its PspGeMesh. Bake once per new run; pspGePack ignores repeats.
+        if (pspGeFind(pspGeKey(mesh)) == NULL) pspGePack(mesh, false);
+#endif
         r->valid = 1;
         r->instances = 0;
         r->mesh = *mesh;
@@ -1033,6 +1059,102 @@ static void pspMergeBuild(Mesh *mesh, int vc, int ic, unsigned char *verts,
 #endif
 }
 
+#if defined(PSP_MERGE_GE) && (PSP_MERGE_GE == 1) && defined(RLPSP_NATIVE)
+// P10-S58: flush the merge run through the baked GE-transform batch instead of expanding
+// every instance into world-space vertices. Reuses the same PspGeMesh and modelview
+// composition convention as DrawMeshInstanced; the run's view was captured at append and
+// is checked by the caller. Returns 1 when all instances were submitted, 0 when the caller
+// must take the existing CPU-expanded merged path (missing bake/driver or first chunk
+// refused). The driver contract returns count for a submitted batch or 0 before drawing.
+static int pspMergeGeBatch(PspGeMesh *pg)
+{
+    PspMergeRun *r = &pspMergeRun;
+    int vc = (int)r->mesh.vertexCount;
+    int ic = (int)r->mesh.triangleCount*3;
+    const float *vw = r->view;
+    const float *pm;
+    float sc, tx, ty, tz;
+    PspGuBakedDraw d;
+    float *models = rlpspBakedModels;
+    int done = 0;
+
+    if ((pspguDrawBakedBatch == NULL) || (pg == NULL) || (pg->verts == NULL) ||
+        (pg->fmt == 0) || (pg->idx == NULL) || (pg->vertCount != vc) || (pg->idxCount != ic))
+        return 0;
+
+    pm = pg->model;                 // raymath Matrix memory: m12/m13/m14 at 3/7/11
+    sc = pm[0];
+    tx = pm[3];
+    ty = pm[7];
+    tz = pm[11];
+
+    d.verts = pg->verts;
+    d.idx = pg->idx;
+    d.count = pg->idxCount;
+    d.fmt = pg->fmt;
+    d.model = NULL;
+
+    rlPspBatchFlush();
+    if (r->tex > 0) rlEnableTexture(r->tex); else rlDisableTexture();
+    glColor4ub((unsigned char)(r->color & 0xFF), (unsigned char)((r->color >> 8) & 0xFF),
+               (unsigned char)((r->color >> 16) & 0xFF), (unsigned char)((r->color >> 24) & 0xFF));
+    pspGeWhiteColorGuard(r->color);
+
+    // Projection/GUM state must be current before the driver writes GU_MODEL per instance.
+    rlpspNativeMathFlush();
+    rlPushMatrix();
+
+    for (int i = 0; i < r->instances; )
+    {
+        int n = r->instances - i;
+        int got;
+
+        if (n > RLPSP_BATCH_CHUNK) n = RLPSP_BATCH_CHUNK;
+        for (int j = 0; j < n; j++)
+            rlpspComposeModel(models + j*16, (const float *)&r->xf[i + j], vw, sc, tx, ty, tz);
+
+        got = pspguDrawBakedBatch(&d, models, n);
+        if (got != n)
+        {
+            if (done == 0)
+            {
+                // No draw was submitted: restore the model stack and let the caller take
+                // the existing merged path.
+                rlPopMatrix();
+                rlpspNativeMathFlush();
+                return 0;
+            }
+            // The driver validates every argument before its draw loop, so a later chunk
+            // cannot fail after an accepted one; keep the guard explicit for future drivers.
+            {
+                static int partialLogged = 0;
+                if (!partialLogged)
+                {
+                    partialLogged = 1;
+                    TraceLog(LOG_WARNING, "MERGEBATCH partial failure done=%d n=%d", done, n);
+                }
+            }
+            break;
+        }
+        done += n;
+        i += n;
+    }
+
+    // The driver leaves GU_MODEL at the last instance's matrix; pop restores the GUM
+    // modelview and the flush pushes it back to the GE for the next DrawMesh/DrawModel.
+    rlPopMatrix();
+    rlpspNativeMathFlush();
+    rlDisableTexture();
+    return 1;
+}
+#else
+static int pspMergeGeBatch(PspGeMesh *pg)
+{
+    (void)pg;
+    return 0;
+}
+#endif
+
 // Replay for the case the extension declines (arena full, older driver): the same generic
 // path DrawMesh would have taken, one instance at a time.
 static void pspMergeReplay(Mesh *mesh, int vc, int ic)
@@ -1093,6 +1215,27 @@ void rlpspMergeFlush(void)
 #else
     glGetFloatv(GL_MODELVIEW_MATRIX, mv);
 #endif
+
+    if (memcmp(mv, r->view, sizeof(mv)) == 0)
+    {
+#if defined(PSP_MERGE_GE) && (PSP_MERGE_GE == 1) && defined(RLPSP_NATIVE)
+        PspGeMesh *pg = pspGeFind(pspGeKey(&r->mesh));
+        if (pspMergeGeBatch(pg))
+        {
+            rlpspMergeRuns++;
+            rlpspMergeInstances += (unsigned int)r->instances;
+            rlpspMergeGeBatches++;
+            rlpspMergeGeInstances += (unsigned int)r->instances;
+            if ((rlpspMergeGeBatches % 200) == 0)
+                TraceLog(LOG_INFO, "MERGEBATCH batches=%u instances=%u fallbacks=%u",
+                         rlpspMergeGeBatches, rlpspMergeGeInstances, rlpspMergeGeFallbacks);
+            r->valid = 0;
+            r->instances = 0;
+            return;
+        }
+        rlpspMergeGeFallbacks++;
+#endif
+    }
 
     if ((memcmp(mv, r->view, sizeof(mv)) == 0) && (PSP_DRAW_MERGED_ARRAYS != NULL))
     {
@@ -1459,6 +1602,9 @@ void pspGePack(Mesh *mesh, bool dynamic)
     unsigned int rlpspMergeRuns;        // merged draws emitted
     unsigned int rlpspMergeInstances;   // instances that went into them
     unsigned int rlpspMergeReplays;     // runs replayed per object (driver declined)
+    unsigned int rlpspMergeGeBatches;   // P10-S58: runs emitted through pspguDrawBakedBatch
+    unsigned int rlpspMergeGeInstances; // P10-S58: instances in those runs
+    unsigned int rlpspMergeGeFallbacks; // P10-S58: GE-batch attempts that fell back to merge
     unsigned int rlpspClassClean;
     unsigned int rlpspClassDirty;
     unsigned int rlpspClassCull;
