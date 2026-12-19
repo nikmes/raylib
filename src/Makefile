@@ -590,7 +590,7 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     PSP_AUDIO_BACKEND ?= meaudio
     ME_AUDIO_ROOT ?= $(abspath $(dir $(firstword $(MAKEFILE_LIST)))../../libmeaudio)
     ifeq ($(findstring street,$(PSPDEV)),street)
-        ME_AUDIO_BUILD ?= $(ME_AUDIO_ROOT)/build/psp-release/libs/libmeaudio
+        ME_AUDIO_BUILD ?= $(ME_AUDIO_ROOT)/build/psp-release-street/libs/libmeaudio
     else
         ME_AUDIO_BUILD ?= $(ME_AUDIO_ROOT)/build/psp-release-p1000/libs/libmeaudio
     endif
@@ -694,6 +694,11 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     CUSTOM_CFLAGS += -DPSP_CULL_LINEAR=$(PSP_CULL_LINEAR)
     PSP_CULL_WORDCMP ?= 1
     CUSTOM_CFLAGS += -DPSP_CULL_WORDCMP=$(PSP_CULL_WORDCMP)
+    # P10-S59: fast exact per-instance classifier path (native only; 0 = legacy control).
+    # Adopted 2026-12-18: 400-cube work 11.99 -> 10.01 ms (-16.4%), 700 21.39 -> 16.05 ms,
+    # 800 23.39 -> 17.45 ms; gates byte-identical, probe 2.86 vs 9.94 us/call.
+    PSP_CULL_FAST ?= 1
+    CUSTOM_CFLAGS += -DPSP_CULL_FAST=$(PSP_CULL_FAST)
     # PSP_MERGE_HINT=0 makes the driver clip-scan the merged run instead of trusting the
     # per-instance AABB proof: the A/B arm for the known-clean flag (sprint 078 T3).
     PSP_MERGE_HINT ?= 1

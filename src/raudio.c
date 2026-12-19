@@ -2511,6 +2511,7 @@ float GetMusicTimeLength(Music music)
     if (PspMusicModuleActive(music)) return PspMusicModuleTimeLength(music);
     if (PspMeMusicActive(music)) return PspMeMusicTimeLength(music);
 #endif
+    if (music.stream.sampleRate == 0) return 0.0f;
 
     totalSeconds = (float)music.frameCount/music.stream.sampleRate;
 
@@ -2525,6 +2526,7 @@ float GetMusicTimePlayed(Music music)
     if (PspMusicModuleActive(music)) return PspMusicModuleTimePlayed(music);
     if (PspMeMusicActive(music)) return PspMeMusicTimePlayed(music);
 #endif
+    if (music.stream.sampleRate == 0) return 0.0f;
 #if defined(PSP_AUDIO_MEAUDIO)
     if ((music.stream.buffer != NULL) && music.stream.buffer->streamReady && (g_meAudio != NULL))
     {
