@@ -403,3 +403,16 @@ default was verified by default tone on both lanes.
 - **Found follow-up:** sample apps without `resources/` fixtures trap in
   `GetMusicTimeLength` because raylib divides by `sampleRate` 0 for an invalid
   `Music`; a guard would make invalid-Music calls safe on PSP.
+
+- **S15l follow-up (closed 2026-12-19, Lane A + Street verified):**
+  `../libmeaudio/docs/sprints/S15l-ogg-tremor-playback.md` enables OGG Vorbis
+  codec id 3 through `me_music_*` (`ME_MUSIC_CAP_OGG`, mask `0x7`) using the
+  pinned Tremor `820fb323…` + minimal libogg `06a5e026…` subset, streaming
+  `ogg_decode` bridge, static allocator and extended `music_input` Ogg
+  validation. No raylib source change was needed for the capability-driven
+  path: `audio_smoke MODE=music MUSIC=/p9s4_target.ogg` on Lane A and Street logs
+  `AUDIO: music fmt=ogg path=me_music codec=tremor`, `length=6.000`, 600 frames
+  60 fps, 0 underruns/0 clips (blocks 1062/1052); a second concurrent OGG load
+  logs `path=cpu_stream reason=busy`. Libraries/archives: clean raylib
+  `3a51103b1` + current libmeaudio worktree; Lane A `be7dfb33…`, Street
+  `f3fc1998…`. Evidence: `/home/psp/evidence/libmeaudio/2026-12-19/s15l/`.
