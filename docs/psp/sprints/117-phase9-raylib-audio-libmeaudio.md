@@ -378,9 +378,11 @@ default was verified by default tone on both lanes.
 
 ### S15n Lane B regression and pins (2026-12-18)
 
-- **Pinned commits:** libmeaudio `e7caa58` (S15h–S15q + S15n docs), raylib-psp
-  `7e14639` (S15n adapter). Default archives: Lane A `60422631…`, Lane B
-  (Street) `f1cf817b…`, both self-contained ME arm with 0 `ma_*` symbols.
+- **Pinned commits:** libmeaudio `25d1be0` (S15h–S15q + S15n docs), raylib-psp
+  `d28645ac` (S15n adapter + fixes). Default archives from the clean worktree:
+  Lane A `bc92df49…`, Lane B (Street) `c90400f0…`, both self-contained ME arm
+  with 0 `ma_*` symbols. The S15n regression run used `e7caa58`/`7e14639` with
+  archives `60422631…`/`f1cf817b…`.
 - **Lane B (Street, E1000) results:** MP3/QOA `path=me_music` 600 frames 60 fps
   0 underruns/0 clips blocks 1040 (second compressed `cpu_stream reason=busy`);
   OGG `cpu_stream reason=cap` blocks 1054; WAV `cpu_stream` blocks 1041;
@@ -394,9 +396,10 @@ default was verified by default tone on both lanes.
   ME/CPU pass, `me_wav_stream` 441,000 frames 0 underruns, `me_session` ME+CPU
   pass=1 10 cycles. Evidence:
   `/home/psp/evidence/libmeaudio/2026-12-18/lane-b-regression/`.
-- **Build note:** the `src/Makefile` street branch expects libmeaudio archives in
-  `build/psp-release`; that tree held a stale lane-A build, so the Lane B
-  archive was built with `ME_AUDIO_BUILD=/home/psp/libmeaudio/build/psp-release-street/libs/libmeaudio`.
+- **Build note:** the `src/Makefile` street branch now selects
+  `build/psp-release-street/libs/libmeaudio` (fixed in `d28645ac`, which also
+  guards invalid-Music `GetMusicTimeLength`/`GetMusicTimePlayed` against
+  `sampleRate == 0`). The device rerun of the guard is still pending.
 - **Found follow-up:** sample apps without `resources/` fixtures trap in
   `GetMusicTimeLength` because raylib divides by `sampleRate` 0 for an invalid
   `Music`; a guard would make invalid-Music calls safe on PSP.
