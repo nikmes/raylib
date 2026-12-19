@@ -416,3 +416,15 @@ default was verified by default tone on both lanes.
   logs `path=cpu_stream reason=busy`. Libraries/archives: clean raylib
   `3a51103b1` + current libmeaudio worktree; Lane A `be7dfb33…`, Street
   `f3fc1998…`. Evidence: `/home/psp/evidence/libmeaudio/2026-12-19/s15l/`.
+
+- **S15r integration closeout (closed 2026-12-19, Lane A + Lane B):**
+  `../libmeaudio/docs/sprints/S15r-raylib-integration-closeout.md` adds lane
+  CMake presets (`psp-release-p1000`/`psp-release-street`), commits/pins
+  libmeaudio `201da863` + raylib-psp `05a308bd4`, and rebuilds clean-worktree
+  default archives (Lane A `b3bd2c14…`, Lane B `64becd65…`, 0 `ma_*` symbols).
+  Pinned smoke on both lanes: OGG `path=me_music codec=tremor`, MP3
+  `codec=libmad`, QOA `codec=qoa`, WAV `path=cpu_stream`, XM `path=me_seq`
+  (one-module rejection), lifecycle 10/10, all 0 underruns/0 clips. Accepted
+  limits remain documented in `COMPATIBILITY.md`; libmeaudio has no remote
+  configured (push blocked). Evidence:
+  `/home/psp/evidence/libmeaudio/2026-12-19/s15r/`.
