@@ -428,3 +428,36 @@ default was verified by default tone on both lanes.
   limits remain documented in `COMPATIBILITY.md`; libmeaudio has no remote
   configured (push blocked). Evidence:
   `/home/psp/evidence/libmeaudio/2026-12-19/s15r/`.
+
+
+- **S16b dynamic pool and static-Sound memory (closed 2026-12-19, Lane A + Lane B):**
+  `../libmeaudio/docs/sprints/S16b-pool-and-raylib-memory.md` moves the sample
+  pool out of the wire arena into a runtime block: ABI 1.13 has a 2 MiB fixed
+  control arena (`ME_ABI_ARENA_BYTES=2,097,152`) and `me_audio_config.pool_bytes`
+  (default 1 MiB, max 4 MiB, 64-byte aligned). The adapter adds
+  `SetAudioPoolSize(bytes)` and `PSP_AUDIO_ME_POOL_KB` (default 1024), logs
+  `AUDIO: libmeaudio pool=%u KiB`, uploads static Sounds directly to S16 with
+  mono preserved and no retained stereo float `AudioBuffer->data`, shares asset
+  groups for aliases, and re-uploads the group on `UpdateSound` (full-frame
+  required). WAV Music remains `cpu_stream`.
+  - Lane A archive `9fd57e9d18214d7e7b88ae9bc4bee9c5795080ea1633b61c0b72593c7b016360`,
+    Lane B `8b6e245026a6526e113a239d52e352d3810e01ffdf74930922a2b0a283078419`
+    (0 `ma_*` in `raudio.o`, ME symbols present).
+  - Smoke: Lane A `audio_smoke` lifecycle 10/10, api/update/music/musicmix
+    0 underruns/0 clips; Lane B lifecycle, music and module XM `path=me_seq`
+    0/0; Galaga Lane A `pool=4096 KiB`, 17 sounds + 6 tracks, 0 upload/stream
+    failures, 60 fps, heapFree 5,848,064, boot RAM free 6,257,664. Evidence:
+    `/home/psp/evidence/libmeaudio/2026-12-19/s16b/`.
+
+
+- **S15t WAV Music on ME codec id 4 (closed 2026-12-19, Lane A + Lane B):**
+  `../libmeaudio/docs/sprints/S15t-raylib-wav-music.md` wires the S15s WAV codec
+  into raylib `Music`. `.wav` selects `me_music` (`ME_MUSIC_CAP_WAV`); the host
+  probes RIFF/WAVE via `music_wav` and feeds only `data` payload bytes with
+  descriptor `reserved[0]=wav_format`, `reserved[1]=block_align`; short source
+  is malformed and rewind seeks to `data_offset`. Logs
+  `AUDIO: music fmt=wav path=me_music codec=wav`; busy/cap cases fall back
+  explicitly to `cpu_stream`. Lane A + Street `audio_smoke MODE=music
+  MUSIC=/p9s4_sound.wav`: length 3.000, 600 frames 60 fps, 0 underruns/0 clips;
+  OGG regression 0/0. Archives Lane A `69fa2a4f…`, Lane B `957f4097…`;
+  evidence `/home/psp/evidence/libmeaudio/2026-12-19/s15t/`.

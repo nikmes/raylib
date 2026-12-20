@@ -37,6 +37,9 @@ typedef struct {
 #ifndef PSP_THIN_DRAW
     #define PSP_THIN_DRAW 1
 #endif
+#ifndef PSP_CULL_FAST
+    #define PSP_CULL_FAST 0
+#endif
 // P10-S52 T3: the baked-sphere clean test is an A/B arm, not the default. On the cube scene
 // its projection bound is too loose (the dirty fallback costs more than the AABB it replaces).
 #ifndef PSP_THIN_CULL

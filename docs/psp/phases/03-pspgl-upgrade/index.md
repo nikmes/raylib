@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| State | not started |
+| State | **done** — Sprints 005–006 closed: adopted TheMrIron2/pspgl (`ae9a668` @ 8192 words, content hash `2ab7378e…`, built by `tools/pspgl-build.sh`), −31.8 % 2D sprite work. Historical checklist below is the original plan; see the [phase index](../index.md) and Sprint 006 for the outcome |
 | Depends on | Phase 2 (counters and a repeatability floor) |
 | Exit criterion | a quantified delta between the shipped and the upgraded pspGL, and a recorded decision to adopt or not |
 

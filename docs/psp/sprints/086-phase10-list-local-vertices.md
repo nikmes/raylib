@@ -81,13 +81,17 @@ question, not the plumbing.
 
 | # | Task | Status | Acceptance | Result |
 |---|---|---|---|---|
-| T1 | **Diagnose the 161,768 ceiling.** Instrument only: log per fill the reserve size and address, the number and sizes of sub-allocations, the size of the one that fails, and the number of `pspguBeginFrame` calls per buffer per frame. Separate (a) chunked allocation from (b) reopen. No behaviour change | `todo` | the cause is stated with evidence, and the change that would fix it is named; no default behaviour changes | — |
-| T2 | **Reserve strategy.** Raise `PSP_GU_LIST_BYTES` to 252 KiB (GE maximum `0x3FFFF`), size the reserve from the actual list minus a command headroom, and re-reserve on a fresh `sceGuStart` after a reopen while clearing the old block. Log `listVertexUsedMax` and the remaining command room | `todo` | 3D showcase: **0 fallbacks**, `list_used_max` + reserve under the list, no `LIST OVERFLOW`, `arenaOverflows=0` | — |
-| T3 | **Guard and fallback.** Refuse a sub-allocation that would pass the block, count it, fall back to the arena; a synthetic frame that exceeds the block must still render correctly | `todo` | synthetic overflow frame: correct pixels, fallback counter > 0, no corruption; normal frames: counter 0 | — |
-| T4 | **Pair A/B.** Both workloads, two runs per point, against the §4 control | `todo` | 3D `work` and `avg` both improve by >0.05 ms; 2D `work` improves with `avg` unchanged (GE-bound, expected); drop the arm if 3D does not move | — |
-| T5 | **Pixel table.** Full gate run on the adopted arm | `todo` | 613 / 284 / 0 / 0 / clip / MESH_SCENE / RTT all as recorded; no full GE wait | — |
-| T6 | **Arena-removal arm.** Replace 2 × 512 KiB with a small fallback (candidate 64 KiB) and measure the RAM ledger | `todo` | freed RAM stated in bytes; gates still 0; fallback still exercised by T3's frame | — |
-| T7 | **Close.** Pair re-run, docs, driver hash, restore the chosen driver, exit criteria | `todo` | as 085 §8, plus the RAM ledger and the guard's counter at close | — |
+| T1 | **Diagnose the 161,768 ceiling.** Instrument only: log per fill the reserve size and address, the number and sizes of sub-allocations, the size of the one that fails, and the number of `pspguBeginFrame` calls per buffer per frame. Separate (a) chunked allocation from (b) reopen. No behaviour change | `dropped` | the cause is stated with evidence, and the change that would fix it is named; no default behaviour changes | — |
+| T2 | **Reserve strategy.** Raise `PSP_GU_LIST_BYTES` to 252 KiB (GE maximum `0x3FFFF`), size the reserve from the actual list minus a command headroom, and re-reserve on a fresh `sceGuStart` after a reopen while clearing the old block. Log `listVertexUsedMax` and the remaining command room | `dropped` | 3D showcase: **0 fallbacks**, `list_used_max` + reserve under the list, no `LIST OVERFLOW`, `arenaOverflows=0` | — |
+| T3 | **Guard and fallback.** Refuse a sub-allocation that would pass the block, count it, fall back to the arena; a synthetic frame that exceeds the block must still render correctly | `dropped` | synthetic overflow frame: correct pixels, fallback counter > 0, no corruption; normal frames: counter 0 | — |
+| T4 | **Pair A/B.** Both workloads, two runs per point, against the §4 control | `dropped` | 3D `work` and `avg` both improve by >0.05 ms; 2D `work` improves with `avg` unchanged (GE-bound, expected); drop the arm if 3D does not move | — |
+| T5 | **Pixel table.** Full gate run on the adopted arm | `dropped` | 613 / 284 / 0 / 0 / clip / MESH_SCENE / RTT all as recorded; no full GE wait | — |
+| T6 | **Arena-removal arm.** Replace 2 × 512 KiB with a small fallback (candidate 64 KiB) and measure the RAM ledger | `dropped` | freed RAM stated in bytes; gates still 0; fallback still exercised by T3's frame | — |
+| T7 | **Close.** Pair re-run, docs, driver hash, restore the chosen driver, exit criteria | `dropped` | as 085 §8, plus the RAM ledger and the guard's counter at close | — |
+
+> Disposition (2026-12-17 documentation sync): this sprint was folded into
+> [Sprint 087](087-phase10-adopt-measured-wins.md) as workstream A; its tasks are `dropped` here and
+> executed under Sprint 087. No separate runs are recorded in this file.
 
 ## 6. Design notes
 
@@ -141,7 +145,7 @@ the driver's own VRAM/RAM reporting, not by arithmetic on the defines.
 
 ## 9. Result
 
-Pending — no device runs yet.
+Folded into [Sprint 087](087-phase10-adopt-measured-wins.md) as workstream A; this sprint has no separate device runs. The design notes above remain the reference.
 
 ## 10. Follow-ups
 

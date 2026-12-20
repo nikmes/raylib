@@ -13,6 +13,12 @@
 *
 *   Copyright (c) 2025 JP Mortiboys (@themushroompirates)
 *
+*   PSP adaptation (Phase 13): 480x272 window drawn through the shared 0.6 virtual
+*   camera, bounded 600-frame run, fixed 1/60 timestep for deterministic captures,
+*   Cross toggles lines/circles, FRAME/DONE logs. The headless auto-SPACE schedule
+*   is intentionally not used: 420 filled circles per frame exceed the 512 KiB GE
+*   vertex arena and force full-sync fallbacks; default lines stay batched at 60 fps.
+*
 ********************************************************************************************/
 
 #include <pspkernel.h>
@@ -80,10 +86,10 @@ int main(void)
         if (speed < 0.0f) speed = 0.1f;
         else if (speed > 2.0f) speed = 2.0f;
 
-        // Toggle lines / points with space bar
-        if (IsKeyPressed(KEY_SPACE)) drawLines = !drawLines;
+        // Toggle lines / points with Cross (space); no headless auto-toggle (see header).
+        if (IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_FACE_DOWN)) drawLines = !drawLines;
 
-        float dt = GetFrameTime();
+        float dt = 1.0f/60.0f;
         for (int i = 0; i < STAR_COUNT; i++)
         {
             // Update star's timer
@@ -148,12 +154,13 @@ int main(void)
             DrawText(TextFormat("[SPACE] Current draw mode: %s", drawLines ? "Lines" : "Circles"), 10, 70, 20, RAYWHITE);
 
             DrawFPS(10, 10);
-
-        
+            DrawText("P13 shapes/starfield_effect", 8, screenHeight - 16, 10, GRAY);
             EndMode2D();
 
         EndDrawing();
         //----------------------------------------------------------------------------------
+
+        if (((frame + 1)%60) == 0) TraceLog(LOG_INFO, "FRAME %i fps %i", frame + 1, GetFPS());
     }
 
     // De-Initialization

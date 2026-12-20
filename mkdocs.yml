@@ -185,6 +185,7 @@ nav:
               - P10-S56 — Profiling follow-ups — text, trig, textures: psp/sprints/131-phase10-profiling-followups.md
               - P10-S57 — External reference instruments: psp/sprints/132-phase10-external-instruments.md
               - P10-S58 — Standard DrawMesh/DrawModel path: psp/sprints/140-phase10-drawmesh-standard-path.md
+              - P10-S59 — Per-instance classifier — cut the clean/cull cost: psp/sprints/141-phase10-per-instance-classifier.md
           - 11 — General optimisation outside the renderer:
               - psp/phases/11-general-optimisation.md
               - P11-S1 — Measurement harness and re-baseline: psp/sprints/052-phase11-measurement-harness.md
@@ -229,6 +230,13 @@ nav:
               - P14-S5 — Audio underruns: psp/sprints/104-phase14-audio-underruns.md
               - P14-S6 — Cheap audio mix: psp/sprints/105-phase14-cheap-audio-mix.md
               - P14-S7 — Wolfenstein 3D through raylib (dropped): psp/sprints/106-phase14-wolf3d-raylib-presentation.md
+          - 15 — Asset pipeline:
+              - psp/phases/15-asset-pipeline/index.md
+              - P15-S1 — Cooker foundation, textures and meshes: psp/sprints/137-phase15-asset-cooker-foundation.md
+              - P15-S2 — Transparent cooked asset resolution: psp/sprints/138-phase15-transparent-asset-resolution.md
+              - P15-S3 — Audio and font cookers: psp/sprints/139-phase15-audio-font-cookers.md
+      - Specs:
+          - PSPA1 cooked asset container: psp/specs/psp-cooked-assets.md
       - Templates:
           - psp/templates/sprint.md
           - psp/templates/feature.md

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| State | not started |
+| State | **done** — Sprints 003–004 closed: backend counters, timing and repeatability floor recorded. Historical checklist below is the original plan; see the [phase index](../index.md) for the outcome |
 | Depends on | Phase 1 |
 | Exit criterion | two runs of the same build agree within 5 %, and every optimisation category has a baseline number |
 

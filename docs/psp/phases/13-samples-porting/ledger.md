@@ -11,19 +11,19 @@ sample's state and portability are recorded; every porting sprint updates its ro
   - `drop` — no PSP equivalent (touch-only, desktop-only).
   - `—` — already ported.
 
-**Totals: 227 samples — 77 ported, 29 possible, 108 blocked, 13 drop.**
+**Totals: 227 samples — 96 ported, 10 possible, 108 blocked, 13 drop.**
 
 | Category | Samples | Ported | Possible | Blocked | Drop |
 |---|---:|---:|---:|---:|---:|
 | `core` | 49 | 24 | 0 | 13 | 12 |
-| `shapes` | 45 | 24 | 17 | 4 | 0 |
-| `textures` | 33 | 20 | 1 | 12 | 0 |
+| `shapes` | 45 | 41 | 0 | 4 | 0 |
+| `textures` | 33 | 21 | 0 | 12 | 0 |
 | `text` | 17 | 0 | 10 | 7 | 0 |
 | `models` | 32 | 0 | 0 | 32 | 0 |
 | `shaders` | 36 | 0 | 0 | 36 | 0 |
 | `audio` | 11 | 9 | 0 | 2 | 0 |
-| `others` | 4 | 0 | 1 | 2 | 1 |
-| **total** | **227** | **77** | **29** | **108** | **13** |
+| `others` | 4 | 1 | 0 | 2 | 1 |
+| **total** | **227** | **96** | **10** | **108** | **13** |
 
 A `possible` row that says `G1` needs the Phase 8 input remap before it is interactive; the renderer and assets
 are already sufficient. A blocked row names the gate that has to close first (`G3` assets, `G4` render targets,
@@ -106,32 +106,32 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 | `shapes_ellipse_collision` | ported | — | S5 |
 | `shapes_following_eyes` | ported | — | S5 |
 | `shapes_hilbert_curve` | ported | — | S5 |
-| `shapes_kaleidoscope` | pending | possible | pad remap; G1 if pointer |
+| `shapes_kaleidoscope` | ported | — | 2026-12-18 (pad/nub; two captures) |
 | `shapes_lines_bezier` | ported | — | S5 |
 | `shapes_lines_drawing` | pending | blocked | G4 render target |
 | `shapes_logo_raylib` | ported | — | S1 |
 | `shapes_logo_raylib_anim` | ported | — | bring-up |
 | `shapes_math_angle_rotation` | ported | — | S1 |
 | `shapes_math_sine_cosine` | ported | — | S5 |
-| `shapes_mouse_trail` | pending | possible | pad remap; G1 if pointer |
-| `shapes_outlines_testbed` | pending | possible | pad remap; G1 if pointer |
+| `shapes_mouse_trail` | ported | — | 2026-12-18 (pad/nub; two captures) |
+| `shapes_outlines_testbed` | ported | — | 2026-12-18 (pad/nub; two captures) |
 | `shapes_outlines_thickness` | ported | — | S1 |
-| `shapes_penrose_tile` | pending | possible | pad remap; G1 if pointer |
-| `shapes_pie_chart` | pending | possible | pad remap; G1 if pointer |
-| `shapes_polygon_lines` | pending | possible | pad remap; G1 if pointer |
+| `shapes_penrose_tile` | ported | — | 2026-12-18 (pad/nub; two captures) |
+| `shapes_pie_chart` | ported | — | 2026-12-18 (pad/nub; two captures) |
+| `shapes_polygon_lines` | ported | — | 2026-12-18 (pad/nub; two captures) |
 | `shapes_rectangle_advanced` | ported | — | S1 |
-| `shapes_rectangle_scaling` | pending | possible | pad remap; G1 if pointer |
-| `shapes_recursive_tree` | pending | possible | pad remap; G1 if pointer |
-| `shapes_ring_drawing` | pending | possible | pad remap; G1 if pointer |
-| `shapes_rlgl_color_wheel` | pending | possible | pad remap; G1 if pointer |
-| `shapes_rlgl_triangle` | pending | possible | pad remap; G1 if pointer |
-| `shapes_rounded_rectangle_drawing` | pending | possible | pad remap; G1 if pointer |
-| `shapes_simple_particles` | pending | possible | pad remap; G1 if pointer |
-| `shapes_splines_drawing` | pending | possible | pad remap; G1 if pointer |
-| `shapes_starfield_effect` | pending | possible | pad remap; G1 if pointer |
+| `shapes_rectangle_scaling` | ported | — | 2026-12-18 (pad/nub; two captures) |
+| `shapes_recursive_tree` | ported | — | 2026-12-18 (pad/nub; two captures) |
+| `shapes_ring_drawing` | ported | — | 2026-12-18 (pad/nub; two captures) |
+| `shapes_rlgl_color_wheel` | ported | — | 2026-12-18 (pad/nub; two captures) |
+| `shapes_rlgl_triangle` | ported | — | 2026-12-18 (pad/nub; two captures) |
+| `shapes_rounded_rectangle_drawing` | ported | — | 2026-12-18 (pad/nub; two captures) |
+| `shapes_simple_particles` | ported | — | 2026-12-18 (pad/nub; two captures) |
+| `shapes_splines_drawing` | ported | — | 2026-12-18 (pad/nub; two captures) |
+| `shapes_starfield_effect` | ported | — | 2026-12-18 (pad/nub; two captures) |
 | `shapes_top_down_lights` | pending | blocked | G4 render target |
-| `shapes_triangle_strip` | pending | possible | pad remap; G1 if pointer |
-| `shapes_vector_angle` | pending | possible | pad remap; G1 if pointer |
+| `shapes_triangle_strip` | ported | — | 2026-12-18 (pad/nub; two captures) |
+| `shapes_vector_angle` | ported | — | 2026-12-18 (pad/nub; two captures) |
 
 ## textures (33)
 
@@ -163,7 +163,7 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 | `textures_raw_data` | ported | — | S7 |
 | `textures_screen_buffer` | ported | — | S2 |
 | `textures_sprite_animation` | ported | — | S2 |
-| `textures_sprite_button` | pending | possible | G1 pointer |
+| `textures_sprite_button` | ported | — | 2026-12-17 (nub pointer; hover/press/action exercised) |
 | `textures_sprite_explosion` | pending | blocked | G1 pointer + G3 asset |
 | `textures_sprite_stacking` | pending | blocked | G3 asset/VRAM |
 | `textures_srcrec_dstrec` | ported | — | S2 |
@@ -291,7 +291,7 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 
 | Sample | Status | Portability | Note |
 |---|---|---|---|
-| `embedded_files_loading` | pending | possible | embedded assets |
+| `embedded_files_loading` | ported | — | 2026-12-17 (embedded image + 32-bit wave, sound played) |
 | `gl_scissor_shapes` | pending | blocked | stencil unsupported |
 | `raylib_opengl_interop` | pending | drop | desktop GL interop |
 | `rlgl_standalone` | pending | blocked | rl* wrappers not exported |

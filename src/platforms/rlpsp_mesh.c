@@ -429,7 +429,7 @@ static PspGeBounds *pspMergeBoundsFor(Mesh *mesh)
 // corner selected by the coefficient signs, so eight corners collapse into one min or max
 // evaluation per plane. The rows of MVP and the three scaled w-rows are formed once, so a
 // form is four adds and one box evaluation.
-static inline float pspBoxMin4(float a0, float a1, float a2, float a3,
+static __attribute__((noinline)) float pspBoxMin4(float a0, float a1, float a2, float a3,
                                const float *lo, const float *hi)
 {
     float m = a3;
@@ -439,7 +439,7 @@ static inline float pspBoxMin4(float a0, float a1, float a2, float a3,
     return m;
 }
 
-static inline float pspBoxMax4(float a0, float a1, float a2, float a3,
+static __attribute__((noinline)) float pspBoxMax4(float a0, float a1, float a2, float a3,
                                const float *lo, const float *hi)
 {
     float m = a3;
@@ -454,6 +454,7 @@ static inline float pspBoxMax4(float a0, float a1, float a2, float a3,
 // 2 = drawn but crossing a guard-band plane (or no AABB: stay on the per-object path).
 // The six clip planes are linear in clip coordinates, so testing the 8 corners proves the
 // property for every vertex of the mesh -- that is what makes a merged run safe.
+#if !(defined(PSP_CULL_FAST) && (PSP_CULL_FAST == 1) && defined(RLPSP_NATIVE))
 int pspGeClassifyMeshPV(Mesh *mesh, Matrix transform, const float *P, const float *V)
 {
     if (!rlpspCulling) return 2;
@@ -624,9 +625,105 @@ int pspGeClassifyMeshPV(Mesh *mesh, Matrix transform, const float *P, const floa
     if (clean) rlpspClassClean++; else rlpspClassDirty++;
     return clean? 1 : 2;
 }
+#endif
+
+#if defined(PSP_CULL_FAST) && (PSP_CULL_FAST == 1) && defined(RLPSP_NATIVE)
+// P10-S59: fast exact classifier. Reuses the native backend's cached P*V product
+// (rlpspNativeGetMVPRef, invalidated by every matrix operation) and evaluates the same
+// guard-band/frustum linear forms directly over the mesh AABB. The transform is read in
+// raymath Matrix memory layout, avoiding MatrixToFloat's transpose and the driver's
+// per-call clipBuildVm transpose; the linear form itself avoids the 8-corner VFPU array.
+static int pspGeClassifyFastCore(Mesh *mesh, const Matrix *transform, const float *pv)
+{
+    if (!rlpspCulling) return 2;
+
+    PspGeBounds *b = pspGeFindBounds(mesh->vboId);
+#if defined(PLATFORM_PSP) && defined(GRAPHICS_API_OPENGL_11) && defined(PSP_MERGE_DRAWS) && (PSP_MERGE_DRAWS == 1)
+    int fromUpload = (b != NULL);
+    if (b == NULL) b = pspMergeBoundsFor(mesh);
+#else
+    int fromUpload = 1;
+#endif
+    if (b == NULL) return 2;
+
+    const float *t = (const float *)transform;
+    float mvp[16];
+
+    // out = pv * MatrixToFloat(transform), written straight from the raymath memory order:
+    // MatrixToFloat(transform)[c*4+k] == transform_mem[k*4+c], matching mat4Mul's order.
+    for (int c = 0; c < 4; c++)
+    {
+        for (int r = 0; r < 4; r++)
+        {
+            mvp[c*4 + r] = pv[0*4 + r]*t[0*4 + c] + pv[1*4 + r]*t[1*4 + c] +
+                           pv[2*4 + r]*t[2*4 + c] + pv[3*4 + r]*t[3*4 + c];
+        }
+    }
+
+    const float *lo = b->bmin, *hi = b->bmax;
+    const float r00 = mvp[0],  r01 = mvp[4],  r02 = mvp[8],  r03 = mvp[12];
+    const float r10 = mvp[1],  r11 = mvp[5],  r12 = mvp[9],  r13 = mvp[13];
+    const float r20 = mvp[2],  r21 = mvp[6],  r22 = mvp[10], r23 = mvp[14];
+    const float r30 = mvp[3],  r31 = mvp[7],  r32 = mvp[11], r33 = mvp[15];
+    const float kxy = PSP_MERGE_CLEAN_XY;
+    const float kn = PSP_MERGE_CLEAN_NEAR;
+    const float kf = 1.0f - PSP_MERGE_CLEAN_FAR;
+
+    if (fromUpload &&
+        (pspBoxMax4(r00 + r30, r01 + r31, r02 + r32, r03 + r33, lo, hi) < 0.0f ||
+         pspBoxMax4(r30 - r00, r31 - r01, r32 - r02, r33 - r03, lo, hi) < 0.0f ||
+         pspBoxMax4(r10 + r30, r11 + r31, r12 + r32, r13 + r33, lo, hi) < 0.0f ||
+         pspBoxMax4(r30 - r10, r31 - r11, r32 - r12, r33 - r13, lo, hi) < 0.0f ||
+         pspBoxMax4(r20 + r30, r21 + r31, r22 + r32, r23 + r33, lo, hi) < 0.0f ||
+         pspBoxMax4(r30 - r20, r31 - r21, r32 - r22, r33 - r23, lo, hi) < 0.0f))
+    {
+        static unsigned int culled = 0;
+        culled++;
+        if ((culled % 1000) == 1) TraceLog(LOG_INFO, "CULL total=%u", culled);
+        rlpspClassCull++;
+        return 0;
+    }
+
+    const float w0 = kxy*r30, w1 = kxy*r31, w2 = kxy*r32, w3 = kxy*r33;
+    const float n0 = kn*r30,  n1 = kn*r31,  n2 = kn*r32,  n3 = kn*r33;
+    const float f0 = kf*r30,  f1 = kf*r31,  f2 = kf*r32,  f3 = kf*r33;
+
+    int clean = (pspBoxMin4(r30, r31, r32, r33, lo, hi) > 0.0f &&
+                 pspBoxMin4(w0 + r00, w1 + r01, w2 + r02, w3 + r03, lo, hi) >= 0.0f &&
+                 pspBoxMin4(w0 - r00, w1 - r01, w2 - r02, w3 - r03, lo, hi) >= 0.0f &&
+                 pspBoxMin4(w0 + r10, w1 + r11, w2 + r12, w3 + r13, lo, hi) >= 0.0f &&
+                 pspBoxMin4(w0 - r10, w1 - r11, w2 - r12, w3 - r13, lo, hi) >= 0.0f &&
+                 pspBoxMin4(r20 + n0, r21 + n1, r22 + n2, r23 + n3, lo, hi) >= 0.0f &&
+                 pspBoxMin4(f0 - r20, f1 - r21, f2 - r22, f3 - r23, lo, hi) >= 0.0f);
+
+    if (clean) rlpspClassClean++; else rlpspClassDirty++;
+    return clean? 1 : 2;
+}
+
+int pspGeClassifyMeshPV(Mesh *mesh, Matrix transform, const float *P, const float *V)
+{
+    if (!rlpspCulling) return 2;
+    if (P[11] == 0.0f) return 2;
+
+    float pv[16];
+    mat4Mul(pv, P, V);
+    return pspGeClassifyFastCore(mesh, &transform, pv);
+}
+// Keep the fast path's code footprint equal to the legacy classifier region it replaces
+// (PSP_CULL_FAST=0) so hot draw/trig function addresses are unchanged for a matched A/B.
+static const unsigned char pspCullLayoutPad[440] __attribute__((used, section(".text"))) = { 1 };
+
+#endif
 
 int pspGeClassifyMesh(Mesh *mesh, Matrix transform)
 {
+#if defined(PSP_CULL_FAST) && (PSP_CULL_FAST == 1) && defined(RLPSP_NATIVE)
+    int perspective = 0;
+    const float *pv = rlpspNativeGetMVPRef(&perspective);
+
+    if (!perspective) return 2;
+    return pspGeClassifyFastCore(mesh, &transform, pv);
+#else
     GLfloat P[16], V[16];
 #if defined(RLPSP_NATIVE)
     {
@@ -640,6 +737,7 @@ int pspGeClassifyMesh(Mesh *mesh, Matrix transform)
     glGetFloatv(GL_MODELVIEW_MATRIX, V);
 #endif
     return pspGeClassifyMeshPV(mesh, transform, P, V);
+#endif
 }
 
 // P10-S52: the thin per-object clean test. A model-space sphere is conservative in both

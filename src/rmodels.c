@@ -1496,7 +1496,11 @@ void DrawMesh(Mesh mesh, Material material, Matrix transform)
 #if defined(PLATFORM_PSP)
     int pspClass;
     PSP_CULL_BEGIN();
-#if PSP_THIN_DRAW && PSP_THIN_NOCULL && !(defined(PSP_MERGE_DRAWS) && (PSP_MERGE_DRAWS == 1))
+#if defined(PSP_CULL_FAST) && (PSP_CULL_FAST >= 2) && defined(PSP_MERGE_DRAWS) && (PSP_MERGE_DRAWS == 1)
+    // P10-S59 measurement-only ceiling arm: skip classification on the standard merged path
+    // (the standard-path analogue of PSP_THIN_NOCULL, which is compiled out when merge is on).
+    pspClass = 1;
+#elif PSP_THIN_DRAW && PSP_THIN_NOCULL && !(defined(PSP_MERGE_DRAWS) && (PSP_MERGE_DRAWS == 1))
     pspClass = 1;   // measurement arm: trust the GE, as M3D does
 #elif PSP_THIN_DRAW && PSP_THIN_CULL && !(defined(PSP_MERGE_DRAWS) && (PSP_MERGE_DRAWS == 1))
     // P10-S52: on the per-object arm the decision only has to prove clean/dirty for this

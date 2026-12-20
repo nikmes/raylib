@@ -50,10 +50,13 @@ table; the benchmark pair; 087 B's disposition; docs.
 
 | # | Task | Status | Acceptance | Result |
 |---|---|---|---|---|
-| T1 | **Matched ceiling.** Last cube count at 60 fps on one layout, ours and M3D's 760, two runs per point | `todo` | one number per engine on the same layout | — |
-| T2 | **Arena / replay ledger.** Replays and `arenaOverflows` on the adopted path at 1,200; the losing path's wall if it survives | `todo` | numbers; dead paths removed or compiled out | — |
-| T3 | **Gates + pair.** Full table and the benchmark pair on the default build | `todo` | 613 / 284 / 0 / 0 / clip / MESH_SCENE / RTT; pair recorded | — |
-| T4 | **Docs and default.** Phase index, redesign page, 087 disposition, driver hash, install state | `todo` | one paragraph per adopted/dropped item; strict docs pass | — |
+| T1 | **Matched ceiling.** Last cube count at 60 fps on one layout, ours and M3D's 760, two runs per point | `dropped` | one number per engine on the same layout | — |
+| T2 | **Arena / replay ledger.** Replays and `arenaOverflows` on the adopted path at 1,200; the losing path's wall if it survives | `dropped` | numbers; dead paths removed or compiled out | — |
+| T3 | **Gates + pair.** Full table and the benchmark pair on the default build | `dropped` | 613 / 284 / 0 / 0 / clip / MESH_SCENE / RTT; pair recorded | — |
+| T4 | **Docs and default.** Phase index, redesign page, 087 disposition, driver hash, install state | `dropped` | one paragraph per adopted/dropped item; strict docs pass | — |
+
+> Disposition (2026-12-17 documentation sync): closed as a decision on 2026-11-28 (merge-first, thin
+> path parked); see the §9 Disposition below. All tasks are `dropped`.
 
 ## 6. Design notes
 
@@ -87,7 +90,7 @@ S22 the static path may copy none. The estimate must come from the adopted path'
 
 ## 9. Result
 
-Pending — no device runs yet.
+Closed as a decision — merge-first, thin path parked; see the §9 Disposition below.
 
 ## 10. Follow-ups
 

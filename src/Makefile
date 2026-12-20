@@ -615,6 +615,10 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
             $(error PSP_MUSIC_BACKEND must be auto, me_offload or cpu_stream)
         endif
         CUSTOM_CFLAGS += -DPSP_MUSIC_BACKEND_MODE=$(PSP_MUSIC_BACKEND_MODE)
+        # S16b: default libmeaudio dynamic sample-pool size (KiB); apps can
+        # override at runtime with SetAudioPoolSize() before InitAudioDevice().
+        PSP_AUDIO_ME_POOL_KB ?= 1024
+        CUSTOM_CFLAGS += -DPSP_AUDIO_ME_POOL_KB=$(PSP_AUDIO_ME_POOL_KB)
     endif
     ifdef PSP_DISABLE_VSYNC
         CUSTOM_CFLAGS += -DPSP_DISABLE_VSYNC

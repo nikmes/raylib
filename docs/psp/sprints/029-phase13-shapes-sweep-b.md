@@ -5,14 +5,15 @@
 | Roadmap phase | [Phase 13 — Samples porting](../phases/13-samples-porting/index.md) |
 | Sprint | P13-S6 |
 | Branch / base commit | set at open |
-| Started / closed | — / — |
-| Build number(s) | — |
-| Tasks | 0/0 — placeholder |
+| Started / closed | 2026-12-18 / — |
+| Build number(s) | driver `b63`, lane B PSP Street |
+| Tasks | shapes 16/16 **done**; 5 input testbeds remain pending/blocked (`G1` pointer) |
 
 ## Status
 
-**Placeholder — not started.** Gated by **`G1` — nub/pad input remap**, owned by
-[Phase 8 — Input](../phases/08-input/index.md). The four touch-only samples are **dropped**, not tasks.
+**Shapes complete 2026-12-18.** The 16 shape samples are ported and device-validated on Lane B (PSP Street),
+with `DONE frames 600` and two identical captures each in `/home/psp/evidence/shapes-17/`. The 5 keyboard/
+mouse testbeds remain pending/blocked on `G1` pointer mapping; the four touch-only samples stay **dropped**.
 
 ## Planned scope
 

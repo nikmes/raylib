@@ -5,9 +5,9 @@
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) |
 | Sprint | P10-S27 |
 | Branch / base commit | `master` @ `8d876b7d`; reference point `d4310135` (078 adopted, pspgu `b33`, `libraylib.a c2004b26`) |
-| Started / closed | 2026-11-28 (written) |
+| Started / closed | 2026-11-28 (written) / 2026-11-28 (closed, premise withdrawn) |
 | Build number(s) | driver and library rebuilt at every bisect point; the point's own `b` tag is recorded |
-| Tasks | 3/5 — premise withdrawn (§9); no bisect result to report |
+| Tasks | **closed** — T1 done (endpoints read, premise withdrawn, §9); T5 done (result recorded); T2–T4 `dropped` |
 
 ## 0. Handover
 
@@ -66,11 +66,11 @@ re-tested.
 
 | # | Task | Status | Acceptance | Result |
 |---|---|---|---|---|
-| T1 | **Validate the endpoints.** `d4310135` must pass at 270; `8d876b7d` must fail, both twice | `todo` | a clean pass/fail pair, or the regression is not in this window and the sprint stops | — |
-| T2 | **Bisect.** Halve the window over code-changing commits, building library + driver each time | `todo` | the boundary commit is stated with its two medians | — |
-| T3 | **Localise.** Read the boundary commit's diff against its parent and name the line(s) that can cost ~1.4 ms at 270 instances | `todo` | a named change, or "no single commit carries it" with the measurements that say so | — |
-| T4 | **Decide.** Revert, fix, or accept with the number; if fixed, re-measure the ceilings (250/570) and the gates | `todo` | explicit state, gates green | — |
-| T5 | **Close.** Numbers into 096 §9.8 and the phase index | `todo` | docs strict | — |
+| T1 | **Validate the endpoints.** `d4310135` must pass at 270; `8d876b7d` must fail, both twice | `done` | a clean pass/fail pair, or the regression is not in this window and the sprint stops | §9: b33 read 15.285/15.293 work then 15.807/15.806/15.815 on the quiet lane; master read 15.81 on both — premise withdrawn (console had been shared) |
+| T2 | **Bisect.** Halve the window over code-changing commits, building library + driver each time | `dropped` | the boundary commit is stated with its two medians | Partly executed under a shared console; readings are not evidence; closed with the premise (§9) |
+| T3 | **Localise.** Read the boundary commit's diff against its parent and name the line(s) that can cost ~1.4 ms at 270 instances | `dropped` | a named change, or "no single commit carries it" with the measurements that say so | No cause to name; premise withdrawn (§9) |
+| T4 | **Decide.** Revert, fix, or accept with the number; if fixed, re-measure the ceilings (250/570) and the gates | `dropped` | explicit state, gates green | No fix/revert: claims withdrawn, both trees measure equal on a quiet lane (§9) |
+| T5 | **Close.** Numbers into 096 §9.8 and the phase index | `done` | docs strict | Result recorded in §9; lasting output is `tools/psp-lane.sh` and the shared-console rule |
 
 ## 6. Design notes
 

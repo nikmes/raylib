@@ -197,6 +197,8 @@ void rlpspNativeSetMatrix(int mode, const Matrix *m)
     sceGumLoadMatrix(&gu);
     currentMode = mode;
 
+    mvpValid = 0;
+
     if (mode == GU_MODEL) { cachedModelview = *m; modelviewValid = 1; cull2dState = -1; }
     else if (mode == GU_PROJECTION) { cachedProjection = *m; projectionValid = 1; }
 }
@@ -259,7 +261,7 @@ Matrix rlpspNativeGetMatrixProjection(void)
 
 // The driver's clip path needs projection * modelview; native draws pass this down because
 // the driver's CPU stacks are not maintained on this build.
-void rlpspNativeGetMVP(float out[16])
+const float *rlpspNativeGetMVPRef(int *perspective)
 {
     if (!mvpValid)
     {
@@ -268,5 +270,18 @@ void rlpspNativeGetMVP(float out[16])
         mvpValid = 1;
     }
 
-    memcpy(out, cachedMVP, sizeof(cachedMVP));
+    if (perspective != NULL)
+    {
+        if (!projectionValid) rlpspNativeGetMatrixProjection();
+        *perspective = ((((const float *)&cachedProjection)[11]) != 0.0f);
+    }
+
+    return cachedMVP;
+}
+
+void rlpspNativeGetMVP(float out[16])
+{
+    const float *mvp = rlpspNativeGetMVPRef(NULL);
+
+    memcpy(out, mvp, 16*sizeof(float));
 }

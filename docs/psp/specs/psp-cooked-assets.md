@@ -1,0 +1,150 @@
+# PSPA1 — cooked asset container (v1)
+
+| | |
+|---|---|
+| Status | **specified, not implemented** — P15-S1 (Sprint 137) implements texture + mesh kinds; P15-S2 (138) adds sibling resolution; P15-S3 (139) adds audio + font kinds |
+| Owner | Phase 15 — [Asset pipeline](../phases/15-asset-pipeline/index.md) |
+| Producer | `tools/psp-asset/psp-cook` (host, Python 3.11+ and Pillow) |
+| Consumer | `PSP_LoadTextureCooked` (texture), `PSP_LoadCookedMesh` (mesh) in `src/platforms/rlpsp_asset.c` |
+| Replaces | nothing: the existing `PSPTCK1` CLUT texture blob and `PSP_LoadTextureCooked` stay supported; `psp-cook --legacy-psptck1` still emits it |
+
+This is the binary contract between the host-side asset cooker and the PSP runtime loaders. No PNG, JPEG,
+OBJ or glTF parsing happens on the device. Every byte is little-endian and every payload is 16-byte aligned,
+because the GE reads vertex and texture memory through DMA.
+
+## 1. Container header
+
+32 bytes at offset 0. `file_size` must equal `32 + payloadBytes`; trailing bytes are rejected.
+
+| offset | size | field | v1 rule |
+|---|---|---|---|
+| 0 | 8 | `magic` | `"PSPA1\0\0\0"` (`50 53 50 41 31 00 00 00`) |
+| 8 | 2 | `version` | `1` |
+| 10 | 1 | `kind` | `1` texture, `2` mesh; `3` audio and `5` font specified by P15-S3 (Sprint 139); `4` tilemap reserved for P15-S4 |
+| 11 | 1 | `flags` | `0` in v1; unknown bits rejected |
+| 12 | 4 | `payloadBytes` | bytes after the 32-byte header; multiple of 16; must match the file length |
+| 16 | 16 | `reserved` | all zero; a non-zero reserved byte is rejected |
+
+Validation order in both loaders: magic → version → kind → flags → file length / `payloadBytes` → kind payload.
+Any failure returns a zero-initialised `Texture2D`/`Mesh`, logs one `TRACELOG(LOG_WARNING, ...)` line and
+allocates nothing.
+
+## 2. Texture payload (`kind = 1`)
+
+Sub-header, 56 bytes at payload offset 0:
+
+| offset | size | field | rule |
+|---|---|---|---|
+| 0 | 2 | `width` | power of two, 8..512; swizzle minimum: T4 ≥ 32, T8 ≥ 16, 16-bit ≥ 8, 32-bit ≥ 4 |
+| 2 | 2 | `height` | power of two, 8..512 |
+| 4 | 2 | `tbw` | texture buffer width in texels; must equal `width` in v1 |
+| 6 | 1 | `format` | `GU_PSM_*`: 0 `5650`, 1 `5551`, 2 `4444`, 3 `8888`, 4 `T4`, 5 `T8` |
+| 7 | 1 | `levels` | 1..8 for T4/T8; exactly 1 for 5650/5551/4444/8888 in v1 |
+| 8 | 2 | `entries` | CLUT entries: 16 for T4, 256 for T8, 0 otherwise |
+| 10 | 2 | `reserved` | zero |
+| 12 | 32 | `levelBytes[8]` | swizzled byte count per level, each a multiple of 16; unused slots zero |
+| 44 | 12 | `reserved2` | zero |
+
+Payload layout after the sub-header (each section starts on a 16-byte boundary relative to the start of the
+payload; the sub-header ends at 56, so 8 bytes of zero padding follow it):
+
+1. **Palette** (only when `entries > 0`): `entries` × 4 bytes `RGBA8888` (R, G, B, A byte order).
+   T4 palette = 64 B, T8 = 1024 B; both already multiples of 16.
+2. **Levels** in order `0 .. levels-1`: each exactly `levelBytes[i]` bytes, pre-swizzled with the driver's
+   16-byte × 8-row block layout (`swizzledOffset` in `tools/pspgu/gl_texture.c`). Padding at the end of a
+   level is zero. The sum of `levelBytes[0..levels-1]` plus palette and alignment padding must equal
+   `payloadBytes`.
+
+Pixel packing within the pre-swizzled levels: `5650`/`5551`/`4444` are `u16` little-endian packed in the
+driver's `packRGBA` order (red low bits); `8888` is four bytes R,G,B,A; `T8` is one index byte; `T4` is two
+indices per byte, low nibble first. Mip levels for CLUT formats are box-filtered from level 0 and requantised
+against the level-0 palette; the level-0 palette is the only palette in the file.
+
+### Cooker rules (`psp-cook texture <in.png> <out.pspa>`)
+
+- Input: PNG/RGBA. Dimensions that are not powers of two are padded to the next power of two with transparent
+  black `(0,0,0,0)` (`--pot pad`, default). Sources larger than 512 in either dimension are Lanczos-downsampled
+  to fit 512×512 with a warning. `--pot resize` is the optional alternative.
+- Formats:
+  - `8888`: exact RGBA.
+  - `4444`: RGBA4444, matching the driver's quantisation.
+  - `5551`: RGB555 with 1-bit alpha at threshold 128.
+  - `5650`: RGB565, alpha dropped.
+  - `clut8`: exact RGBA palette when the image has ≤ 256 unique colours (alpha preserved); otherwise
+    median-cut to 256 entries.
+  - `clut4`: exact palette when ≤ 16 unique colours; otherwise octree/median-cut to 16 entries (minimum
+    width 32).
+- Mip levels (`--levels N`, default 1 for fixed formats, 1..8 for CLUT) use the same box filter as the legacy
+  `tools/psp-texcook.py`; CLUT mip levels are quantised against the level-0 palette.
+- Budget warnings (non-fatal unless `--strict-budget`): padded VRAM footprint > 512 KiB; source > 512×512;
+  source not power of two.
+- `--legacy-psptck1` emits the existing `PSPTCK1` blob for T8/T4 only, byte-for-byte compatible with
+  `tools/psp-texcook.py`'s loader format.
+- Output must be deterministic: the same input, format and flags produce the same SHA-256.
+
+## 3. Mesh payload (`kind = 2`)
+
+Sub-header, 64 bytes at payload offset 0:
+
+| offset | size | field | rule |
+|---|---|---|---|
+| 0 | 4 | `vertexCount` | 1..65535 |
+| 4 | 4 | `indexCount` | > 0, multiple of 3, ≤ 196605; every index < `vertexCount` |
+| 8 | 2 | `flags` | bit 0 indexed, bit 1 has normals, bit 2 has UVs; all three must be set in v1 |
+| 10 | 2 | `reserved` | zero |
+| 12 | 4 | `triangleCount` | `indexCount / 3` |
+| 16 | 12 | `aabbMin[3]` | float32 |
+| 28 | 12 | `aabbMax[3]` | float32 |
+| 40 | 12 | `center[3]` | bounding-sphere centre, float32 |
+| 52 | 4 | `radius` | bounding-sphere radius, float32 |
+| 56 | 8 | `reserved2` | zero |
+
+Payload layout after the sub-header, each array starting on a 16-byte boundary relative to the start of the
+payload. The sub-header ends at 64, which is already aligned.
+
+1. `positions`: `vertexCount * 3` float32 (`x, y, z`)
+2. `normals`: `vertexCount * 3` float32 (`nx, ny, nz`), unit length
+3. `texcoords`: `vertexCount * 2` float32 (`u, v`) in raylib/OpenGL convention — the same convention as
+   `LoadOBJ` (`src/rmodels.c` flips OBJ's `vt.v` with `1.0f - v`)
+4. `indices`: `indexCount` × `uint16`
+
+Each array is zero-padded to the next 16-byte boundary (including the final array). `payloadBytes` equals
+the padded end offset. The loader derives array offsets from the counts; there are no stored offsets.
+
+### Cooker rules (`psp-cook mesh <in.obj> <out.pspa>`)
+
+- Input: Wavefront OBJ (`v`, `vt`, `vn`, `f`; negative references resolved per the OBJ format). Faces of
+  any size are triangulated as a fan. Missing normals are generated as flat face normals; missing UVs are
+  `(0, 0)`.
+- UVs are converted to raylib convention (`v_out = 1 - vt.v`).
+- Vertices are deduplicated by exact `(position, normal, uv)` tuple into a compact 16-bit index buffer.
+  More than 65,535 unique vertices or indices is an error (no silent truncation).
+- AABB and bounding sphere are computed from positions after deduplication.
+- Budget warnings (non-fatal unless `--strict-budget`): > 3,000 triangles or > 256 KiB payload (PSP-Forge
+  defaults; the runtime can draw more, the warning is advisory).
+- Deterministic output: same input and flags produce the same SHA-256.
+
+## 4. Runtime ingestion
+
+- **Texture:** `Texture2D PSP_LoadTextureCooked(const char *path)` accepts both `PSPTCK1` (unchanged path) and
+  `PSPA1` kind 1. `PSPA1` textures are uploaded by a new driver entry in `tools/pspgu/gl_texture.c` that
+  installs the pre-swizzled bytes directly into VRAM, keeps a RAM shadow for residency reloads, and sets
+  `GU_NEAREST`/`GU_REPEAT` to match the existing cooked default (apps still override with
+  `rlTextureParameters`/`SetTextureFilter`). VRAM allocation uses the existing 512-byte block allocator; no
+  fixed VRAM addresses.
+- **Mesh:** `Mesh PSP_LoadCookedMesh(const char *path)` returns a raylib `Mesh` with `vertices`, `normals`,
+  `texcoords`, `indices`, `vertexCount`, `triangleCount` populated and `vboId = NULL`. The caller passes it to
+  `UploadMesh(&mesh, false)` / `LoadModelFromMesh(mesh)` as usual, so the existing `pspGePack` baked-mesh
+  cache and thin draw path are used with no new draw path. `RL_FREE`-style ownership:
+  `PSP_UnloadCookedMesh(Mesh mesh)` delegates to `UnloadMesh(mesh)`.
+- **Naming:** public declarations live in `src/raylib.h` inside the existing `#if defined(PLATFORM_PSP)`
+  extension block. Implementation lives in `src/platforms/rlpsp_asset.c`/`.h`, compiled only for PSP GL11.
+
+## 5. Later kinds and future work
+
+- `kind = 3` audio (PCM s16 LE 44.1 kHz, 64-frame aligned) and `kind = 5` font (glyph table + nested atlas):
+  specified and implemented by P15-S3 (Sprint 139); T1 folds their exact payload sections into this spec
+  under the same `version = 1` container.
+- `kind = 4` tilemap: reserved for P15-S4.
+- Non-CLUT mipmaps, compressed textures, multiple mesh materials/primitives, material descriptors, glTF
+  sources and a container CRC32 are follow-ups; they require a `version` or `flags` bump and a loader update.

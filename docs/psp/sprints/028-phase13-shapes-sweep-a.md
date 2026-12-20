@@ -5,15 +5,15 @@
 | Roadmap phase | [Phase 13 — Samples porting](../phases/13-samples-porting/index.md) |
 | Sprint | P13-S5 |
 | Branch / base commit | set at open |
-| Started / closed | — / — |
-| Build number(s) | — |
-| Tasks | 0/0 — placeholder |
+| Started / closed | 2026-12-18 / 2026-12-18 |
+| Build number(s) | driver `b63`, lane B PSP Street |
+| Tasks | **closed** — 17/17 ported |
 
 ## Status
 
-**Placeholder — not started.** Gated by **`G1` — nub/pad input remap**, owned by
-[Phase 8 — Input](../phases/08-input/index.md). The samples render already; this sprint exercises their
-interaction.
+**Closed 2026-12-18.** All 17 samples are ported and device-validated on Lane B (PSP Street) with the shared
+pad/nub input shim; every run logs `DONE frames 600` and has two identical captures in
+`/home/psp/evidence/shapes-17/` and `/home/psp/evidence/p13-possible/`.
 
 ## Planned scope
 

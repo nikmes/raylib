@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| State | **in progress** — scope is the whole upstream corpus (227 samples, 8 categories); Tier A/B core/shapes/textures 68 ported; audio 9; text/models/shaders/others not yet audited; **no blocked gates** — P13-S7 T1b closed as superseded 2026-12-04 (`batch_check` 613 on pspgu and pspGL) |
+| State | **in progress** — scope is the whole upstream corpus (227 samples, 8 categories); ledger totals **96/227 ported** (core 24, shapes 41, textures 21, audio 9, others 1, text 0, models 0, shaders 0), **10 possible** (all text), 108 blocked, 13 drop; **no blocked gates** — P13-S7 T1b closed as superseded 2026-12-04 (`batch_check` 613 on pspgu and pspGL) |
 | Depends on | nothing for wave 0; later waves consume Phase 6 (texture budget), Phase 7 (oversize assets), Phase 8 (input), Phase 9 (audio), Phase 10 (3D/models) |
 | Exit criterion | every sample in every upstream category — `core`, `shapes`, `textures`, `text`, `models`, `shaders`, `audio`, `others` — is either ported with a build marker and two identical captures, or marked `dropped`/deferred with a reason; the per-category tables match the device runs |
 
@@ -81,10 +81,11 @@ ported (Tier B 60, ported 5) without changing the audit's total.
 Audio adds **11 samples** outside these tiers (9 portable, 2 deferred). The four unaudited categories add **89**
 more: `text` 17, `models` 32, `shaders` 36, `others` 4. The whole corpus is **227 samples**.
 
-Progress: **77/227 ported** — 4 bring-up + `core_input_gamepad` (P8-S1) + 13 Tier A + 8 Tier B textures
+Progress: **96/227 ported** — 4 bring-up + `core_input_gamepad` (P8-S1) + 13 Tier A + 8 Tier B textures
 (P13-S2) + 7 Tier C `G2` samples (P13-S7) + 24 Tier B core/shapes (S3/S5) + 11 Tier B core cameras/UI (S4) +
-**9 audio** (P13-S12/S13). Remaining: **17 Tier B core/shapes**, **42 Tier C**, **2 audio deferred**, and
-**89 unaudited** (`text` 17, `models` 32, `shaders` 36, `others` 4).
+**9 audio** (P13-S12/S13) + **textures_sprite_button** and **embedded_files_loading** (2026-12-17) +
+**17 shapes** (2026-12-18). Remaining per the [sample ledger](ledger.md): **10 possible** (all text),
+**108 blocked**, **13 drop**.
 
 ### What the driver supports today
 
@@ -439,9 +440,11 @@ fits the 1024 buffer and still does not fit the 8888 VRAM budget, while a 11468-
 - [P13-S4 — Core cameras and UI](../../sprints/027-phase13-core-cameras-and-ui.md) —
   **done**; 10/10; evidence `/home/psp/evidence/p13-core11/`
 - [P13-S5 — Shapes sweep A](../../sprints/028-phase13-shapes-sweep-a.md) —
-  **in progress**; 16/17; `shapes_kaleidoscope` remains; evidence `/home/psp/evidence/p13-possible/`
+  **done** 2026-12-18; 17/17 (`shapes_kaleidoscope` closed); evidence `/home/psp/evidence/p13-possible/`
+  and `/home/psp/evidence/shapes-17/`
 - [P13-S6 — Shapes sweep B and testbeds](../../sprints/029-phase13-shapes-sweep-b.md) —
-  placeholder; gate `G1`; 16 samples + 5 testbeds
+  shapes 16/16 **done** 2026-12-18 (evidence `/home/psp/evidence/shapes-17/`); 5 input testbeds remain
+  pending/blocked (`G1` pointer)
 - [P13-S7 — Texture budget](../../sprints/030-phase13-texture-budget.md) —
   **in progress**; gate `G2`; 7 samples + 45° `image_rotate` captured, two identical each; T1b `batch_check`
   gate blocked by a shared `libraylib.a` rebuild; T2 (`image_channel`) dropped to S8

@@ -408,6 +408,7 @@ struct rAudioBuffer {
     bool streamReady;
     bool ownsData;                  // false for LoadSoundAlias
     unsigned int meStreamBase;      // host-side seek base in source frames
+    unsigned int assetGroup;        // shared static-asset group (S16b)
 #endif
 };
 
@@ -1049,28 +1050,9 @@ Sound LoadSoundFromWave(Wave wave)
         // The downside is that it uses more memory if the original sound is u8 or s16
 #if defined(PSP_AUDIO_MEAUDIO)
         {
-            AudioBuffer *audioBuffer = LoadAudioBuffer(ma_format_f32, 2, wave.sampleRate,
-                                                       wave.frameCount, AUDIO_BUFFER_USAGE_STATIC);
+            AudioBuffer *audioBuffer = raudioMeLoadStaticFromWave(wave);
             if (audioBuffer != NULL)
             {
-                float *dst = (float *)audioBuffer->data;
-                for (unsigned int i = 0; i < wave.frameCount; i++)
-                {
-                    for (unsigned int c = 0; c < 2; c++)
-                    {
-                        const unsigned int sc = (c < wave.channels)? c : 0;
-                        float v = 0.0f;
-                        if (wave.sampleSize == 8) v = ((float)((unsigned char *)wave.data)[i*wave.channels + sc] - 128.0f)/128.0f;
-                        else if (wave.sampleSize == 16) v = (float)((short *)wave.data)[i*wave.channels + sc]/32768.0f;
-                        else v = ((float *)wave.data)[i*wave.channels + sc];
-                        dst[i*2 + c] = v;
-                    }
-                }
-                audioBuffer->meFrames = wave.frameCount;
-                audioBuffer->meChannels = 2;
-                audioBuffer->meRate = wave.sampleRate;
-                audioBuffer->sizeInFrames = wave.frameCount;
-
                 sound.frameCount = wave.frameCount;
                 sound.stream.sampleRate = wave.sampleRate;
                 sound.stream.sampleSize = 32;
@@ -1112,7 +1094,8 @@ Sound LoadSoundAlias(Sound source)
     Sound sound = { 0 };
 
 #if defined(PSP_AUDIO_MEAUDIO)
-    if ((source.stream.buffer != NULL) && (source.stream.buffer->data != NULL))
+    if ((source.stream.buffer != NULL) &&
+        (source.stream.buffer->data != NULL || source.stream.buffer->assetReady))
     {
         AudioBuffer *src = source.stream.buffer;
         AudioBuffer *alias;
@@ -1134,6 +1117,7 @@ Sound LoadSoundAlias(Sound source)
         alias->ownsData = false;
         alias->asset = src->asset;
         alias->assetReady = true;
+        alias->assetGroup = src->assetGroup;
         alias->isSubBufferProcessed[0] = true;
         alias->isSubBufferProcessed[1] = true;
 
@@ -1231,18 +1215,7 @@ void UpdateSound(Sound sound, const void *data, int frameCount)
 #if defined(PSP_AUDIO_MEAUDIO)
     if (sound.stream.buffer != NULL)
     {
-        AudioBuffer *b = sound.stream.buffer;
-        const size_t bytes = (size_t)frameCount*sound.stream.channels*
-                             (size_t)(sound.stream.sampleSize/8);
-
-        StopAudioBuffer(b);
-        (void)me_fence_wait(g_meAudio, 250000u);
-        if (b->assetReady)
-        {
-            (void)me_asset_release(g_meAudio, b->asset);
-            b->assetReady = false;
-        }
-        memcpy(b->data, data, bytes);
+        (void)raudioMeUpdateStatic(sound.stream.buffer, data, frameCount);
     }
 #else
     if (sound.stream.buffer != NULL)
@@ -2709,6 +2682,17 @@ void SetAudioStreamPan(AudioStream stream, float pan)
 }
 
 // Default size for new audio streams
+// Set the requested libmeaudio dynamic sample-pool size (PSP ME arm only;
+// no-op on other backends). Call before InitAudioDevice().
+void SetAudioPoolSize(unsigned int bytes)
+{
+#if defined(PSP_AUDIO_MEAUDIO)
+    raudioMeSetPoolSize(bytes);
+#else
+    (void)bytes;
+#endif
+}
+
 void SetAudioStreamBufferSizeDefault(int size)
 {
     AUDIO.Buffer.defaultSize = size;

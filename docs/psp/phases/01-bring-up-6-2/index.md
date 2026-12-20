@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| State | not started |
+| State | **done** — Sprints 001–002 closed: platform layer, three stubs and renderer guards landed; five samples render. Historical checklist below is the original plan; see the [phase index](../index.md) and Sprint 002 for the recorded outcome |
 | Depends on | Phase 0 |
 | Exit criterion | all five samples render on the PSP from a 6.2 build, screenshots archived per sample |
 

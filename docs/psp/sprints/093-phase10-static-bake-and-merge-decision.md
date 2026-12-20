@@ -51,12 +51,15 @@ that).
 
 | # | Task | Status | Acceptance | Result |
 |---|---|---|---|---|
-| T1 | **World-space bake arm.** Bake a static set into world space (one buffer per instance or one merged buffer) and draw it with no matrix upload | `todo` | 0 diff; bytes/frame and uploads/frame reported; valid only for static sets | — |
-| T2 | **Merge A/B.** Merged against thin, 400/800/1,200, two runs | `todo` | work and avg per cell; the winner named per size | — |
-| T3 | **Key limits.** State what merging can express and what it cannot (F9), and what that costs on the sample set | `todo` | the comparison includes content the merge key would reject | — |
-| T4 | **Replays and arena.** Confirm 0 replays for the thin path at 1,200; report the merged wall's number | `todo` | no `MERGEPROBE` replays on the adopted path | — |
-| T5 | **Gates + pair.** Full pixel table on the adopted path; the benchmark pair | `todo` | 0 diff; pair recorded | — |
-| T6 | **Decision.** Keep one 3D architecture, or keep both with a stated rule for which to use | `todo` | one paragraph, one number per path | — |
+| T1 | **World-space bake arm.** Bake a static set into world space (one buffer per instance or one merged buffer) and draw it with no matrix upload | `dropped` | 0 diff; bytes/frame and uploads/frame reported; valid only for static sets | — |
+| T2 | **Merge A/B.** Merged against thin, 400/800/1,200, two runs | `dropped` | work and avg per cell; the winner named per size | — |
+| T3 | **Key limits.** State what merging can express and what it cannot (F9), and what that costs on the sample set | `dropped` | the comparison includes content the merge key would reject | — |
+| T4 | **Replays and arena.** Confirm 0 replays for the thin path at 1,200; report the merged wall's number | `dropped` | no `MERGEPROBE` replays on the adopted path | — |
+| T5 | **Gates + pair.** Full pixel table on the adopted path; the benchmark pair | `dropped` | 0 diff; pair recorded | — |
+| T6 | **Decision.** Keep one 3D architecture, or keep both with a stated rule for which to use | `dropped` | one paragraph, one number per path | — |
+
+> Disposition (2026-12-17 documentation sync): closed unexecuted on 2026-11-28 because the premise was
+> withdrawn by measurements in 091/092/098; see the §9 Disposition below. All tasks are `dropped`.
 
 ## 6. Design notes
 
@@ -91,7 +94,7 @@ path, everything else merges"), stated in the driver's log at boot so a run cann
 
 ## 9. Result
 
-Pending — no device runs yet.
+Closed unexecuted — premise withdrawn; see the §9 Disposition below for the recorded decision.
 
 ## 10. Follow-ups
 

@@ -20,6 +20,8 @@
 #include <pspthreadman.h>
 
 #include "host/music_input.h"
+#include "host/music_wav.h"
+#include "shared/me_abi.h"
 
 #define ME_ADAPTER_STREAM_MIN 1024u
 #define ME_ADAPTER_STREAM_MAX 32768u
@@ -30,6 +32,17 @@ void UntrackAudioBuffer(AudioBuffer *buffer);
 
 static me_audio *g_meAudio = NULL;
 static float g_masterVolume = 1.0f;
+
+#ifndef PSP_AUDIO_ME_POOL_KB
+#define PSP_AUDIO_ME_POOL_KB 1024
+#endif
+static unsigned int g_audioPoolBytes = (unsigned int)PSP_AUDIO_ME_POOL_KB * 1024u;
+static unsigned int g_assetGroupSeq = 0u;
+
+void raudioMeSetPoolSize(unsigned int bytes)
+{
+    g_audioPoolBytes = bytes;
+}
 
 /* Keep the bridge entry points pulled from the self-contained libraylib.a when
  * an application links raylib without separate -Wl,-u flags. */
@@ -747,6 +760,7 @@ static float PspMusicModuleTimePlayed(Music music)
 #define PSP_ME_MUSIC_FORMAT_MP3 1u
 #define PSP_ME_MUSIC_FORMAT_QOA 2u
 #define PSP_ME_MUSIC_FORMAT_OGG 3u
+#define PSP_ME_MUSIC_FORMAT_WAV 4u
 #ifndef PSP_MUSIC_BACKEND_MODE
 #define PSP_MUSIC_BACKEND_MODE 0
 #endif
@@ -772,6 +786,11 @@ typedef struct PspMeMusic {
     uint32_t paused;
     uint32_t sample_rate;
     uint32_t channels;
+    uint32_t wav_format;
+    uint32_t wav_block_align;
+    uint64_t wav_data_offset;
+    uint64_t wav_data_bytes;
+    uint64_t wav_data_read;
     uint64_t length_frames;
     float length_seconds;
     float gain;
@@ -789,7 +808,7 @@ static PspMeMusic *PspMeMusicState(Music music)
 
     if (music.ctxData == NULL || music.stream.buffer != NULL) return NULL;
     if (music.ctxType != MUSIC_AUDIO_MP3 && music.ctxType != MUSIC_AUDIO_QOA &&
-        music.ctxType != MUSIC_AUDIO_OGG) return NULL;
+        music.ctxType != MUSIC_AUDIO_OGG && music.ctxType != MUSIC_AUDIO_WAV) return NULL;
     m = (PspMeMusic *)music.ctxData;
     if (m->magic != PSP_ME_MUSIC_MAGIC) return NULL;
     return m;
@@ -818,6 +837,7 @@ static const char *psp_me_codec_name(uint32_t format)
     if (format == PSP_ME_MUSIC_FORMAT_MP3) return "libmad";
     if (format == PSP_ME_MUSIC_FORMAT_QOA) return "qoa";
     if (format == PSP_ME_MUSIC_FORMAT_OGG) return "tremor";
+    if (format == PSP_ME_MUSIC_FORMAT_WAV) return "wav";
     return "codec";
 }
 
@@ -862,6 +882,12 @@ static int psp_me_detect_format(const char *name, int *ctxType, uint32_t *format
         *format = PSP_ME_MUSIC_FORMAT_OGG;
         return 1;
     }
+    if (psp_me_ext_is(name, ".wav"))
+    {
+        *ctxType = MUSIC_AUDIO_WAV;
+        *format = PSP_ME_MUSIC_FORMAT_WAV;
+        return 1;
+    }
     return 0;
 }
 
@@ -890,7 +916,8 @@ static int psp_me_select(uint32_t format, const char **reason)
     (void)me_music_capabilities(g_meAudio, &mask);
     need = (format == PSP_ME_MUSIC_FORMAT_MP3) ? ME_MUSIC_CAP_MP3 :
            (format == PSP_ME_MUSIC_FORMAT_QOA) ? ME_MUSIC_CAP_QOA :
-                                                 ME_MUSIC_CAP_OGG;
+           (format == PSP_ME_MUSIC_FORMAT_OGG) ? ME_MUSIC_CAP_OGG :
+                                                 ME_MUSIC_CAP_WAV;
     if ((mask & need) == 0u)
     {
         *reason = "cap";
@@ -906,26 +933,53 @@ static int psp_me_select(uint32_t format, const char **reason)
 
 static uint32_t psp_me_source_read(PspMeMusic *m, unsigned char *dst, uint32_t max)
 {
+    uint32_t n = 0u;
+
     if (m == NULL || dst == NULL || max == 0u) return 0u;
+    if (m->format == PSP_ME_MUSIC_FORMAT_WAV)
+    {
+        const uint64_t left = (m->wav_data_bytes > m->wav_data_read)
+                                  ? (m->wav_data_bytes - m->wav_data_read) : 0ull;
+        if (left == 0ull) return 0u;
+        if ((uint64_t)max > left) max = (uint32_t)left;
+    }
     if (m->file != NULL)
     {
-        size_t n = fread(dst, 1u, (size_t)max, m->file);
-        return (uint32_t)n;
+        size_t got = fread(dst, 1u, (size_t)max, m->file);
+        n = (uint32_t)got;
     }
-    if (m->mem == NULL || m->mem_off >= m->mem_size) return 0u;
+    else
     {
-        size_t left = m->mem_size - m->mem_off;
-        uint32_t n = (left < (size_t)max) ? (uint32_t)left : max;
-
-        memcpy(dst, m->mem + m->mem_off, (size_t)n);
-        m->mem_off += (size_t)n;
-        return n;
+        if (m->mem == NULL || m->mem_off >= m->mem_size) return 0u;
+        {
+            size_t left = m->mem_size - m->mem_off;
+            n = (left < (size_t)max) ? (uint32_t)left : max;
+            memcpy(dst, m->mem + m->mem_off, (size_t)n);
+            m->mem_off += (size_t)n;
+        }
     }
+    if (m->format == PSP_ME_MUSIC_FORMAT_WAV) m->wav_data_read += (uint64_t)n;
+    return n;
 }
 
 static int psp_me_source_rewind(PspMeMusic *m)
 {
     if (m == NULL) return 0;
+    if (m->format == PSP_ME_MUSIC_FORMAT_WAV)
+    {
+        if (m->file != NULL)
+        {
+            clearerr(m->file);
+            if (fseek(m->file, (long)m->wav_data_offset, SEEK_SET) != 0) return 0;
+        }
+        else
+        {
+            if (m->wav_data_offset > (uint64_t)m->mem_size) return 0;
+            m->mem_off = (size_t)m->wav_data_offset;
+        }
+        m->wav_data_read = 0ull;
+        return 1;
+    }
     if (m->file != NULL)
     {
         clearerr(m->file);
@@ -1017,6 +1071,44 @@ static int psp_me_metadata(PspMeMusic *m, const char *fileName,
         return 0;
 #endif
     }
+    else if (m->format == PSP_ME_MUSIC_FORMAT_WAV)
+    {
+        me_music_wav_info info;
+        me_wav_stream_result wrc;
+
+        if (fileName != NULL)
+        {
+            long end;
+
+            if (m->file == NULL) return 0;
+            wrc = me_music_wav_probe_file(m->file, &info);
+            if (wrc != ME_WAV_STREAM_OK) return 0;
+            if (fseek(m->file, 0, SEEK_END) != 0) return 0;
+            end = ftell(m->file);
+            if (end < 0 || (uint64_t)end < info.data_offset + info.data_bytes) return 0;
+            if (fseek(m->file, (long)info.data_offset, SEEK_SET) != 0) return 0;
+        }
+        else
+        {
+            if (data == NULL || dataSize <= 0 || (uint64_t)dataSize > 0xFFFFFFFFull)
+                return 0;
+            wrc = me_music_wav_probe_memory(data, (uint32_t)dataSize, &info);
+            if (wrc != ME_WAV_STREAM_OK) return 0;
+            if (info.data_offset > (uint64_t)dataSize ||
+                info.data_bytes > (uint64_t)dataSize - info.data_offset) {
+                return 0;
+            }
+            m->mem_off = (size_t)info.data_offset;
+        }
+        m->wav_format = info.wav_format;
+        m->wav_block_align = info.block_align;
+        m->wav_data_offset = info.data_offset;
+        m->wav_data_bytes = info.data_bytes;
+        m->wav_data_read = 0ull;
+        rate = info.sample_rate;
+        ch = info.channels;
+        frames = info.total_frames;
+    }
     else return 0;
 
     if (rate < 8000u || rate > 192000u) return 0;
@@ -1058,7 +1150,8 @@ static int psp_me_create_context(PspMeMusic *m, int ctxType, uint32_t format,
     m->gain = 1.0f;
     m->pan = 0.0f;
     m->pitch = 1.0f;
-    if (me_music_input_init(&m->validator, format) != ME_MUSIC_INPUT_OK) return 0;
+    if (format != PSP_ME_MUSIC_FORMAT_WAV &&
+        me_music_input_init(&m->validator, format) != ME_MUSIC_INPUT_OK) return 0;
     if (fileName != NULL)
     {
         m->file = fopen(fileName, "rb");
@@ -1082,6 +1175,11 @@ static int psp_me_create_context(PspMeMusic *m, int ctxType, uint32_t format,
     desc.channels = ch;
     desc.sample_rate = rate;
     desc.pcm_frames = 0u;
+    if (format == PSP_ME_MUSIC_FORMAT_WAV)
+    {
+        desc.reserved[0] = m->wav_format;
+        desc.reserved[1] = m->wav_block_align;
+    }
     rc = me_music_create(g_meAudio, &desc, &m->handle);
     if (rc != ME_AUDIO_OK)
     {
@@ -1305,7 +1403,15 @@ static void psp_me_pump_one(PspMeMusic *m)
             psp_me_fail(m, "read");
             return;
         }
-        if (me_music_input_finish(&m->validator) != ME_MUSIC_INPUT_OK)
+        if (m->format == PSP_ME_MUSIC_FORMAT_WAV)
+        {
+            if (m->wav_data_read < m->wav_data_bytes)
+            {
+                psp_me_fail(m, "malformed");
+                return;
+            }
+        }
+        else if (me_music_input_finish(&m->validator) != ME_MUSIC_INPUT_OK)
         {
             psp_me_fail(m, "malformed");
             return;
@@ -1322,6 +1428,13 @@ static void psp_me_pump_one(PspMeMusic *m)
             m->flushed = 1u;
         }
         m->source_done = 1u;
+        return;
+    }
+    if (m->format == PSP_ME_MUSIC_FORMAT_WAV)
+    {
+        m->pending_len = n;
+        m->pending_off = 0u;
+        (void)psp_me_write_pending(m);
         return;
     }
     vrc = me_music_input_feed(&m->validator, m->pending, n, &accepted);
@@ -1381,7 +1494,8 @@ static int psp_me_restart(PspMeMusic *m)
         psp_me_fail(m, "seek");
         return 0;
     }
-    if (me_music_input_init(&m->validator, m->format) != ME_MUSIC_INPUT_OK)
+    if (m->format != PSP_ME_MUSIC_FORMAT_WAV &&
+        me_music_input_init(&m->validator, m->format) != ME_MUSIC_INPUT_OK)
     {
         psp_me_fail(m, "validator");
         return 0;
@@ -1937,6 +2051,175 @@ void raudioMeStreamCallbackChanged(AudioStream stream)
     else StreamFeederDestroy(stream.buffer);
 }
 
+bool raudioMeUpdateStatic(AudioBuffer *b, const void *data, int frameCount);
+AudioBuffer *raudioMeLoadStaticFromWave(Wave wave);
+
+static unsigned int me_next_asset_group(void)
+{
+    g_assetGroupSeq++;
+    if (g_assetGroupSeq == 0u) g_assetGroupSeq = 1u;
+    return g_assetGroupSeq;
+}
+
+/* S16b: convert one Wave straight to S16 and upload it into the dynamic pool.
+ * No stereo float copy is retained; mono sources stay mono. */
+AudioBuffer *raudioMeLoadStaticFromWave(Wave wave)
+{
+    AudioBuffer *b;
+    int16_t *pcm;
+    me_pcm_desc desc;
+    me_asset asset = 0;
+    unsigned int channels, frames, rate;
+
+    if (g_meAudio == NULL || wave.data == NULL || wave.frameCount == 0u) return NULL;
+    if (wave.channels != 1u && wave.channels != 2u) {
+        TRACELOG(LOG_WARNING, "AUDIO: libmeaudio static sound channels=%u unsupported",
+                 (unsigned)wave.channels);
+        return NULL;
+    }
+    if (wave.sampleSize != 8 && wave.sampleSize != 16 && wave.sampleSize != 32) {
+        TRACELOG(LOG_WARNING, "AUDIO: libmeaudio static sound sampleSize=%d unsupported",
+                 (int)wave.sampleSize);
+        return NULL;
+    }
+
+    channels = (unsigned int)wave.channels;
+    frames = (unsigned int)wave.frameCount;
+    rate = (wave.sampleRate != 0u)? (unsigned int)wave.sampleRate : 44100u;
+    pcm = (int16_t *)RL_CALLOC((size_t)frames * channels, sizeof(int16_t));
+    if (pcm == NULL) return NULL;
+
+    if (wave.sampleSize == 8) {
+        const unsigned char *s = (const unsigned char *)wave.data;
+        for (unsigned int i = 0; i < frames * channels; i++)
+            pcm[i] = (int16_t)(((int)s[i] - 128) << 8);
+    } else if (wave.sampleSize == 16) {
+        memcpy(pcm, wave.data, (size_t)frames * channels * sizeof(int16_t));
+    } else {
+        const float *f = (const float *)wave.data;
+        for (unsigned int i = 0; i < frames * channels; i++)
+            pcm[i] = me_f32_to_s16(f[i]);
+    }
+
+    memset(&desc, 0, sizeof(desc));
+    desc.struct_size = (uint32_t)sizeof(desc);
+    desc.data = pcm;
+    desc.frames = frames;
+    desc.sample_rate = rate;
+    desc.channels = channels;
+    desc.format = ME_AUDIO_FORMAT_S16;
+
+    if (me_asset_upload_desc(g_meAudio, &desc, &asset) != ME_AUDIO_OK) {
+        RL_FREE(pcm);
+        TRACELOG(LOG_WARNING, "AUDIO: libmeaudio asset upload failed");
+        return NULL;
+    }
+    RL_FREE(pcm);
+
+    b = (AudioBuffer *)RL_CALLOC(1, sizeof(AudioBuffer));
+    if (b == NULL) {
+        (void)me_asset_release(g_meAudio, asset);
+        return NULL;
+    }
+    b->volume = 1.0f;
+    b->pitch = 1.0f;
+    b->pan = 0.0f;
+    b->usage = AUDIO_BUFFER_USAGE_STATIC;
+    b->sizeInFrames = frames;
+    b->meFrames = frames;
+    b->meChannels = channels;
+    b->meRate = rate;
+    b->asset = asset;
+    b->assetReady = true;
+    b->assetGroup = me_next_asset_group();
+    b->ownsData = true;          /* owns the asset; data is NULL */
+    b->data = NULL;
+    b->isSubBufferProcessed[0] = true;
+    b->isSubBufferProcessed[1] = true;
+    TrackAudioBuffer(b);
+    return b;
+}
+
+/* S16b: UpdateSound on the ME arm re-uploads the shared asset group. Input is
+ * raylib's documented 32-bit float stereo; mono assets stay mono. */
+bool raudioMeUpdateStatic(AudioBuffer *b, const void *data, int frameCount)
+{
+    AudioBuffer *it;
+    int16_t *pcm;
+    me_pcm_desc desc;
+    me_asset asset = 0;
+    unsigned int frames, channels;
+
+    if (g_meAudio == NULL || b == NULL || data == NULL || frameCount <= 0) return false;
+    if (!b->assetReady) return false;
+    if ((unsigned int)frameCount != b->sizeInFrames) {
+        TRACELOG(LOG_WARNING, "AUDIO: UpdateSound requires the full frame count on the ME path");
+        return false;
+    }
+    frames = (unsigned int)frameCount;
+    channels = (b->meChannels == 1u)? 1u : 2u;
+    pcm = (int16_t *)RL_CALLOC((size_t)frames * channels, sizeof(int16_t));
+    if (pcm == NULL) return false;
+
+    {
+        const float *f = (const float *)data;
+        if (channels == 2u) {
+            for (unsigned int i = 0; i < frames * 2u; i++) pcm[i] = me_f32_to_s16(f[i]);
+        } else {
+            for (unsigned int i = 0; i < frames; i++) {
+                const float v = 0.5f * (f[i*2u] + f[i*2u + 1u]);
+                pcm[i] = me_f32_to_s16(v);
+            }
+        }
+    }
+
+    ma_mutex_lock(&AUDIO.System.lock);
+    for (it = AUDIO.Buffer.first; it != NULL; it = it->next) {
+        if (!it->assetReady) continue;
+        if (b->assetGroup != 0u && it->assetGroup != b->assetGroup) continue;
+        if (b->assetGroup == 0u && it != b) continue;
+        for (int i = 0; i < it->voiceCount; i++)
+            (void)me_voice_stop(g_meAudio, it->voices[i]);
+        it->voiceCount = 0;
+        it->playing = false;
+        it->paused = false;
+        it->frameCursorPos = 0;
+        it->framesProcessed = 0;
+    }
+    ma_mutex_unlock(&AUDIO.System.lock);
+    (void)me_fence_wait(g_meAudio, 250000u);
+    (void)me_asset_release(g_meAudio, b->asset);
+    b->assetReady = false;
+
+    memset(&desc, 0, sizeof(desc));
+    desc.struct_size = (uint32_t)sizeof(desc);
+    desc.data = pcm;
+    desc.frames = frames;
+    desc.sample_rate = b->meRate ? b->meRate : 44100u;
+    desc.channels = channels;
+    desc.format = ME_AUDIO_FORMAT_S16;
+    if (me_asset_upload_desc(g_meAudio, &desc, &asset) != ME_AUDIO_OK) {
+        RL_FREE(pcm);
+        for (it = AUDIO.Buffer.first; it != NULL; it = it->next) {
+            if (b->assetGroup != 0u && it->assetGroup != b->assetGroup) continue;
+            if (b->assetGroup == 0u && it != b) continue;
+            it->assetReady = false;
+        }
+        TRACELOG(LOG_WARNING, "AUDIO: libmeaudio asset upload failed");
+        return false;
+    }
+    RL_FREE(pcm);
+
+    for (it = AUDIO.Buffer.first; it != NULL; it = it->next) {
+        if (b->assetGroup != 0u && it->assetGroup != b->assetGroup) continue;
+        if (b->assetGroup == 0u && it != b) continue;
+        it->asset = asset;
+        it->assetReady = true;
+        it->meChannels = channels;
+    }
+    return true;
+}
+
 static bool me_upload_static(AudioBuffer *b)
 {
     int16_t *pcm;
@@ -1996,6 +2279,18 @@ static void me_drop_stale_voices(AudioBuffer *b)
     b->voiceCount = out;
 }
 
+/* The host API keeps a voice slot marked playing until it is stopped explicitly,
+ * so a finished one-shot still looks live here. When the per-buffer history is
+ * full, stop the oldest slot and shift instead of discarding the new play. */
+static void me_evict_oldest_voice(AudioBuffer *b)
+{
+    if (b->voiceCount <= 0) return;
+
+    (void)me_voice_stop(g_meAudio, b->voices[0]);
+    for (int i = 1; i < b->voiceCount; i++) b->voices[i - 1] = b->voices[i];
+    b->voiceCount--;
+}
+
 /*----------------------------------------------------------------------------------
  * Device lifecycle
  *---------------------------------------------------------------------------------*/
@@ -2009,19 +2304,33 @@ void InitAudioDevice(void)
     cfg.struct_size = (uint32_t)sizeof(cfg);
     cfg.backend = ME_AUDIO_BACKEND_AUTO;
     cfg.block_frames = 0;
-
-    if (me_audio_open(&cfg, &g_meAudio) != ME_AUDIO_OK)
+    cfg.pool_bytes = g_audioPoolBytes;
+    if (cfg.pool_bytes != 0u &&
+        (cfg.pool_bytes < ME_ABI_POOL_MIN_BYTES ||
+         cfg.pool_bytes > ME_ABI_POOL_MAX_BYTES ||
+         (cfg.pool_bytes % ME_ABI_POOL_ALIGN) != 0u)) {
+        TRACELOG(LOG_WARNING, "AUDIO: invalid libmeaudio pool size %u bytes; using default",
+                 (unsigned)cfg.pool_bytes);
+        cfg.pool_bytes = 0u;
+    }
     {
-        /* AUTO does not fall back inside the library. Retry CPU only if the ME
-         * never started; a channel-reserve failure poisons the session and the
-         * retry will fail too. */
-        cfg.backend = ME_AUDIO_BACKEND_CPU;
+        const unsigned int pool_used = (cfg.pool_bytes != 0u) ? cfg.pool_bytes
+                                                              : ME_ABI_POOL_DEFAULT_BYTES;
+
         if (me_audio_open(&cfg, &g_meAudio) != ME_AUDIO_OK)
         {
-            TRACELOG(LOG_WARNING, "AUDIO: libmeaudio open failed (ME and CPU)");
-            g_meAudio = NULL;
-            return;
+            /* AUTO does not fall back inside the library. Retry CPU only if the ME
+             * never started; a channel-reserve failure poisons the session and the
+             * retry will fail too. */
+            cfg.backend = ME_AUDIO_BACKEND_CPU;
+            if (me_audio_open(&cfg, &g_meAudio) != ME_AUDIO_OK)
+            {
+                TRACELOG(LOG_WARNING, "AUDIO: libmeaudio open failed (ME and CPU)");
+                g_meAudio = NULL;
+                return;
+            }
         }
+        TRACELOG(LOG_INFO, "AUDIO: libmeaudio pool=%u KiB", (unsigned)(pool_used / 1024u));
     }
 
     if (ma_mutex_init(&AUDIO.System.lock) != MA_SUCCESS)
@@ -2267,10 +2576,8 @@ static void me_play_static(AudioBuffer *b)
     }
 
     me_drop_stale_voices(b);
-    if (b->voiceCount < ME_ADAPTER_MAX_VOICES)
-        b->voices[b->voiceCount++] = voice;
-    else
-        (void)me_voice_stop(g_meAudio, voice);
+    while (b->voiceCount >= ME_ADAPTER_MAX_VOICES) me_evict_oldest_voice(b);
+    b->voices[b->voiceCount++] = voice;
 }
 
 void PlayAudioBuffer(AudioBuffer *buffer)
