@@ -1686,7 +1686,16 @@ int main(void)
     if (audioReady)
     {
         meHandle = raudio_meaudio_debug_handle();
-        FILE *mf = fopen("host0:/suspense.mod", "rb");
+        FILE *mf = NULL;
+        {
+            static const char *mod_paths[] = {
+                "host0:/suspense.mod",
+                "suspense.mod",
+                "ms0:/PSP/GAME/psp_2d_storm_street/suspense.mod"
+            };
+            for (unsigned pi = 0; pi < sizeof(mod_paths)/sizeof(mod_paths[0]) && mf == NULL; pi++)
+                mf = fopen(mod_paths[pi], "rb");
+        }
         if ((meHandle != NULL) && (mf != NULL))
         {
             fseek(mf, 0, SEEK_END);
