@@ -104,6 +104,7 @@ nav:
               - P7-S6 — Cache strips and close: psp/sprints/023-phase7-cache-strips-and-close.md
               - P7-S7 — 2D light-like effects: psp/sprints/133-phase7-2d-light-effects.md
               - P7-S8 — Storm-street demo hotpaths: psp/sprints/134-phase7-storm-demo-hotpaths.md
+              - P7-S9 — 2D solid rect and light composite: psp/sprints/146-phase7-2d-solid-rect-and-light-composite.md
           - 8 — Input:
               - psp/phases/08-input/index.md
               - P8-S1 — Gamepad contract: psp/sprints/041-phase8-gamepad-contract.md
@@ -121,6 +122,7 @@ nav:
               - P9-S7 — Adopt route (conditional): psp/sprints/051-phase9-adopt-route.md
               - P9-S8 — Format coverage and cost attribution: psp/sprints/068-phase9-music-format-coverage.md
               - P9-S9 — raylib audio on libmeaudio: psp/sprints/117-phase9-raylib-audio-libmeaudio.md
+              - P9-S10 — Audio adapter hot paths: psp/sprints/143-phase9-audio-adapter-hotpaths.md
           - 10 — 3D and advanced:
               - Profiling with PSP Performance Studio: psp/profiling-with-studio.md
               - "rl-native backend — design proposal": psp/rl-native-backend.md
@@ -186,6 +188,8 @@ nav:
               - P10-S57 — External reference instruments: psp/sprints/132-phase10-external-instruments.md
               - P10-S58 — Standard DrawMesh/DrawModel path: psp/sprints/140-phase10-drawmesh-standard-path.md
               - P10-S59 — Per-instance classifier — cut the clean/cull cost: psp/sprints/141-phase10-per-instance-classifier.md
+              - P10-S60 — Guard-band hybrid cull and code layout: psp/sprints/144-phase10-guard-band-hybrid-cull.md
+              - P10-S61 — Text residual and runtime texture upload: psp/sprints/147-phase10-text-and-runtime-texture.md
           - 11 — General optimisation outside the renderer:
               - psp/phases/11-general-optimisation.md
               - P11-S1 — Measurement harness and re-baseline: psp/sprints/052-phase11-measurement-harness.md
@@ -202,6 +206,7 @@ nav:
               - P11-S12 — VFPU/matrix helper layer: psp/sprints/074-phase11-vfpu-helper-layer.md
               - P11-S13 — Opt-in VFPU-accelerated psp_raymath.h: psp/sprints/135-phase11-psp-raymath.md
               - P11-S14 — Core raymath adoption: psp/sprints/136-phase11-core-raymath-adoption.md
+              - P11-S15 — VFPU trig policy, accuracy and app math: psp/sprints/145-phase11-vfpu-trig-and-math.md
           - 12 — Release gate:
               - psp/phases/12-release-gate/index.md
           - 13 — Samples porting:
@@ -235,6 +240,7 @@ nav:
               - P15-S1 — Cooker foundation, textures and meshes: psp/sprints/137-phase15-asset-cooker-foundation.md
               - P15-S2 — Transparent cooked asset resolution: psp/sprints/138-phase15-transparent-asset-resolution.md
               - P15-S3 — Audio and font cookers: psp/sprints/139-phase15-audio-font-cookers.md
+              - P15-S4 — Cooked tilemaps, model materials and glTF: psp/sprints/142-phase15-materials-and-glTF.md
       - Specs:
           - PSPA1 cooked asset container: psp/specs/psp-cooked-assets.md
       - Templates:

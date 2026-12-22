@@ -196,8 +196,7 @@ copy, and do not invalidate the whole D-cache in a steady frame.
 ## Sprints and features
 
 The phase is closed: P7-S1–P7-S6 (018–023) are done. The renderer paths are measured and the phase exit table is
-filled below; the strip experiment is a recorded null. A follow-on sprint, P7-S7 (133), is open for opt-in 2D
-light-like effects (PSP-only platform module, zero core raylib diff).
+filled below; the strip experiment is a recorded null. Follow-on sprints: P7-S7 (133) opt-in 2D light-like effects (implemented, T5 cost residual) and P7-S9 (146) 2D solid-rect fast path + light composite (written, not started).
 
 | sprint | scope | state |
 |---|---|---|
@@ -209,6 +208,7 @@ light-like effects (PSP-only platform module, zero core raylib diff).
 | [P7-S6 — 023 — Cache strips, regression, close](../../sprints/023-phase7-cache-strips-and-close.md) | 16/32/64/128/480 px strip A/B on single and repeated draws; full regression; phase exit table | **done** — natural order fastest, strips null; 018–022 regression, gate 0, `basic_shapes` 284 |
 | [P7-S8 — 134 — Storm-street demo hotpaths](../../sprints/134-phase7-storm-demo-hotpaths.md) | **closed 7/7**: cull transform cache (−1.45 ms), pinned no-copy sprite batch (−1.94 ms), demo culling/trig/16-bit audio (−3.52 ms); work **15.36 → 8.45 ms (−45.0 %)** default, 7.97 ms TRIG_VFPU; VSYNC=1 59.6 fps; all gates/captures identical | done |
 | [P7-S7 — 133 — 2D light-like effects](../../sprints/133-phase7-2d-light-effects.md) | Opt-in PSP platform module (`rlpsp_light2d`): additive glow fallback, half-res colour-only lightmap with multiply composite; driver b63 adds multiply blend pair, RTT filter, sub-64/odd-size targets, alpha-target gate (unsupported on GE), colour-only depth detach, clear-list ordering; zero core raylib diff | **done except T5 cost residual** — light2d normal/fallback PASS, demo 60 fps, all gates pass; light pass +3.55 ms at 8 lights vs ~1.5 ms budget |
+| [P7-S9 — 146 — 2D solid-rect fast path and light composite](../../sprints/146-phase7-2d-solid-rect-and-light-composite.md) | **written, not started** — dedicated unrotated solid-rectangle batch path (storm `DrawRectanglePro` 53% user) and cheaper lightmap composite (format/target/batching; composite ~3.2 ms vs ~1.5 ms budget) with exact pixel gates | todo |
 
 The strip experiment may be a null result (R2 predicts it may be); the phase close and the full regression still
 run in 023, so it does not collapse into 022.

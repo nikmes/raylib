@@ -347,6 +347,7 @@ phases land.
 | [P11-S12 — 074 — VFPU/matrix helper layer](../sprints/074-phase11-vfpu-helper-layer.md) | **delivered by the existing layer**: `src/rlpsp_math.h` + `rlpsp_math.c` ship, trig is adopted lazily (056 T4), and its T1 microbench was consumed by 056; no further work | done |
 | [P11-S13 — 135 — Opt-in VFPU-accelerated `psp_raymath.h`](../sprints/135-phase11-psp-raymath.md) | **implemented on Street**: header sha `a4aac9a7…`, parity 146/146 + 63/63, probe 16-row parity/edge/contract PASS, mutation FAILs, 17 trig functions 1.14–1.91× (max err 5.36e-7), MatrixMultiply VFPU rejected (1.072 vs 1.071 µs), opt-in integration measured; all gates/close | done |
 | [P11-S14 — 136 — Core raymath adoption](../sprints/136-phase11-core-raymath-adoption.md) | **measured on Street, default kept `0`**: `PSP_RAYMATH_CORE=1` slower (`GetCameraMatrix2D` 1.401→1.495 µs; showcase work 18.613→19.368 ms, hashes/captures identical); switch/ABI TU/init in place; docs/close | done |
+| [P11-S15 — 145 — VFPU trig policy, accuracy and app math](../sprints/145-phase11-vfpu-trig-and-math.md) | **written, not started**: range-reduction/accuracy study for VFPU `sinf`/`cosf`/`atan2f`, thread-safe opt-in documentation (`psp_raymath.h`/`PSP_SinCos`/`TRIG_VFPU`), targeted hot-math retest after layout work; default stays exact libm unless proven | todo |
 
 A sprint here belongs to this phase only; if it changes a draw path, VRAM allocation, input mapping or audio
 mixing, it belongs in the phase that owns that surface.
