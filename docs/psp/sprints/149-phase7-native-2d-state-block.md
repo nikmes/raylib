@@ -4,7 +4,7 @@
 |---|---|
 | Roadmap phase | [Phase 7 — 2D specialisation](../phases/07-2d-specialisation/index.md) (post-close hotpath wave) |
 | Sprint | P7-S11 |
-| Branch / base commit | `master` @ `d1a211ca9` (upstream sync merged; `examples/plants/` untracked — leave); driver pspgu `b63` content hash `0fc304b3…`, unchanged; defaults `RLPSP_NATIVE=1`, `PSP_BATCH=1`, `PSP_CULL=1` |
+| Branch / base commit | `master` @ `78d2c62f1` (after 146/147 and 148 T1/T2; `examples/plants/` untracked — leave); driver pspgu `b63` content hash `0fc304b3…`, unchanged; defaults `RLPSP_NATIVE=1`, `PSP_BATCH=1`, `PSP_CULL=1`, `PSP_BATCH_SOLID_RECT=1`, `PSP_LIGHT2D_PINNED_COMPOSITE=1`, `PSP_2D_DIRECT=0`, new `PSP_STATE_CACHE=0` |
 | Started / closed | 2026-12-23 (written) / — |
 | Build number(s) | library rebuild per arm; record `libraylib.a` sha256 per lane |
 | Tasks | 0/6 done |
@@ -34,7 +34,7 @@ surface while keeping all raylib semantics and the `RLPSP_NATIVE=0` fallback.
    (`BeginMode2D`/`EndMode2D`), `src/platforms/rlpsp_batch.h`.
 4. `docs/psp/memory-map.md` §9/§10.1/§15 (float24, matrix/state, switch table).
 
-**First action.** Run T0 on Lane B at `d1a211ca9`: verify driver `b63`,
+**First action.** Run T0 on Lane B at `78d2c62f1`: verify driver `b63`,
 build the default and `RLPSP_NATIVE=0` libraries, record sha256/`.text`/
 anchors; run 2D showcase/bunnymark/storm/`batch_check`/`basic_shapes`; count
 state calls (`glEnable`/`glBlendFunc`/`glBindTexture`/matrix calls) per frame
@@ -45,11 +45,16 @@ and profile state symbols; archive the baseline before editing.
 - **Exact behaviour.** Every raylib state change, matrix stack operation,
   blend/texture/env/colour state, cull toggle, FBO switch and restore must
   produce the same pixels and the same observable GL/state query results as
-  today. `batch_check`, `blend_gate`, `basic_shapes`, showcase/storm gates
-  must be byte-identical.
+  today. `batch_check` `b69830b8…`, `blend_gate`, `basic_shapes` 284/`16e3726d…`,
+  `psp_2d_showcase` fixed capture `674d6721…`, storm `4c091358…`, `scene_2d`
+  capture, bunnymark MODE=1/6 work; `psp_showcase` 3D checksums are regression
+  gates. Gate the state block behind default-off `PSP_STATE_CACHE=0`
+  (`RLPSP_STATE_CACHE`); do not alter `PSP_2D_DIRECT`/`PspBatch`.
 - **One owner of state.** The cache must be invalidated on any path that
-  touches GU state outside the block (driver entries, `PSP_*` helpers,
-  render targets, `rlglClose`, context/VRAM reset, `glClear` list open).
+  touches GU state outside the block (driver entries, `PSP_*` helpers
+  (`PSP_SetTextureFormat`/`PSP_ClearDepthRegion`), render targets/FBO bind and
+  restore, `rlglClose`/`rlNativeInit`/VRAM reset, `glClear` list open, texture
+  upload/update/delete, `rlnGl*` shims).
   Add a full-invalidate entry for those paths; do not let a cached key lie.
 - **Fallbacks stay buildable.** `RLPSP_NATIVE=0` and `PSP_BATCH=0` builds must
   compile and run their gates. Upstream `rlgl.h` changes stay PSP-guarded and
@@ -131,7 +136,7 @@ light2d, new public raylib API, 3D renderer redesign, asset/audio work,
 - [ ] State/bind call counts and profiles recorded at T0; current 2D gates
       passing/archived.
 - [ ] `batch_check`, `blend_gate`, `basic_shapes`, `scene_2d`,
-      `psp_2d_showcase`, `psp_2d_bunnymark` build/run on Lane B.
+      `psp_2d_showcase`, `psp_2d_bunnymark`, `gu_bed`, `psp_batch_probe` build/run on Lane B; repo headers staged.
 - [ ] P7-S10 (148) interface known; if 148 is not landed, record that 149 only
       changes the state block and re-baseline in P7-S14 (155).
 
@@ -149,6 +154,7 @@ light2d, new public raylib API, 3D renderer redesign, asset/audio work,
 ### Task log (append-only)
 
 - 2026-12-23 — sprint written; all tasks `todo`.
+- 2026-12-23 — readiness review: base `78d2c62f1`, gates/`PSP_STATE_CACHE=0` pinned, header staging/probe list added, invalidations and 148 boundary clarified.
 
 ## 6. Budgets
 
