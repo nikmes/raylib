@@ -146,3 +146,4 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
   27 sprints; dependency edges unchanged except those clarified notes.
 - 2026-12-23 — **146 (P7-S9) closed**: step 01 checked; solid-rect + pinned composite defaults, 5650/downscale-3 opt-in, T2 residual ~0.96 ms over 1.5 ms budget; next is step 02 (147 P10-S61).
 - 2026-12-23 — **147 (P10-S61) closed**: step 02 checked; text/stb changes + T4 gates; next is step 03 (148 P7-S10).
+- 2026-12-23 — 148 (P7-S10) partial: T1 arm rejected (14.108 vs 13.267 ms), T2 PspBatch parity PASS (7000: 4.352 vs 4.280 ms residual), default gates exact; Lane A/final adoption pending.

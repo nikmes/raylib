@@ -8,7 +8,7 @@
 | Started / closed | 2026-12-23 (written) / — |
 | Build number(s) | library rebuild per arm; record `libraylib.a` sha256 per lane |
 | Tasks | 0/6 done |
-| Status | **Written — not started** |
+| Status | **In progress** — T1 arm rejected (slower, default 0), T2 PspBatch API parity PASS, default gates exact; Lane A/T4 final pending |
 
 ## 0. Handover
 
@@ -187,7 +187,7 @@ API changes, 3D/asset/audio work, sample visual redesign.
 ### Task log (append-only)
 
 - 2026-12-23 — sprint written; all tasks `todo`.
-- 2026-12-23 — implementation started: T1 direct UV emitter (`PSP_2D_DIRECT=0` default) + T2 `PspBatch` API (`src/platforms/rlpsp_2d.{c,h}`) added; `psp_batch_probe` parity PASS, 7000 sprites bulk 4.280 ms / PspBatch 4.352 ms (VSYNC=0); device A/B for `PSP_2D_DIRECT=1`, full T4 gates/adoption pending.
+- 2026-12-23 — T0/T1/T2/T3 results: control bunnymark MODE=1 13.267 ms, MODE=6 0.375 ms, 2D showcase 6.506 ms; `PSP_2D_DIRECT=1` arm **rejected** (bunnymark MODE=1 14.108 ms vs 13.267, default stays 0); `PspBatch` mixed-texture parity **PASS**, 7,000 sprites bulk 4.280 ms / PspBatch 4.352 ms (VSYNC=0; +1.7% residual, first slice, opt-in); default `basic_shapes 16e3726d…` and `batch_check b69830b8…` captures exact; `psp_batch_probe` added. Lane A 32 MB / final adoption pending; code committed `e3d2d7466` + default-gate follow-up.
 - 2026-12-23 — readiness review: base updated to `7b474c5b5` (146+147 closed),
   defaults/gates corrected (`psp_2d_showcase` fixed capture, `psp_showcase` 3D
   checksums labelled separately), header staging added to commands, `PSP_2D_DIRECT`
