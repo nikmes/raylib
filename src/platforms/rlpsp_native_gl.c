@@ -14,14 +14,90 @@
 #include "rl_native_math.h"
 #include "rlpsp_native_gl.h"
 
-void rlnGlEnable(GLenum cap) { pspguNativeEnable(cap); }
-void rlnGlDisable(GLenum cap) { pspguNativeDisable(cap); }
-void rlnGlBlendFunc(GLenum sfactor, GLenum dfactor) { pspguNativeBlendFunc(sfactor, dfactor); }
+#ifndef RLPSP_STATE_CACHE
+    #define RLPSP_STATE_CACHE 0
+#endif
+
+// P7-S11: compact native state block. Disabled by default (control = direct driver calls).
+static struct {
+    int valid;
+    int enableBlend, enableDepth, enableCull, enableScissor, enableTexture;
+    GLenum blendS, blendD;
+    GLuint boundTex;
+} rlnState;
+
+void rlnStateInvalidate(void)
+{
+    rlnState.valid = 0;
+}
+
+static void rlnStateEnsure(void)
+{
+    if (!rlnState.valid)
+    {
+        rlnState.valid = 1;
+        rlnState.enableBlend = -1; rlnState.enableDepth = -1; rlnState.enableCull = -1;
+        rlnState.enableScissor = -1; rlnState.enableTexture = -1;
+        rlnState.blendS = 0; rlnState.blendD = 0;
+        rlnState.boundTex = 0xFFFFFFFFu;
+    }
+}
+
+void rlnGlEnable(GLenum cap)
+{
+#if RLPSP_STATE_CACHE
+    rlnStateEnsure();
+    int *p = NULL;
+    switch (cap) {
+        case GL_BLEND: p = &rlnState.enableBlend; break;
+        case GL_DEPTH_TEST: p = &rlnState.enableDepth; break;
+        case GL_CULL_FACE: p = &rlnState.enableCull; break;
+        case GL_SCISSOR_TEST: p = &rlnState.enableScissor; break;
+        case GL_TEXTURE_2D: p = &rlnState.enableTexture; break;
+        default: break;
+    }
+    if (p && (*p == 1)) return;
+    if (p) *p = 1;
+#endif
+    pspguNativeEnable(cap);
+}
+void rlnGlDisable(GLenum cap)
+{
+#if RLPSP_STATE_CACHE
+    rlnStateEnsure();
+    int *p = NULL;
+    switch (cap) {
+        case GL_BLEND: p = &rlnState.enableBlend; break;
+        case GL_DEPTH_TEST: p = &rlnState.enableDepth; break;
+        case GL_CULL_FACE: p = &rlnState.enableCull; break;
+        case GL_SCISSOR_TEST: p = &rlnState.enableScissor; break;
+        case GL_TEXTURE_2D: p = &rlnState.enableTexture; break;
+        default: break;
+    }
+    if (p && (*p == 0)) return;
+    if (p) *p = 0;
+#endif
+    pspguNativeDisable(cap);
+}
+void rlnGlBlendFunc(GLenum sfactor, GLenum dfactor)
+{
+#if RLPSP_STATE_CACHE
+    rlnStateEnsure();
+    if ((rlnState.blendS == sfactor) && (rlnState.blendD == dfactor)) return;
+    rlnState.blendS = sfactor; rlnState.blendD = dfactor;
+#endif
+    pspguNativeBlendFunc(sfactor, dfactor);
+}
 void rlnGlEnableClientState(GLenum cap) { pspguNativeEnableClientState(cap); }
 void rlnGlDisableClientState(GLenum cap) { pspguNativeDisableClientState(cap); }
 
 void rlnGlBindTexture(GLenum target, GLuint texture)
 {
+#if RLPSP_STATE_CACHE
+    rlnStateEnsure();
+    if (rlnState.boundTex == texture) return;
+    rlnState.boundTex = texture;
+#endif
     pspguNativeBindTexture(target, texture);
 }
 

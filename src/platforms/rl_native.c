@@ -13,6 +13,7 @@
  *
  * The driver is reached through pspgu_native.h (libpspgu.a). No GL entry point is linked.
  */
+#include "rlpsp_native_gl.h"
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
@@ -332,6 +333,7 @@ void rlTextureParameters(unsigned int id, int param, int value)
 
 void rlEnableTexture(unsigned int id)
 {
+    rlnStateInvalidate();
 #if defined(RLPSP_BATCH_ENABLED)
     // Same contract as the GL body: settle what is buffered, then record what is bound, or
     // the shared bind cache (P10-S51 T2) compares against a stale id and skips a real bind.
@@ -345,6 +347,7 @@ void rlEnableTexture(unsigned int id)
 
 void rlDisableTexture(void)
 {
+    rlnStateInvalidate();
 #if defined(RLPSP_BATCH_ENABLED)
     rlPspBatchFlush();
     rlpsp.pendTex = 0;
@@ -503,10 +506,10 @@ void rlClearScreenBuffers(void)
     pspguNativeClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 }
 
-void rlEnableDepthTest(void) { RLN_MERGE_FLUSH(); pspguNativeEnable(GL_DEPTH_TEST); }
-void rlDisableDepthTest(void) { RLN_MERGE_FLUSH(); pspguNativeDisable(GL_DEPTH_TEST); }
-void rlEnableScissorTest(void) { pspguNativeEnable(GL_SCISSOR_TEST); }
-void rlDisableScissorTest(void) { pspguNativeDisable(GL_SCISSOR_TEST); }
+void rlEnableDepthTest(void) { rlnStateInvalidate(); RLN_MERGE_FLUSH(); pspguNativeEnable(GL_DEPTH_TEST); }
+void rlDisableDepthTest(void) { rlnStateInvalidate(); RLN_MERGE_FLUSH(); pspguNativeDisable(GL_DEPTH_TEST); }
+void rlEnableScissorTest(void) { rlnStateInvalidate(); pspguNativeEnable(GL_SCISSOR_TEST); }
+void rlDisableScissorTest(void) { rlnStateInvalidate(); pspguNativeDisable(GL_SCISSOR_TEST); }
 void rlScissor(int x, int y, int width, int height) { pspguNativeScissor(x, y, width, height); }
 
 void rlDrawRenderBatchActive(void)
@@ -575,12 +578,14 @@ void rlDrawVertexArrayElementsInstanced(int offset, int count, const void *buffe
 
 void rlEnableFramebuffer(unsigned int id)
 {
+    rlnStateInvalidate();
     pspguNativeBindFramebuffer(GL_FRAMEBUFFER, id);
     rlpspActiveFbo = id;
 }
 
 void rlDisableFramebuffer(void)
 {
+    rlnStateInvalidate();
     pspguNativeBindFramebuffer(GL_FRAMEBUFFER, 0);
     rlpspActiveFbo = 0;
 }
@@ -592,6 +597,7 @@ void rlDisableWireMode(void) { rlNativeUnimplemented("rlDisableWireMode"); }
 
 void rlSetBlendMode(int mode)
 {
+    rlnStateInvalidate();
     static int blendWarned = 0;
 
     // Emit anything buffered under the old blend state before changing the factors.
@@ -805,8 +811,8 @@ bool rlIsStereoRenderEnabled(void) { return false; }
 float rlGetCullDistanceNear(void) { return RL_CULL_DISTANCE_NEAR; }
 float rlGetCullDistanceFar(void) { return RL_CULL_DISTANCE_FAR; }
 
-void rlEnableBackfaceCulling(void) { pspguNativeEnable(GL_CULL_FACE); }
-void rlDisableBackfaceCulling(void) { pspguNativeDisable(GL_CULL_FACE); }
+void rlEnableBackfaceCulling(void) { rlnStateInvalidate(); pspguNativeEnable(GL_CULL_FACE); }
+void rlDisableBackfaceCulling(void) { rlnStateInvalidate(); pspguNativeDisable(GL_CULL_FACE); }
 
 void rlSetCullFace(int mode)
 {
@@ -824,6 +830,7 @@ void rlSetCullFace(int mode)
 
 void rlglInit(int width, int height)
 {
+    rlnStateInvalidate();
     (void)width; (void)height;
 
     rlpspNativeMathReset();

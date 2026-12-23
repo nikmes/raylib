@@ -673,6 +673,9 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     # P7-S10: direct UV quad emitter arm (default 0 = existing RLPSP_FAST_QUAD path).
     PSP_2D_DIRECT ?= 0
     CUSTOM_CFLAGS += -DRLPSP_2D_DIRECT=$(PSP_2D_DIRECT)
+    # P7-S11: native 2D state block/change cache arm (default 0 = direct driver calls).
+    PSP_STATE_CACHE ?= 0
+    CUSTOM_CFLAGS += -DRLPSP_STATE_CACHE=$(PSP_STATE_CACHE)
 
     # P10-S28: draw the merged run from raylib's own buffer (two slots, one per list)
     # instead of copying it into the driver arena. Adopted 2026-11-28: 60 fps 270 -> 290,

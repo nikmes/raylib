@@ -8,7 +8,7 @@
 | Started / closed | 2026-12-23 (written) / — |
 | Build number(s) | library rebuild per arm; record `libraylib.a` sha256 per lane |
 | Tasks | 0/6 done |
-| Status | **Written — not started** |
+| Status | **In progress** — state cache arm implemented (`PSP_STATE_CACHE=0` default); gates exact, bunnymark 13.246 vs 13.267 ms; T2/T3/T4/T5 pending |
 
 ## 0. Handover
 
@@ -155,6 +155,7 @@ light2d, new public raylib API, 3D renderer redesign, asset/audio work,
 
 - 2026-12-23 — sprint written; all tasks `todo`.
 - 2026-12-23 — readiness review: base `78d2c62f1`, gates/`PSP_STATE_CACHE=0` pinned, header staging/probe list added, invalidations and 148 boundary clarified.
+- 2026-12-23 — T1 arm implemented in `rlpsp_native_gl.c` (blend/enable/bind cache + `rlnStateInvalidate` hooks in `rl_native.c`), default 0; arm gates exact (`batch_check b69830b8…`, `blend_gate PASS`); bunnymark MODE=1 13.246 ms vs 13.267 control (−0.16 %, within noise); state-write counters/T2/T3/Lane A pending.
 
 ## 6. Budgets
 

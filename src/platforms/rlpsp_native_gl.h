@@ -30,6 +30,7 @@ void rlnGlReadPixels(GLint x, GLint y, GLsizei width, GLsizei height, GLenum for
 void rlnGlLockArraysEXT(GLint first, GLsizei count);
 void rlnGlUnlockArraysEXT(void);
 const GLubyte *rlnGlGetString(GLenum name);
+void rlnStateInvalidate(void);
 
 #define glEnable             rlnGlEnable
 #define glDisable            rlnGlDisable
