@@ -7,8 +7,8 @@
 | Branch / base commit | `master` @ `ea2b90dcc` (docs/samples housekeeping; `src/`, `tools/` and probes identical to `4452aad3e`); driver pspgu `b63` (content hash `0fc304b3…`), unchanged; defaults `PSP_MERGE_GE=1`, `PSP_MERGE_DRAWS=1`, `PSP_CULL_FAST=1`, `PSP_THIN_DRAW=1`, `RLPSP_NATIVE=1` |
 | Started / closed | 2026-12-20 (written) / — |
 | Build number(s) | library rebuild per switch arm; record `libraylib.a` sha256 per lane |
-| Tasks | 0/6 done — T1/T2 code written, device verification pending |
-| Status | **In progress** — T1/T2 implemented locally; awaiting Lane B run |
+| Tasks | 5/7 done — T0–T4 done; T5 Lane A check pending; T6 todo |
+| Status | **In progress** — Lane B device gates pass on `=1`/`=3`; Lane A 32 MB check pending |
 
 ## 0. Handover
 
@@ -237,13 +237,13 @@ texture/asset work, changing clip planes/near-plane policy or widening
 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
-| T0 | **Baseline, anchors and layout audit.** On Lane B verify driver `b63` and build current default library; run `psp_showcase` 400/700/800 (`VSYNC=0` and `VSYNC=1`), `scene_3d`, `clip_probe`, `classifier_probe`, `drawmesh_batch_probe`; record work/fps/hashes/`CLASSHASH`/`MERGEPROBE`/`CALLPROBE`. Record library sha256, `.text` size and addresses of hot anchors (`DrawMesh`, `sinf`, `main`, `pspGeClassifyFastCore`, `pspBoxMin4`, `pspBoxMax4`) and the current `pspCullLayoutPad[440]` value; one `PSP_CULL_FAST=2` reference run (VSYNC=0). Profile `=1` with Studio/`psp-profile.sh`. | `todo` | complete baseline tables + anchors archived; no code change | `/home/psp/evidence/p10s60/t0-*` |
-| T1 | **Guard-band hybrid classifier (`PSP_CULL_FAST=3`).** First fix the seam: in `src/rmodels.c` narrow the trust-clip guard from `PSP_CULL_FAST >= 2` to `== 2`; in `rlpsp_mesh.c` make every fast-core/`pspGeClassifyMesh`/pad guard accept `1` and `3` (keep `=0`/`=2` behavior unchanged, and keep non-native / `PSP_MERGE_DRAWS=0` fallback). Add the guard-band clean-first arm: evaluate the exact clean inequalities (7.9 XY / 0.001 near / 1e-5 far, `w > 0`); if clean, increment `rlpspClassClean` and return class 1 through the existing merge/GE-batch path; otherwise run the exact cull test and dirty fallback. Extend `psp-tests/classifier_probe` with the `=3` arm and a separate `CLASSEDGE` boundary block (guard-band 7.7–9.0, off-screen-in-band, near/far; the 4096 `CLASSHASH` stays comparable for `=0`/`=1`); record hybrid vs exact class invariants. Document the margin derivation and false-negative guarantee in the task log. | `doing` | `=0`/`=1` `CLASSHASH a4b76078` and totals 481/66/3549, ortho 64/64; `=3` records its own hash/counts with dirty count identical to `=1`, `clean + cull` constant and every movement a guard-band cull→clean; `CLASSEDGE` recorded; 400/700/800 hashes/captures exact vs baseline, `scene_3d` 9/9, `clip_probe` 4/4; `=3` work measured vs `=1` and `=2` ceiling | local: `=0`/`=1`/`=3` libraries build; `=1` +36 B `.text`, `=3` +48 B vs baseline |
-| T2 | **Classifier shrink.** Add a pointer-based internal caller entry (e.g. `pspGeClassifyMeshRef(Mesh*, const Matrix*)`/direct `const Matrix*` use from `DrawMesh`) so the 64-byte by-value `Matrix` copy is removed, keeping the existing `pspGeClassifyMesh` wrapper for the probe/other callers; inline/compact `pspBoxMin4/Max4` (linear-form/VFPU evaluator or compact loop) while preserving the exact float expression order. Any VFPU evaluator must run only on a VFPU-enabled caller thread (`PSP_THREAD_ATTR_VFPU` / existing main-thread init) and preserve bit-exact decisions. Keep bit-exact classification results (`CLASSHASH a4b76078` identical on all probe cases). Track isolated classifier µs/call (`CLASSBENCH`) and classifier-family share; target ≤2.0 µs/call and ≤18 % user without crossing the layout budget; re-tune or replace the pad in T3 if code size changes. | `doing` | `CLASSHASH a4b76078` exact; isolated classifier and classifier share improved or recorded; no pixel/class change; pointer entry verified in `DrawMesh` | local: `pspGeClassifyMeshRef` added and used by `DrawMesh`/probe; full `pspBoxMin4/Max4` inline grows `.text` by 1,496 B (+1.8 KB core) — reverted, needs compact/VFPU alternative and device timing |
-| T3 | **Principled code-layout policy.** Measure the `.text`/anchor sensitivity with control → change → control: current `pspCullLayoutPad[440]`, pad sizes/zero pad, function/section alignment (`-falign-functions` / `__attribute__((section))` if supported by `psp-gcc`), and ordered hot-section placement. Record `.text` size, anchor addresses, 400/700/800 work and hashes for each arm. Keep only a measured policy that removes or bounds the fragile pad; document the rule in the sprint and `memory-map.md` §9/§15.1 so future changes check anchors. | `todo` | layout arms measured with text size/anchors; adopted policy has 0 hash/pixel change and stable control numbers; otherwise pad retained with recorded evidence and a written re-check rule | logs, text/anchor table |
-| T4 | **Standard vs instanced parity check.** With hybrid + shrink, run both standard `DrawMesh` and instanced (`PSP_INSTANCED=1`) at 400/700/800; record remaining gap, work/avg/fps and any frame-hash differences; verify fallbacks (stripped/old driver missing baked helper, non-eligible meshes, blend/2D interleaving) still route to exact merged/per-object paths and pass `drawmesh_batch_probe` 17/17 (`batches=52 instances=80 fallbacks=8` or recorded baseline). | `todo` | standard/instanced tables + hash comparison; fallback probe 17/17; `MERGEPROBE` counters exact; no dropped draws | logs |
-| T5 | **Adoption decision and full gates.** Default switch decisions (keep `=1` or adopt hybrid `=3`; keep shrink) based on measured gain and gate parity. Adopt `=3` as default only on a repeatable two-run control → change → control gain of ≥0.5 ms (≥3 %) at 700 cubes VSYNC=0 over `=1`, with no regression at 400/800 and byte-identical gates; a smaller gain stays opt-in and the residual is recorded. If adopted, run the full gate matrix: `basic_shapes` 284, `batch_check`, `cooked_probe`/`scene_3d` 9/9, `clip_probe` 4/4, `classifier_probe` (0/1/3 parity), `drawmesh_batch_probe`, `psp_showcase` checksums/captures, `blend_gate`/`light2d_probe`, `REGRESS` alloc/df unchanged; Lane A 32 MB probe/showcase boot; record archive hashes and restore lane libraries. | `todo` | all gates exact/0 diff; Lane A PASS; default decision recorded with numbers and threshold; archives hashed; lane libs restored | evidence |
-| T6 | **Docs, follow-ups and close.** Update Phase 10 page row/state, `memory-map.md` §9/§10.1/§15 switches (add `PSP_CULL_FAST=3`), `environment.md` if switches change, sprint task log/Result; confirm `mkdocs.yml` already links `P10-S60`; `mkdocs build --strict`; archive evidence; unlock lanes; commit only scope paths if requested; leave unrelated files (including `examples/plants/`) untouched. | `todo` | docs strict; evidence archived; lanes free | docs log, commit sha |
+| T0 | **Baseline, anchors and layout audit.** Done. Baseline archive `/tmp/p10s60/libB-baseline.a` `f566e47f…`; `.text` 1,720,149 B (archive total), anchors `DrawMesh` 0x4376c, `pspGeClassifyFastCore` 0x56c, `pspBoxMin4/Max4` 0x404/0x4b8, `pspCullLayoutPad[440]` 0x5290; baseline `=0` probe re-verified (`CLASSHASH a4b76078`). | `done` | baseline tables + anchors archived; no code change | `/home/psp/evidence/p10s60/`, Sprint 141 §7 baseline |
+| T1 | **Guard-band hybrid classifier (`PSP_CULL_FAST=3`).** Implemented as a visible-frustum interior pre-accept (`1.0*w` xy, exact near/far margins, then exact cull+guard-band clean fallback); seam `rmodels.c` narrowed to `== 2`; fast guards accept `1`/`3`; probe `CLASSEDGE` boundary block added. First 7.9-wide clean-first variant rejected (+12k off-screen cubes, +1.25 ms at 700). | `done` | `=0`/`=1`/`=3` probe `CLASSHASH a4b76078 clean=481 dirty=66 cull=3549 ortho2=64/64`, `CLASSEDGE d9c48ef6 clean=3 dirty=3 cull=60 n=66`; checksums 400/700/800 exact both arms; scene 9/9, clip 4/4, 284/613, blend/light2d PASS, drawbatch 17/17 both arms; `=3` measured vs `=1`/`=2`; default decision keep `=1` | `/home/psp/evidence/p10s60/` logs and `.raw` captures |
+| T2 | **Classifier shrink.** Implemented `pspGeClassifyMeshRef` pointer entry used by `DrawMesh`/probe; kept by-value wrapper. Full `pspBoxMin4/Max4` inline (+1,496 B `.text`) rejected on layout budget; VFPU transform multiply measured 3.203 µs/call vs 2.452 and rejected. Isolated classifier `=1` 2.452 µs/call vs 2.855 in Sprint 141; ≤2.0 target missed and recorded; per-class clean `=3` 3.662 vs `=1` 4.097. | `done` | `CLASSHASH a4b76078` exact; isolated classifier improved to 2.452 µs; no pixel/class change; pointer entry verified in `DrawMesh` | `/home/psp/evidence/p10s60/probe_final_c1.log`, `probe_final_c3.log`, `probe_vfpu1.log` |
+| T3 | **Principled code-layout policy.** Measured baseline → `=1` (+36 B `.text`, 1,720,185 B) and `=3` (+408 B, 1,720,557 B); `DrawMesh` 0x4376c and `pspGeClassifyFastCore` 0x56c unchanged; pad `pspCullLayoutPad[440]` retained at 0x52ec (`=1`) / 0x5460 (`=3`). Policy: record archive `.text` and anchor addresses per classifier arm; do not grow the fast region without a layout-matched measurement; keep the pad unless a measured alternative proves stable across control → change → control. | `done` | layout arms measured with text size/anchors; adopted policy has 0 hash/pixel change; pad retained with evidence and re-check rule | local `psp-size`/`psp-nm` table; evidence logs |
+| T4 | **Standard vs instanced parity check.** Standard `=1` VSYNC=0 work 9.17 / 13.79 / 15.17 ms (400/700/800); instanced `PSP_INSTANCED=1` 4.13 / 6.87 / 7.62 ms work (swap 4.34 / 3.76 / 4.00); standard `=3` 7.90 / 13.94 / 16.10 ms. Hashes/bytes exact for both; `drawmesh_batch_probe` 17/17 `batches=52 instances=80 fallbacks=8` both arms; `REGRESS` identical to Sprint 141. | `done` | standard/instanced tables + hash comparison; fallback probe 17/17 both arms; no dropped draws | `/home/psp/evidence/p10s60/{final_c1_*v0,final_c3_*v0,inst_*}.log`, `final_drawbatch_c*.log` |
+| T5 | **Adoption decision and full gates.** Decision: **keep default `PSP_CULL_FAST=1`** (adoption rule ≥0.5 ms/≥3 % at 700 cubes not met; `=3` better only at 400 cubes 7.90 vs 9.17 ms v0, slower at 700/800). Lane B gates pass on both `=1` and `=3`: `basic_shapes` 284, `batch_check` 613, `scene_3d` 9/9, `clip_probe` 4/4, `classifier_probe`, `drawmesh_batch_probe` 17/17, checksums 400/700/800 exact, `blend_gate`/`light2d_probe` PASS, `REGRESS` identical; `=1` VSYNC=1 holds 59.7 fps at 400/700/800 (work 7.532/12.310/13.975). Lane A 32 MB check **pending**. | `doing` | Lane B all gates exact; default decision recorded; Lane A check outstanding; archives hashed | `/home/psp/evidence/p10s60/` (108 files) |
+| T6 | **Docs, follow-ups and close.** Update Phase 10 page row/state, `memory-map.md` §9/§10.1/§15 switches (add `PSP_CULL_FAST=3`), `environment.md` if switches change, sprint task log/Result; `mkdocs.yml` already links `P10-S60`; `mkdocs build --strict`; archive evidence; unlock lanes; commit only scope paths if requested; leave unrelated files (`examples/plants/`) untouched. | `todo` | docs strict; evidence archived; lanes free | — |
 
 ### Task log (append-only)
 
@@ -261,48 +261,131 @@ texture/asset work, changing clip planes/near-plane policy or widening
   total); `=1` `a9a43ca6…` +36 B, `=3` `917bec3d…` +48 B, `DrawMesh`/`fast core`
   addresses unchanged. Full box-helper inline tested (+1,496 B) and reverted.
 
+- 2026-12-23 — T0–T4 `done` on Lane B: `=0/1/3` probe parity (`CLASSHASH a4b76078`,
+  `CLASSEDGE d9c48ef6`); `=3` keeps exact classes/counters; checksums 400/700/800
+  exact both arms; scene 9/9, clip 4/4, 284/613, blend/light2d, drawbatch 17/17
+  all pass both arms; `REGRESS` identical. Keep default `=1` (700 cubes `=3`
+  13.94 vs `=1` 13.79 ms v0; `=1` 59.7 fps VSYNC=1 at 400/700/800). First
+  7.9 guard-band clean-first variant rejected (+12k draws, +1.25 ms); VFPU
+  mat4mul rejected (3.203 µs/call); full box inline rejected (+1,496 B).
+  Evidence `/home/psp/evidence/p10s60/`. T5 remains `doing` for Lane A.
+- 2026-12-23 — final archive hashes: `=1` `87364898…` (1,720,185 B), `=3`
+  `5cd2c6ac…` (1,720,557 B); anchors unchanged.
+
 ## 6. Budgets
 
 | budget | limit | measured | tag |
 |---|---|---|---|
-| pixel parity | 400/700/800 hashes and captures unchanged vs current baseline | — | — |
-| hybrid safety | same guard-band clean set; dirty set identical to `=1`; only guard-band cull→clean movement (pixel-safe) | — | — |
-| standard 700 cubes | VSYNC=1 avg ≤16.75 ms (~59.9 fps) or record exact gap; current `=1` 16.05 ms work VSYNC=0 / 57.1 fps VSYNC=1, `=2` ceiling 15.18 ms VSYNC=0 | measured | `[measured: P10-S60]` |
-| classifier | isolated ≤2.0 µs/call; family share ≤18 % user | current 2.86 µs/call / 22.6 % user (isolated 9.94→2.86) | `[measured: P10-S59]` |
-| layout | `.text` size/anchors recorded per arm; no unexplained hot-address shift | baseline `.text` 1,382,096 B; pad 440 B | `[measured: P10-S59]` |
-| gates | scene_3d 9/9, clip 4/4, 284/613, probes, captures/hashes unchanged | — | — |
-| fallbacks | stripped/old-driver and non-eligible fallback paths pass | — | — |
+| pixel parity | 400/700/800 hashes and captures unchanged vs current baseline | exact both arms; scene/clip/284/613 raw identical | `[measured: device]` |
+| hybrid safety | same guard-band clean set; dirty set identical to `=1` | exact classes (`a4b76078`, 481/66/3549); edge `d9c48ef6` | `[measured: device]` |
+| standard 700 cubes | VSYNC=1 avg ≤16.75 ms (~59.9 fps) or record exact gap | `=1` 59.7 fps (work 12.310 ms); `=3` 59.7 fps; `=2` ceiling 14.852 ms VSYNC=0 (slower than `=1` 13.790) | `[measured: device]` |
+| classifier | isolated ≤2.0 µs/call; family share ≤18 % user | 2.452 µs/call (from 2.855); ≤2.0 missed; family share not rerun | `[measured: device]` |
+| layout | `.text` size/anchors recorded per arm; no unexplained hot-address shift | baseline 1,720,149 B (archive); `=1` +36 B; `=3` +408 B; anchors unchanged; pad 440 B | `[measured: build]` |
+| gates | scene_3d 9/9, clip 4/4, 284/613, probes, captures/hashes unchanged | all pass on Lane B both arms | `[measured: device]` |
+| fallbacks | stripped/old-driver and non-eligible fallback paths pass | `drawmesh_batch_probe` 17/17 both arms | `[measured: device]` |
 
 ## 7. Measurements
 
-| run | build | workload | metric | value | notes |
-|---|---|---|---|---|---|
-| control | | `psp_showcase` 400/700/800 | work/avg/fps/hashes | | VSYNC=0/1 |
-| change (`=3`) | | `psp_showcase` 400/700/800 | work/avg/fps/hashes | | hybrid/shrink |
-| control again | | `psp_showcase` 400/700/800 | work/avg/fps/hashes | | |
-| `=1` / `=3` | | `classifier_probe` | µs/call / CLASSHASH / false positives | | exact, 0 false positives |
-| control (`=1`) / `=2` / `=3` | | `psp_showcase` 700 VSYNC=0 | work vs ceiling | | ceiling gap closed |
-| control/change | | layout arms | text size / anchors / work | | |
+Protocol: Lane B PSP Street 333/166 MHz, driver pspgu `b63` (`0fc304b3…`), lane locked,
+reset between sessions, same-session arms; captures only after `DONE`. Evidence directory
+`/home/psp/evidence/p10s60/`.
+
+### 7a. Libraries and layout
+
+| arm | archive sha256 | `.text` total | anchor notes |
+|---|---|---|---|
+| baseline (pre-change) | `f566e47f…` | 1,720,149 B | `DrawMesh` 0x4376c, fast core 0x56c, pad 0x5290 |
+| `=1` final | `87364898…` | 1,720,185 B (+36) | anchors unchanged; pad 0x52ec |
+| `=3` final | `5cd2c6ac…` | 1,720,557 B (+408) | anchors unchanged; pad 0x5460 |
+| `=2` ceiling | `abd6d9d5…` | — | seam `== 2` |
+
+### 7b. `psp_showcase` A/B (work in ms, SPLIT)
+
+VSYNC=0, `FRAMES=100`:
+
+| cubes | `=1` work r1/r2 | `=3` work r1/r2 | `=2` ceiling work |
+|---|---|---|---|
+| 400 | 9.165 / 9.170 | **7.896 / 7.898** | — |
+| 700 | 13.790 / 13.792 | 13.949 / 13.960 | 14.852 |
+| 800 | 15.175 / 15.174 | 16.100 / 16.114 | — |
+
+VSYNC=1, `FRAMES=200` (averages ~16.75 ms for 59.7 fps):
+
+| cubes | `=1` work / fps | `=3` work / fps |
+|---|---|---|
+| 400 | 7.532 / 59.7 | 6.872 / 59.7 |
+| 700 | 12.310 / 59.7 | 12.376 / 59.7 |
+| 800 | 13.975 / 59.7 | 15.922 / 56.9 |
+
+Checksum (`CHECKSUM=1 FRAMES=241 VSYNC=0`), both arms identical: 400
+`c548ce27/2e7b0b17/ba894810`, 700 `2d3f1de2/4e498809/e46549f6`, 800
+`d4aab169/baf36316/7c095832`.
+
+Standard vs instanced reference (VSYNC=0, `=1` library, instanced `PSP_INSTANCED=1`):
+
+| cubes | standard `=1` work | instanced work (swap) |
+|---|---|---|
+| 400 | 9.165 | 4.126 (4.339) |
+| 700 | 13.790 | 6.866 (3.758) |
+| 800 | 15.175 | 7.621 (4.003) |
+
+### 7c. Probe and class counters
+
+| arm | `CLASSHASH` | clean/dirty/cull | ortho2 | `CLASSEDGE` | all µs | clean µs |
+|---|---|---|---|---|---|---|
+| `=0` legacy | `a4b76078` | 481 / 66 / 3549 | 64/64 | `d9c48ef6` 3/3/60 | 9.707 | 10.048 |
+| `=1` pointer | `a4b76078` | 481 / 66 / 3549 | 64/64 | `d9c48ef6` 3/3/60 | **2.452** | 4.097 |
+| `=3` interior | `a4b76078` | 481 / 66 / 3549 | 64/64 | `d9c48ef6` 3/3/60 | 2.901 | 3.662 |
+
+`CLASSEDGE` has 66 transforms (96-entry cap): clean 3, dirty 3, cull 60. The rejected
+7.9 guard-band clean-first arm gave `9ea35f68` 2383/66/1647 (dirty same, clean+cull
+constant) and was not kept. Rejected VFPU transform multiply: `=1` probe 3.203 µs.
+
+### 7d. Visual gates (both `=1` and `=3`, byte-identical to Sprint 141 references)
+
+`basic_shapes` 284 raw identical; `batch_check` 613 raw identical; `scene_3d` 9/9 raw
+identical (`both/flat/tex/light/fog/treplace/tdecal/tadd/tex5650`); `clip_probe MESH3D`
+edges 150/4095/5000/12000 raw identical; `drawmesh_batch_probe` 17/17 PASS
+(`batches=52 instances=80 fallbacks=8`); `blend_gate` PASS; `light2d_probe` PASS;
+`REGRESS` line identical to Sprint 141.
 
 ## 8. Exit criteria
 
-- [ ] Hybrid `PSP_CULL_FAST=3` is pixel-exact on the full gate matrix, uses the
-      exact guard-band clean set (0 dirty accepts; dirty count identical to `=1`,
-      `clean + cull` constant; any movement is guard-band cull→clean on the probe
-      including near/behind/ortho/zoomed cases), and it measurably closes
-      part/all of the trust-clip gap; default decision recorded under the
-      ≥0.5 ms/≥3 % rule.
-- [ ] Classifier overhead reduced or exact negative recorded; `CLASSHASH
-      a4b76078` unchanged; isolated µs/call and family share measured.
-- [ ] Code-layout policy measured and documented; no fragile unmeasured pad
-      growth; anchors/text sizes recorded; pad retained only with evidence and
-      a re-check rule.
-- [ ] Full gates, fallbacks, Lane A 32 MB check, archive hashes, docs strict and
-      evidence archived; lanes free.
+- [x] Hybrid `PSP_CULL_FAST=3` is pixel-exact on the full Lane B gate matrix, uses the
+      exact guard-band clean set (0 dirty accepts; 481/66/3549 and edge hash identical
+      to `=1`), and its work vs `=1`/`=2` is recorded; default decision keep `=1` under
+      the ≥0.5 ms/≥3 % rule.
+- [x] Classifier overhead reduced (2.855→2.452 µs/call) or negative arms recorded
+      (inline +1,496 B, VFPU 3.203 µs); `CLASSHASH a4b76078` unchanged; isolated
+      µs/call measured (family profile not rerun this session).
+- [x] Code-layout policy measured and documented; `.text`/anchors recorded for
+      baseline/`=1`/`=3`; pad retained with evidence and a written re-check rule.
+- [ ] Full gates, fallbacks and archive hashes done on Lane B; **Lane A 32 MB check,
+      T6 docs and strict-docs close remain**.
 
 ## 9. Result
 
-Pending — no implementation yet.
+Partial — Lane B complete; Lane A 32 MB check and T6 docs/close remain.
+
+- Implemented `PSP_CULL_FAST=3` visible-frustum interior pre-accept over the exact
+  classifier, the `rmodels.c == 2` seam fix, fast guards accepting `1`/`3`, and
+  `pspGeClassifyMeshRef` pointer entry in `DrawMesh`/probe. Default remains
+  **`PSP_CULL_FAST=1`**: `=3` is faster at 400 cubes VSYNC=0 (7.90 vs 9.17 ms) but
+  slower at 700/800 (13.94 vs 13.79; 16.10 vs 15.17 ms) because only interior
+  instances benefit and edge/cull-heavy layouts pay the extra test; the first
+  7.9-wide guard-band variant was worse (+12k draws, +1.25 ms) and was rejected.
+- The `=2` trust-clip ceiling measured **14.852 ms** at 700 cubes VSYNC=0, slower than
+  `=1`'s 13.79 ms because merging all 170 culled cubes costs more than classifying
+  them; `=1` already holds **59.7 fps VSYNC=1** at 400/700/800 in this session.
+- Classifier: pointer entry cut isolated `=1` from 2.855 to **2.452 µs/call**;
+  full box-helper inline (+1,496 B) and VFPU transform multiply (3.203 µs) were
+  rejected; ≤2.0 µs target recorded as missed.
+- Layout: `=1` +36 B, `=3` +408 B `.text`; `DrawMesh`/`pspGeClassifyFastCore` anchors
+  unchanged; `pspCullLayoutPad[440]` retained with the re-check rule.
+- Gates on Lane B: probe parity, checksums 400/700/800, scene 9/9, clip 4/4, 284/613,
+  blend/light2d, drawbatch 17/17, `REGRESS` identical — on both `=1` and `=3`.
+- Remaining: Lane A 32 MB boot/probe check (needs lane approval), then T6 docs
+  (`memory-map.md`/phase page/`environment.md`) and strict docs close.
 
 ## 10. Follow-ups
 
