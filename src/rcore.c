@@ -757,11 +757,14 @@ void InitWindow(int width, int height, const char *title)
 // Close window and unload OpenGL context
 void CloseWindow(void)
 {
+    if (CORE.Window.ready)
+    {
 #if SUPPORT_MODULE_RTEXT
-    UnloadFontDefault();        // WARNING: Module required: rtext
+        UnloadFontDefault();        // WARNING: Module required: rtext
 #endif
 
-    rlglClose();                // De-init rlgl
+        rlglClose();                // De-init rlgl
+    }
 
     // De-initialize platform
     //--------------------------------------------------------------
@@ -4273,10 +4276,11 @@ bool IsMouseButtonUp(int button)
 
     if ((button >= 0) && (button <= MOUSE_BUTTON_BACK))
     {
-        if (CORE.Input.Mouse.currentButtonState[button] == 0) up = true;
-
-        // NOTE: Touches are considered like mouse buttons
-        if (CORE.Input.Touch.currentTouchState[button] == 0) up = true;
+        // NOTE: Touches are considered like mouse buttons, button is only up
+        // when neither the mouse button nor the mapped touch point is down
+        // (touch state can be DOWN or MOVE while the touch point is active)
+        if ((CORE.Input.Mouse.currentButtonState[button] == 0) &&
+            (CORE.Input.Touch.currentTouchState[button] == 0)) up = true;
     }
 
     return up;

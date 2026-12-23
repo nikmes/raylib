@@ -25,6 +25,7 @@ This is a set of recommendations and guidelines for binding authors, meant to he
 | [raylib](https://github.com/raysan5/raylib)                                              | **6.0**          | [C/C++](https://en.wikipedia.org/wiki/C_(programming_language))         | Zlib                 |
 | [raylib-ada](https://github.com/Fabien-Chouteau/raylib-ada)                              | **6.0**          | [Ada](https://en.wikipedia.org/wiki/Ada_(programming_language))         | MIT                  |
 | [raylib-asm](https://github.com/gAndy50/ASMRay)                                          | **6.0**          | [Assembly (x86)](https://en.wikipedia.org/wiki/X86_assembly_language)   | Zlib                 |
+| [raylib-nasm](https://github.com/CodingGreenAvocado/Raylib-NASM) | **6.2** | [Assembly (64-bit NASM)](https://www.nasm.us/doc/nasm13.html) | MIT
 | [raylib-beef](https://github.com/Starpelly/raylib-beef)                                  | **auto**         | [Beef](https://www.beeflang.org)                                        | MIT                  |
 | [raybit](https://github.com/Alex-Velez/raybit)                                           | 5.0              | [Brainfuck](https://en.wikipedia.org/wiki/Brainfuck)                    | MIT                  |
 | [raylib-c3](https://github.com/c3lang/vendor/tree/main/libraries/raylib6.c3l)            | **6.0**          | [C3](https://c3-lang.org)                                               | MIT                  |
@@ -66,6 +67,7 @@ This is a set of recommendations and guidelines for binding authors, meant to he
 | [jaylib](https://github.com/electronstudio/jaylib/)                                      | **6.0**          | [Java](https://en.wikipedia.org/wiki/Java_(programming_language))       | GPLv3+CE             |
 | [raylib-j](https://github.com/CreedVI/Raylib-J)                                          | 4.2              | [Java](https://en.wikipedia.org/wiki/Java_(programming_language))       | Zlib                 |
 | [Raylib.jl](https://github.com/chengchingwen/Raylib.jl)                                  | 4.2              | [Julia](https://julialang.org)                                          | Zlib                 |
+| [raylib-km](https://github.com/puffball1567/raylib-km)                                   | **6.2**          | [Kinmokusei](https://github.com/puffball1567/kinmokusei)                | Zlib                 |
 | [KaylibKit](https://codeberg.org/Kenta/KaylibKit)                                        | 4.5              | [Kotlin/native](https://kotlinlang.org)                                 | Zlib                 |
 | [raylib-lua](https://github.com/TSnake41/raylib-lua)                                     | 5.5              | [Lua](http://www.lua.org)                                               | ISC                  |
 | [raylib-lua-bindings](https://github.com/legendaryredfox/raylib-lua-bindings)            | **6.2**          | [Lua](http://www.lua.org)                                               | MIT                  |

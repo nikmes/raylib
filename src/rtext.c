@@ -1543,6 +1543,7 @@ void DrawTextPro(Font font, const char *text, Vector2 position, Vector2 origin, 
 // Draw one character (codepoint)
 void DrawTextCodepoint(Font font, int codepoint, Vector2 position, float fontSize, Color tint)
 {
+    if (font.texture.id == 0) font = GetFontDefault();  // Security check in case of not valid font
     if ((font.texture.id == 0) || (font.texture.width <= 0) || (font.texture.height <= 0)) return;
 
     // Character index position in sprite font
@@ -1560,6 +1561,7 @@ void DrawTextCodepoint(Font font, int codepoint, Vector2 position, float fontSiz
 // Draw multiple characters (codepoints)
 void DrawTextCodepoints(Font font, const int *codepoints, int codepointCount, Vector2 position, float fontSize, float spacing, Color tint)
 {
+    if (font.texture.id == 0) font = GetFontDefault();  // Security check in case of not valid font
     if ((font.texture.id == 0) || (font.texture.width <= 0) || (font.texture.height <= 0)) return;
 
     float textOffsetY = 0;          // Offset between lines (on linebreak '\n')
