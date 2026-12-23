@@ -5181,11 +5181,25 @@ void DrawTexturePro(Texture2D texture, Rectangle srcrec, Rectangle dstrec, Vecto
 #endif
             }
 #endif
+#if defined(RLPSP_2D_DIRECT) && (RLPSP_2D_DIRECT == 1)
+            {
+                float invW = 1.0f/(float)texture.width;
+                float invH = 1.0f/(float)texture.height;
+                float x = dstrec.x - origin.x;
+                float y = dstrec.y - origin.y;
+                rlpspDrawQuadDirect(texture.id,
+                                    srcrec.x*invW, srcrec.y*invH,
+                                    (srcrec.x + srcrec.width)*invW, (srcrec.y + srcrec.height)*invH,
+                                    x, y, x + dstrec.width, y + dstrec.height,
+                                    tint.r, tint.g, tint.b, tint.a);
+            }
+#else
             rlpspDrawQuad(texture.id, srcrec.x, srcrec.y, srcrec.width, srcrec.height,
                           (float)texture.width, (float)texture.height,
                           dstrec.x - origin.x, dstrec.y - origin.y,
                           dstrec.x - origin.x + dstrec.width, dstrec.y - origin.y + dstrec.height,
                           tint.r, tint.g, tint.b, tint.a);
+#endif
             return;
         }
 #endif

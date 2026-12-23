@@ -262,6 +262,9 @@ static inline void rlPspPushVertex(float x, float y, float z)
 #ifndef RLPSP_FAST_QUAD
     #define RLPSP_FAST_QUAD 1
 #endif
+#ifndef RLPSP_2D_DIRECT
+    #define RLPSP_2D_DIRECT 0
+#endif
 
 // P10-S30: one axis-aligned textured quad, emitted without the four-corner staging.
 // raylib's DrawTexturePro builds the same two vertices through rlBegin/rlVertex2f; this
@@ -379,6 +382,31 @@ static inline __attribute__((noinline)) void rlpspDrawSolidQuadSlow(unsigned int
         v[4] = v[2];
         v[5] = (RLPspVertex){ u1, v0, r, g, b, a, x1, y0, 0.0f };
     }
+}
+
+// P7-S10: direct UV quad emitter. Caller supplies normalized UVs already; the common case
+// writes the same two sprite vertices as rlpspDrawQuad without the texW/H cache/divide work.
+static inline void rlpspDrawQuadDirect(unsigned int tex, float u0, float v0, float u1, float v1,
+                                       float x0, float y0, float x1, float y1,
+                                       unsigned char r, unsigned char g, unsigned char b, unsigned char a)
+{
+    if ((rlpsp.tex == tex) && (rlpsp.mode == RLPSP_GL_SPRITES) &&
+        (rlpsp.count + 2 <= RLPSP_BATCH_CAP) &&
+        (rlpsp.alternations < RLPSP_ALTERNATION_BUDGET))
+    {
+        RLPspVertex *v;
+        rlpsp.pendTex = tex;
+        v = &rlPspActiveBuf()[rlpsp.count];
+        rlpsp.count += 2;
+        v[0].u = u0; v[0].v = v0;
+        v[0].r = r; v[0].g = g; v[0].b = b; v[0].a = a;
+        v[0].x = x0; v[0].y = y0; v[0].z = 0.0f;
+        v[1].u = u1; v[1].v = v1;
+        v[1].r = r; v[1].g = g; v[1].b = b; v[1].a = a;
+        v[1].x = x1; v[1].y = y1; v[1].z = 0.0f;
+        return;
+    }
+    rlpspDrawSolidQuadSlow(tex, u0, v0, u1, v1, x0, y0, x1, y1, r, g, b, a);
 }
 
 static inline void rlpspDrawSolidQuad(unsigned int tex, float u0, float v0, float u1, float v1,

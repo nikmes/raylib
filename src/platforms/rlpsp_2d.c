@@ -55,6 +55,104 @@ void rlpsp2dFrameEnd(void)
     /* Reset happens when the list index changes in rlpsp2dSlotResetIfNew(). */
 }
 
+// P7-S10: first PspBatch slice. Runs are stably ordered by texture key at End and emitted
+// through the existing pinned bulk path; no per-frame allocation (fixed run table).
+#define PSP_BATCH_MAX_RUNS 64
+typedef struct PspBatchRun {
+    unsigned int key;
+    int kind;                   // 0 = sprite run, 1 = custom quads
+    PspBatchSpriteRun sprites;
+    const PspBatchQuad *quads;
+    int qcount;
+    Texture2D texture;
+} PspBatchRun;
+
+struct PspBatch {
+    int active;
+    int count;
+    int cap;
+    PspBatchRun runs[PSP_BATCH_MAX_RUNS];
+};
+
+static struct PspBatch pspBatchState;
+
+PspBatch *PspBatchBegin(const PspBatchConfig *cfg)
+{
+    if (pspBatchState.active) return NULL;
+    pspBatchState.active = 1;
+    pspBatchState.count = 0;
+    pspBatchState.cap = PSP_BATCH_MAX_RUNS;
+    if ((cfg != NULL) && (cfg->maxRuns > 0) && (cfg->maxRuns < pspBatchState.cap))
+        pspBatchState.cap = cfg->maxRuns;
+    return &pspBatchState;
+}
+
+void PspBatchAddSprites(PspBatch *batch, const PspBatchSpriteRun *run)
+{
+    if ((batch != &pspBatchState) || !batch->active || (run == NULL)) return;
+    if ((run->texture.id == 0) || (run->dst == NULL) || (run->count <= 0)) return;
+    if (batch->count >= batch->cap) return;
+
+    PspBatchRun *r = &batch->runs[batch->count++];
+    r->key = run->texture.id;
+    r->kind = 0;
+    r->sprites = *run;
+    r->quads = NULL;
+    r->qcount = 0;
+    r->texture = run->texture;
+}
+
+void PspBatchAddCustom(PspBatch *batch, const PspBatchQuad *quads, int count, const PspBatchMaterial *mat)
+{
+    if ((batch != &pspBatchState) || !batch->active || (quads == NULL) || (count <= 0)) return;
+    if (batch->count >= batch->cap) return;
+
+    PspBatchRun *r = &batch->runs[batch->count++];
+    r->texture = (mat != NULL)? mat->texture : (Texture2D){ 0 };
+    r->key = r->texture.id;
+    r->kind = 1;
+    r->quads = quads;
+    r->qcount = count;
+    r->sprites = (PspBatchSpriteRun){ 0 };
+}
+
+void PspBatchEnd(PspBatch *batch)
+{
+    if ((batch != &pspBatchState) || !batch->active) return;
+
+    // Stable insertion sort by render key; equal keys keep submission order.
+    for (int i = 1; i < batch->count; i++)
+    {
+        PspBatchRun tmp = batch->runs[i];
+        int j = i - 1;
+        while ((j >= 0) && (batch->runs[j].key > tmp.key)) { batch->runs[j + 1] = batch->runs[j]; j--; }
+        batch->runs[j + 1] = tmp;
+    }
+
+    for (int i = 0; i < batch->count; i++)
+    {
+        PspBatchRun *r = &batch->runs[i];
+        if (r->kind == 0)
+        {
+            rlpspDrawTextureQuadsEx(r->sprites.texture, r->sprites.src, r->sprites.dst,
+                                    r->sprites.tints, r->sprites.count, r->sprites.tint);
+        }
+        else
+        {
+            for (int q = 0; q < r->qcount; q++)
+            {
+                const PspBatchQuad *quad = &r->quads[q];
+                rlpspDrawQuadDirect(r->texture.id, quad->u0, quad->v0, quad->u1, quad->v1,
+                                    quad->x0, quad->y0, quad->x1, quad->y1,
+                                    quad->tint.r, quad->tint.g, quad->tint.b, quad->tint.a);
+            }
+        }
+    }
+
+    batch->active = 0;
+    batch->count = 0;
+}
+
 // P7-S8 T2: the generic batcher can build its sprite run directly in a list slot too.
 // The slot belongs to the current list and pspguBeginFrame waited for its previous run,
 // so pspguDrawSpritesPinned can draw from it after one range writeback (no arena copy).

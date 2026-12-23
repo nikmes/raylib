@@ -187,6 +187,7 @@ API changes, 3D/asset/audio work, sample visual redesign.
 ### Task log (append-only)
 
 - 2026-12-23 — sprint written; all tasks `todo`.
+- 2026-12-23 — implementation started: T1 direct UV emitter (`PSP_2D_DIRECT=0` default) + T2 `PspBatch` API (`src/platforms/rlpsp_2d.{c,h}`) added; `psp_batch_probe` parity PASS, 7000 sprites bulk 4.280 ms / PspBatch 4.352 ms (VSYNC=0); device A/B for `PSP_2D_DIRECT=1`, full T4 gates/adoption pending.
 - 2026-12-23 — readiness review: base updated to `7b474c5b5` (146+147 closed),
   defaults/gates corrected (`psp_2d_showcase` fixed capture, `psp_showcase` 3D
   checksums labelled separately), header staging added to commands, `PSP_2D_DIRECT`

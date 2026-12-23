@@ -34,6 +34,41 @@ void rlpspDrawTextureQuadsEx(Texture2D tex, const Rectangle *src, const Rectangl
 // Called once per frame by the batcher's frame end: the pinned slots are per list, so their
 // write offsets restart with the frame's list.
 void rlpsp2dFrameEnd(void);
+
+// P7-S10: additive key-sorted submission API. A PspBatch collects sprite/custom runs until
+// PspBatchEnd, stably orders them by texture key and emits them through the same pinned 2D
+// path. Caller arrays referenced by a run must stay alive until PspBatchEnd.
+typedef struct PspBatchQuad {
+    float u0, v0, u1, v1;       // Normalized UV rectangle
+    float x0, y0, x1, y1;       // Screen-space quad corners
+    Color tint;
+} PspBatchQuad;
+
+typedef struct PspBatchMaterial {
+    Texture2D texture;
+    int blend;                  // Reserved for the full key (currently texture id is the key)
+} PspBatchMaterial;
+
+typedef struct PspBatchSpriteRun {
+    Texture2D texture;
+    const Rectangle *src;       // optional; NULL = whole texture
+    const Rectangle *dst;
+    const Color *tints;         // optional; NULL = use tint
+    int count;
+    Color tint;
+} PspBatchSpriteRun;
+
+typedef struct PspBatchConfig {
+    int flags;
+    int maxRuns;                // 0 = default capacity
+} PspBatchConfig;
+
+typedef struct PspBatch PspBatch;
+
+PspBatch *PspBatchBegin(const PspBatchConfig *cfg);
+void PspBatchAddSprites(PspBatch *batch, const PspBatchSpriteRun *run);
+void PspBatchAddCustom(PspBatch *batch, const PspBatchQuad *quads, int count, const PspBatchMaterial *mat);
+void PspBatchEnd(PspBatch *batch);
 #endif
 
 #endif // RLPSP_2D_H

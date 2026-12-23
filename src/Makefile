@@ -670,6 +670,9 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     CUSTOM_CFLAGS += -DRLPSP_LIGHT2D_TARGET_5650=$(PSP_LIGHT2D_TARGET_5650)
     PSP_LIGHT2D_PINNED_COMPOSITE ?= 1
     CUSTOM_CFLAGS += -DRLPSP_LIGHT2D_PINNED_COMPOSITE=$(PSP_LIGHT2D_PINNED_COMPOSITE)
+    # P7-S10: direct UV quad emitter arm (default 0 = existing RLPSP_FAST_QUAD path).
+    PSP_2D_DIRECT ?= 0
+    CUSTOM_CFLAGS += -DRLPSP_2D_DIRECT=$(PSP_2D_DIRECT)
 
     # P10-S28: draw the merged run from raylib's own buffer (two slots, one per list)
     # instead of copying it into the driver arena. Adopted 2026-11-28: 60 fps 270 -> 290,
