@@ -4,10 +4,10 @@
 |---|---|
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) (profiling follow-up wave) |
 | Sprint | P10-S61 |
-| Branch / base commit | `master` @ `4452aad3e`; driver pspgu `b63` unchanged; default native library |
+| Branch / base commit | `master` @ `626a0c657` (upstream sync + P7-S9 close; `examples/plants/` untracked — leave); driver pspgu `b63` content hash `0fc304b3…`, unchanged; default native library |
 | Started / closed | 2026-12-20 (written) / — |
 | Build number(s) | library rebuild; record `libraylib.a` sha256 per lane |
-| Tasks | 0/5 done |
+| Tasks | 0/6 done |
 | Status | **Written — not started** |
 
 ## 0. Handover
@@ -80,14 +80,28 @@ before editing.
 
 ```sh
 cd /home/psp/raylib-psp
-make -C src clean && make -C src -j4 && sha256sum src/libraylib.a
+export PSP_LANE_OWNER=studio-1
+eval "$(./tools/psp-lane.sh --lane b env)"
+export PATH="$PSPDEV/bin:$PATH"
+./tools/pspgu-build.sh --check                    # b63 content 0fc304b3…, no rebuild
+(cd src && make clean && make PLATFORM=PLATFORM_PSP -j8) > /tmp/p10s61_build.log 2>&1
+sha256sum src/libraylib.a
+cp src/libraylib.a "$PSPDEV/psp/lib/libraylib.a"
+cp src/raylib.h src/rlgl.h src/raymath.h src/rcamera.h src/psp_raymath.h "$PSPDEV/psp/include/"
+cp -r src/platforms "$PSPDEV/psp/include/"
 make -C psp-tests/profile/text_stress clean && make -C psp-tests/profile/text_stress NATIVE=1
 make -C psp-tests/profile/texture_stress clean && make -C psp-tests/profile/texture_stress NATIVE=1
 make -C psp-tests/load_path clean && make -C psp-tests/load_path NATIVE=1
-export PSP_LANE_OWNER=studio-1
+make -C psp-tests/pad_api clean && make -C psp-tests/pad_api NATIVE=1
+make -C psp-tests/tex_update clean && make -C psp-tests/tex_update NATIVE=1
+make -C psp-tests/basic_shapes NATIVE=1
+make -C psp-tests/batch_check NATIVE=1
+# sampled arms (T0/profile): add PSP_PROFILE_SELF=1; run with tools/psp-profile.sh
 ./tools/psp-lane.sh --lane b lock --purpose "P10-S61 text and runtime texture residual"
-./tools/psp-lane.sh --lane b status
+./tools/psp-lane.sh --lane b up
+./tools/psp-lane.sh --lane b run <probe>.prx 18
 ./tools/psp-lane.sh --lane b unlock
+./tools/psp-lane.sh --lane b down
 mkdocs build --strict
 ```
 
@@ -115,14 +129,15 @@ already in place.
 **In:** `src/rtext.c` (text emission/lookup/measure hot paths only),
 `src/platforms/rlpsp_batch.h` (glyph/vertex write helpers),
 `src/platforms/rcore_psp.c` (batch flush/commit if a copy remains),
-`src/rtextures.c` (`UpdateTexture`/PNG copy side), `tools/pspgu/gl_texture.c`
-(exact copy/swizzle/upload loops, shadow updates), `src/external/stb_image.h`
+`src/rtextures.c` (`UpdateTexture`/PNG copy side), `src/external/stb_image.h`
 (exact copies/inflate integration already patched), probes/tests, docs/results.
 
 **Out:** cooked texture loader/PSPA1 (P15-S1..S3), changing `stb_image`
-decompression algorithm semantics/quality, GPU-driver feature work, text
-shaping/RTL (not supported), new public APIs, 2D lighting/rect (P7-S9),
-3D/audio work.
+decompression algorithm semantics/quality, GPU-driver feature work
+(`tools/pspgu/*`, including `gl_texture.c` upload/shadow loops — driver `b63`
+is fixed; if the attribution lands there, stop and record a new-driver-number
+follow-up), text shaping/RTL (not supported), new public APIs, 2D lighting/rect
+(P7-S9), 3D/audio work.
 
 ## 4. Preconditions
 
@@ -130,8 +145,12 @@ shaping/RTL (not supported), new public APIs, 2D lighting/rect (P7-S9),
       captures/raw files archived.
 - [ ] `text_stress`, `texture_stress`, `load_path`, `pad_api`, `tex_update`
       build/run on Lane B; `tools/psp-profile.sh` available.
-- [ ] Current profile top symbols and `memcpy` caller attribution recorded.
+- [ ] Current repo headers staged in `$PSPDEV/psp/include` before finding
+      `raylib.h`/`rlgl.h`/`platforms/` (`PspLight2DTarget.format`, `rlpsp_batch.h`).
 - [ ] `PSP_LARGE_MEMORY=0` for sample/probe builds; default flags recorded.
+- [ ] Profiling tooling: `PSP_PROFILE_SELF=1` builds of `text_stress`,
+      `texture_stress`, `load_path`, `pad_api` report `host0:/sampler/app.txt`;
+      `tex_update` is plain timing only (tight no-yield loop prevents sampler).
 
 ## 5. Tasks
 
@@ -140,7 +159,7 @@ shaping/RTL (not supported), new public APIs, 2D lighting/rect (P7-S9),
 | T0 | **Baseline, attribution and copy audit.** Run plain captures/work for `text_stress`, `texture_stress`, `load_path`, `pad_api`, `tex_update`, `basic_shapes`, `batch_check`, `psp_showcase`; sample text/texture/load workloads with `PSP_PROFILE_SELF=1` and `psp-profile.sh`; use `--wrap=memcpy`/existing counters or objdump call sites to identify the remaining `memcpy` callers in text and upload paths; record `.text` size/anchors. | `todo` | baseline tables/captures and `memcpy` caller table recorded; no code change | `/home/psp/evidence/p10s61/t0-*` |
 | T1 | **Text emission/decoding fast path.** Optimize `DrawTextEx` hot loop: ASCII fast path to skip UTF-8 decoding/codepoint branches for common text, hoist cache/index lookups out of the per-glyph loop, cache glyph advances/UVs/scales, precompute positions/padding; keep output identical for ASCII/Latin-1/newlines/tabs/spaces and fallback for arbitrary Unicode. Record text_stress work and profile; target ≥15% work reduction or documented bound. | `todo` | fixed text/pad/load captures byte-identical; `text_stress` work/profile improved or negative recorded; `.text`/anchors checked | logs/captures |
 | T2 | **Residual `memcpy` removal.** Using the T0 caller attribution, remove avoidable copies in the text/batch path (e.g. glyph quad staging, slot/list commit, `rlPspPushVertex`/batch buffer copies, per-glyph state copies) with exact state semantics; add counter/wrap verification that the targeted caller copy count/work drops. If the remaining `memcpy` is an inherent texture/payload move, document it and its share. | `todo` | target caller copy counts reduced; text/pad/load captures identical; Studio user share for `memcpy`/`DrawTextEx` moved | before/after profile + counters |
-| T3 | **Runtime texture upload/copy optimization.** Using T0 attribution for `texture_stress`/`load_path`/`tex_update`, optimize remaining exact copies in `UpdateTexture`/upload/shadow-swizzle/PNG-to-image path (wider aligned copies, split contiguous rows/regions, avoid redundant shadow copy where residency semantics allow, trim per-band overhead) and assess DMA/uncached-write options only if safe with exact results and cache rules. Keep residency reload/eviction behavior intact. Measure `texture_stress`, `tex_update`, PNG decode+upload and load_path zones; target measurable reduction or documented negative. | `todo` | texture/load captures identical; tex_update/texture_stress/load zones measured control→change→control; replay/reload/residency tests pass | logs/captures |
+| T3 | **Runtime texture upload/copy optimization (library side).** Using T0 attribution for `texture_stress`/`load_path`/`tex_update`, optimize library-side exact copies in `UpdateTexture`/PNG-to-image path (wider aligned copies, split contiguous rows/regions, redundant shadow copy only where residency semantics allow, trim per-band overhead) and assess uncached/DMA options only if safe with exact results and cache rules. Driver-internal `gl_texture.c` upload/shadow loops (`uploadTexelsFused`/`uploadShadowToVram`) stay fixed under `b63`: if the remaining copy is there, stop and record a driver-number follow-up. Keep residency reload/eviction behavior intact; measure `texture_stress`, `tex_update`, PNG decode+upload and load_path zones; target measurable reduction or documented negative. | `todo` | texture/load captures identical; tex_update/texture_stress/load zones measured control→change→control; replay/reload/residency tests pass; driver residual recorded if applicable | logs/captures |
 | T4 | **Gates, memory and 32 MB check.** Run full gate matrix (`basic_shapes` 284, `batch_check`, `psp_showcase` hashes/captures, text/texture/load/pad fixed captures, residency/eviction probes), heap/leak checks, `.text`/anchors, Lane A 32 MB boot/load check; record archive hashes and default/opt-in decisions. | `todo` | all gates/captures 0 diff; heap/leak clean; Lane A PASS; decisions recorded | evidence |
 | T5 | **Docs, follow-ups and close.** Update phase 10 page, memory-map §7/§8/§15 if needed, profiling notes, sprint task log/Result; `mkdocs build --strict`; archive evidence; unlock lanes; leave unrelated files untouched. | `todo` | docs strict; evidence archived; lanes free | docs log, commit sha |
 
