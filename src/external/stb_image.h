@@ -4377,6 +4377,27 @@ static const int stbi__zdist_base[32] = { 1,2,3,4,5,7,9,13,17,25,33,49,65,97,129
 static const int stbi__zdist_extra[32] =
 { 0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13};
 
+// P10-S61: exact inline copy for the short/medium LZ77 and row copies below.
+// Avoids the per-call libc memcpy overhead on the PSP's 32-bit MIPS; word path only
+// when both pointers are 4-byte aligned, byte loop otherwise. Byte output is identical.
+#if defined(__GNUC__)
+__attribute__((optimize("no-tree-loop-distribute-patterns")))
+#endif
+static void stbi__fast_copy(unsigned char *dst, const unsigned char *src, int n)
+{
+    if (((((unsigned int)dst | (unsigned int)src) & 3u) == 0) && (n >= 16))
+    {
+        unsigned int *d = (unsigned int *)dst;
+        const unsigned int *s = (const unsigned int *)src;
+        int words = n >> 2;
+        n &= 3;
+        while (words--) *d++ = *s++;
+        dst = (unsigned char *)d;
+        src = (const unsigned char *)s;
+    }
+    while (n-- > 0) *dst++ = *src++;
+}
+
 static int stbi__parse_huffman_block(stbi__zbuf *a)
 {
    char *zout = a->zout;
@@ -4421,7 +4442,7 @@ static int stbi__parse_huffman_block(stbi__zbuf *a)
             stbi_uc v = *p;
             if (len) { memset(zout, v, (size_t)len); zout += len; }
          } else if (dist >= len) {
-            if (len) { memcpy(zout, p, (size_t)len); zout += len; }
+            if (len) { stbi__fast_copy(zout, p, len); zout += len; }
          } else {
             if (len) { do *zout++ = *p++; while (--len); }
          }
@@ -4502,7 +4523,7 @@ static int stbi__parse_uncompressed_block(stbi__zbuf *a)
    if (a->zbuffer + len > a->zbuffer_end) return stbi__err("read past buffer","Corrupt PNG");
    if (a->zout + len > a->zout_end)
       if (!stbi__zexpand(a, a->zout, len)) return 0;
-   memcpy(a->zout, a->zbuffer, len);
+   stbi__fast_copy(a->zout, a->zbuffer, len);
    a->zbuffer += len;
    a->zout += len;
    return 1;
@@ -4828,7 +4849,7 @@ static int stbi__create_png_image_raw(stbi__png *a, stbi_uc *raw, stbi__uint32 r
       // perform actual filtering
       switch (filter) {
       case STBI__F_none:
-         memcpy(cur, raw, nk);
+         stbi__fast_copy(cur, raw, nk);
          break;
       case STBI__F_sub:
          memcpy(cur, raw, filter_bytes);
@@ -4895,7 +4916,7 @@ static int stbi__create_png_image_raw(stbi__png *a, stbi_uc *raw, stbi__uint32 r
             stbi__create_png_alpha_expand8(dest, dest, x, img_n);
       } else if (depth == 8) {
          if (img_n == out_n)
-            memcpy(dest, cur, x*img_n);
+            stbi__fast_copy(dest, cur, x*img_n);
          else
             stbi__create_png_alpha_expand8(dest, cur, x, img_n);
       } else if (depth == 16) {

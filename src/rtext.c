@@ -1471,16 +1471,34 @@ void DrawTextEx(Font font, const char *text, Vector2 position, float fontSize, f
 
     RlTextGlyphCache *cache = textGlyphCacheEnsure(font);
     RlGlyphIndexCache *indexCache = glyphIndexCacheEnsure(font);
+    const int hasCache = (cache != NULL) && (cache->glyphs != NULL);
+    const int cacheCount = hasCache? cache->count : 0;
+    const int seqIndex = (indexCache != NULL) && indexCache->sequential;
+    const int firstValue = seqIndex? indexCache->firstValue : 0;
+    const int fallbackIndex = seqIndex? indexCache->fallbackIndex : 0;
+    const int glyphCount = font.glyphCount;
 
     rlSetTexture(font.texture.id);
     rlBegin(RL_QUADS);
 
     for (int i = 0; i < size;)
     {
-        // Get next codepoint from byte string and glyph index in font
-        int codepointByteCount = 0;
-        int codepoint = GetCodepointNext(&text[i], &codepointByteCount);
-        int index = glyphIndexLookup(indexCache, font, codepoint);
+        // P10-S61: ASCII fast path (1 byte, codepoint == byte); non-ASCII uses the exact
+        // UTF-8 decoder. Sequential fonts resolve the glyph index without a call.
+        unsigned char ch = (unsigned char)text[i];
+        int codepoint;
+        int codepointByteCount;
+        if (ch < 0x80) { codepoint = (int)ch; codepointByteCount = 1; }
+        else codepoint = GetCodepointNext(&text[i], &codepointByteCount);
+
+        int index;
+        if (indexCache == NULL) index = 0;
+        else if (seqIndex)
+        {
+            index = codepoint - firstValue;
+            if ((index < 0) || (index >= glyphCount)) index = fallbackIndex;
+        }
+        else index = glyphIndexLookup(indexCache, font, codepoint);
 
         if (codepoint == '\n')
         {
@@ -1495,7 +1513,7 @@ void DrawTextEx(Font font, const char *text, Vector2 position, float fontSize, f
 
             if ((codepoint != ' ') && (codepoint != '\t'))
             {
-                if ((cache != NULL) && (cache->glyphs != NULL) && (index >= 0) && (index < cache->count))
+                if (hasCache && (index >= 0) && (index < cacheCount))
                 {
                     const RlTextGlyph *g = &cache->glyphs[index];
                     float x = px + g->offX*scale - padScaled;
@@ -1503,8 +1521,29 @@ void DrawTextEx(Font font, const char *text, Vector2 position, float fontSize, f
                     float w = (g->recW + twoPad)*scale;
                     float h = (g->recH + twoPad)*scale;
 #if defined(RLPSP_BATCH_ENABLED)
-                    rlpspPushGlyphQuad(x, y, x + w, y + h, g->u0, g->v0, g->u1, g->v1,
-                                       tint.r, tint.g, tint.b, tint.a);
+                    float x1 = x + w;
+                    float y1 = y + h;
+                    rlpsp.r = tint.r; rlpsp.g = tint.g; rlpsp.b = tint.b; rlpsp.a = tint.a;
+                    if ((rlpsp.quads == 1) && (x != x1) && (y != y1) &&
+                        (g->u0 <= g->u1) && (g->v0 <= g->v1) &&
+                        (rlpsp.tex == rlpsp.pendTex) && (rlpsp.mode == RLPSP_GL_SPRITES) &&
+                        (rlpsp.count + 2 <= RLPSP_BATCH_CAP) &&
+                        (rlpsp.alternations < RLPSP_ALTERNATION_BUDGET))
+                    {
+                        RLPspVertex *v = &rlPspActiveBuf()[rlpsp.count];
+                        rlpsp.count += 2;
+                        v[0].u = g->u0; v[0].v = g->v0;
+                        v[0].r = tint.r; v[0].g = tint.g; v[0].b = tint.b; v[0].a = tint.a;
+                        v[0].x = x; v[0].y = y; v[0].z = 0.0f;
+                        v[1].u = g->u1; v[1].v = g->v1;
+                        v[1].r = tint.r; v[1].g = tint.g; v[1].b = tint.b; v[1].a = tint.a;
+                        v[1].x = x1; v[1].y = y1; v[1].z = 0.0f;
+                    }
+                    else
+                    {
+                        rlpspPushGlyphQuad(x, y, x1, y1, g->u0, g->v0, g->u1, g->v1,
+                                           tint.r, tint.g, tint.b, tint.a);
+                    }
 #else
                     (void)pad; (void)padScaled; (void)twoPad; (void)scale;
                     drawGlyphQuad(font, index, (Vector2){ px, py }, fontSize, tint, cache);
@@ -1513,7 +1552,7 @@ void DrawTextEx(Font font, const char *text, Vector2 position, float fontSize, f
                 else drawGlyphQuad(font, index, (Vector2){ px, py }, fontSize, tint, cache);
             }
 
-            if ((cache != NULL) && (cache->glyphs != NULL) && (index >= 0) && (index < cache->count))
+            if (hasCache && (index >= 0) && (index < cacheCount))
                 textOffsetX += (cache->glyphs[index].advance*scaleFactor + spacing);
             else if (font.glyphs[index].advanceX == 0) textOffsetX += (font.recs[index].width*scaleFactor + spacing);
             else textOffsetX += ((float)font.glyphs[index].advanceX*scaleFactor + spacing);

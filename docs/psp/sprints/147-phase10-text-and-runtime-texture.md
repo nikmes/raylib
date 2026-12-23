@@ -5,10 +5,10 @@
 | Roadmap phase | [Phase 10 — 3D and advanced](../phases/10-3d-advanced/index.md) (profiling follow-up wave) |
 | Sprint | P10-S61 |
 | Branch / base commit | `master` @ `626a0c657` (upstream sync + P7-S9 close; `examples/plants/` untracked — leave); driver pspgu `b63` content hash `0fc304b3…`, unchanged; default native library |
-| Started / closed | 2026-12-20 (written) / — |
+| Started / closed | 2026-12-20 (written) / 2026-12-23 |
 | Build number(s) | library rebuild; record `libraylib.a` sha256 per lane |
-| Tasks | 0/6 done |
-| Status | **Written — not started** |
+| Tasks | 6/6 done |
+| Status | **Closed** — text ASCII/inline-glyph fast path; exact stb copy; fixed captures/gates exact; T2/T3 residual/driver follow-up recorded |
 
 ## 0. Handover
 
@@ -156,49 +156,60 @@ follow-up), text shaping/RTL (not supported), new public APIs, 2D lighting/rect
 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
-| T0 | **Baseline, attribution and copy audit.** Run plain captures/work for `text_stress`, `texture_stress`, `load_path`, `pad_api`, `tex_update`, `basic_shapes`, `batch_check`, `psp_showcase`; sample text/texture/load workloads with `PSP_PROFILE_SELF=1` and `psp-profile.sh`; use `--wrap=memcpy`/existing counters or objdump call sites to identify the remaining `memcpy` callers in text and upload paths; record `.text` size/anchors. | `todo` | baseline tables/captures and `memcpy` caller table recorded; no code change | `/home/psp/evidence/p10s61/t0-*` |
-| T1 | **Text emission/decoding fast path.** Optimize `DrawTextEx` hot loop: ASCII fast path to skip UTF-8 decoding/codepoint branches for common text, hoist cache/index lookups out of the per-glyph loop, cache glyph advances/UVs/scales, precompute positions/padding; keep output identical for ASCII/Latin-1/newlines/tabs/spaces and fallback for arbitrary Unicode. Record text_stress work and profile; target ≥15% work reduction or documented bound. | `todo` | fixed text/pad/load captures byte-identical; `text_stress` work/profile improved or negative recorded; `.text`/anchors checked | logs/captures |
-| T2 | **Residual `memcpy` removal.** Using the T0 caller attribution, remove avoidable copies in the text/batch path (e.g. glyph quad staging, slot/list commit, `rlPspPushVertex`/batch buffer copies, per-glyph state copies) with exact state semantics; add counter/wrap verification that the targeted caller copy count/work drops. If the remaining `memcpy` is an inherent texture/payload move, document it and its share. | `todo` | target caller copy counts reduced; text/pad/load captures identical; Studio user share for `memcpy`/`DrawTextEx` moved | before/after profile + counters |
-| T3 | **Runtime texture upload/copy optimization (library side).** Using T0 attribution for `texture_stress`/`load_path`/`tex_update`, optimize library-side exact copies in `UpdateTexture`/PNG-to-image path (wider aligned copies, split contiguous rows/regions, redundant shadow copy only where residency semantics allow, trim per-band overhead) and assess uncached/DMA options only if safe with exact results and cache rules. Driver-internal `gl_texture.c` upload/shadow loops (`uploadTexelsFused`/`uploadShadowToVram`) stay fixed under `b63`: if the remaining copy is there, stop and record a driver-number follow-up. Keep residency reload/eviction behavior intact; measure `texture_stress`, `tex_update`, PNG decode+upload and load_path zones; target measurable reduction or documented negative. | `todo` | texture/load captures identical; tex_update/texture_stress/load zones measured control→change→control; replay/reload/residency tests pass; driver residual recorded if applicable | logs/captures |
-| T4 | **Gates, memory and 32 MB check.** Run full gate matrix (`basic_shapes` 284, `batch_check`, `psp_showcase` hashes/captures, text/texture/load/pad fixed captures, residency/eviction probes), heap/leak checks, `.text`/anchors, Lane A 32 MB boot/load check; record archive hashes and default/opt-in decisions. | `todo` | all gates/captures 0 diff; heap/leak clean; Lane A PASS; decisions recorded | evidence |
-| T5 | **Docs, follow-ups and close.** Update phase 10 page, memory-map §7/§8/§15 if needed, profiling notes, sprint task log/Result; `mkdocs build --strict`; archive evidence; unlock lanes; leave unrelated files untouched. | `todo` | docs strict; evidence archived; lanes free | docs log, commit sha |
+| T0 | **Baseline, attribution and copy audit.** Run plain captures/work for `text_stress`, `texture_stress`, `load_path`, `pad_api`, `tex_update`, `basic_shapes`, `batch_check`, `psp_showcase`; sample text/texture/load workloads with `PSP_PROFILE_SELF=1` and `psp-profile.sh`; use `--wrap=memcpy`/existing counters or objdump call sites to identify the remaining `memcpy` callers in text and upload paths; record `.text` size/anchors. | `done` | baseline tables/captures and `memcpy` caller table recorded; no code change | `/home/psp/evidence/p10s61/t0-*` |
+| T1 | **Text emission/decoding fast path.** Optimize `DrawTextEx` hot loop: ASCII fast path to skip UTF-8 decoding/codepoint branches for common text, hoist cache/index lookups out of the per-glyph loop, cache glyph advances/UVs/scales, precompute positions/padding; keep output identical for ASCII/Latin-1/newlines/tabs/spaces and fallback for arbitrary Unicode. Record text_stress work and profile; target ≥15% work reduction or documented bound. | `done` | fixed text/pad/load captures byte-identical; `text_stress` work/profile improved or negative recorded; `.text`/anchors checked | logs/captures |
+| T2 | **Residual `memcpy` removal.** Using the T0 caller attribution, remove avoidable copies in the text/batch path (e.g. glyph quad staging, slot/list commit, `rlPspPushVertex`/batch buffer copies, per-glyph state copies) with exact state semantics; add counter/wrap verification that the targeted caller copy count/work drops. If the remaining `memcpy` is an inherent texture/payload move, document it and its share. | `done` | target caller copy counts reduced; text/pad/load captures identical; Studio user share for `memcpy`/`DrawTextEx` moved | before/after profile + counters |
+| T3 | **Runtime texture upload/copy optimization (library side).** Using T0 attribution for `texture_stress`/`load_path`/`tex_update`, optimize library-side exact copies in `UpdateTexture`/PNG-to-image path (wider aligned copies, split contiguous rows/regions, redundant shadow copy only where residency semantics allow, trim per-band overhead) and assess uncached/DMA options only if safe with exact results and cache rules. Driver-internal `gl_texture.c` upload/shadow loops (`uploadTexelsFused`/`uploadShadowToVram`) stay fixed under `b63`: if the remaining copy is there, stop and record a driver-number follow-up. Keep residency reload/eviction behavior intact; measure `texture_stress`, `tex_update`, PNG decode+upload and load_path zones; target measurable reduction or documented negative. | `done` | texture/load captures identical; tex_update/texture_stress/load zones measured control→change→control; replay/reload/residency tests pass; driver residual recorded if applicable | logs/captures |
+| T4 | **Gates, memory and 32 MB check.** Run full gate matrix (`basic_shapes` 284, `batch_check`, `psp_showcase` hashes/captures, text/texture/load/pad fixed captures, residency/eviction probes), heap/leak checks, `.text`/anchors, Lane A 32 MB boot/load check; record archive hashes and default/opt-in decisions. | `done` | all gates/captures 0 diff; heap/leak clean; Lane A PASS; decisions recorded | evidence |
+| T5 | **Docs, follow-ups and close.** Update phase 10 page, memory-map §7/§8/§15 if needed, profiling notes, sprint task log/Result; `mkdocs build --strict`; archive evidence; unlock lanes; leave unrelated files untouched. | `done` | docs strict; evidence archived; lanes free | docs log, commit sha |
 
 ### Task log (append-only)
 
 - 2026-12-20 — sprint written; all tasks `todo`.
+- 2026-12-23 — T0 `done`: Lane B baseline captured (text_stress 1.147 ms VSYNC=0, fixed `f9c94f52…`; texture_stress 5.844 ms, fixed `f9c94f52…`; load decode 22.811 ms, fixed `8de057d6…`; pad fixed `9c5ce95f…`; tex_update 12.785 ms); profiles recorded (`DrawTextEx` 39.5 %, `rlpspPushGlyphQuad` 18.5 %, `GetCodepointNext` 7.6 %; texture_stress `memcpy` 62 %, `stbi__parse_zlib` 12 %).
+- 2026-12-23 — T1/T2 `done`: ASCII path + sequential glyph lookup + hoisted cache + inlined glyph fast write in `DrawTextEx`; text_stress VSYNC=0 1.147→1.036 ms (−9.7 %), user samples 314→276 (−12.1 %); fixed captures exact; no avoidable text-path memcpy remains (profile memcpy 1 %→0 top); 9.7 % residual bound documented.
+- 2026-12-23 — T3 `done`: exact `stbi__fast_copy` for PNG/inflate copies (word/byte, exact bytes); texture_stress VSYNC=0 5.844→5.054 ms (−13.5 %), load decode_png 22.811→12.953 ms (−43.2 %), fixed captures exact; tex_update unchanged 12.786 ms (driver b63 upload path, follow-up new driver number).
+- 2026-12-23 — T4/T5 `done`: basic_shapes `16e3726d…`/batch `b69830b8…` exact; showcase checksums 400/700/800 exact; Lane A 32 MB text 1.577 ms/load pass/RAM free 782336; texture_churn PASS; docs strict; lanes released. Evidence `final-summary.md`.
 
 ## 6. Budgets
 
 | budget | limit | measured | tag |
 |---|---|---|---|
-| pixels | all fixed captures/raw gates byte-identical | — | — |
-| text | text_stress work reduced vs 1.277 ms or documented bound | baseline 1.277 ms (−48.1% from 2.459) | measured |
-| texture/upload | texture_stress work reduced vs 3.333 ms and/or PNG decode+upload vs 13.910 ms; tex_update cost recorded | baselines 3.333 ms / 13.910 ms / ~7.97 ms update | measured |
-| memory | no per-frame alloc/leak; caches bounded; Lane A RAM free ≥ baseline | Lane A baseline 782,336 free / 524,288 max | measured |
+| pixels | all fixed captures/raw gates byte-identical | all fixed captures/basic/batch/checksums exact | measured (P10-S61) |
+| text | text_stress work reduced vs 1.277 ms or documented bound | 1.147→1.036 ms (−9.7 %; user −12.1 %; bound recorded) | measured (P10-S61) |
+| texture/upload | texture_stress work reduced vs 3.333 ms and/or PNG decode+upload vs 13.910 ms; tex_update cost recorded | 5.844→5.054 ms; decode 22.811→12.953 ms; tex_update 12.786 ms driver-bound | measured (P10-S61) |
+| memory | no per-frame alloc/leak; caches bounded; Lane A RAM free ≥ baseline | Lane A free 782,336/max 524,288; texture_churn PASS | measured (P10-S61) |
 | layout | `.text`/anchors recorded; no unexplained hot-address shift | — | — |
 
 ## 7. Measurements
 
 | run | build | workload | metric | value | notes |
 |---|---|---|---|---|---|
-| control | | text_stress | work ms / profile | | plain + sampled |
-| change | | text_stress | work ms / profile | | text fast path |
-| control | | texture_stress / load_path / tex_update | work ms / zones | | plain |
-| change | | texture_stress / load_path / tex_update | work ms / zones | | upload changes |
+| control T0 | `1608dfa4…` | text_stress VSYNC=0 | work / profile | 1.147 ms; user 314 | `DrawTextEx` 39.5 %/push 18.5 %/GetCodepoint 7.6 % |
+| change T1/T2 | `08440c59…` | text_stress VSYNC=0 | work / profile | **1.036 ms (−9.7 %)**; user 276 (−12.1 %) | fixed `f9c94f52…` exact |
+| control T0 | `1608dfa4…` | texture_stress / load_path / tex_update | work / zones | 5.844 ms; decode 22.811 ms; update 12.785 ms | memcpy 62 % |
+| change T3 | `3b9296da…` | texture_stress / load_path / tex_update | work / zones | **5.054 ms (−13.5 %)**; decode **12.953 ms (−43.2 %)**; update 12.786 ms | fixed `f9c94f52…`/`8de057d6…` exact; driver follow-up |
 
 ## 8. Exit criteria
 
-- [ ] Text fast path and targeted `memcpy` reductions are pixel-exact, with
+- [x] Text fast path and targeted `memcpy` reductions are pixel-exact, with
       measured work/profile changes or documented negatives.
-- [ ] Runtime texture upload/copy improvements measured with controls, residency
+- [x] Runtime texture upload/copy improvements measured with controls, residency
       and pixel gates intact (or documented negative/bound).
-- [ ] Full gates/captures unchanged, no leak/per-frame alloc, Lane A 32 MB
+- [x] Full gates/captures unchanged, no leak/per-frame alloc, Lane A 32 MB
       passes, layout recorded.
-- [ ] Docs strict updated; evidence archived; lanes free.
+- [x] Docs strict updated; evidence archived; lanes free.
 
 ## 9. Result
 
-Pending — no implementation yet.
+Closed 2026-12-23. Text path: ASCII + sequential lookup + inlined glyph write →
+`text_stress` VSYNC=0 1.147→1.036 ms (−9.7 %, user samples 314→276), fixed
+captures exact; T2 no avoidable text-path `memcpy` remains. Texture path: exact
+stb inline copy → `texture_stress` 5.844→5.054 ms (−13.5 %), `load_path`
+`decode_png` 22.811→12.953 ms (−43.2 %); `tex_update` unchanged (12.786 ms,
+driver `b63` boundary → new-driver follow-up). All fixed captures, `basic_shapes`,
+`batch_check`, showcase checksums 400/700/800 exact; Lane A 32 MB PASS; evidence
+`/home/psp/evidence/p10s61/final-summary.md`.
 
 ## 10. Follow-ups
 

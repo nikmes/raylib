@@ -41,8 +41,8 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
 
 ### Stage 1 — 2D core paths
 
-- [ ] **02 — 147 (P10-S61)** — Text residual and runtime texture upload — [sprint](../sprints/147-phase10-text-and-runtime-texture.md)
-  - Baseline before structural text work; avoids duplicating 150.
+- [x] **02 — 147 (P10-S61)** — Text residual and runtime texture upload — [sprint](../sprints/147-phase10-text-and-runtime-texture.md)
+  - **Closed 2026-12-23**: text_stress 1.147→1.036 ms; texture_stress 5.844→5.054 ms; decode_png 22.811→12.953 ms; fixed captures/gates/Lane A exact; tex_update driver-bound follow-up.
 - [ ] **03 — 148 (P7-S10)** — 2D direct quad emitter and `PspBatch` API — [sprint](../sprints/148-phase7-2d-direct-emitter-and-batch.md)
   - Foundation for 149/150/151.
 - [ ] **04 — 149 (P7-S11)** — Native 2D state block and call-surface trim — [sprint](../sprints/149-phase7-native-2d-state-block.md)
@@ -145,3 +145,4 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
   after **154** so the allocator/thread audit covers the fixed audio voice slots. Order remains
   27 sprints; dependency edges unchanged except those clarified notes.
 - 2026-12-23 — **146 (P7-S9) closed**: step 01 checked; solid-rect + pinned composite defaults, 5650/downscale-3 opt-in, T2 residual ~0.96 ms over 1.5 ms budget; next is step 02 (147 P10-S61).
+- 2026-12-23 — **147 (P10-S61) closed**: step 02 checked; text/stb changes + T4 gates; next is step 03 (148 P7-S10).
