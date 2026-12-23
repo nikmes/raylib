@@ -4,7 +4,7 @@
 |---|---|
 | Roadmap phase | [Phase 15 — Asset pipeline](../phases/15-asset-pipeline/index.md) |
 | Sprint | P15-S1 |
-| Branch / base commit | `master` @ `b5b037bc9` (after 146/147/148/149; `examples/plants/` untracked — leave); driver pspgu `b63` → planned `b64`; record `libraylib.a` sha256 at start |
+| Branch / base commit | `master` @ `8721c3a63` (after 146/147/148/149 and the 137 readiness review; `examples/plants/` untracked — leave); driver pspgu `b63` → planned `b64`; record `libraylib.a` sha256 at start |
 | Started / closed | 2026-12-17 (written) / — |
 | Build number(s) | driver `b64` (cooked raw texture loader); library hash recorded after rebuild |
 | Tasks | 0/7 done |
@@ -68,7 +68,7 @@ export PSP_LANE_OWNER=studio-1
 eval "$(./tools/psp-lane.sh --lane b env)"
 python3 --version && python3 -c "import PIL; print('Pillow', PIL.__version__)"
 
-# host tests (no console needed)
+# host tests (after T1/T2 create the package; no console needed)
 python3 -m unittest discover -s tools/psp-asset/tests -v
 
 # driver + library (record hashes)
@@ -146,7 +146,7 @@ mesh materials/primitives; container CRC; Windows-native tooling beyond Python.
 ### Task log (append-only)
 
 - 2026-12-17 — sprint written after Phase 15 layout decision; all tasks `todo`.
-- 2026-12-23 — readiness review: base `b5b037bc9`, default PSP platform build command and header staging added; driver `b64` remains planned; no code yet.
+- 2026-12-23 — readiness review: base `8721c3a63`, default PSP platform build command and header staging added; driver `b64` remains planned; Python 3.12.3 + Pillow 10.2.0, PSPA1 spec, psp-forge reference, cooked_probe and hostfs fixtures (`cook7/glow/ring.psptck`) verified present; no code yet.
 
 ## 6. Budgets
 
