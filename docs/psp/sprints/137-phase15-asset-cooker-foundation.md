@@ -4,7 +4,7 @@
 |---|---|
 | Roadmap phase | [Phase 15 — Asset pipeline](../phases/15-asset-pipeline/index.md) |
 | Sprint | P15-S1 |
-| Branch / base commit | `master` @ Sprint 136 close (`edc6d2975` or later; record sha); driver pspgu **b63** → **b64**; record `libraylib.a` sha256 at start |
+| Branch / base commit | `master` @ `b5b037bc9` (after 146/147/148/149; `examples/plants/` untracked — leave); driver pspgu `b63` → planned `b64`; record `libraylib.a` sha256 at start |
 | Started / closed | 2026-12-17 (written) / — |
 | Build number(s) | driver `b64` (cooked raw texture loader); library hash recorded after rebuild |
 | Tasks | 0/7 done |
@@ -74,7 +74,9 @@ python3 -m unittest discover -s tools/psp-asset/tests -v
 # driver + library (record hashes)
 ./tools/pspgu-build.sh --check
 ./tools/pspgu-build.sh
-make -C src clean && make -C src -j4 && sha256sum src/libraylib.a
+(cd src && make clean && make PLATFORM=PLATFORM_PSP -j8) && sha256sum src/libraylib.a
+cp src/raylib.h src/rlgl.h src/raymath.h src/rcamera.h src/psp_raymath.h "$PSPDEV/psp/include/"
+cp -r src/platforms "$PSPDEV/psp/include/"
 
 # probe (pattern: psp-tests/cooked_probe/Makefile)
 make -C psp-tests/cooked_asset_probe clean && make -C psp-tests/cooked_asset_probe NATIVE=1
@@ -120,7 +122,7 @@ mesh materials/primitives; container CRC; Windows-native tooling beyond Python.
 
 ## 4. Preconditions
 
-- [ ] Lane B free (lock acquired); Lane A free for the 32 MB check; driver `b63` installed and recorded;
+- [ ] Lane A/B free; repo headers staged in `$PSPDEV/psp/include`; driver `b63` installed and recorded;
       baseline `libraylib.a` sha256, `basic_shapes`, `batch_check`, `cooked_probe`, `psp_showcase` gates archived.
 - [ ] Python 3.11+ and Pillow available on the host; `tools/psp-texcook.py` tests/fixtures present
       (`cook7.psptck`, `glow.psptck`, `ring.psptck` in `$HOSTFS`).
@@ -144,6 +146,7 @@ mesh materials/primitives; container CRC; Windows-native tooling beyond Python.
 ### Task log (append-only)
 
 - 2026-12-17 — sprint written after Phase 15 layout decision; all tasks `todo`.
+- 2026-12-23 — readiness review: base `b5b037bc9`, default PSP platform build command and header staging added; driver `b64` remains planned; no code yet.
 
 ## 6. Budgets
 
