@@ -15,6 +15,7 @@
 
 #include "raylib.h"
 #include "platforms/rlpsp_light2d.h"
+#include "psp_selfreport.h"
 
 PSP_MODULE_INFO("psp_2d_lights", 0, 1, 1);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
@@ -40,6 +41,7 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 int main(void)
 {
     InitWindow(480, 272, "psp 2d lights");
+    PSP_PROFILE_SELF_REPORT("psp_2d_lights");
     PSP_SetVsync(VSYNC);
     SetTargetFPS(0);
 
