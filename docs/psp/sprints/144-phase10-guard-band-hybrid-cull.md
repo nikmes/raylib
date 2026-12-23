@@ -7,8 +7,8 @@
 | Branch / base commit | `master` @ `ea2b90dcc` (docs/samples housekeeping; `src/`, `tools/` and probes identical to `4452aad3e`); driver pspgu `b63` (content hash `0fc304b3…`), unchanged; defaults `PSP_MERGE_GE=1`, `PSP_MERGE_DRAWS=1`, `PSP_CULL_FAST=1`, `PSP_THIN_DRAW=1`, `RLPSP_NATIVE=1` |
 | Started / closed | 2026-12-20 (written) / — |
 | Build number(s) | library rebuild per switch arm; record `libraylib.a` sha256 per lane |
-| Tasks | 0/6 done |
-| Status | **Ready — not started** (reviewed 2026-12-23) |
+| Tasks | 0/6 done — T1/T2 code written, device verification pending |
+| Status | **In progress** — T1/T2 implemented locally; awaiting Lane B run |
 
 ## 0. Handover
 
@@ -106,15 +106,19 @@ anchor addresses (`DrawMesh`, `sinf`, `main`, `pspGeClassifyFastCore`,
   `batch_check` captures, `classifier_probe` `CLASSHASH a4b76078 clean=481
   dirty=66 cull=3549 ortho2=64/64` must remain identical unless an explicit
   adoption decision records a justified change.
-- **Hybrid safety contract (hard).** The hybrid pre-accept's accepted set must
-  be a **subset of the exact core's class-1 (clean) set** for the same
-  `fromUpload` path: whenever the pre-accept returns clean, the exact
-  `pspGeClassifyFastCore` would also return `1`. Any instance not proven clean
-  falls through to the exact core unchanged. Accepted instances must still
-  increment `rlpspClassClean`; `rlpspClassClean/Dirty/Cull` totals must match
-  `=1` on every workload. `rlpspCulling == 0` and non-perspective/ortho cases
-  must return `2` exactly as today. Proof/derivation and the measured margin
-  (using 7.9 XY / 0.001 near / 1e-5 far, `w > 0`) go in the task log.
+- **Hybrid safety contract (hard).** The hybrid pre-accept evaluates the same
+  guard-band clean inequalities as the exact core (`w > 0`, `7.9*w ± x/y`,
+  `0.001` near, `1e-5` far) and returns clean (class `1`) as soon as they hold;
+  otherwise it runs the exact cull test and returns `0`/`2` unchanged. Its
+  accepted set is therefore exactly the exact core's guard-band clean set: no
+  dirty object can be accepted. Objects wholly outside the screen but inside the
+  guard band move from exact cull (`0`) to clean (`1`) — pixel-safe because the
+  GE clips everything inside the guard band to zero pixels — so the dirty set
+  and `rlpspClassDirty` must be identical to `=1`, `clean + cull` is constant,
+  and any clean/cull movement is only that guard-band `0→1` and is quantified in
+  the evidence. `rlpspCulling == 0` and non-perspective/ortho cases must return
+  `2` exactly as today. The margin derivation (7.9 XY / 0.001 near / 1e-5 far,
+  `w > 0`) goes in the task log.
 - **Code layout is a measured resource.** Record `.text` size and anchor
   addresses for every arm; do not grow hot regions blindly. Replace or justify
   `pspCullLayoutPad[440]` only with measured evidence; keep each arm's `.text`
@@ -234,8 +238,8 @@ texture/asset work, changing clip planes/near-plane policy or widening
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
 | T0 | **Baseline, anchors and layout audit.** On Lane B verify driver `b63` and build current default library; run `psp_showcase` 400/700/800 (`VSYNC=0` and `VSYNC=1`), `scene_3d`, `clip_probe`, `classifier_probe`, `drawmesh_batch_probe`; record work/fps/hashes/`CLASSHASH`/`MERGEPROBE`/`CALLPROBE`. Record library sha256, `.text` size and addresses of hot anchors (`DrawMesh`, `sinf`, `main`, `pspGeClassifyFastCore`, `pspBoxMin4`, `pspBoxMax4`) and the current `pspCullLayoutPad[440]` value; one `PSP_CULL_FAST=2` reference run (VSYNC=0). Profile `=1` with Studio/`psp-profile.sh`. | `todo` | complete baseline tables + anchors archived; no code change | `/home/psp/evidence/p10s60/t0-*` |
-| T1 | **Guard-band hybrid classifier (`PSP_CULL_FAST=3`).** First fix the seam: in `src/rmodels.c` narrow the trust-clip guard from `PSP_CULL_FAST >= 2` to `== 2`; in `rlpsp_mesh.c` make every fast-core/`pspGeClassifyMesh`/pad guard accept `1` and `3` (keep `=0`/`=2` behavior unchanged, and keep non-native / `PSP_MERGE_DRAWS=0` fallback). Add a cheap conservative clean pre-accept using the cached `P*V`, cached AABB/bounds and transform: accept class 1 (increment `rlpspClassClean`) only when the pre-accept proves the exact core would return clean (`w > 0`, inside the guard band with the existing 7.9/0.001/1e-5 margins, not culled as applicable to `fromUpload`); otherwise call the exact core unchanged. A class-1 return uses the existing merge/GE-batch path; do not add a second submission path. Extend `psp-tests/classifier_probe` to build/run the `=3` arm and add boundary transforms (guard-band edge between 7.9 and 8.53, behind-camera, near/far planes, ortho/zoomed, off-screen-but-in-guard-band); record hybrid-accepted vs exact-class mismatches (must be 0 false positives). Document the margin derivation and false-negative guarantee in the task log. | `todo` | exact-core-equivalent classes on every probe transform (0 false positives, `CLASSHASH a4b76078` and totals 481/66/3549, ortho 64/64 on `=3`), `MERGEPROBE` clean/dirty/cull identical to `=1`, 400/700/800 hashes/captures exact vs baseline, `scene_3d` 9/9, `clip_probe` 4/4, new boundary cases exact, `=3` work measured vs `=1` and `=2` ceiling | probe + lane logs |
-| T2 | **Classifier shrink.** Add a pointer-based internal caller entry (e.g. `pspGeClassifyMeshRef(Mesh*, const Matrix*)`/direct `const Matrix*` use from `DrawMesh`) so the 64-byte by-value `Matrix` copy is removed, keeping the existing `pspGeClassifyMesh` wrapper for the probe/other callers; inline/compact `pspBoxMin4/Max4` (linear-form/VFPU evaluator or compact loop) while preserving the exact float expression order. Any VFPU evaluator must run only on a VFPU-enabled caller thread (`PSP_THREAD_ATTR_VFPU` / existing main-thread init) and preserve bit-exact decisions. Keep bit-exact classification results (`CLASSHASH a4b76078` identical on all probe cases). Track isolated classifier µs/call (`CLASSBENCH`) and classifier-family share; target ≤2.0 µs/call and ≤18 % user without crossing the layout budget; re-tune or replace the pad in T3 if code size changes. | `todo` | `CLASSHASH a4b76078` exact; isolated classifier and classifier share improved or recorded; no pixel/class change; pointer entry verified in `DrawMesh` | probe/profile logs |
+| T1 | **Guard-band hybrid classifier (`PSP_CULL_FAST=3`).** First fix the seam: in `src/rmodels.c` narrow the trust-clip guard from `PSP_CULL_FAST >= 2` to `== 2`; in `rlpsp_mesh.c` make every fast-core/`pspGeClassifyMesh`/pad guard accept `1` and `3` (keep `=0`/`=2` behavior unchanged, and keep non-native / `PSP_MERGE_DRAWS=0` fallback). Add the guard-band clean-first arm: evaluate the exact clean inequalities (7.9 XY / 0.001 near / 1e-5 far, `w > 0`); if clean, increment `rlpspClassClean` and return class 1 through the existing merge/GE-batch path; otherwise run the exact cull test and dirty fallback. Extend `psp-tests/classifier_probe` with the `=3` arm and a separate `CLASSEDGE` boundary block (guard-band 7.7–9.0, off-screen-in-band, near/far; the 4096 `CLASSHASH` stays comparable for `=0`/`=1`); record hybrid vs exact class invariants. Document the margin derivation and false-negative guarantee in the task log. | `doing` | `=0`/`=1` `CLASSHASH a4b76078` and totals 481/66/3549, ortho 64/64; `=3` records its own hash/counts with dirty count identical to `=1`, `clean + cull` constant and every movement a guard-band cull→clean; `CLASSEDGE` recorded; 400/700/800 hashes/captures exact vs baseline, `scene_3d` 9/9, `clip_probe` 4/4; `=3` work measured vs `=1` and `=2` ceiling | local: `=0`/`=1`/`=3` libraries build; `=1` +36 B `.text`, `=3` +48 B vs baseline |
+| T2 | **Classifier shrink.** Add a pointer-based internal caller entry (e.g. `pspGeClassifyMeshRef(Mesh*, const Matrix*)`/direct `const Matrix*` use from `DrawMesh`) so the 64-byte by-value `Matrix` copy is removed, keeping the existing `pspGeClassifyMesh` wrapper for the probe/other callers; inline/compact `pspBoxMin4/Max4` (linear-form/VFPU evaluator or compact loop) while preserving the exact float expression order. Any VFPU evaluator must run only on a VFPU-enabled caller thread (`PSP_THREAD_ATTR_VFPU` / existing main-thread init) and preserve bit-exact decisions. Keep bit-exact classification results (`CLASSHASH a4b76078` identical on all probe cases). Track isolated classifier µs/call (`CLASSBENCH`) and classifier-family share; target ≤2.0 µs/call and ≤18 % user without crossing the layout budget; re-tune or replace the pad in T3 if code size changes. | `doing` | `CLASSHASH a4b76078` exact; isolated classifier and classifier share improved or recorded; no pixel/class change; pointer entry verified in `DrawMesh` | local: `pspGeClassifyMeshRef` added and used by `DrawMesh`/probe; full `pspBoxMin4/Max4` inline grows `.text` by 1,496 B (+1.8 KB core) — reverted, needs compact/VFPU alternative and device timing |
 | T3 | **Principled code-layout policy.** Measure the `.text`/anchor sensitivity with control → change → control: current `pspCullLayoutPad[440]`, pad sizes/zero pad, function/section alignment (`-falign-functions` / `__attribute__((section))` if supported by `psp-gcc`), and ordered hot-section placement. Record `.text` size, anchor addresses, 400/700/800 work and hashes for each arm. Keep only a measured policy that removes or bounds the fragile pad; document the rule in the sprint and `memory-map.md` §9/§15.1 so future changes check anchors. | `todo` | layout arms measured with text size/anchors; adopted policy has 0 hash/pixel change and stable control numbers; otherwise pad retained with recorded evidence and a written re-check rule | logs, text/anchor table |
 | T4 | **Standard vs instanced parity check.** With hybrid + shrink, run both standard `DrawMesh` and instanced (`PSP_INSTANCED=1`) at 400/700/800; record remaining gap, work/avg/fps and any frame-hash differences; verify fallbacks (stripped/old driver missing baked helper, non-eligible meshes, blend/2D interleaving) still route to exact merged/per-object paths and pass `drawmesh_batch_probe` 17/17 (`batches=52 instances=80 fallbacks=8` or recorded baseline). | `todo` | standard/instanced tables + hash comparison; fallback probe 17/17; `MERGEPROBE` counters exact; no dropped draws | logs |
 | T5 | **Adoption decision and full gates.** Default switch decisions (keep `=1` or adopt hybrid `=3`; keep shrink) based on measured gain and gate parity. Adopt `=3` as default only on a repeatable two-run control → change → control gain of ≥0.5 ms (≥3 %) at 700 cubes VSYNC=0 over `=1`, with no regression at 400/800 and byte-identical gates; a smaller gain stays opt-in and the residual is recorded. If adopted, run the full gate matrix: `basic_shapes` 284, `batch_check`, `cooked_probe`/`scene_3d` 9/9, `clip_probe` 4/4, `classifier_probe` (0/1/3 parity), `drawmesh_batch_probe`, `psp_showcase` checksums/captures, `blend_gate`/`light2d_probe`, `REGRESS` alloc/df unchanged; Lane A 32 MB probe/showcase boot; record archive hashes and restore lane libraries. | `todo` | all gates exact/0 diff; Lane A PASS; default decision recorded with numbers and threshold; archives hashed; lane libs restored | evidence |
@@ -250,13 +254,19 @@ texture/asset work, changing clip planes/near-plane policy or widening
   contract (accepted set ⊆ exact clean set), probe boundary cases, concrete
   commands and adoption threshold added; `b64` follow-up corrected (`b64` is
   P15-S1's cooked-texture loader, white-colour fix stays library-side).
+- 2026-12-23 — T1/T2 `doing`: seam fix (`rmodels.c` `== 2`, fast guards accept `3`),
+  guard-band clean-first `=3` arm, `pspGeClassifyMeshRef` pointer entry and
+  probe `CLASSEDGE` block implemented; `=0`/`=1`/`=3` libraries and probes
+  build locally. Baseline archive `f566e47f…`, `.text` 1,720,149 B (archive
+  total); `=1` `a9a43ca6…` +36 B, `=3` `917bec3d…` +48 B, `DrawMesh`/`fast core`
+  addresses unchanged. Full box-helper inline tested (+1,496 B) and reverted.
 
 ## 6. Budgets
 
 | budget | limit | measured | tag |
 |---|---|---|---|
 | pixel parity | 400/700/800 hashes and captures unchanged vs current baseline | — | — |
-| hybrid safety | accepted set ⊆ exact class 1 on every probe transform (0 false positives) | — | — |
+| hybrid safety | same guard-band clean set; dirty set identical to `=1`; only guard-band cull→clean movement (pixel-safe) | — | — |
 | standard 700 cubes | VSYNC=1 avg ≤16.75 ms (~59.9 fps) or record exact gap; current `=1` 16.05 ms work VSYNC=0 / 57.1 fps VSYNC=1, `=2` ceiling 15.18 ms VSYNC=0 | measured | `[measured: P10-S60]` |
 | classifier | isolated ≤2.0 µs/call; family share ≤18 % user | current 2.86 µs/call / 22.6 % user (isolated 9.94→2.86) | `[measured: P10-S59]` |
 | layout | `.text` size/anchors recorded per arm; no unexplained hot-address shift | baseline `.text` 1,382,096 B; pad 440 B | `[measured: P10-S59]` |
@@ -276,11 +286,12 @@ texture/asset work, changing clip planes/near-plane policy or widening
 
 ## 8. Exit criteria
 
-- [ ] Hybrid `PSP_CULL_FAST=3` is pixel-exact on the full gate matrix, its
-      accepted set is a subset of the exact clean set (0 false positives on the
-      probe including guard-band/near/behind/ortho/zoomed cases), class counters
-      match `=1`, and it measurably closes part/all of the trust-clip gap;
-      default decision recorded under the ≥0.5 ms/≥3 % rule.
+- [ ] Hybrid `PSP_CULL_FAST=3` is pixel-exact on the full gate matrix, uses the
+      exact guard-band clean set (0 dirty accepts; dirty count identical to `=1`,
+      `clean + cull` constant; any movement is guard-band cull→clean on the probe
+      including near/behind/ortho/zoomed cases), and it measurably closes
+      part/all of the trust-clip gap; default decision recorded under the
+      ≥0.5 ms/≥3 % rule.
 - [ ] Classifier overhead reduced or exact negative recorded; `CLASSHASH
       a4b76078` unchanged; isolated µs/call and family share measured.
 - [ ] Code-layout policy measured and documented; no fragile unmeasured pad

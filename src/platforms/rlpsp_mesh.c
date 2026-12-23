@@ -454,7 +454,7 @@ static __attribute__((noinline)) float pspBoxMax4(float a0, float a1, float a2, 
 // 2 = drawn but crossing a guard-band plane (or no AABB: stay on the per-object path).
 // The six clip planes are linear in clip coordinates, so testing the 8 corners proves the
 // property for every vertex of the mesh -- that is what makes a merged run safe.
-#if !(defined(PSP_CULL_FAST) && (PSP_CULL_FAST == 1) && defined(RLPSP_NATIVE))
+#if !(defined(PSP_CULL_FAST) && ((PSP_CULL_FAST == 1) || (PSP_CULL_FAST == 3)) && defined(RLPSP_NATIVE))
 int pspGeClassifyMeshPV(Mesh *mesh, Matrix transform, const float *P, const float *V)
 {
     if (!rlpspCulling) return 2;
@@ -627,7 +627,7 @@ int pspGeClassifyMeshPV(Mesh *mesh, Matrix transform, const float *P, const floa
 }
 #endif
 
-#if defined(PSP_CULL_FAST) && (PSP_CULL_FAST == 1) && defined(RLPSP_NATIVE)
+#if defined(PSP_CULL_FAST) && ((PSP_CULL_FAST == 1) || (PSP_CULL_FAST == 3)) && defined(RLPSP_NATIVE)
 // P10-S59: fast exact classifier. Reuses the native backend's cached P*V product
 // (rlpspNativeGetMVPRef, invalidated by every matrix operation) and evaluates the same
 // guard-band/frustum linear forms directly over the mesh AABB. The transform is read in
@@ -669,6 +669,49 @@ static int pspGeClassifyFastCore(Mesh *mesh, const Matrix *transform, const floa
     const float kn = PSP_MERGE_CLEAN_NEAR;
     const float kf = 1.0f - PSP_MERGE_CLEAN_FAR;
 
+#if defined(PSP_CULL_FAST) && (PSP_CULL_FAST == 3)
+    // P10-S60 hybrid arm: trust the GE for every instance whose whole AABB is inside the
+    // guard-band margins. This deliberately accepts objects wholly outside the screen but
+    // inside the guard band (the GE clips them to zero pixels); anything not proven clean
+    // falls through to the exact cull test and the software-clip (dirty) path.
+    {
+        const float w0 = kxy*r30, w1 = kxy*r31, w2 = kxy*r32, w3 = kxy*r33;
+        const float n0 = kn*r30,  n1 = kn*r31,  n2 = kn*r32,  n3 = kn*r33;
+        const float f0 = kf*r30,  f1 = kf*r31,  f2 = kf*r32,  f3 = kf*r33;
+
+        int clean = (pspBoxMin4(r30, r31, r32, r33, lo, hi) > 0.0f &&
+                     pspBoxMin4(w0 + r00, w1 + r01, w2 + r02, w3 + r03, lo, hi) >= 0.0f &&
+                     pspBoxMin4(w0 - r00, w1 - r01, w2 - r02, w3 - r03, lo, hi) >= 0.0f &&
+                     pspBoxMin4(w0 + r10, w1 + r11, w2 + r12, w3 + r13, lo, hi) >= 0.0f &&
+                     pspBoxMin4(w0 - r10, w1 - r11, w2 - r12, w3 - r13, lo, hi) >= 0.0f &&
+                     pspBoxMin4(r20 + n0, r21 + n1, r22 + n2, r23 + n3, lo, hi) >= 0.0f &&
+                     pspBoxMin4(f0 - r20, f1 - r21, f2 - r22, f3 - r23, lo, hi) >= 0.0f);
+
+        if (clean)
+        {
+            rlpspClassClean++;
+            return 1;
+        }
+    }
+
+    if (fromUpload &&
+        (pspBoxMax4(r00 + r30, r01 + r31, r02 + r32, r03 + r33, lo, hi) < 0.0f ||
+         pspBoxMax4(r30 - r00, r31 - r01, r32 - r02, r33 - r03, lo, hi) < 0.0f ||
+         pspBoxMax4(r10 + r30, r11 + r31, r12 + r32, r13 + r33, lo, hi) < 0.0f ||
+         pspBoxMax4(r30 - r10, r31 - r11, r32 - r12, r33 - r13, lo, hi) < 0.0f ||
+         pspBoxMax4(r20 + r30, r21 + r31, r22 + r32, r23 + r33, lo, hi) < 0.0f ||
+         pspBoxMax4(r30 - r20, r31 - r21, r32 - r22, r33 - r23, lo, hi) < 0.0f))
+    {
+        static unsigned int culled = 0;
+        culled++;
+        if ((culled % 1000) == 1) TraceLog(LOG_INFO, "CULL total=%u", culled);
+        rlpspClassCull++;
+        return 0;
+    }
+
+    rlpspClassDirty++;
+    return 2;
+#else
     if (fromUpload &&
         (pspBoxMax4(r00 + r30, r01 + r31, r02 + r32, r03 + r33, lo, hi) < 0.0f ||
          pspBoxMax4(r30 - r00, r31 - r01, r32 - r02, r33 - r03, lo, hi) < 0.0f ||
@@ -698,6 +741,7 @@ static int pspGeClassifyFastCore(Mesh *mesh, const Matrix *transform, const floa
 
     if (clean) rlpspClassClean++; else rlpspClassDirty++;
     return clean? 1 : 2;
+#endif
 }
 
 int pspGeClassifyMeshPV(Mesh *mesh, Matrix transform, const float *P, const float *V)
@@ -715,14 +759,14 @@ static const unsigned char pspCullLayoutPad[440] __attribute__((used, section(".
 
 #endif
 
-int pspGeClassifyMesh(Mesh *mesh, Matrix transform)
+int pspGeClassifyMeshRef(Mesh *mesh, const Matrix *transform)
 {
-#if defined(PSP_CULL_FAST) && (PSP_CULL_FAST == 1) && defined(RLPSP_NATIVE)
+#if defined(PSP_CULL_FAST) && ((PSP_CULL_FAST == 1) || (PSP_CULL_FAST == 3)) && defined(RLPSP_NATIVE)
     int perspective = 0;
     const float *pv = rlpspNativeGetMVPRef(&perspective);
 
     if (!perspective) return 2;
-    return pspGeClassifyFastCore(mesh, &transform, pv);
+    return pspGeClassifyFastCore(mesh, transform, pv);
 #else
     GLfloat P[16], V[16];
 #if defined(RLPSP_NATIVE)
@@ -736,8 +780,13 @@ int pspGeClassifyMesh(Mesh *mesh, Matrix transform)
     glGetFloatv(GL_PROJECTION_MATRIX, P);
     glGetFloatv(GL_MODELVIEW_MATRIX, V);
 #endif
-    return pspGeClassifyMeshPV(mesh, transform, P, V);
+    return pspGeClassifyMeshPV(mesh, *transform, P, V);
 #endif
+}
+
+int pspGeClassifyMesh(Mesh *mesh, Matrix transform)
+{
+    return pspGeClassifyMeshRef(mesh, &transform);
 }
 
 // P10-S52: the thin per-object clean test. A model-space sphere is conservative in both

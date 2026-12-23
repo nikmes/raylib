@@ -701,6 +701,8 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     # P10-S59: fast exact per-instance classifier path (native only; 0 = legacy control).
     # Adopted 2026-12-18: 400-cube work 11.99 -> 10.01 ms (-16.4%), 700 21.39 -> 16.05 ms,
     # 800 23.39 -> 17.45 ms; gates byte-identical, probe 2.86 vs 9.94 us/call.
+    # P10-S60: 2 = measurement-only trust-GE-clip ceiling; 3 = guard-band hybrid arm
+    # (clean guard-band test before the exact cull test).
     PSP_CULL_FAST ?= 1
     CUSTOM_CFLAGS += -DPSP_CULL_FAST=$(PSP_CULL_FAST)
     # PSP_MERGE_HINT=0 makes the driver clip-scan the merged run instead of trusting the

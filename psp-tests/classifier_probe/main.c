@@ -2,10 +2,12 @@
  * classifier_probe - P10-S59 (sprint 141): deterministic per-instance classifier parity
  * and isolated timing probe.
  *
- * Builds a fixed grid of transforms, classifies each with pspGeClassifyMesh under a
+ * Builds a fixed grid of transforms, classifies each with pspGeClassifyMeshRef under a
  * perspective camera and an ortho control block, and prints a FNV hash over the class
- * sequence plus per-class totals and isolated us/call. Two library arms (PSP_CULL_FAST=0/1)
- * must produce the same CLASSHASH and totals.
+ * sequence plus per-class totals and isolated us/call. Library arms PSP_CULL_FAST=0/1
+ * produce the same CLASSHASH and totals; arm 3 (P10-S60 guard-band hybrid) may move
+ * culled-inside-guard-band objects to clean, which the separate CLASSEDGE block and the
+ * lane comparison record (no object outside the exact clean set may be accepted).
  */
 
 #include <pspkernel.h>
@@ -27,14 +29,70 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 
 #define XFORM_COUNT 4096
 #define BENCH_PASSES 8
+#define EDGE_COUNT 96
+
+#define PROBE_TAN225 0.41421356f
+#define PROBE_ASPECT (480.0f/272.0f)
 
 static Matrix xforms[XFORM_COUNT];
+static Matrix edgeXforms[EDGE_COUNT];
+static int edgeN;
 static int clsList[XFORM_COUNT];
 static int idxClean[XFORM_COUNT], idxDirty[XFORM_COUNT], idxCull[XFORM_COUNT];
 static int nClean, nDirty, nCull;
 
-#define PROBE_TAN225 0.41421356f
-#define PROBE_ASPECT (480.0f/272.0f)
+// Boundary block for the guard band (7.9/8.0/8.53 NDC), near/far and wholly off-screen
+// objects still inside the guard band. Kept separate from the 4096-transform CLASSHASH so
+// the Sprint 141 baseline hash a4b76078 stays comparable across arms 0/1/3.
+static void addEdge(float nx, float ny, float z, float s)
+{
+    if (edgeN >= EDGE_COUNT) return;
+
+    float d = 4.0f - z;
+    if (d < 0.05f) d = 0.05f;
+    float halfW = d*PROBE_TAN225*PROBE_ASPECT;
+    float halfH = d*PROBE_TAN225;
+    float x = nx*halfW;
+    float y = 1.0f + ny*halfH;
+
+    edgeXforms[edgeN++] = MatrixMultiply(MatrixMultiply(MatrixScale(s, s, s), MatrixRotateZ(0.2f)),
+                                         MatrixTranslate(x, y, z));
+}
+
+static void buildEdgeTransforms(void)
+{
+    static const float band[] = { 7.7f, 7.9f, 7.95f, 8.0f, 8.53f, 9.0f };
+    static const float zs[] = { -8.0f, -16.0f };
+
+    edgeN = 0;
+    for (unsigned i = 0; i < sizeof(band)/sizeof(band[0]); i++)
+    {
+        for (int side = -1; side <= 1; side += 2)
+        {
+            for (unsigned k = 0; k < sizeof(zs)/sizeof(zs[0]); k++)
+            {
+                addEdge(side*band[i], 0.0f, zs[k], 0.4f);
+                addEdge(0.0f, side*band[i], zs[k], 0.4f);
+            }
+        }
+    }
+    // Wholly outside the visible screen but inside the 7.9 guard band (culled by exact arm).
+    static const float off[] = { 3.0f, 5.0f, 7.0f };
+    for (unsigned i = 0; i < sizeof(off)/sizeof(off[0]); i++)
+    {
+        addEdge(off[i], 0.0f, -10.0f, 0.3f);
+        addEdge(-off[i], 0.0f, -10.0f, 0.3f);
+        addEdge(0.0f, off[i], -10.0f, 0.3f);
+        addEdge(0.0f, -off[i], -10.0f, 0.3f);
+    }
+    // Near-plane and far-plane margins.
+    addEdge(0.0f, 0.0f, 3.94f, 0.2f);
+    addEdge(0.0f, 0.0f, 3.95f, 0.2f);
+    addEdge(0.0f, 0.0f, 3.96f, 0.2f);
+    addEdge(0.0f, 0.0f, -90.0f, 1.0f);
+    addEdge(0.0f, 0.0f, -94.0f, 1.0f);
+    addEdge(0.0f, 0.0f, -98.0f, 1.0f);
+}
 
 static void buildTransforms(void)
 {
@@ -111,6 +169,7 @@ int main(void)
 
     Mesh cube = GenMeshCube(1.5f, 1.5f, 1.5f);
     buildTransforms();
+    buildEdgeTransforms();
 
     Camera cam = { 0 };
     cam.position = (Vector3){ 0.0f, 1.0f, 4.0f };
@@ -131,7 +190,7 @@ int main(void)
         BeginMode3D(cam);
             for (int i = 0; i < XFORM_COUNT; i++)
             {
-                int cls = pspGeClassifyMesh(&cube, xforms[i]);
+                int cls = pspGeClassifyMeshRef(&cube, &xforms[i]);
                 clsList[i] = cls;
                 if (cls == 0) idxCull[nCull++] = i;
                 else if (cls == 1) idxClean[nClean++] = i;
@@ -150,10 +209,25 @@ int main(void)
         BeginMode3D(ocam);
             for (int i = 0; i < orthoN; i++)
             {
-                int cls = pspGeClassifyMesh(&cube, xforms[i*17]);
+                int cls = pspGeClassifyMeshRef(&cube, &xforms[i*17]);
                 if (cls == 2) ortho2++;
                 hash ^= (unsigned int)(cls + 1);
                 hash *= 16777619u;
+            }
+        EndMode3D();
+    EndDrawing();
+
+    int ecounts[3] = { 0, 0, 0 };
+    unsigned int ehash = 2166136261u;
+    BeginDrawing();
+        ClearBackground(BLACK);
+        BeginMode3D(cam);
+            for (int i = 0; i < edgeN; i++)
+            {
+                int cls = pspGeClassifyMeshRef(&cube, &edgeXforms[i]);
+                if ((cls >= 0) && (cls <= 2)) ecounts[cls]++;
+                ehash ^= (unsigned int)(cls + 1);
+                ehash *= 16777619u;
             }
         EndMode3D();
     EndDrawing();
@@ -166,11 +240,11 @@ int main(void)
     BeginDrawing();
         ClearBackground(BLACK);
         BeginMode3D(cam);
-            for (int i = 0; i < XFORM_COUNT; i++) acc += pspGeClassifyMesh(&cube, xforms[i]);
+            for (int i = 0; i < XFORM_COUNT; i++) acc += pspGeClassifyMeshRef(&cube, &xforms[i]);
             acc = 0;
             SceInt64 t0 = sceKernelGetSystemTimeWide();
             for (int p = 0; p < BENCH_PASSES; p++)
-                for (int i = 0; i < XFORM_COUNT; i++) acc += pspGeClassifyMesh(&cube, xforms[i]);
+                for (int i = 0; i < XFORM_COUNT; i++) acc += pspGeClassifyMeshRef(&cube, &xforms[i]);
             SceInt64 t1 = sceKernelGetSystemTimeWide();
             usAll = (double)(t1 - t0)/nAll;
 
@@ -178,7 +252,7 @@ int main(void)
             {
                 t0 = sceKernelGetSystemTimeWide();
                 for (int p = 0; p < BENCH_PASSES; p++)
-                    for (int j = 0; j < nClean; j++) acc += pspGeClassifyMesh(&cube, xforms[idxClean[j]]);
+                    for (int j = 0; j < nClean; j++) acc += pspGeClassifyMeshRef(&cube, &xforms[idxClean[j]]);
                 t1 = sceKernelGetSystemTimeWide();
                 usClean = (double)(t1 - t0)/(nClean*BENCH_PASSES);
             }
@@ -186,7 +260,7 @@ int main(void)
             {
                 t0 = sceKernelGetSystemTimeWide();
                 for (int p = 0; p < BENCH_PASSES; p++)
-                    for (int j = 0; j < nDirty; j++) acc += pspGeClassifyMesh(&cube, xforms[idxDirty[j]]);
+                    for (int j = 0; j < nDirty; j++) acc += pspGeClassifyMeshRef(&cube, &xforms[idxDirty[j]]);
                 t1 = sceKernelGetSystemTimeWide();
                 usDirty = (double)(t1 - t0)/(nDirty*BENCH_PASSES);
             }
@@ -194,7 +268,7 @@ int main(void)
             {
                 t0 = sceKernelGetSystemTimeWide();
                 for (int p = 0; p < BENCH_PASSES; p++)
-                    for (int j = 0; j < nCull; j++) acc += pspGeClassifyMesh(&cube, xforms[idxCull[j]]);
+                    for (int j = 0; j < nCull; j++) acc += pspGeClassifyMeshRef(&cube, &xforms[idxCull[j]]);
                 t1 = sceKernelGetSystemTimeWide();
                 usCull = (double)(t1 - t0)/(nCull*BENCH_PASSES);
             }
@@ -206,6 +280,8 @@ int main(void)
              hash, counts[1], counts[2], counts[0], ortho2, orthoN);
     TraceLog(LOG_INFO, "CLASSBENCH all=%.3f clean=%.3f dirty=%.3f cull=%.3f n=%d acc=%d sink=%d",
              usAll, usClean, usDirty, usCull, nAll, acc, (int)sink);
+    TraceLog(LOG_INFO, "CLASSEDGE %08x clean=%d dirty=%d cull=%d n=%d",
+             ehash, ecounts[1], ecounts[2], ecounts[0], edgeN);
     TraceLog(LOG_INFO, "DONE frames 2 arm=%d", EXPECT_CULL_FAST);
     sceKernelSleepThread();
     return 0;

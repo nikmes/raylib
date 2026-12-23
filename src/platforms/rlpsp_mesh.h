@@ -73,6 +73,7 @@ void pspGeStoreBounds(Mesh *mesh, bool dynamic);
 void pspGePack(Mesh *mesh, bool dynamic);
 
 int pspGeClassifyMesh(Mesh *mesh, Matrix transform);
+int pspGeClassifyMeshRef(Mesh *mesh, const Matrix *transform);
 int pspGeSphereClassify(PspGeMesh *pg, Matrix transform);   // P10-S52 thin clean test
 int pspGeClassifyMeshPV(Mesh *mesh, Matrix transform, const float *P, const float *V);
 

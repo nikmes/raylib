@@ -3,6 +3,7 @@
 #
 #   make                       build against the installed default library
 #   make PSP_CULL_FAST=1       label only; the library arm must be built with the same switch
+#   make PSP_CULL_FAST=3       P10-S60 guard-band hybrid arm (library built with =3)
 #   make RAYLIB_LIB=../../src/libraylib.a   link the worktree library directly
 
 BUILD_PRX = 1
