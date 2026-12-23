@@ -1746,8 +1746,9 @@ int main(void)
     initTraffic();
 
     PspLight2DTarget lt = rlpspLoadLight2DTarget(DOWNSCALE);
-    TraceLog(LOG_INFO, "STORM target ready=%d %dx%d downscale=%d",
-             lt.ready, lt.width, lt.height, lt.downscale);
+    TraceLog(LOG_INFO, "STORM target ready=%d %dx%d downscale=%d format=%s",
+             lt.ready, lt.width, lt.height, lt.downscale,
+             (lt.format == 1)? "5650" : "8888");
 
     PspCountersReset();
     double startTime = GetTime();

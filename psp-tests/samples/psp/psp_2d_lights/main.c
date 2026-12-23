@@ -31,6 +31,9 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 #ifndef LIGHT2D_DOWNSCALE
 #define LIGHT2D_DOWNSCALE 2
 #endif
+#ifndef LIGHT2D_STAGE_TIMING
+#define LIGHT2D_STAGE_TIMING 0
+#endif
 
 #define TILE 32
 
@@ -41,8 +44,9 @@ int main(void)
     SetTargetFPS(0);
 
     PspLight2DTarget target = rlpspLoadLight2DTarget(LIGHT2D_DOWNSCALE);
-    TraceLog(LOG_INFO, "LIGHTS target ready=%d %dx%d downscale=%d lights=%d",
-             target.ready, target.width, target.height, target.downscale, LIGHTS);
+    TraceLog(LOG_INFO, "LIGHTS target ready=%d %dx%d downscale=%d format=%s lights=%d",
+             target.ready, target.width, target.height, target.downscale,
+             (target.format == 1)? "5650" : "8888", LIGHTS);
 
     PspLight2D lights[32];
     Color cols[8] = {
@@ -55,6 +59,11 @@ int main(void)
     if (nLights > 32) nLights = 32;
 
     double tStart = GetTime();
+#if LIGHT2D_STAGE_TIMING
+    double stageBegin = 0.0;
+    double stageDraw = 0.0;
+    double stageEnd = 0.0;
+#endif
     int frame = 0;
     for (; (FRAMES <= 0) || (frame < FRAMES); frame++)
     {
@@ -84,9 +93,22 @@ int main(void)
 
             if (LIGHTS > 0)
             {
+#if LIGHT2D_STAGE_TIMING
+                double t0 = GetTime();
+                rlpspBeginLight2D(&target, (Color){ 70, 70, 84, 255 });
+                double t1 = GetTime();
+                rlpspDrawLight2D(&target, lights, nLights);
+                double t2 = GetTime();
+                rlpspEndLight2D(&target);
+                double t3 = GetTime();
+                stageBegin += t1 - t0;
+                stageDraw += t2 - t1;
+                stageEnd += t3 - t2;
+#else
                 rlpspBeginLight2D(&target, (Color){ 70, 70, 84, 255 });
                 rlpspDrawLight2D(&target, lights, nLights);
                 rlpspEndLight2D(&target);
+#endif
             }
 
             DrawText("2D lights", 10, 8, 20, RAYWHITE);
@@ -101,6 +123,16 @@ int main(void)
     double avgMs = (frame > 0)? (elapsed*1000.0)/(double)frame : 0.0;
     TraceLog(LOG_INFO, "STATS frames=%d lights=%d vsync=%d avg_ms=%.3f fps=%.2f",
              frame, LIGHTS, VSYNC, avgMs, (avgMs > 0.0001)? 1000.0/avgMs : 0.0);
+#if LIGHT2D_STAGE_TIMING
+    if (frame > 0)
+    {
+        TraceLog(LOG_INFO, "STAGE frames=%d begin_us=%.1f draw_us=%.1f end_us=%.1f total_us=%.1f",
+                 frame, (stageBegin*1000000.0)/(double)frame,
+                 (stageDraw*1000000.0)/(double)frame,
+                 (stageEnd*1000000.0)/(double)frame,
+                 ((stageBegin + stageDraw + stageEnd)*1000000.0)/(double)frame);
+    }
+#endif
     TraceLog(LOG_INFO, "DONE frames %d", frame);
     rlpspUnloadLight2DTarget(&target);
 
