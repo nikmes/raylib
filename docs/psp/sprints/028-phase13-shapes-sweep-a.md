@@ -59,5 +59,4 @@ raygui controls without touching textures or render targets, so a failure points
 
 ## Follow-ups
 
-- Replace this placeholder with a full sprint from [the template](../templates/sprint.md) when scheduled.
 - Do not renumber this sprint or reuse its ID.

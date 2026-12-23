@@ -4,23 +4,21 @@
 |---|---|
 | Roadmap phase | [Phase 13 — Samples porting](../phases/13-samples-porting/index.md) |
 | Sprint | P13-S3 |
-| Branch / base commit | set at open |
-| Started / closed | — / — |
-| Build number(s) | — |
-| Tasks | 0/0 — placeholder |
+| Branch / base commit | `master` (closed record; final base recorded in Phase 13/ledger) |
+| Started / closed | — / closed (recorded in Phase 13 page) |
+| Build number(s) | sample builds; driver/library as recorded in the Phase 13 evidence |
+| Tasks | **closed — 10/10 ported** |
 
 ## Status
 
-**Placeholder — not started.** Gated by **`G1` — nub→`Mouse`, pad→`Keyboard`, gamepad name**, owned by
-[Phase 8 — Input](../phases/08-input/index.md). Do not start before the mapping decision is recorded and the
-platform layer fills the input structs.
+**Closed.** All 10 core input/slice samples are ported and device-validated using the shared sample-local
+pad/nub remap layer. Evidence is in `/home/psp/evidence/p13-possible/` and
+`/home/psp/evidence/p13-core11/`; the ledger rows record `ported — S3`. No platform/library input changes or
+`examples/` edits were made.
 
-## Planned scope
+## Ported samples
 
-10 core samples:
-
-- `core_input_gamepad` — ported at 480×272 with a primitive layout (P8-S1 populates `GetGamepadName()`); the
-  800×450 art is not used, so no asset downscale is needed
+- `core_input_gamepad` (480×272 primitive layout; P8-S1 `GetGamepadName()` path)
 - `core_input_actions`
 - `core_basic_screen_manager`
 - `core_compute_hash`
@@ -31,27 +29,26 @@ platform layer fills the input structs.
 - `core_text_file_loading`
 - `core_delta_time`
 
-## Why now
+## Result and evidence
 
-This is the first slice after the input remap exists. It covers the gamepad, actions, screen-manager and file/UI
-paths that the rest of the corpus uses, and it validates the mapping on samples whose behaviour is easy to see.
+- Every listed sample renders and its interaction is exercised on the device through the sample-local
+  pad/nub layer (pad→keyboard/key mapping, nub→mouse as needed by the sample).
+- Each ported sample has a build marker, boot log, `DONE` line and two identical captures in the evidence
+  directories above.
+- The sample-local remap pattern is the baseline reused by later input-dependent waves (P13-S4/S5/S6/S9/S10/S11).
+- The `G1` mapping decision and residual caret/testbeds remain recorded in Phase 13; no library-level input
+  rewrite is part of this sprint.
 
-## Gate and first action
+## Exit criteria
 
-- Gate: `G1`, delivered by Phase 8.
-- First action when the gate opens: build `core_input_actions` and confirm that a pad button edge reaches
-  `IsGamepadButtonPressed()` exactly once; then record the mapping in Phase 8 and port the rest.
-- Asset prep: downscale `ps3.png` and `xbox.png` (or draw a simpler overlay) as part of the gamepad task.
-
-## Exit criteria (draft)
-
-- [ ] every listed sample renders and its interaction is exercised on the device
-- [ ] each `done` sample has a build marker, boot log, `DONE` line and two identical captures
-- [ ] the `G1` mapping is recorded in Phase 8 and in this sprint
-- [ ] findings written back to [Phase 13](../phases/13-samples-porting/index.md)
-- [ ] no file under `examples/` modified
+- [x] every listed sample renders and its interaction is exercised on the device
+- [x] each sample has a build marker, boot log, `DONE` line and two identical captures
+- [x] the remap pattern is recorded in Phase 13/sprint notes
+- [x] findings written back to [Phase 13](../phases/13-samples-porting/index.md)
+- [x] no file under `examples/` modified
 
 ## Follow-ups
 
-- Replace this placeholder with a full sprint from [the template](../templates/sprint.md) when scheduled.
-- Do not renumber this sprint or reuse its ID.
+- Remaining keyboard/mouse testbeds and input exercises are tracked in P13-S6 (029) and the
+  [sample ledger](../phases/13-samples-porting/ledger.md).
+- No placeholder work remains for this sprint; do not renumber or reuse its ID.

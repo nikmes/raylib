@@ -60,6 +60,7 @@ nav:
       - Memory map & roadmap: psp/memory-map.md
       - Environment & toolchain: psp/environment.md
       - Baseline numbers: psp/baselines.md
+      - Open sprint execution plan: psp/plans/execution-plan.md
       - Phases:
           - psp/phases/index.md
           - 0 — Baseline:
@@ -105,6 +106,11 @@ nav:
               - P7-S7 — 2D light-like effects: psp/sprints/133-phase7-2d-light-effects.md
               - P7-S8 — Storm-street demo hotpaths: psp/sprints/134-phase7-storm-demo-hotpaths.md
               - P7-S9 — 2D solid rect and light composite: psp/sprints/146-phase7-2d-solid-rect-and-light-composite.md
+              - P7-S10 — 2D direct quad emitter and PspBatch API: psp/sprints/148-phase7-2d-direct-emitter-and-batch.md
+              - P7-S11 — Native 2D state block and call-surface trim: psp/sprints/149-phase7-native-2d-state-block.md
+              - P7-S12 — Text glyph-run emitter and cooked bitmap font: psp/sprints/150-phase7-text-run-and-cooked-font.md
+              - P7-S13 — 2D light batching and static lightmap bake: psp/sprints/151-phase7-light-batching-and-bake.md
+              - P7-S14 — 2D hotpath integration, CPU headroom and combined adoption: psp/sprints/155-phase7-hotpath-integration-and-headroom.md
           - 8 — Input:
               - psp/phases/08-input/index.md
               - P8-S1 — Gamepad contract: psp/sprints/041-phase8-gamepad-contract.md
@@ -123,6 +129,7 @@ nav:
               - P9-S8 — Format coverage and cost attribution: psp/sprints/068-phase9-music-format-coverage.md
               - P9-S9 — raylib audio on libmeaudio: psp/sprints/117-phase9-raylib-audio-libmeaudio.md
               - P9-S10 — Audio adapter hot paths: psp/sprints/143-phase9-audio-adapter-hotpaths.md
+              - P9-S11 — Fixed voice layer and ME-only music/streams: psp/sprints/154-phase9-fixed-voice-and-me-streams.md
           - 10 — 3D and advanced:
               - Profiling with PSP Performance Studio: psp/profiling-with-studio.md
               - "rl-native backend — design proposal": psp/rl-native-backend.md
@@ -207,8 +214,11 @@ nav:
               - P11-S13 — Opt-in VFPU-accelerated psp_raymath.h: psp/sprints/135-phase11-psp-raymath.md
               - P11-S14 — Core raymath adoption: psp/sprints/136-phase11-core-raymath-adoption.md
               - P11-S15 — VFPU trig policy, accuracy and app math: psp/sprints/145-phase11-vfpu-trig-and-math.md
+              - P11-S16 — PSP allocator, scoped arenas and direct asset I/O: psp/sprints/153-phase11-allocator-and-direct-io.md
           - 12 — Release gate:
               - psp/phases/12-release-gate/index.md
+              - P12-S1 — Four-configuration release gate harness: psp/sprints/161-phase12-release-gate-harness.md
+              - P12-S2 — Release report, gates and decision: psp/sprints/162-phase12-release-report.md
           - 13 — Samples porting:
               - psp/phases/13-samples-porting/index.md
               - Sample ledger: psp/phases/13-samples-porting/ledger.md
@@ -225,6 +235,11 @@ nav:
               - P13-S11 — Remaining features: psp/sprints/034-phase13-remaining-features.md
               - "P13-S12 — Audio: Sound and Music batch": psp/sprints/063-phase13-audio-sound-and-music.md
               - "P13-S13 — Audio: AudioStream batch": psp/sprints/064-phase13-audio-stream.md
+              - P13-S14 — Text corpus: psp/sprints/156-phase13-text-corpus.md
+              - P13-S15 — Models corpus: psp/sprints/157-phase13-models-corpus.md
+              - P13-S16 — Shader policy, rewrites and drops: psp/sprints/158-phase13-shader-policy.md
+              - P13-S17 — Others corpus assessment: psp/sprints/159-phase13-others.md
+              - P13-S18 — All-corpus exit audit and close: psp/sprints/160-phase13-all-corpus-close.md
               - P13-S19 — Corpus ledger: psp/sprints/075-phase13-corpus-ledger.md
           - 14 — PSP Raylib Games:
               - psp/phases/14-raylib-games/index.md
@@ -241,6 +256,7 @@ nav:
               - P15-S2 — Transparent cooked asset resolution: psp/sprints/138-phase15-transparent-asset-resolution.md
               - P15-S3 — Audio and font cookers: psp/sprints/139-phase15-audio-font-cookers.md
               - P15-S4 — Cooked tilemaps, model materials and glTF: psp/sprints/142-phase15-materials-and-glTF.md
+              - P15-S5 — PSP cooked-only build profile and load budget: psp/sprints/152-phase15-cooked-only-profile.md
       - Specs:
           - PSPA1 cooked asset container: psp/specs/psp-cooked-assets.md
       - Templates:

@@ -632,8 +632,9 @@ Sprint 137), plus planned `tools/psp-asset/` cookers. The PSP-Forge micro-engine
 imported. Written sprints (all 0 tasks done): P15-S1 (137) foundation, texture + mesh cookers and loaders;
 P15-S2 (138) transparent sibling resolution `<path>.pspa`, recursive/incremental `psp-cook` with rules,
 `PSP_COOKED_ASSETS` hooks in `LoadTexture`/`LoadModel`; P15-S3 (139) audio (PSPA1 kind 3) and font (kind 5)
-cookers/loaders via `LoadWave`/`LoadSound` and `LoadFontEx`. P15-S4 (tilemaps, mesh materials and glTF) is
-not written. Full phase: [Phase 15](phases/15-asset-pipeline/index.md).
+cookers/loaders via `LoadWave`/`LoadSound` and `LoadFontEx`; P15-S4 (142) tilemaps, model materials and
+glTF; P15-S5 (152) PSP cooked-only build profile and load budget. Full phase:
+[Phase 15](phases/15-asset-pipeline/index.md).
 
 ---
 

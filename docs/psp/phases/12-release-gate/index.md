@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| State | not started |
+| State | not started — P12-S1 (161) and P12-S2 (162) written |
 | Depends on | every previous phase, including the build and config flags chosen in Phase 11, or a documented reason why one was skipped |
 | Exit criterion | four configurations measured on the same console, one report, and a decision about whether anything still needs the direct-GU path |
 
@@ -48,4 +48,9 @@ itself.
 
 ## Sprints and features
 
-None yet. Use the [sprint template](../../templates/sprint.md).
+| sprint | scope | state |
+|---|---|---|
+| [P12-S1 — 161 — Four-configuration release gate harness and measurements](../../sprints/161-phase12-release-gate-harness.md) | reconstruct/identify the four configurations under frozen compiler/linker/config flags; comparable Phase 2 counters; percentiles, submissions, GE waits, memory, captures and correctness gates | written, not started |
+| [P12-S2 — 162 — Release report, gate evaluation and decision](../../sprints/162-phase12-release-report.md) | publish the report on the site, evaluate every release gate with evidence, record the native-GU vs pspGL+batcher decision and close the phase | written, not started |
+
+Use the [sprint template](../../templates/sprint.md) for further work.

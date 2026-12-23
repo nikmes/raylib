@@ -1,0 +1,144 @@
+# Open sprint execution plan
+
+| | |
+|---|---|
+| Snapshot | 2026-12-23 |
+| Baseline | `master` @ `d1a211ca9` (upstream sync merged); driver pspgu `b63` content hash `0fc304b3…` |
+| Open sprints | **27** — 1 in progress (`146`), 26 written not started |
+| Source of truth | Each sprint doc under `docs/psp/sprints/` and its phase page; this page records the agreed **order** and progress checklist |
+
+This page is the working order of the remaining work. It complements the sprint docs, the
+[phase index](../phases/index.md) and the [memory map](../memory-map.md) roadmap. Mark an
+item done here only when its sprint doc's §8 exit criteria are met and the phase page reflects it;
+if the order changes, record the reason in the update log at the bottom.
+
+## Open sprints by phase
+
+| Phase | Open sprints | Count |
+|---|---|---:|
+| [7 — 2D specialisation](../phases/07-2d-specialisation/index.md) | 146 (in progress), 148, 149, 150, 151, 155 | 6 |
+| [9 — Audio](../phases/09-audio/index.md) | 143, 154 | 2 |
+| [10 — 3D and advanced](../phases/10-3d-advanced/index.md) | 147 | 1 |
+| [11 — General optimisation](../phases/11-general-optimisation.md) | 145, 153 | 2 |
+| [13 — Samples porting](../phases/13-samples-porting/index.md) | 031, 032, 033, 034, 156, 157, 158, 159, 160 | 9 |
+| [15 — Asset pipeline](../phases/15-asset-pipeline/index.md) | 137, 138, 139, 142, 152 | 5 |
+| [12 — Release gate](../phases/12-release-gate/index.md) | 161, 162 | 2 |
+| **Total** | | **27** |
+
+## Ordered execution plan
+
+Numbering is the agreed serial order. **Parallelisable** notes mark groups that may run beside
+another lane when a second console/toolchain is free; the lane lock still serialises real device
+runs. Dependencies are listed for each sprint; this order follows the longest dependency chain
+(P15 cookers → cooked profile → allocator) early while the 2D path builds on 146/147/148/149.
+
+### Stage 0 — Finish the in-progress 2D work
+
+- [ ] **01 — 146 (P7-S9)** — 2D solid-rect fast path and light composite — [sprint](../sprints/146-phase7-2d-solid-rect-and-light-composite.md)
+  - In progress (T1/T2 `doing`, T3/T4 `todo`); prerequisite for 151 and retires P7-S7 T5 residual.
+
+### Stage 1 — 2D core paths
+
+- [ ] **02 — 147 (P10-S61)** — Text residual and runtime texture upload — [sprint](../sprints/147-phase10-text-and-runtime-texture.md)
+  - Baseline before structural text work; avoids duplicating 150.
+- [ ] **03 — 148 (P7-S10)** — 2D direct quad emitter and `PspBatch` API — [sprint](../sprints/148-phase7-2d-direct-emitter-and-batch.md)
+  - Foundation for 149/150/151.
+- [ ] **04 — 149 (P7-S11)** — Native 2D state block and call-surface trim — [sprint](../sprints/149-phase7-native-2d-state-block.md)
+  - Needs 148's emitter seam; can start after 146/147 while the P15 chain runs on a parallel lane.
+
+### Stage 2 — Asset pipeline chain through the cooked profile (parallelisable with Stages 1/3)
+
+- [ ] **05 — 137 (P15-S1)** — Cooker foundation, textures and meshes — [sprint](../sprints/137-phase15-asset-cooker-foundation.md)
+  - Starts the P15 chain.
+- [ ] **06 — 138 (P15-S2)** — Transparent cooked asset resolution — [sprint](../sprints/138-phase15-transparent-asset-resolution.md)
+  - Needs 137.
+- [ ] **07 — 139 (P15-S3)** — Audio and font cookers — [sprint](../sprints/139-phase15-audio-font-cookers.md)
+  - Needs 138; unblocks 150 T3 and 154 T3.
+- [ ] **08 — 142 (P15-S4)** — Cooked tilemaps, model materials and glTF — [sprint](../sprints/142-phase15-materials-and-glTF.md)
+  - Needs 139; completes the P15 spec/cooker chain for 152.
+- [ ] **09 — 152 (P15-S5)** — PSP cooked-only build profile and load budget — [sprint](../sprints/152-phase15-cooked-only-profile.md)
+  - Needs P15-S1..S4 (137/138/139/142); scheduled immediately after the chain so the profile/load
+    hooks are ready for 153. Independent of the audio sprints.
+
+### Stage 3 — 2D text/lighting, audio, allocator and math policy
+
+- [ ] **10 — 150 (P7-S12)** — Text glyph-run emitter and cooked bitmap font — [sprint](../sprints/150-phase7-text-run-and-cooked-font.md)
+  - Needs 148/149, 147 baseline and P15-S3 (139) for the cooked font task.
+- [ ] **11 — 151 (P7-S13)** — 2D light batching and static lightmap bake — [sprint](../sprints/151-phase7-light-batching-and-bake.md)
+  - Needs 146, 148 and 149; re-baselines after P7-S9.
+- [ ] **12 — 143 (P9-S10)** — Audio adapter hot paths — [sprint](../sprints/143-phase9-audio-adapter-hotpaths.md)
+  - Can start earlier in parallel; must precede 154.
+- [ ] **13 — 154 (P9-S11)** — Fixed voice layer and ME-only music/streams — [sprint](../sprints/154-phase9-fixed-voice-and-me-streams.md)
+  - Needs 143; cooked-audio task (T3) uses 139.
+- [ ] **14 — 153 (P11-S16)** — PSP allocator, scoped arenas and direct asset I/O — [sprint](../sprints/153-phase11-allocator-and-direct-io.md)
+  - Consumes 152's profile/load hooks; runs after 154 so the allocation/thread audit covers the final
+    audio slot layer.
+- [ ] **15 — 145 (P11-S15)** — VFPU trig policy, accuracy and app math — [sprint](../sprints/145-phase11-vfpu-trig-and-math.md)
+  - Schedule after the layout-changing 148–151; before the combined integration (155) so any adopted
+    default is included in the headroom measurement.
+
+### Stage 4 — Combined hotpath integration
+
+- [ ] **16 — 155 (P7-S14)** — 2D hotpath integration, CPU headroom and combined adoption — [sprint](../sprints/155-phase7-hotpath-integration-and-headroom.md)
+  - Needs 148–154 and 145; folds in 146/147; sets the combined default switch configuration.
+
+### Stage 5 — Phase 13 corpus waves (mostly independent; can interleave earlier)
+
+- [ ] **17 — 159 (P13-S17)** — Others corpus assessment — [sprint](../sprints/159-phase13-others.md)
+  - Tiny; can run any time before the corpus close.
+- [ ] **18 — 031 (P13-S8)** — Oversize assets and G3 resolution — [sprint](../sprints/031-phase13-oversize-assets.md)
+  - Prepares `explosion.png` for 034.
+- [ ] **19 — 158 (P13-S16)** — Shader policy, rewrites and drops — [sprint](../sprints/158-phase13-shader-policy.md)
+  - Runs before 032 so `core_vr_simulator`'s G9 verdict uses the published policy; establishes the
+    allowed fixed-function/CPU/RTT rewrite mechanisms.
+- [ ] **20 — 032 (P13-S9)** — Render targets: core and shapes — [sprint](../sprints/032-phase13-render-targets-core-shapes.md)
+  - Re-verifies RTT with Phase 10 closed; uses 158's G9 policy; feeds 033.
+- [ ] **21 — 033 (P13-S10)** — Render targets: textures — [sprint](../sprints/033-phase13-render-targets-textures.md)
+  - Needs 032's RTT verification.
+- [ ] **22 — 034 (P13-S11)** — Remaining features and drop list — [sprint](../sprints/034-phase13-remaining-features.md)
+  - Needs 031; include P13-S6's five input testbeds residual here or resolve in 160.
+- [ ] **23 — 156 (P13-S14)** — Text corpus — [sprint](../sprints/156-phase13-text-corpus.md)
+  - After 150 (and after 155's default adoption) so it exercises the final text path.
+- [ ] **24 — 157 (P13-S15)** — Models corpus — [sprint](../sprints/157-phase13-models-corpus.md)
+  - Phase 10 is closed; after 155 keeps the measured default build stable.
+- [ ] **25 — 160 (P13-S18)** — All-corpus exit audit and Phase 13 close — [sprint](../sprints/160-phase13-all-corpus-close.md)
+  - After 031–034 and 156–159.
+
+### Stage 6 — Release gate
+
+- [ ] **26 — 161 (P12-S1)** — Four-configuration release gate harness and measurements — [sprint](../sprints/161-phase12-release-gate-harness.md)
+  - After 155 and after P13-S18; needs Phase 11 flags and its own configuration inventory.
+- [ ] **27 — 162 (P12-S2)** — Release report, gate evaluation and decision — [sprint](../sprints/162-phase12-release-report.md)
+  - Needs 161 evidence; closes Phase 12.
+
+## Parallel tracks
+
+- **P15 chain 137 → 138 → 139 → 142 → 152** can run beside **148/149/150/151** on a second
+  lane/toolchain; 150 T3 and 154 T3 only need 139, and 153 needs 152.
+- **143 → 154** (audio) is independent of the 2D chain except for the optional cooked-audio
+  dependency on 139; **153** runs after 154 so its allocator/thread audit covers the audio slots.
+- **P13 waves 031/032/033/034/158/159** are largely independent of the hotpath sprints; keep
+  158 before 032, 156 after 150/155, 157 after 155, and 160 last among P13.
+- **155** should close before the final P13 waves and before **161/162** so those measure the
+  combined default switch configuration.
+
+## Residuals that are not separate sprints
+
+- **P7-S7 T5** (133) — light-pass cost residual, `blocked`; superseded by **146 (P7-S9)** and
+  **151 (P7-S13)**. Close/record when those land.
+- **P13-S6** (029) — shapes done; **5 input testbeds** remain pending/blocked on `G1` pointer.
+  Fold them into **034 (P13-S11)** or resolve them explicitly in **160 (P13-S18)**.
+- **P11-S9** (071) — image/texture conversion, deferred (load-time); reopen only if the load
+  budget demands it.
+- **P9-S4a** — absorbed sub-task of Sprint 048, not a separate sprint.
+- Dropped sprints (`050/051`, `072/073`, `106`) and historical closed records need no schedule.
+
+## Update log (append-only)
+
+- 2026-12-23 — plan created from the post-2026-12-23 audit: 27 open sprints, ordered 1–27;
+  P13-S8..S11 placeholders filled; P13-S14..S18 and P12-S1/S2 written.
+- 2026-12-23 — order review: moved **152 (P15-S5)** up directly after **142 (P15-S4)** (it is
+  independent of 143/154 and on the path to 153); moved **158 (P13-S16 shader policy)** before
+  **032 (P13-S9)** so the G9 `core_vr_simulator` verdict uses the published policy; kept **153**
+  after **154** so the allocator/thread audit covers the fixed audio voice slots. Order remains
+  27 sprints; dependency edges unchanged except those clarified notes.

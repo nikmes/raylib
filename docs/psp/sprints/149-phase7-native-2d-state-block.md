@@ -1,0 +1,189 @@
+# Sprint 149 (P7-S11) — Native 2D state block and call-surface trim
+
+| | |
+|---|---|
+| Roadmap phase | [Phase 7 — 2D specialisation](../phases/07-2d-specialisation/index.md) (post-close hotpath wave) |
+| Sprint | P7-S11 |
+| Branch / base commit | `master` @ `d1a211ca9` (upstream sync merged; `examples/plants/` untracked — leave); driver pspgu `b63` content hash `0fc304b3…`, unchanged; defaults `RLPSP_NATIVE=1`, `PSP_BATCH=1`, `PSP_CULL=1` |
+| Started / closed | 2026-12-23 (written) / — |
+| Build number(s) | library rebuild per arm; record `libraylib.a` sha256 per lane |
+| Tasks | 0/6 done |
+| Status | **Written — not started** |
+
+## 0. Handover
+
+**Situation.** `rl_native.c` implements the raylib `rl*` subset directly on
+GU, so there is no pspGL/OpenGL in the default build, but the calls still
+carry GL-shaped per-call state logic (matrix push/pop, state validation,
+redundant register writes). 2D workloads spend a measurable share above the
+GE in `DrawTexturePro`/`rlpspDrawTextureQuadsEx` and state/bind handling; the
+2D path rarely changes more than a few state keys per pass. This sprint adds
+an explicit native state block with a change cache and trims the 2D call
+surface while keeping all raylib semantics and the `RLPSP_NATIVE=0` fallback.
+
+**Read before acting**, in this order:
+
+1. [rl-native backend design](../rl-native-backend.md) — state block +
+   change-cache practice, 104 `rl*` functions, "state per pass, not per object".
+2. [Sprint 130 §8](130-phase10-whole-library-hotpaths.md) and
+   [Sprint 134](134-phase7-storm-demo-hotpaths.md) — 2D profiles/matrix cache/
+   cull cache (`rlpspNativeGetCull2D`), per-call costs.
+3. `src/platforms/rl_native.c`, `rlpsp_native_gl.c/.h`, `rl_native_math.{c,h}`,
+   `src/rlgl.h` (call surface used by core files), `src/rtextures.c`
+   (`DrawTexturePro`/`DrawTextureRec`), `src/rshapes.c`, `src/rcore.c`
+   (`BeginMode2D`/`EndMode2D`), `src/platforms/rlpsp_batch.h`.
+4. `docs/psp/memory-map.md` §9/§10.1/§15 (float24, matrix/state, switch table).
+
+**First action.** Run T0 on Lane B at `d1a211ca9`: verify driver `b63`,
+build the default and `RLPSP_NATIVE=0` libraries, record sha256/`.text`/
+anchors; run 2D showcase/bunnymark/storm/`batch_check`/`basic_shapes`; count
+state calls (`glEnable`/`glBlendFunc`/`glBindTexture`/matrix calls) per frame
+and profile state symbols; archive the baseline before editing.
+
+**Hard rules.**
+
+- **Exact behaviour.** Every raylib state change, matrix stack operation,
+  blend/texture/env/colour state, cull toggle, FBO switch and restore must
+  produce the same pixels and the same observable GL/state query results as
+  today. `batch_check`, `blend_gate`, `basic_shapes`, showcase/storm gates
+  must be byte-identical.
+- **One owner of state.** The cache must be invalidated on any path that
+  touches GU state outside the block (driver entries, `PSP_*` helpers,
+  render targets, `rlglClose`, context/VRAM reset, `glClear` list open).
+  Add a full-invalidate entry for those paths; do not let a cached key lie.
+- **Fallbacks stay buildable.** `RLPSP_NATIVE=0` and `PSP_BATCH=0` builds must
+  compile and run their gates. Upstream `rlgl.h` changes stay PSP-guarded and
+  minimal; no public API changes.
+- **Driver b63 fixed.** Use existing driver entries; no `tools/pspgu/` edits.
+- **No per-frame allocation.** State/cache storage is static/bounded; BSS
+  check against Lane A 32 MB.
+- **Scope/lanes.** Check → lock → work → unlock; Lane B primary, Lane A 32 MB
+  check; evidence `/home/psp/evidence/p7s11/`; do not touch light2d, audio,
+  asset cookers, 3D culling, P7-S10 emitter internals beyond the agreed
+  seam, or `examples/plants/`.
+
+**Commands.**
+
+```sh
+export PSP_LANE_OWNER=studio-1
+cd /home/psp/raylib-psp
+eval "$(./tools/psp-lane.sh --lane b env)"
+export PATH="$PSPDEV/bin:$PATH"
+
+./tools/pspgu-build.sh --check                    # b63 content 0fc304b3…, no rebuild
+(cd src && make clean && make PLATFORM=PLATFORM_PSP -j8) > /tmp/p7s11_build.log 2>&1
+sha256sum src/libraylib.a
+(cd src && make clean && make PLATFORM=PLATFORM_PSP RLPSP_NATIVE=0 -j8) > /tmp/p7s11_gl.log 2>&1
+make -C psp-tests/samples/psp/psp_2d_showcase clean
+make -C psp-tests/samples/psp/psp_2d_showcase NATIVE=1 FRAMES=300 VSYNC=1
+make -C psp-tests/batch_check NATIVE=1
+make -C psp-tests/blend_gate NATIVE=1
+make -C psp-tests/basic_shapes NATIVE=1
+
+./tools/psp-lane.sh --lane b lock --purpose "P7-S11 native 2D state block"
+./tools/psp-lane.sh --lane b up
+./tools/psp-lane.sh --lane b unlock
+./tools/psp-lane.sh --lane b down
+mkdocs build --strict
+```
+
+**Do not touch.** `tools/pspgu/*` (driver b63), `src/platforms/rlpsp_light2d.*`,
+`src/rtext.c` (P7-S12 / 150), `src/rshapes.c` solid-rect path (146),
+asset cookers, audio, 3D culling, `examples/plants/`.
+
+**Done means** §8, with evidence in each task row.
+
+## 1. Objective
+
+Replace per-call GL-shaped state handling in the native 2D path with a
+bounded PSP state block + change cache (skip redundant GU register writes,
+one state setup per pass when the key is unchanged), and trim the 2D
+`rl*` call surface so the common cases avoid generic validation/matrix work.
+State/bind call counts and per-call CPU must fall on gate workloads while
+all pixels, queries and fallback builds stay identical.
+
+## 2. Why now
+
+P7-S10 (Sprint 148) removes the vertex/submission overhead; this sprint
+removes the remaining per-call state and matrix overhead above the GE. It
+also benefits text (P7-S12) and lighting (P7-S13), which reuse the same
+native state path. Profiling already attributes 2D CPU to `DrawTexturePro`
+and `rlpspDrawTextureQuadsEx`; without this block, every future 2D fast path
+would have to duplicate state handling.
+
+## 3. Scope
+
+**In:** `src/platforms/rl_native.c`, `rlpsp_native_gl.c/.h`, `rl_native_math.c`
+(cache invalidation hooks), `src/rlgl.h` (small PSP-guarded fast-state
+plumbing if needed), `src/platforms/rlpsp_batch.h` (state key use),
+`src/rtextures.c` / `src/rshapes.c` / `src/rcore.c` only for minimal
+PSP-guarded fast dispatch hooks, `src/Makefile` switches, probes/samples,
+docs/results.
+
+**Out:** driver changes, P7-S10 emitter implementation, text/font internals,
+light2d, new public raylib API, 3D renderer redesign, asset/audio work,
+`examples/plants/`.
+
+## 4. Preconditions
+
+- [ ] Lane A/B free; driver `b63` verified; baseline build hash, `.text` and
+      anchors archived; `RLPSP_NATIVE=0` control library built.
+- [ ] State/bind call counts and profiles recorded at T0; current 2D gates
+      passing/archived.
+- [ ] `batch_check`, `blend_gate`, `basic_shapes`, `scene_2d`,
+      `psp_2d_showcase`, `psp_2d_bunnymark` build/run on Lane B.
+- [ ] P7-S10 (148) interface known; if 148 is not landed, record that 149 only
+      changes the state block and re-baseline in P7-S14 (155).
+
+## 5. Tasks
+
+| ID | Task | Status | Verification | Evidence |
+|---|---|---|---|---|
+| T0 | **Baseline, state-call audit and profile.** On Lane B at `d1a211ca9` run default and `RLPSP_NATIVE=0` controls; count per-frame state/bind/matrix calls on `psp_2d_showcase`/`bunnymark` MODE=1/6/storm/`batch_check` (add counters if absent); profile state symbols and user shares; record library sha256, `.text` size/anchors; archive captures. | `todo` | baseline counts/tables/profiles archived; no code change | `/home/psp/evidence/p7s11/t0-*` |
+| T1 | **Native state block and change cache.** Add an explicit state struct in `rl_native.c` (texture bind, blend func/equation, alpha/colour, depth, cull, scissor, filter/wrap, tex env, matrices/viewport) with compare-on-set and a full-invalidate entry called on driver/PSP external state changes, FBO switches, clear/list open and context close; keep the existing public `gl*`/`rl*` entry points as thin wrappers. Add counters for emitted vs suppressed state writes. | `todo` | `batch_check`/`blend_gate`/`basic_shapes`/showcase/storm captures identical; state writes reduced on 2D workloads; no stale-state pixel diff in mixed-state probe; external-driver invalidation test | counters, captures |
+| T2 | **2D transform and matrix fast path.** Collapse the 2D `BeginMode2D`/`EndMode2D`/view-scale path into a cached screen transform instead of per-call matrix push/pop; keep `rlpspNativeGetCull2D`/MVP caches correctly invalidated; reject/fallback any rotated or non-ortho case to the existing matrix path. | `todo` | 2D samples/captures identical; matrix/state call count falls; cull cache verified (storm); `GetWorldToScreen2D`/matrix probes unchanged | logs |
+| T3 | **Call-surface trim.** Add PSP-guarded fast dispatch for the hottest 2D callers (`DrawTextureRec`/`DrawTexturePro` common cases, `DrawRectangle*` common cases) that goes straight to the cached state + emitter seam, skipping generic rlgl validation; keep generic fallback for every other case and preserve `RLPSP_NATIVE=0`/`PSP_BATCH=0`. | `todo` | pixel gates identical; per-call µs / `DrawTexturePro` share falls; fallback builds and probes pass | profile, logs |
+| T4 | **Gates, memory and layout.** Full 2D gate matrix (including showcase hashes, storm capture/hash, `scene_2d`, `batch_check`, `blend_gate`, `basic_shapes` 284, `classifier_probe`/`drawmesh_batch_probe` if unaffected); heap/leak/no per-frame allocation; `.text`/anchors per arm; Lane A 32 MB boot; control → change → control timings. | `todo` | all gates 0 diff; heap/leak clean; Lane A PASS; controls recorded | evidence |
+| T5 | **Adoption, docs and close.** Adopt only measured wins; document new switches in `memory-map.md` §9/§15 and `environment.md` if needed; update Phase 7 page, task log/Result; `mkdocs build --strict`; archive evidence; unlock lanes; leave unrelated files untouched. | `todo` | docs strict; evidence archived; decision recorded; lanes free | docs log, commit sha |
+
+### Task log (append-only)
+
+- 2026-12-23 — sprint written; all tasks `todo`.
+
+## 6. Budgets
+
+| budget | limit | measured | tag |
+|---|---|---|---|
+| pixel parity | all 2D/3D gate captures/hashes identical; `RLPSP_NATIVE=0` control identical | — | — |
+| state calls | emitted state/bind/matrix calls per frame reduced (target ≥25 % on 2D workloads or documented residual) | — | — |
+| CPU | 2D per-call µs / `DrawTexturePro` share reduced without regression on other workloads | — | — |
+| frame time | showcase/bunnymark/storm 60 fps panel budget maintained | — | — |
+| memory/layout | static cache only; `.text`/anchors recorded; Lane A 32 MB PASS | — | — |
+
+## 7. Measurements
+
+| run | build | workload | metric | value | notes |
+|---|---|---|---|---|---|
+| control | | showcase, bunnymark, storm | state calls, work/µs-call, hashes | | |
+| change | | showcase, bunnymark, storm | state calls, work/µs-call, hashes | | state block |
+| control again | | showcase, bunnymark, storm | state calls, work/µs-call, hashes | | |
+
+## 8. Exit criteria
+
+- [ ] Native state block/change cache is pixel-exact, invalidated correctly
+      on all external driver/RTT/clear paths, and reduces state/bind/matrix
+      writes on measured 2D workloads.
+- [ ] The 2D transform/call-surface trim reduces per-call CPU or records an
+      exact negative; fallbacks (`RLPSP_NATIVE=0`, `PSP_BATCH=0`) pass.
+- [ ] Full gates, heap/leak, `.text`/anchors and Lane A 32 MB checks pass;
+      evidence archived, docs strict, lanes free.
+
+## 9. Result
+
+Pending — not started.
+
+## 10. Follow-ups
+
+- Any driver-side state exposure needed should be filed as a separate driver
+  number; b63 stays fixed and b64 remains P15-S1's.
+- Combined headroom/adoption measurement is P7-S14 (Sprint 155).

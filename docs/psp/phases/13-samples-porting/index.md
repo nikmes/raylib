@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| State | **in progress** — scope is the whole upstream corpus (227 samples, 8 categories); ledger totals **96/227 ported** (core 24, shapes 41, textures 21, audio 9, others 1, text 0, models 0, shaders 0), **10 possible** (all text), 108 blocked, 13 drop; **no blocked gates** — P13-S7 T1b closed as superseded 2026-12-04 (`batch_check` 613 on pspgu and pspGL) |
+| State | **in progress** — scope is the whole upstream corpus (227 samples, 8 categories); ledger totals **96/227 ported** (core 24, shapes 41, textures 21, audio 9, others 1, text 0, models 0, shaders 0), **10 possible** (all text), 108 blocked, 13 drop; **no blocked gates** — P13-S7 T1b closed as superseded 2026-12-04 (`batch_check` 613 on pspgu and pspGL). Waves P13-S8..S11 (031–034, replacing the old placeholders) and P13-S14..S18 (156–160) are written, not started |
 | Depends on | nothing for wave 0; later waves consume Phase 6 (texture budget), Phase 7 (oversize assets), Phase 8 (input), Phase 9 (audio), Phase 10 (3D/models) |
 | Exit criterion | every sample in every upstream category — `core`, `shapes`, `textures`, `text`, `models`, `shaders`, `audio`, `others` — is either ported with a build marker and two identical captures, or marked `dropped`/deferred with a reason; the per-category tables match the device runs |
 
@@ -448,27 +448,32 @@ fits the 1024 buffer and still does not fit the 8888 VRAM budget, while a 11468-
 - [P13-S7 — Texture budget](../../sprints/030-phase13-texture-budget.md) —
   **in progress**; gate `G2`; 7 samples + 45° `image_rotate` captured, two identical each; T1b `batch_check`
   gate blocked by a shared `libraylib.a` rebuild; T2 (`image_channel`) dropped to S8
-- [P13-S8 — Oversize assets](../../sprints/031-phase13-oversize-assets.md) —
-  placeholder; gate `G3`; 4 samples + asset prep
-- [P13-S9 — Render targets: core and shapes](../../sprints/032-phase13-render-targets-core-shapes.md) —
-  placeholder; gate `G4`; 11 samples
-- [P13-S10 — Render targets: textures](../../sprints/033-phase13-render-targets-textures.md) —
-  placeholder; gate `G4`; 5 samples
-- [P13-S11 — Remaining features](../../sprints/034-phase13-remaining-features.md) —
-  placeholder; gates `G1`/`G3`/`G6`/`G7`; 5 samples + 12 drops
+- [P13-S8 — 031 — Oversize assets and G3 resolution](../../sprints/031-phase13-oversize-assets.md) —
+  **written, not started**; gate `G3`; 4 samples + asset prep (`explosion.png`)
+- [P13-S9 — 032 — Render targets: core and shapes](../../sprints/032-phase13-render-targets-core-shapes.md) —
+  **written, not started**; gate `G4` re-verified with Phase 10 closed; 11 samples
+- [P13-S10 — 033 — Render targets: textures](../../sprints/033-phase13-render-targets-textures.md) —
+  **written, not started**; gate `G4` (+ `G1`/`G7` for mouse painting); 5 samples
+- [P13-S11 — 034 — Remaining features and drop list](../../sprints/034-phase13-remaining-features.md) —
+  **written, not started**; gates `G1`/`G3`/`G6`/`G7`; 5 samples + 12 drops
 - [P13-S12 — Audio: Sound and Music batch](../../sprints/063-phase13-audio-sound-and-music.md) — **done**;
   gate `G5` (closed); 5 samples; evidence `/home/psp/evidence/sprint063/`; next is P13-S13
 - [P13-S13 — Audio: AudioStream batch](../../sprints/064-phase13-audio-stream.md) —
   **done**; gate `G5` (closed); 4 samples; evidence `/home/psp/evidence/sprint064/`; the phase stays open for
   W6–W10
 
-Future waves, not written (the global `NNN` is assigned when each sprint opens):
+Remaining waves (written, not started):
 
-- **P13-S14 — Text corpus** — 17 samples; gate `G1`
-- **P13-S15 — Models corpus** — 32 samples; gate `G8`, after Phase 10
-- **P13-S16 — Shader policy** — 36 samples; gate `G9`, each rewritten or dropped
-- **P13-S17 — Others** — 4 samples, assessed individually
-- **P13-S18 — All-corpus close** — the 227-sample exit audit
+- [P13-S14 — 156 — Text corpus](../../sprints/156-phase13-text-corpus.md) — **written, not started**;
+  17 samples; gate `G1`
+- [P13-S15 — 157 — Models corpus](../../sprints/157-phase13-models-corpus.md) — **written, not started**;
+  32 samples; gate `G8` re-audited with Phase 10 closed
+- [P13-S16 — 158 — Shader policy, rewrites and drops](../../sprints/158-phase13-shader-policy.md) —
+  **written, not started**; 36 samples; gate `G9`, each rewritten or dropped
+- [P13-S17 — 159 — Others corpus assessment](../../sprints/159-phase13-others.md) — **written, not started**;
+  4 samples, assessed individually
+- [P13-S18 — 160 — All-corpus exit audit and close](../../sprints/160-phase13-all-corpus-close.md) —
+  **written, not started**; the 227-sample exit audit
 
 - [P13-S19 — Corpus ledger](../../sprints/075-phase13-corpus-ledger.md) — **continuous**; owns the
   [sample ledger](ledger.md) and keeps its 227 rows and summary current. It sits outside the wave order and

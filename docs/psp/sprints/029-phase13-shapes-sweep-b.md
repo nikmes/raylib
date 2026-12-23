@@ -69,5 +69,4 @@ scaling) and the keyboard/mouse testbeds, which are the acceptance test for the 
 
 ## Follow-ups
 
-- Replace this placeholder with a full sprint from [the template](../templates/sprint.md) when scheduled.
 - Do not renumber this sprint or reuse its ID.
