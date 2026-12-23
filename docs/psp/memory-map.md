@@ -356,11 +356,13 @@ MODE=1, ~9,500 MODE=6.
   All Lane B gates byte-identical on both arms; `.text` `=1` +36 B, `=3` +408 B, anchors and pad
   unchanged. Filtered 7.9 guard-band clean-first and VFPU mat4mul arms rejected. Details/evidence
   Sprint 144 §7/§9.
-- **2D lightmap (P7-S7 / Sprint 133, opt-in `platforms/rlpsp_light2d.h`):** half-res 240×136 colour-only
-  FBO (256 KiB, no depth), ambient + additive radial lights, multiply composite; `psp_2d_lights` holds
-  60 fps at 4/8 lights (VSYNC=1 avg 16.686 ms) but costs 0.580/3.816/4.127/5.137 ms at 0/1/8/32 lights
-  VSYNC=0 — light pass **+3.55 ms at 8 lights vs ~1.5 ms budget**, T5 residual open. Alpha render
-  targets are unsupported (8888/4444/5551 read back alpha 0).
+- **2D lightmap (P7-S7 / Sprint 133 + P7-S9 / Sprint 146, opt-in `platforms/rlpsp_light2d.h`):** half-res
+  240×136 colour-only FBO (default 8888, 256 KiB, no depth), ambient + additive radial lights, multiply
+  composite. P7-S9 adopted pinned composite default (byte-identical; storm work 8.539→7.723 ms) and made
+  5650 target (128 KiB) and downscale 3 (160×91; 128 KiB 8888 / 64 KiB 5650) opt-in: LIGHTS=8 cost
+  4.126→3.009 ms, LIGHTS=32 5.135→3.797 ms, storm 7.780 ms; best light extra **+2.464 ms at 8 lights vs
+  ~1.5 ms budget** (residual ~0.96 ms). Stage CPU begin/draw/end 85.2/32.5/100.9 µs; cost is GE fill.
+  Alpha render targets are unsupported (8888/4444/5551 read back alpha 0).
 - **Storm-street demo (P7-S8 / Sprint 134):** hotpath work **15.36 → 8.45 ms (−45.0 %)** at 600f
   VSYNC=0 (VSYNC=1 16.789 ms / 59.6 fps), `TRIG_VFPU=1` 7.97 ms; remaining profile `DrawRectanglePro`
   53 % of user. 3D companion demos `psp_3d_storm_street` / `_ortho` hold ~59.9 fps.
@@ -770,6 +772,7 @@ the techniques clean-room if they are to enter this tree. `3D-PSP-Tutorials` has
 | 2026-12-18 | **P10-S59 (Sprint 141) closes: fast exact per-instance classifier; adopted as default `PSP_CULL_FAST=1`** | Lane B b63: probe `CLASSHASH a4b76078 clean=481 dirty=66 cull=3549 ortho2=64/64` identical; isolated classifier all 9.936→2.855 µs/call (clean 10.281→4.519), `CALLPROBE cull=` 14.8→7.1 µs. Showcase VSYNC=0 work control→fast: 400 11.988/11.985→10.013/10.069 ms (−16.3 %), 700 21.389→16.050 (−25.0 %), 800 23.389→17.453 (−25.4 %); VSYNC=1 400 59.7 fps (work 11.57→7.99), 700 30.0→57.1/56.6 fps (work 18.89→15.99), 800 30.0→40.0 fps (work 20.89→15.88). Gates: probe 17/17, scene_3d 9/9 0 px, clip 4/4 identical, 284/613 byte-identical, blend/light2d PASS, checksums 400/700/800 exact; `MERGEPROBE` counts exact. Profile fast1c: classifier family `FastCore` 7.8 + `pspGeClassifyMesh` 4.2 + boxes 8.9 + `GetMVPRef` 1.7 = 22.6 % user (control 37.8 %, absolute 643 vs 1669 samples; 18 % target missed by 4.6 pp, explained). Trust-clip `=2` ceiling 7.475/15.183/17.695 ms at 400/700/800, hashes/captures moved, measurement-only. Layout trap: initial +3.5 KiB prototype shifted DrawMesh/sinf by +0xd98 and cost ~5.6 ms despite 2.8 µs classifier; final compact region + `pspCullLayoutPad[440]` matches control `.text` size (1,382,096 B) and DrawMesh/sinf addresses. Lane A probe `CLASSHASH` exact, 4.364 µs/call, RAM free 782,336 B; driver b63 unchanged; lanes restored/unlocked | Sprint 141 §7/§9; `/home/psp/evidence/p10s59/` |
 
 | 2026-12-23 | **P10-S60 (Sprint 144) closes: opt-in interior hybrid cull and pointer classifier entry; default stays `PSP_CULL_FAST=1`** | Lane B b63: `=0/1/3` probe `CLASSHASH a4b76078 clean=481 dirty=66 cull=3549 ortho2=64/64`, `CLASSEDGE d9c48ef6 3/3/60`; `=1` pointer entry 2.452 µs/call (from 2.855), `=3` clean 3.662 vs 4.097; `=3` faster at 400 cubes VSYNC=0 (7.90 vs 9.17 ms) but slower at 700/800 (13.94 vs 13.79; 16.10 vs 15.17 ms), `=2` ceiling 14.852 ms at 700; `=1` holds 59.7 fps VSYNC=1 at 400/700/800 (700 work 12.31 ms). Checksums 400/700/800 exact both arms; scene 9/9, clip 4/4, 284/613, blend/light2d, drawbatch 17/17, `REGRESS` all pass both arms; rejected 7.9 clean-first (+12k draws) and VFPU mat4mul (3.203 µs); `.text` +36/+408 B, anchors unchanged, pad retained; Lane A 32 MB probe exact/3.705 µs and showcase boot clean; lanes restored/unlocked | Sprint 144 §7/§9; `/home/psp/evidence/p10s60/` |
+| 2026-12-23 | **P7-S9 (Sprint 146) closes: solid-rect + pinned composite adopted defaults; 5650/downscale-3 opt-in; light-pass residual recorded** | Lane B b63: T0 baseline reproduces references/storm 8.539 ms work, `DrawRectanglePro` 53.2 %; T1 cached-UV solid-rect (`PSP_BATCH_SOLID_RECT=1` adopted) storm work 7.749/7.804 ms (−9.3 %/−9.0 %), profile 47.7 %, captures exact, gudraws 9114/binds 1801 unchanged; T2 `STAGE_TIMING=1` begin/draw/end 85.2/32.5/100.9 µs; pinned composite adopted default (7.724/7.775 ms, byte-identical); 5650 target opt-in (128 KiB, probe PASS, quantised captures, L8 4.092 ms); downscale 3 opt-in (L8 3.009 ms, L32 3.797, storm v0 7.780 work; extra +2.464 ms vs ~1.5 ms budget, residual ~0.96 ms); combined arm PASS (64 KiB target); T3 final default gates/checksums/fallbacks exact (`basic_shapes`/`batch_check`/`light2d_probe`/lights/storm/showcase 400/700/800), Lane A 32 MB PASS (RAM free 782,336, lights 60.11 fps); driver b63 unchanged; lanes restored/unlocked | Sprint 146 §7/§9; `/home/psp/evidence/p7s9/` |
 
 ## 9. Traps that will bite here
 
@@ -1147,9 +1150,11 @@ grep -n "sceAudio" /home/psp/pspdev/psp/sdk/include/pspaudio.h
 9. **Resolved** — bunnymark's "noise" was a torn capture, not a rendering fault: the same binary gave
    18 and 9,381 colours on different runs. See the capture rules in §6. The question remains open only for the
    throughput numbers, which sprint 003's counters will make meaningful.
-10. **Open (P7-S7 T5 residual)** — the 2D lightmap full-screen multiply composite costs a fixed ~3.2 ms
-    (8 lights +3.55 ms vs ~1.5 ms budget on the demo). Price a cheaper composite (5650 lightmap, smaller
-    target, split fill, or cheaper sampling path) before calling the lightmap cost budget met.
+10. **Open (P7-S7 T5 residual, reduced by P7-S9)** — the 2D lightmap full-screen multiply composite costs
+    a fixed ~3.2 ms (8 lights +3.55 ms at downscale 2). P7-S9 (2026-12-23) adopted pinned composite
+    (byte-identical) and measured opt-in 5650 target and downscale 3: LIGHTS=8 4.126→3.009 ms (best extra
+    +2.464 ms vs ~1.5 ms budget, residual ~0.96 ms), stage CPU ~0.22 ms; cost is GE fill. Next: P7-S13
+    (151) light batching/static lightmap bake.
 
 ---
 
@@ -1459,6 +1464,9 @@ The `where` column names the file that owns the default.
 | `PSP_MERGE_FAST_NORMAL` | `src/Makefile` (if defined) | unset/off | Optional fast-normal arm |
 | `PSP_MERGE_DIAG` | `src/Makefile` (if defined) | off | One-shot merge classification diagnostics |
 | `PSP_BATCH_FAST_QUAD` | `src/Makefile` / `rlpsp_batch.h` | `1` | One-call axis-aligned quad fast path (P10-S30); `0` restores the 12-call seam |
+| `PSP_BATCH_SOLID_RECT` | `src/Makefile` / `rlpsp_batch.h` | `1` | Cached-UV solid-rect emitter (P7-S9, adopted 2026-12-23); `0` = existing `RLPSP_FAST_QUAD` control |
+| `PSP_LIGHT2D_TARGET_5650` | `src/Makefile` / `rlpsp_light2d.c` | `0` | Opt-in 5650 light2d target (128 KiB vs 256 KiB); probe PASS with quantised captures |
+| `PSP_LIGHT2D_PINNED_COMPOSITE` | `src/Makefile` / `rlpsp_light2d.c` | `1` | Pinned 2D composite path for light2d (P7-S9, adopted default; byte-identical); `0` = `DrawTexturePro` |
 | `PSP_THIN_DRAW` | `src/Makefile` | `1` | Enable the per-object thin baked-mesh entry; `0` disables it |
 | `PSP_THIN_CULL` | `src/Makefile` | `0` | Thin-path sphere clean-test A/B arm |
 | `PSP_THIN_NOCULL` | `src/Makefile` | `0` | Thin-path no-cull A/B arm |
@@ -1585,7 +1593,7 @@ Sprint 137 (P15-S1); the tree is at `b63`.
 | `psp_2d_showcase` `CLUT` | 2D showcase Makefile | `0` | `1` uses cooked CLUT glow/ring assets (`glow.psptck`, `ring.psptck`) |
 | `psp_2d_showcase` `PSP_2D_BATCH` | 2D showcase Makefile | `1` | `1` bulk 2D sprite path; `0` per-sprite reference |
 | `psp_2d_showcase` `TRIG_VFPU` | 2D showcase Makefile | `0` | `1` calls library `PSP_SinCos()` in the particle/star/core/ring trig loops; moves hashes; library `PSP_VFPU_SINCOS` chooses VFPU vs scalar |
-| `psp_2d_lights` `FRAMES` / `LIGHTS` / `VSYNC` | lightmap demo Makefile | `600` / `4` / `1` | Deterministic 2D lightmap demo; `LIGHTS=0` control arm, `0/1/8/32` cost rows; `ready=0` exercises additive fallback |
+| `psp_2d_lights` `FRAMES` / `LIGHTS` / `VSYNC` / `DOWNSCALE` / `STAGE_TIMING` | lightmap demo Makefile | `600` / `4` / `1` / `2` / `0` | Deterministic 2D lightmap demo; `LIGHTS=0` control arm, `0/1/8/32` cost rows; `DOWNSCALE=3` opt-in smaller target; `STAGE_TIMING=1` logs begin/draw/end per-frame averages; `ready=0` exercises additive fallback |
 | `psp_2d_storm_street` `FRAMES` / `VSYNC` / `TRIG_VFPU` | storm demo Makefile | `600` / `1` / `0` | Bounded storm-street 2D demo; `PSP_PROFILE_SELF` guarded; `WRAP_COUNTERS` / `WRAP_GU_ONLY` on native |
 | `psp_3d_storm_street` / `psp_3d_storm_street_ortho` `FRAMES` / `VSYNC` | storm demo Makefiles | `600` / `1` | Bounded 3D storm demos; isolation flags `NO_2D_BG`, `NO_2D_OVERLAY`, `NO_3D`, `NO_ADDITIVE`, `NO_DYN`, `NO_UNLIT`, `NO_BLDG`, `NO_TREE`, `NO_MISC`, `UNLIT_ONLY`/`LIT_ONLY`; `PSP_PROFILE_SELF` guarded |
 | `light2d_probe` `FALLBACK` / `NATIVE` | probe Makefile | `0` / `1` | `FALLBACK=1` forces the no-FBO additive fallback arm; `NATIVE=0` GL-control link; logs `LIGHT2D_GATE PASS/FAIL` |
@@ -1612,7 +1620,7 @@ Sprint 137 (P15-S1); the tree is at `b63`.
 | Residency stats | `PSP_GetResidencyStats(&resident, &evictions, &reloads, &failed)` | n/a | Copy pspgu texture-residency counters for probes/tests (also printed in `RESIDENCY`) |
 | Active upload format | `PSP_GetTextureFormat()` | `PSP_TEXTURE_8888` (`3`) | Query the current upload format after `PSP_SetTextureFormat` |
 | Framebuffer hash | `PSP_FramebufferHash()` (weak, pspgu only) | n/a | FNV-1a hash of the visible 480×272 frame after waiting for its list; checksum gate |
-| 2D lightmap API | `platforms/rlpsp_light2d.h` (`rlpspLoadLight2DTarget`, `rlpspBegin/EndLight2D`, `rlpspDrawLight2D`) | opt-in, 240×136 @ downscale 2 | Colour-only 256 KiB lightmap, ambient + additive radial lights, multiply composite; `ready=0` falls back to direct additive glow sprites (ambient ignored); optional `TEXTURE_FILTER_BILINEAR` on the target. Measured light pass +3.55 ms at 8 lights vs ~1.5 ms budget (P7-S7 T5 residual) |
+| 2D lightmap API | `platforms/rlpsp_light2d.h` (`rlpspLoadLight2DTarget`, `rlpspBegin/EndLight2D`, `rlpspDrawLight2D`) | opt-in, 240×136 @ downscale 2 | Colour-only 256 KiB 8888 lightmap (5650/downscale 3 opt-in; pinned composite default), ambient + additive radial lights, multiply composite; `ready=0` falls back to direct additive glow sprites (ambient ignored); optional `TEXTURE_FILTER_BILINEAR` on the target. P7-S9: LIGHTS=8 4.126→3.009 ms (downscale 3; extra +2.464 ms vs ~1.5 ms budget); residual ~0.96 ms |
 
 Planned, not yet in the tree (Phase 15, Sprints 137–139): `PSP_LoadCookedMesh`/`PSP_UnloadCookedMesh` and
 `src/platforms/rlpsp_asset.c`, `tools/psp-asset/` cookers, `PSP_COOKED_ASSETS` hooks in

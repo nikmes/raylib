@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| State | **done** — sprints 018–023; all exit criteria; cache strips measured as a null. Follow-on **P7-S7 (Sprint 133)** implemented: opt-in PSP-only 2D lightmap, driver b63; 6/7 tasks done, T5 residual = light-pass cost budget exceeded (3.55 ms vs ~1.5 ms). Post-close hotpath wave written: **P7-S9 (146)**, **P7-S10 (148)**, **P7-S11 (149)**, **P7-S12 (150)**, **P7-S13 (151)**, **P7-S14 (155)** |
+| State | **done** — sprints 018–023; all exit criteria; cache strips measured as a null. Follow-on **P7-S7 (Sprint 133)** implemented: opt-in PSP-only 2D lightmap, driver b63; 6/7 tasks done, T5 residual = light-pass cost budget exceeded (3.55 ms vs ~1.5 ms). **P7-S9 (146) closed 2026-12-23**: solid-rect + pinned composite adopted defaults (storm 8.539→7.723 ms, −9.6 %; exact captures); 5650/downscale-3 opt-in (L8 4.126→3.009 ms; residual ~0.96 ms over 1.5 budget). Post-close hotpath wave written: P7-S10 (148), P7-S11 (149), P7-S12 (150), P7-S13 (151), P7-S14 (155) |
 | Depends on | Phase 5 or 6 (batching and texture residency in place) |
 | Exit criterion | text submissions scale with atlas runs, not glyph count; tile maps with atlas runs, not tile count |
 
@@ -196,7 +196,7 @@ copy, and do not invalidate the whole D-cache in a steady frame.
 ## Sprints and features
 
 The phase is closed: P7-S1–P7-S6 (018–023) are done. The renderer paths are measured and the phase exit table is
-filled below; the strip experiment is a recorded null. Follow-on sprints: P7-S7 (133) opt-in 2D light-like effects (implemented, T5 cost residual), P7-S9 (146) 2D solid-rect fast path + light composite, and the post-close hotpath wave P7-S10 (148), P7-S11 (149), P7-S12 (150), P7-S13 (151) and P7-S14 (155) — all written, not started.
+filled below; the strip experiment is a recorded null. Follow-on sprints: P7-S7 (133) opt-in 2D light-like effects (implemented, T5 cost residual), P7-S9 (146) **closed** 2026-12-23 (solid-rect + pinned composite adopted; 5650/downscale-3 opt-in), and the post-close hotpath wave P7-S10 (148), P7-S11 (149), P7-S12 (150), P7-S13 (151) and P7-S14 (155) — written, not started.
 
 | sprint | scope | state |
 |---|---|---|
@@ -208,7 +208,7 @@ filled below; the strip experiment is a recorded null. Follow-on sprints: P7-S7 
 | [P7-S6 — 023 — Cache strips, regression, close](../../sprints/023-phase7-cache-strips-and-close.md) | 16/32/64/128/480 px strip A/B on single and repeated draws; full regression; phase exit table | **done** — natural order fastest, strips null; 018–022 regression, gate 0, `basic_shapes` 284 |
 | [P7-S8 — 134 — Storm-street demo hotpaths](../../sprints/134-phase7-storm-demo-hotpaths.md) | **closed 7/7**: cull transform cache (−1.45 ms), pinned no-copy sprite batch (−1.94 ms), demo culling/trig/16-bit audio (−3.52 ms); work **15.36 → 8.45 ms (−45.0 %)** default, 7.97 ms TRIG_VFPU; VSYNC=1 59.6 fps; all gates/captures identical | done |
 | [P7-S7 — 133 — 2D light-like effects](../../sprints/133-phase7-2d-light-effects.md) | Opt-in PSP platform module (`rlpsp_light2d`): additive glow fallback, half-res colour-only lightmap with multiply composite; driver b63 adds multiply blend pair, RTT filter, sub-64/odd-size targets, alpha-target gate (unsupported on GE), colour-only depth detach, clear-list ordering; zero core raylib diff | **done except T5 cost residual** — light2d normal/fallback PASS, demo 60 fps, all gates pass; light pass +3.55 ms at 8 lights vs ~1.5 ms budget |
-| [P7-S9 — 146 — 2D solid-rect fast path and light composite](../../sprints/146-phase7-2d-solid-rect-and-light-composite.md) | **written, not started** — dedicated unrotated solid-rectangle batch path (storm `DrawRectanglePro` 53% user) and cheaper lightmap composite (format/target/batching; composite ~3.2 ms vs ~1.5 ms budget) with exact pixel gates | todo |
+| [P7-S9 — 146 — 2D solid-rect fast path and light composite](../../sprints/146-phase7-2d-solid-rect-and-light-composite.md) | **closed 2026-12-23** — cached-UV solid-rect emitter + pinned composite adopted defaults (exact captures; storm work 8.539→7.723 ms, profile `DrawRectanglePro` 53.2→47.7 %); 5650 target and downscale-3 opt-in (L8 4.126→3.009 ms, probe PASS; residual +2.464 ms at 8 lights vs ~1.5 ms budget); all gates/checksums/fallbacks exact; Lane A 32 MB PASS | closed |
 | [P7-S10 — 148 — 2D direct quad emitter and PspBatch API](../../sprints/148-phase7-2d-direct-emitter-and-batch.md) | **written, not started** — direct 16-bit quad emitter behind `DrawTexture*` and additive key-sorted `PspBatch` bulk API; exact 2D gates, measurable per-call/work reduction | todo |
 | [P7-S11 — 149 — Native 2D state block and call-surface trim](../../sprints/149-phase7-native-2d-state-block.md) | **written, not started** — PSP state block/change cache, 2D transform fast path, trimmed hot-call dispatch; invalidate on external state, pixel-exact, no driver change | todo |
 | [P7-S12 — 150 — Text glyph-run emitter and cooked bitmap font](../../sprints/150-phase7-text-run-and-cooked-font.md) | **written, not started** — direct glyph-run emitter, flat glyph table, PSPA1 cooked bitmap font (P15-S3) and opt-in retained UI text cache; exact text output | todo |

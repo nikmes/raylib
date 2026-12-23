@@ -662,13 +662,13 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     ifdef PSP_BATCH_FAST_QUAD
         CUSTOM_CFLAGS += -DRLPSP_FAST_QUAD=$(PSP_BATCH_FAST_QUAD)
     endif
-    # P7-S9: cached-UV solid-rect emitter arm (default 0 = existing RLPSP_FAST_QUAD control).
-    PSP_BATCH_SOLID_RECT ?= 0
+    # P7-S9: cached-UV solid-rect emitter (adopted default 1; =0 restores RLPSP_FAST_QUAD control).
+    PSP_BATCH_SOLID_RECT ?= 1
     CUSTOM_CFLAGS += -DRLPSP_SOLID_FAST=$(PSP_BATCH_SOLID_RECT)
-    # P7-S9: light2d target/composite A/B arms (defaults preserve 8888 + DrawTexturePro).
+    # P7-S9: light2d target/composite arms (5650 opt-in; pinned composite adopted default 1).
     PSP_LIGHT2D_TARGET_5650 ?= 0
     CUSTOM_CFLAGS += -DRLPSP_LIGHT2D_TARGET_5650=$(PSP_LIGHT2D_TARGET_5650)
-    PSP_LIGHT2D_PINNED_COMPOSITE ?= 0
+    PSP_LIGHT2D_PINNED_COMPOSITE ?= 1
     CUSTOM_CFLAGS += -DRLPSP_LIGHT2D_PINNED_COMPOSITE=$(PSP_LIGHT2D_PINNED_COMPOSITE)
 
     # P10-S28: draw the merged run from raylib's own buffer (two slots, one per list)

@@ -5,10 +5,10 @@
 | Roadmap phase | [Phase 7 — 2D specialisation](../phases/07-2d-specialisation/index.md) (follow-up to P7-S7/S8) |
 | Sprint | P7-S9 |
 | Branch / base commit | `master` @ `d1a211ca9` (merge sync `raysan5/raylib` master 20 commits; PSP fast paths unchanged; `examples/plants/` untracked — leave); driver pspgu `b63` content hash `0fc304b3…`, unchanged; defaults `RLPSP_NATIVE=1`, `PSP_BATCH=1`, `PSP_CULL=1`, `PSP_BATCH_FAST_QUAD` unset → `RLPSP_FAST_QUAD=1`, `PSP_VFPU_SINCOS=1` |
-| Started / closed | 2026-12-20 (written) / — |
-| Build number(s) | library rebuild; record `libraylib.a` sha256 per lane |
-| Tasks | 0/5 done — T1/T2 candidate code written locally; device verification pending |
-| Status | **In progress** — T1/T2 arms implemented; awaiting Lane B run |
+| Started / closed | 2026-12-20 (written) / 2026-12-23 |
+| Build number(s) | library rebuild per arm; Lane B final default `3d7b9397…`; Lane A `55291ab7…` |
+| Tasks | 5/5 done |
+| Status | **Closed** — solid-rect + pinned composite adopted defaults; 5650/downscale-3 opt-in; light-pass ≤1.5 ms residual recorded |
 
 ## 0. Handover
 
@@ -254,18 +254,18 @@ visual redesign, `examples/plants/` (untracked external assets).
 
 ## 4. Preconditions
 
-- [ ] Lane A/B free; `./tools/pspgu-build.sh --check` shows `b63` content
+- [x] Lane A/B free; `./tools/pspgu-build.sh --check` shows `b63` content
       `0fc304b3…`; current `d1a211ca9` baseline library hash, `.text` size and
       anchors recorded; baseline gate captures and profile logs archived.
-- [ ] `light2d_probe` (default + `FALLBACK=1`), `psp_2d_lights`,
+- [x] `light2d_probe` (default + `FALLBACK=1`), `psp_2d_lights`,
       `psp_2d_storm_street`, `psp_2d_showcase`, `psp_2d_bunnymark`,
       `basic_shapes`, `batch_check`, `blend_gate` build/run on Lane B.
-- [ ] Current repo headers staged in `$PSPDEV/psp/include` before sample
+- [x] Current repo headers staged in `$PSPDEV/psp/include` before sample
       builds (`raylib.h`, `rlgl.h`, `raymath.h`, `rcamera.h`, `psp_raymath.h`,
       and `platforms/` — the toolchain copy predates `PspLight2DTarget.format`).
-- [ ] Current lightmap target lifecycle/cost baseline and storm target
+- [x] Current lightmap target lifecycle/cost baseline and storm target
       (`STORM target ready=1`) recorded; no unresolved driver dependency.
-- [ ] `PSP_LARGE_MEMORY=0` for sample/probe builds; default flags recorded
+- [x] `PSP_LARGE_MEMORY=0` for sample/probe builds; default flags recorded
       (`RLPSP_NATIVE=1`, `PSP_BATCH=1`, `PSP_CULL=1`, `RLPSP_FAST_QUAD=1`).
 
 ## 5. Tasks
@@ -273,10 +273,10 @@ visual redesign, `examples/plants/` (untracked external assets).
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
 | T0 | **Baseline and profile.** On Lane B at `d1a211ca9` run storm (`FRAMES=600 VSYNC=1/0`; `SPLIT work`, `COUNT STORM gudraws`, fixed-frame `FRAMES=120 VSYNC=1` raw capture), `psp_2d_lights` `FRAMES=600 VSYNC=0` at `LIGHTS=0/1/8/32` and `VSYNC=1 LIGHTS=4` (parse `STATS`), `light2d_probe` default + `FALLBACK=1`, `blend_gate`, `basic_shapes`, `batch_check`; profile storm and light demo with `tools/psp-profile.sh` (user symbols, `DrawRectanglePro` share, light pass/`EndLight2D`/composite split, draw counts/binds); record library sha256, `.text`/anchors/size. | `done` | baseline tables/captures archived; composite vs light-pass costs and storm `DrawRectanglePro` share recorded; historical Sprint 133/134 values re-verified or deltas explained | `/home/psp/evidence/p7s9/t0-summary.md`, `t0_*.log/.raw`, `t0_profile_*` |
-| T1 | **Solid-rectangle fast path on the existing emitter.** Shrink the existing `RLPSP_FAST_QUAD==1` unrotated path in `src/rshapes.c` (do not add a second first-time path): add a dedicated solid-rect emitter under a new documented compile switch (default off until adopted) that caches shape-texture UVs/dims (`texShapes`/`texShapesRec`, invalidated in `SetShapesTexture`/InitWindow; default is the font white glyph, not UV 0..1), writes the two-vertex sprite directly through `rlPspReserve`/mode/alternation handling, and shares the existing `rlpspDrawQuadSlow` fallback. Preserve exact `rlpsp` state side effects (`u/v/r/g/b/a/quads/quadN`, `pendTex`/`tex`), cull policy (`PSP_CULL`, FBO skip), and fallback for rotated/zero-size/invalid cases. Keep `PSP_BATCH_FAST_QUAD=0/1` (`RLPSP_FAST_QUAD`) and `PSP_CULL=0` controls. | `doing` | `basic_shapes` 284/capture, storm fixed-frame raw capture, `psp_2d_lights` capture, shapes/pad samples identical; storm `SPLIT` work reduced (target ≥0.3 ms or ≥5 % with T2 arm held fixed, control→change→control); `DrawRectanglePro` profile share falls; no draw-count/bind regression; pixel diff 0 | local: `PSP_BATCH_SOLID_RECT=1` library + `basic_shapes` build; default builds unchanged |
-| T2 | **Light2D composite cost.** First add a stage breakdown (begin/clear, light accumulation, end/composite) via probe/demo timing or compile-time instrumentation so the ~3.2 ms is attributed before variants. Then A/B: (a) 5650 target requested with `PSP_SetTextureFormat(PSP_TEXTURE_5650)` save/restore around target creation (log must say 5650; VRAM 256→128 KiB; restore global format), (b) downscale 3 (160×91 → padded 256×128; 8888 128 KiB or 5650 64 KiB) and target-size policy, (c) composite path variants (current `DrawTexturePro` vs pinned/`rlpspDrawTextureQuadsEx` path, fewer redundant flushes/state changes if safe), (d) batch light quads through the pinned 2D path inside the target FBO if accumulation CPU is material. Measure VSYNC=0/1 at `LIGHTS=0/1/8/32` and storm (storm uses light2d: capture/hash + work); require `light2d_probe` PASS + fallback + 12-cycle lifecycle delta 0 and deterministic captures; record quantisation/tolerance and keep default-visible changes opt-in unless captures are byte-identical. Target extra work ≤1.5 ms at 8 lights; otherwise adopt the best exact/acceptable arm and document the residual. | `doing` | `light2d_probe` PASS/capture, `psp_2d_lights` `STATS` cost table, storm capture/hash + work, capture determinism, VRAM/heap delta; default/opt-in decision recorded | local: `PSP_LIGHT2D_TARGET_5650=1` and `PSP_LIGHT2D_PINNED_COMPOSITE=1` libraries + `light2d_probe` build; `STAGE_TIMING=1` instrumentation added in `psp_2d_lights` (begin/draw/end per-frame averages); device measure pending |
-| T3 | **Regression and memory checks.** Run storm (VSYNC=1/0 + fixed capture), `psp_2d_lights` (`LIGHTS=0/4/8`, VSYNC=0/1), `light2d_probe` default + `FALLBACK=1`, `psp_2d_bunnymark` (`FRAMES=200 VSYNC=1 COUNT=7000 MODE=1`), `psp_2d_showcase` (`FRAMES=300 VSYNC=1`), `blend_gate`, `basic_shapes`, `batch_check`, `psp_showcase CHECKSUM=1` 400/700/800; verify VRAM/heap deltas, no per-frame allocation, 12-cycle create/unload delta 0, `PSP_CULL=0` and `PSP_BATCH_FAST_QUAD=0` builds; check Lane A 32 MB probe/demo boot (needs lane A approval). | `todo` | gates/captures 0 diff; VRAM/heap leak 0; fallback PASS; Lane A PASS | logs |
-| T4 | **Adoption, docs and close.** Decide default/opt-in for solid-rect and composite changes from measured gates; update Phase 7 page, `memory-map.md` §7/§8/§15 and decision log, `recipes/2d-light-effects.md`, `environment.md` if switches change, sprint task log/Result; `mkdocs build --strict`; archive evidence; unlock lanes/down bridge; leave unrelated files (`examples/plants/`) untouched; commit only sprint scope if requested. | `todo` | docs strict; evidence archived; default decision recorded; lanes free | docs log, commit sha |
+| T1 | **Solid-rectangle fast path on the existing emitter.** Shrink the existing `RLPSP_FAST_QUAD==1` unrotated path in `src/rshapes.c` (do not add a second first-time path): add a dedicated solid-rect emitter under a new documented compile switch (default off until adopted) that caches shape-texture UVs/dims (`texShapes`/`texShapesRec`, invalidated in `SetShapesTexture`/InitWindow; default is the font white glyph, not UV 0..1), writes the two-vertex sprite directly through `rlPspReserve`/mode/alternation handling, and shares the existing `rlpspDrawQuadSlow` fallback. Preserve exact `rlpsp` state side effects (`u/v/r/g/b/a/quads/quadN`, `pendTex`/`tex`), cull policy (`PSP_CULL`, FBO skip), and fallback for rotated/zero-size/invalid cases. Keep `PSP_BATCH_FAST_QUAD=0/1` (`RLPSP_FAST_QUAD`) and `PSP_CULL=0` controls. | `done` | `basic_shapes` 284/capture, storm fixed-frame raw capture, `psp_2d_lights` capture, shapes/pad samples identical; storm `SPLIT` work reduced (target ≥0.3 ms or ≥5 % with T2 arm held fixed, control→change→control); `DrawRectanglePro` profile share falls; no draw-count/bind regression; pixel diff 0 | Lane B: storm work 8.539→7.749 ms (−9.3 %), profile 53.2→47.7 %; captures `16e3726d`/`b69830b8`/`4fcf7049`/`4c091358` exact; gudraws/binds unchanged; adopted default 1 |
+| T2 | **Light2D composite cost.** First add a stage breakdown (begin/clear, light accumulation, end/composite) via probe/demo timing or compile-time instrumentation so the ~3.2 ms is attributed before variants. Then A/B: (a) 5650 target requested with `PSP_SetTextureFormat(PSP_TEXTURE_5650)` save/restore around target creation (log must say 5650; VRAM 256→128 KiB; restore global format), (b) downscale 3 (160×91 → padded 256×128; 8888 128 KiB or 5650 64 KiB) and target-size policy, (c) composite path variants (current `DrawTexturePro` vs pinned/`rlpspDrawTextureQuadsEx` path, fewer redundant flushes/state changes if safe), (d) batch light quads through the pinned 2D path inside the target FBO if accumulation CPU is material. Measure VSYNC=0/1 at `LIGHTS=0/1/8/32` and storm (storm uses light2d: capture/hash + work); require `light2d_probe` PASS + fallback + 12-cycle lifecycle delta 0 and deterministic captures; record quantisation/tolerance and keep default-visible changes opt-in unless captures are byte-identical. Target extra work ≤1.5 ms at 8 lights; otherwise adopt the best exact/acceptable arm and document the residual. | `done` | `light2d_probe` PASS/capture, `psp_2d_lights` `STATS` cost table, storm capture/hash + work, capture determinism, VRAM/heap delta; default/opt-in decision recorded | `STAGE_TIMING=1`: begin/draw/end 85.2/32.5/100.9 µs; pinned exact default 1; 5650 opt-in (VRAM 256→128 KiB, captures differ); downscale 3 opt-in L8 4.126→3.009 ms (residual ~0.96 ms over 1.5 budget); combined PASS/probe free 835072; evidence `t2*`, `final-summary.md` |
+| T3 | **Regression and memory checks.** Run storm (VSYNC=1/0 + fixed capture), `psp_2d_lights` (`LIGHTS=0/4/8`, VSYNC=0/1), `light2d_probe` default + `FALLBACK=1`, `psp_2d_bunnymark` (`FRAMES=200 VSYNC=1 COUNT=7000 MODE=1`), `psp_2d_showcase` (`FRAMES=300 VSYNC=1`), `blend_gate`, `basic_shapes`, `batch_check`, `psp_showcase CHECKSUM=1` 400/700/800; verify VRAM/heap deltas, no per-frame allocation, 12-cycle create/unload delta 0, `PSP_CULL=0` and `PSP_BATCH_FAST_QUAD=0` builds; check Lane A 32 MB probe/demo boot (needs lane A approval). | `done` | gates/captures 0 diff; VRAM/heap leak 0; fallback PASS; Lane A PASS | Lane B all gates exact (checksums `c548ce27/2e7b0b17/ba894810`, `2d3f1de2/4e498809/e46549f6`, `d4aab169/baf36316/7c095832`); fallbacks `PSP_CULL=0`/`PSP_BATCH_SOLID_RECT=0+FAST_QUAD=0` build + capture exact; Lane A probe PASS/RAM free 782336, lights 60.11 fps; `fin_*`, `fallback_*`, `la_*` |
+| T4 | **Adoption, docs and close.** Decide default/opt-in for solid-rect and composite changes from measured gates; update Phase 7 page, `memory-map.md` §7/§8/§15 and decision log, `recipes/2d-light-effects.md`, `environment.md` if switches change, sprint task log/Result; `mkdocs build --strict`; archive evidence; unlock lanes/down bridge; leave unrelated files (`examples/plants/`) untouched; commit only sprint scope if requested. | `done` | docs strict; evidence archived; default decision recorded; lanes free | defaults `PSP_BATCH_SOLID_RECT=1`, `PSP_LIGHT2D_PINNED_COMPOSITE=1`, `PSP_LIGHT2D_TARGET_5650=0`; evidence `final-summary.md`; commit after close |
 
 ### Task log (append-only)
 
@@ -307,16 +307,27 @@ visual redesign, `examples/plants/` (untracked external assets).
   (59.88 fps), VSYNC=0 8.574 ms; storm profile `DrawRectanglePro` 53.2%;
   lights VSYNC=0 profile user top `DrawRectanglePro` 23.4%/`memset` 10.3%/
   `DrawTextEx` 7.8%. Evidence `t0-summary.md`, `t0_*`, `t0_profile_*`.
+- 2026-12-23 — T1 `done` (Lane B): lib `1d874da9…`; storm work 7.749/7.804 ms
+  vs 8.539/8.574 (−9.3 %/−9.0 %), profile `DrawRectanglePro` 47.7 % vs 53.2 %,
+  captures exact, gudraws/binds unchanged.
+- 2026-12-23 — T2 `done`: pinned composite exact and adopted default;
+  5650 opt-in (PASS probe, target 128 KiB, captures differ); downscale 3
+  opt-in (probe PASS, L8 3.009 ms vs 4.126, residual +2.464 ms vs L0 > 1.5
+  target); combined arm PASS (L8 3.032, 64 KiB target). T2 budget not met;
+  residual recorded.
+- 2026-12-23 — T3 `done`: final default gates/checksums exact, fallback builds
+  pass, Lane A 32 MB probe/lights pass (RAM free 782336). T4 `done`: switch
+  defaults and docs updated; Lane B/A unlocked/down; evidence archived.
 
 ## 6. Budgets
 
 | budget | limit | measured | tag |
 |---|---|---|---|
-| storm demo | VSYNC=1 60 fps; work reduced vs T0 baseline; capture unchanged | historical 8.45 ms / 59.6 fps (7.97 `TRIG_VFPU=1`); T0 re-baseline required | measured (historical) |
-| light2d composite | extra work (lights vs `LIGHTS=0`) ≤ ~1.5 ms at 8 lights, or best exact/acceptable arm documented | historical VSYNC=0: 0.580 (0), 3.816 (1), 4.127 (8), 5.137 (32) ms; +3.547 at 8 | measured (historical) |
-| pixels | `basic_shapes` 284, `batch_check`, storm, `psp_2d_lights`, `light2d_probe` PASS/captures unchanged | references listed in Hard rules | — |
-| memory | no per-frame alloc; lightmap lifecycle 12 cycles delta 0; VRAM recorded per format/downscale | default 256 KiB 8888 target, no depth | measured (historical) |
-| 32 MB | Lane A boots/probe/demo clean | — | — |
+| storm demo | VSYNC=1 60 fps; work reduced vs T0 baseline; capture unchanged | 7.723 ms / 59.94 fps VSYNC=1, 7.780 ms VSYNC=0; capture `4c091358…`; −9.3 % vs T0 | measured (P7-S9) |
+| light2d composite | extra work (lights vs `LIGHTS=0`) ≤ ~1.5 ms at 8 lights, or best exact/acceptable arm documented | default +3.583 ms (L8); downscale 3 +2.464 ms best exact/acceptable (residual ~0.96 ms); 5650/3 opt-in | measured (P7-S9) |
+| pixels | `basic_shapes` 284, `batch_check`, storm, `psp_2d_lights`, `light2d_probe` PASS/captures unchanged | all default captures exact; 5650/d3 opt-in quantisation recorded | measured (P7-S9) |
+| memory | no per-frame alloc; lightmap lifecycle 12 cycles delta 0; VRAM recorded per format/downscale | 256 KiB d2 8888; 128 KiB 5650 d2 or 8888 d3; 64 KiB 5650 d3; delta 0 | measured (P7-S9) |
+| 32 MB | Lane A boots/probe/demo clean | probe PASS, lights 60.11 fps, RAM free 782,336 | measured (P7-S9) |
 
 ## 7. Measurements
 
@@ -327,32 +338,43 @@ other arm's state for storm/T1/T2 attribution.
 
 | run | build | workload | metric | value | notes |
 |---|---|---|---|---|---|
-| control | | storm 600 f VSYNC=1/0 | `SPLIT` work / `COUNT` gudraws / fixed capture | | T0 |
-| change (T1 only) | | storm 600 f VSYNC=1/0 | work / gudraws / capture | | solid rect; T2 fixed |
-| control | | storm 120 f fixed | raw sha256 / pixel diff | | capture gate |
-| control | | `psp_2d_lights` 600 f VSYNC=0 LIGHTS=0/1/8/32 | `STATS avg_ms` / fps | | compile-time rebuilds |
-| change (T2 only) | | `psp_2d_lights` + storm | `STATS`/`SPLIT` / captures/hashes / VRAM | | composite arms; T1 fixed |
-| control | | `light2d_probe` default + FALLBACK | `LIGHT2D_GATE` / capture / cycles | | lifecycle delta 0 |
+| control T0 | `223bdb32…` | storm 600 f VSYNC=1/0 | work / capture | 8.539 / 8.574 ms; `4c091358…` | T0 |
+| change T1 only | `1d874da9…` | storm 600 f VSYNC=1/0 | work / profile / capture | 7.749 / 7.804 ms; `DrawRectanglePro` 47.7 %; exact | solid rect; T2 fixed |
+| control T0 | `223bdb32…` | storm 120 f fixed | raw sha256 | `4c091358…` | capture gate |
+| control T0 | `223bdb32…` | `psp_2d_lights` 600 f VSYNC=0 LIGHTS=0/1/8/32 | `STATS avg_ms` | 0.579/3.814/4.126/5.135 | compile-time rebuilds |
+| change T2 | `27f773fa…` / `c4d36f93…` | `psp_2d_lights` + storm | `STATS`/`SPLIT` / captures / VRAM | pinned 7.724/7.775 ms exact; 5650 7.697/7.764 ms diff; d3 3.009 L8 | composite arms; T1 fixed |
+| control T0 | `223bdb32…` | `light2d_probe` default + FALLBACK | `LIGHT2D_GATE` / capture / cycles | PASS, `74229c0f…`, delta 0 | lifecycle delta 0 |
+| final default | `3d7b9397…` | full T3 matrix | gates/checksums/Lane A | all exact; Lane A PASS | T3 |
 
 ## 8. Exit criteria
 
-- [ ] Solid-rectangle emitter is pixel-exact on storm/shapes/lights gates,
+- [x] Solid-rectangle emitter is pixel-exact on storm/shapes/lights gates,
       preserves state/fallback semantics, and has a measured storm work or
       profile-share win with T1/T2 attribution separated.
-- [ ] Light2D composite arm meets the ≤1.5 ms extra-work target at 8 lights or
+- [x] Light2D composite arm meets the ≤1.5 ms extra-work target at 8 lights or
       records the measured best exact/acceptable option and residual; stage
       breakdown, target format/downscale/VRAM, probe/fallback/lifecycle and
-      deterministic capture evidence recorded.
-- [ ] All 2D/3D gates and captures unchanged (or opt-in with recorded pixel
+      deterministic capture evidence recorded. (Best downscale-3 residual
+      +2.464 ms at 8 lights recorded; target not met.)
+- [x] All 2D/3D gates and captures unchanged (or opt-in with recorded pixel
       diff); no leak; `PSP_CULL=0`/`PSP_BATCH_FAST_QUAD=0` controls build; Lane A
       32 MB check passes.
-- [ ] Default/opt-in decisions, docs (phase page, memory-map, recipe, switches)
+- [x] Default/opt-in decisions, docs (phase page, memory-map, recipe, switches)
       and evidence archived; strict docs pass; lanes free; unrelated files
       untouched.
 
 ## 9. Result
 
-Pending — no implementation yet.
+Closed 2026-12-23. **T1 solid-rect** adopted default (exact captures; storm work
+8.539→7.749 ms, profile `DrawRectanglePro` 53.2→47.7 %, no draw/bind change).
+**T2**: pinned composite adopted default (byte-identical, storm 7.724/7.775 ms);
+5650 target opt-in (probe PASS, VRAM 256→128 KiB, quantised captures);
+downscale 3 opt-in (160×91 target, probe PASS, L8 4.126→3.009 ms / L32
+5.135→3.797 ms, storm 7.780 ms; best light extra +2.464 ms at 8 lights — still
+~0.96 ms over the ~1.5 ms budget, residual). Stage CPU begin/draw/end
+85.2/32.5/100.9 µs; cost is GE fill. **T3** all Lane B gates/checksums exact,
+fallback controls exact, Lane A 32 MB PASS. Evidence `/home/psp/evidence/p7s9/`
+(`t0-summary.md`, `final-summary.md`).
 
 ## 10. Follow-ups
 

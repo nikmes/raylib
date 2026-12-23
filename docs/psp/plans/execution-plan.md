@@ -34,8 +34,10 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
 
 ### Stage 0 — Finish the in-progress 2D work
 
-- [ ] **01 — 146 (P7-S9)** — 2D solid-rect fast path and light composite — [sprint](../sprints/146-phase7-2d-solid-rect-and-light-composite.md)
-  - In progress (T1/T2 `doing`, T3/T4 `todo`); prerequisite for 151 and retires P7-S7 T5 residual.
+- [x] **01 — 146 (P7-S9)** — 2D solid-rect fast path and light composite — [sprint](../sprints/146-phase7-2d-solid-rect-and-light-composite.md)
+  - **Closed 2026-12-23**: solid-rect + pinned composite adopted defaults; 5650/downscale-3 opt-in;
+    storm work 8.539→7.723 ms (−9.6 %), L8 light cost 4.126→3.009 ms (opt-in d3), all gates exact,
+    Lane A 32 MB PASS; T2 residual ~0.96 ms over 1.5 ms target carried to 151.
 
 ### Stage 1 — 2D core paths
 
@@ -142,3 +144,4 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
   **032 (P13-S9)** so the G9 `core_vr_simulator` verdict uses the published policy; kept **153**
   after **154** so the allocator/thread audit covers the fixed audio voice slots. Order remains
   27 sprints; dependency edges unchanged except those clarified notes.
+- 2026-12-23 — **146 (P7-S9) closed**: step 01 checked; solid-rect + pinned composite defaults, 5650/downscale-3 opt-in, T2 residual ~0.96 ms over 1.5 ms budget; next is step 02 (147 P10-S61).

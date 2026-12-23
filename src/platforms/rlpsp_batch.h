@@ -349,7 +349,7 @@ static inline void rlpspDrawQuad(unsigned int tex, float sx, float sy, float sw,
 // writes the same two sprite vertices as rlpspDrawQuad; the out-of-line fallback keeps
 // the batch-full, alternation-budget and triangle-mode behavior identical.
 #ifndef RLPSP_SOLID_FAST
-    #define RLPSP_SOLID_FAST 0
+    #define RLPSP_SOLID_FAST 1
 #endif
 
 static inline __attribute__((noinline)) void rlpspDrawSolidQuadSlow(unsigned int tex,

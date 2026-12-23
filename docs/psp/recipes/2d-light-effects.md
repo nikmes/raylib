@@ -40,7 +40,9 @@ darkening is not applied in that fallback. Only one light pass may be active at 
 
 - **Target:** colour-only FBO (`rlLoadFramebuffer` + `rlLoadTexture(NULL, w, h, R8G8B8A8, 1)` +
   attach `COLOR_CHANNEL0`/`TEXTURE2D` + `rlFramebufferComplete`), default logical 240×136
-  (480×272 / downscale 2), padded 256×256 8888 = **256 KiB**, no depth.
+  (480×272 / downscale 2), padded 256×256 8888 = **256 KiB**, no depth. `PSP_LIGHT2D_TARGET_5650=1`
+  wraps target creation in `PSP_SetTextureFormat(PSP_TEXTURE_5650)`/restore for a 128 KiB target;
+  `rlpspLoadLight2DTarget(3)` gives 160×91 (128 KiB 8888 / 64 KiB 5650), opt-in with quantisation.
 - **Begin:** flush with `rlDrawRenderBatchActive()`, `BeginTextureMode`, clear to ambient,
   switch to `RL_BLEND_ADDITIVE`.
 - **Lights:** generated 64×64 radial falloff texture (white RGB, alpha ramp) drawn as tinted
@@ -54,11 +56,19 @@ darkening is not applied in that fallback. Only one light pass may be active at 
 ## Measured facts and limits (driver b63, PSP Street, Lane B)
 
 - `light2d_probe`: ambient / single / overlap / corner / orientation / restore all PASS
-  (`LIGHT2D_GATE PASS`, captures `74229c0f…`); fallback PASS; 12 create/unload cycles delta 0.
-- Demo `psp_2d_lights` 600 frames VSYNC=1: 4 lights 16.686 ms / 59.93 fps, 8 lights
-  16.688 ms / 59.92 fps. VSYNC=0 average frame: 0.580 ms (LIGHTS=0), 3.816 (1), 4.127 (8),
-  5.137 (32) — the fixed ~3.2 ms is the full-screen target composite and exceeds the sprint's
-  ~1.5 ms light-pass budget (recorded residual; optimize the composite before heavy use).
+  (`LIGHT2D_GATE PASS`, capture `74229c0f…`); fallback PASS; 12 create/unload cycles delta 0.
+  Default is 8888 target downscale 2 (256 KiB), pinned composite (`RLPSP_LIGHT2D_PINNED_COMPOSITE=1`
+  adopted P7-S9, byte-identical). `DOWNSCALE=3` (160×91, 128 KiB 8888 / 64 KiB 5650) passes the
+  probe within tolerance; `PSP_LIGHT2D_TARGET_5650=1` halves target VRAM (128 KiB at downscale 2)
+  but has quantised captures. Both are opt-in.
+- Demo `psp_2d_lights` 600 frames VSYNC=1: 4 lights 16.676 ms / 59.97 fps, 8 lights
+  16.688 ms / 59.92 fps. VSYNC=0 average frame: default 0.543 ms (LIGHTS=0), 4.126 (8),
+  5.135 (32); opt-in `DOWNSCALE=3`: 0.545 (0), **3.009 (8)**, 3.797 (32); combined
+  5650+pinned+downscale-3: 3.032 (8), 3.778 (32). Best light extra is **+2.464 ms at 8 lights**
+  (vs +3.547 at downscale 2), still ~0.96 ms over the ~1.5 ms budget. Stage CPU
+  begin/draw/end is 85.2/32.5/100.9 µs — the cost is GE fill, not CPU submission.
+  Storm demo (also consumes light2d) work falls 8.539→7.723 ms with the P7-S9 defaults, and
+  7.780 ms (VSYNC=0) with downscale 3.
 - Render targets are sampled opaque RGB. The GE draw buffer retains no alpha in 8888, 4444
   or 5551 (all alpha readback 0), so transparent targets are unsupported.
 - Bilinear filtering on a render target works when requested (`SetTextureFilter(target.texture,
