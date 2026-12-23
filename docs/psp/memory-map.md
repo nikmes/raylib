@@ -347,6 +347,15 @@ MODE=1, ~9,500 MODE=6.
   VSYNC=1 700 30→57 fps, 800 30→40 fps; all gates byte-identical. Profile classifier family
   37.8→22.6 % user (box helpers 8.9 %, wrapper 4.2 %); `PSP_CULL_FAST=2` trust-clip ceiling
   7.475/15.183/17.695 ms at 400/700/800, measurement-only. Details/evidence Sprint 141 §7/§9.
+- **Guard-band interior hybrid cull (P10-S60 / Sprint 144, opt-in `PSP_CULL_FAST=3`, default stays `1`, 2026-12-23):**
+  the `=3` arm runs the visible-frustum interior test (`1.0*w` xy, exact near/far margins) before
+  the exact cull/clean/dirty fallback; probe `CLASSHASH a4b76078` and `CLASSEDGE d9c48ef6` identical
+  to `=1`, pointer entry `pspGeClassifyMeshRef` cut isolated `=1` 2.855→2.452 µs/call. `=3` is
+  faster at 400 cubes VSYNC=0 (7.90 vs 9.17 ms) but slower at 700/800 (13.94 vs 13.79; 16.10 vs
+  15.17 ms), so default stays `=1`; `=2` ceiling measured 14.852 ms at 700 (slower than `=1` 13.79).
+  All Lane B gates byte-identical on both arms; `.text` `=1` +36 B, `=3` +408 B, anchors and pad
+  unchanged. Filtered 7.9 guard-band clean-first and VFPU mat4mul arms rejected. Details/evidence
+  Sprint 144 §7/§9.
 - **2D lightmap (P7-S7 / Sprint 133, opt-in `platforms/rlpsp_light2d.h`):** half-res 240×136 colour-only
   FBO (256 KiB, no depth), ambient + additive radial lights, multiply composite; `psp_2d_lights` holds
   60 fps at 4/8 lights (VSYNC=1 avg 16.686 ms) but costs 0.580/3.816/4.127/5.137 ms at 0/1/8/32 lights
@@ -549,7 +558,11 @@ P10-S58 (Sprint 140, closed 2026-12-18) made the standard `DrawMesh`/`DrawModel`
 P10-S59 (Sprint 141, closed 2026-12-18) added the fast exact classifier (`PSP_CULL_FAST=1`
 default): probe parity exact, isolated 9.94→2.86 µs/call, 400-cube work 11.99→10.01 ms, 700
 21.39→16.05 ms (57 fps VSYNC=1), 800 23.39→17.45 ms (40 fps), all gates byte-identical; trust-clip
-`=2` measurement arm recorded and opt-in. See [Phase 10](phases/10-3d-advanced/index.md).
+`=2` measurement arm recorded and opt-in. P10-S60 (Sprint 144, closed 2026-12-23) added the
+opt-in `PSP_CULL_FAST=3` visible-frustum interior hybrid and pointer entry; default stays `=1`
+(`=1` 59.7 fps VSYNC=1 at 400/700/800, 700 work 13.79 ms VSYNC=0; `=3` helps 400 cubes only),
+all Lane B gates byte-identical, Lane A 32 MB probe/showcase boot exact. See
+[Phase 10](phases/10-3d-advanced/index.md).
 
 ### Phase 11 — General optimisation outside the renderer — **done** (2026-12-06; follow-ons 135/136)
 Goal: remove costs that never show up in a draw-call count — compiler and linker flags, raylib's compile-time
@@ -754,6 +767,8 @@ the techniques clean-room if they are to enter this tree. `3D-PSP-Tutorials` has
 | 2026-12-18 | **P10-S59 (Sprint 141) opened: per-instance classifier cost and trust-GE-clip ceiling** | [Sprint 141](sprints/141-phase10-per-instance-classifier.md) targets the residual named by Sprint 140: classifier family (`pspGeClassifyMeshPV` 21.9 % + `pspGeClassifyMesh` 3.5 % + VFPU helpers 11.1 %) ≈ 36.5 % of ge1 user samples, 400-cube work 15.15 ms vs instanced 4.26 ms. Plan: baseline + deterministic `classifier_probe` parity/microbench; library-only `PSP_CULL_FAST` (PV/matrix epoch and getter cleanup, one-entry bounds cache, linear-form/VFPU box test) with `=0` control; gates class/pixel parity (`scene_3d` 9/9, `clip_probe`, 284/613, 400/800 checksums); A/B target ≤13.0 ms work and ≤18 % classifier share; measurement-only trust-GE-clip ceiling recorded, not default; driver `b63` unchanged (`b64` reserved for Phase 15) | Sprint 141 §1–§5; Phase 10 page |
 
 | 2026-12-18 | **P10-S59 (Sprint 141) closes: fast exact per-instance classifier; adopted as default `PSP_CULL_FAST=1`** | Lane B b63: probe `CLASSHASH a4b76078 clean=481 dirty=66 cull=3549 ortho2=64/64` identical; isolated classifier all 9.936→2.855 µs/call (clean 10.281→4.519), `CALLPROBE cull=` 14.8→7.1 µs. Showcase VSYNC=0 work control→fast: 400 11.988/11.985→10.013/10.069 ms (−16.3 %), 700 21.389→16.050 (−25.0 %), 800 23.389→17.453 (−25.4 %); VSYNC=1 400 59.7 fps (work 11.57→7.99), 700 30.0→57.1/56.6 fps (work 18.89→15.99), 800 30.0→40.0 fps (work 20.89→15.88). Gates: probe 17/17, scene_3d 9/9 0 px, clip 4/4 identical, 284/613 byte-identical, blend/light2d PASS, checksums 400/700/800 exact; `MERGEPROBE` counts exact. Profile fast1c: classifier family `FastCore` 7.8 + `pspGeClassifyMesh` 4.2 + boxes 8.9 + `GetMVPRef` 1.7 = 22.6 % user (control 37.8 %, absolute 643 vs 1669 samples; 18 % target missed by 4.6 pp, explained). Trust-clip `=2` ceiling 7.475/15.183/17.695 ms at 400/700/800, hashes/captures moved, measurement-only. Layout trap: initial +3.5 KiB prototype shifted DrawMesh/sinf by +0xd98 and cost ~5.6 ms despite 2.8 µs classifier; final compact region + `pspCullLayoutPad[440]` matches control `.text` size (1,382,096 B) and DrawMesh/sinf addresses. Lane A probe `CLASSHASH` exact, 4.364 µs/call, RAM free 782,336 B; driver b63 unchanged; lanes restored/unlocked | Sprint 141 §7/§9; `/home/psp/evidence/p10s59/` |
+
+| 2026-12-23 | **P10-S60 (Sprint 144) closes: opt-in interior hybrid cull and pointer classifier entry; default stays `PSP_CULL_FAST=1`** | Lane B b63: `=0/1/3` probe `CLASSHASH a4b76078 clean=481 dirty=66 cull=3549 ortho2=64/64`, `CLASSEDGE d9c48ef6 3/3/60`; `=1` pointer entry 2.452 µs/call (from 2.855), `=3` clean 3.662 vs 4.097; `=3` faster at 400 cubes VSYNC=0 (7.90 vs 9.17 ms) but slower at 700/800 (13.94 vs 13.79; 16.10 vs 15.17 ms), `=2` ceiling 14.852 ms at 700; `=1` holds 59.7 fps VSYNC=1 at 400/700/800 (700 work 12.31 ms). Checksums 400/700/800 exact both arms; scene 9/9, clip 4/4, 284/613, blend/light2d, drawbatch 17/17, `REGRESS` all pass both arms; rejected 7.9 clean-first (+12k draws) and VFPU mat4mul (3.203 µs); `.text` +36/+408 B, anchors unchanged, pad retained; Lane A 32 MB probe exact/3.705 µs and showcase boot clean; lanes restored/unlocked | Sprint 144 §7/§9; `/home/psp/evidence/p10s60/` |
 
 ## 9. Traps that will bite here
 
@@ -1447,7 +1462,7 @@ The `where` column names the file that owns the default.
 | `PSP_THIN_CULL` | `src/Makefile` | `0` | Thin-path sphere clean-test A/B arm |
 | `PSP_THIN_NOCULL` | `src/Makefile` | `0` | Thin-path no-cull A/B arm |
 | `PSP_INSTANCED_EXACT` | `src/Makefile` | `0` | `0` = instanced batch trusts the GE clip (fast); `1` = exact per-instance AABB classify/fallback (pixel-identical to per-object) |
-| `PSP_CULL_FAST` | `src/Makefile` | `1` | Fast exact per-instance classifier (native; cached `P*V`, linear-form AABB test); `0` legacy control, `2` measurement-only trust-GE-clip |
+| `PSP_CULL_FAST` | `src/Makefile` | `1` | Fast exact per-instance classifier (native; cached `P*V`, linear-form AABB test); `0` legacy control, `2` measurement-only trust-GE-clip, `3` visible-frustum interior hybrid (exact classes, opt-in) |
 | `PSP_CULL_LINEAR` | `src/Makefile` | `0` | Linear culling test A/B |
 | `PSP_CULL_WORDCMP` | `src/Makefile` | `1` | Word-wise 16-float matrix compare in the cull cache (faster than byte `memcmp`) |
 | `PSP_VFPU_HELPERS` | `src/Makefile` | `1` | `1` (default) enables the broader SDK/VFPU helper layer (`vfpu_*` from `libpspmath`; apps must link `-lpspmath`); `0` keeps scalar fallbacks and adds no SDK link |
