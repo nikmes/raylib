@@ -690,8 +690,11 @@ static void applyTexture(PspGuTexture *t)
             lastLogged = (unsigned int)(t - textures);
         }
 
-        sceGuClutMode(GU_PSM_8888, 0, 0xFF, 0);
-        sceGuClutLoad(clut_blocks, t->paletteRam? (const void *)t->paletteRam : (const void *)base);
+        if (t->paletteBytes > 0)
+        {
+            sceGuClutMode(GU_PSM_8888, 0, 0xFF, 0);
+            sceGuClutLoad(clut_blocks, t->paletteRam? (const void *)t->paletteRam : (const void *)base);
+        }
         sceGuTexMode(t->guFormat, t->levels - 1, 0, GU_TRUE);
 
         // Per-level binding (T3). A single-base bind was tried on 2026-12-07 and crashed
@@ -1402,6 +1405,70 @@ typedef struct __attribute__((packed)) {
     unsigned int levelBytes[8];
 } PspCookedHeader;
 
+static unsigned short rd16(const unsigned char *p) { return (unsigned short)(p[0] | (p[1] << 8)); }
+static unsigned int rd32(const unsigned char *p)
+{ return (unsigned int)p[0] | ((unsigned int)p[1]<<8) | ((unsigned int)p[2]<<16) | ((unsigned int)p[3]<<24); }
+
+// P15-S1: PSPA1 v1 kind 1 texture (pre-swizzled levels + optional CLUT palette).
+static GLuint pspguLoadPspa1Texture(const unsigned char *p, unsigned int bytes)
+{
+    if (bytes < 32 + 64) return 0;
+    if ((p[8] != 1) || (p[9] != 0) || (p[10] != 1) || (p[11] != 0)) return 0;
+    unsigned int payload = rd32(p + 12);
+    if ((payload % 16) || (bytes != 32 + payload)) return 0;
+    for (int i = 16; i < 32; i++) if (p[i]) return 0;
+    const unsigned char *q = p + 32;
+    unsigned int w = rd16(q), h = rd16(q+2), tbw = rd16(q+4);
+    unsigned int fmt = q[6], levels = q[7], entries = rd16(q+8);
+    if ((rd16(q+10) != 0) || (w < 8) || (h < 8) || (w > 512) || (h > 512) || (w & (w-1)) || (h & (h-1)) || (tbw != w)) return 0;
+    if ((w < 4) || (h < 4)) return 0;
+    if (fmt > 5) return 0;
+    if ((fmt >= 4) && ((levels < 1) || (levels > 8) || (entries != ((fmt == 4)? 16u : 256u)))) return 0;
+    if ((fmt < 4) && ((levels != 1) || (entries != 0))) return 0;
+    for (int i = 0; i < 12; i++) if (q[44+i]) return 0;
+    unsigned int total = 0;
+    for (unsigned int i = 0; i < levels; i++) {
+        unsigned int lb = rd32(q + 12 + i*4);
+        if (lb == 0 || (lb % 16)) return 0;
+        total += lb;
+    }
+    for (unsigned int i = levels; i < 8; i++) if (rd32(q + 12 + i*4)) return 0;
+    unsigned int paletteBytes = entries * 4;
+    unsigned int need = paletteBytes + total;
+    if (64 + need > payload) return 0;
+    unsigned int id = defaultTexture + 1;
+    while ((id < PSPGU_MAX_TEXTURES) && textures[id].used) id++;
+    if (id >= PSPGU_MAX_TEXTURES) return 0;
+    PspGuTexture *t = &textures[id];
+    unsigned char *shadow = (unsigned char *)malloc(need);
+    if (shadow == NULL) return 0;
+    memcpy(shadow, q + 64, need);
+    memset(t, 0, sizeof(*t));
+    t->used = 1; t->cooked = 1; t->levels = (int)levels; t->paletteBytes = (int)paletteBytes;
+    t->guFormat = fmt; t->width = (int)w; t->height = (int)h; t->tbw = (int)tbw;
+    t->padW = (int)w; t->padH = (int)h; t->scaleU = 1.0f; t->scaleV = 1.0f; t->swizzled = 1;
+    t->filter = GU_NEAREST; t->minFilter = GU_NEAREST; t->wrap = GU_REPEAT; t->priority = 1.0f;
+    t->lastUsed = pspgu.frames; t->shadow = shadow; t->shadowBytes = need;
+    pspgu.shadowBytes += need;
+    if (paletteBytes) {
+        t->paletteRam = (unsigned char *)malloc(paletteBytes);
+        if (t->paletteRam != NULL) memcpy(t->paletteRam, shadow, paletteBytes);
+    }
+    {
+        unsigned int at = paletteBytes;
+        for (unsigned int i = 0; i < levels; i++) {
+            t->levelOffset[i] = at; t->levelBytes[i] = (int)rd32(q + 12 + i*4); at += t->levelBytes[i];
+        }
+    }
+    if (!residencyAlloc(t, need)) {
+        free(shadow); if (t->paletteRam) free(t->paletteRam);
+        pspgu.shadowBytes -= need; memset(t, 0, sizeof(*t)); return 0;
+    }
+    uploadShadowToVram(t); pspguBeginFrame(); sceGuTexFlush();
+    pspguLog("pspa1 texture %u: %ux%u fmt=%u levels=%u palette=%uB total=%uB", id, w, h, fmt, levels, paletteBytes, need);
+    return id;
+}
+
 GLuint pspguLoadCookedTexture(const void *blob, unsigned int bytes)
 {
     const unsigned char *p = (const unsigned char *)blob;
@@ -1411,6 +1478,8 @@ GLuint pspguLoadCookedTexture(const void *blob, unsigned int bytes)
 
     if ((p == NULL) || (bytes < sizeof(PspCookedHeader))) return 0;
     memcpy(&h, p, sizeof(h));
+    if (memcmp(p, "PSPA1\0\0\0", 8) == 0)
+        return pspguLoadPspa1Texture(p, bytes);
     if (memcmp(h.magic, "PSPTCK1\0", 8) != 0)
     {
         pspguLog("cooked texture: bad magic %02x%02x%02x%02x", p[0], p[1], p[2], p[3]);

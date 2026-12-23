@@ -469,7 +469,7 @@ Texture2D PSP_LoadTextureCooked(const char *path)
     int size = 0;
     unsigned char *data = LoadFileData(path, &size);
 
-    if ((data == NULL) || (size < 50))
+    if ((data == NULL) || (size < 32))
     {
         if (data != NULL) UnloadFileData(data);
         return texture;
@@ -480,10 +480,26 @@ Texture2D PSP_LoadTextureCooked(const char *path)
     if (id != 0)
     {
         texture.id = id;
-        texture.width = (int)(data[12] | (data[13] << 8));
-        texture.height = (int)(data[14] | (data[15] << 8));
-        texture.mipmaps = (int)data[9];
-        texture.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+        if ((size >= 96) && (memcmp(data, "PSPA1\0\0\0", 8) == 0))
+        {
+            texture.width = (int)(data[32] | (data[33] << 8));
+            texture.height = (int)(data[34] | (data[35] << 8));
+            texture.mipmaps = (int)data[39];
+            switch (data[38])
+            {
+                case 0: texture.format = PIXELFORMAT_UNCOMPRESSED_R5G6B5; break;
+                case 1: texture.format = PIXELFORMAT_UNCOMPRESSED_R5G5B5A1; break;
+                case 2: texture.format = PIXELFORMAT_UNCOMPRESSED_R4G4B4A4; break;
+                default: texture.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8; break;
+            }
+        }
+        else
+        {
+            texture.width = (int)(data[12] | (data[13] << 8));
+            texture.height = (int)(data[14] | (data[15] << 8));
+            texture.mipmaps = (int)data[9];
+            texture.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+        }
     }
 
     UnloadFileData(data);

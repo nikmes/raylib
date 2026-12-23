@@ -7,7 +7,7 @@
 | Branch / base commit | `master` @ `8721c3a63` (after 146/147/148/149 and the 137 readiness review; `examples/plants/` untracked — leave); driver pspgu `b63` → planned `b64`; record `libraylib.a` sha256 at start |
 | Started / closed | 2026-12-17 (written) / — |
 | Build number(s) | driver `b64` (cooked raw texture loader); library hash recorded after rebuild |
-| Tasks | 0/7 done |
+| Tasks | T0-T4 implemented; T5/T6 pending |
 
 ## 0. Handover
 
@@ -146,6 +146,7 @@ mesh materials/primitives; container CRC; Windows-native tooling beyond Python.
 ### Task log (append-only)
 
 - 2026-12-17 — sprint written after Phase 15 layout decision; all tasks `todo`.
+- 2026-12-23 — implementation progress: host `tools/psp-asset` cooker (texture 5650/5551/4444/8888/clut8/clut4 + mesh), host unittest PASS; driver `b64` (`4903f2d0…`) PSPA1 texture branch + `src/platforms/rlpsp_asset.{c,h}` mesh loader; `psp-tests/cooked_asset_probe` PASS on Lane B (8888 16x16, 5650 16x16, T8 16x16, mesh vc=6 tc=2, missing blob rejected); existing gates/Lane A/full six-format/reload/docs pending.
 - 2026-12-23 — readiness review: base `8721c3a63`, default PSP platform build command and header staging added; driver `b64` remains planned; Python 3.12.3 + Pillow 10.2.0, PSPA1 spec, psp-forge reference, cooked_probe and hostfs fixtures (`cook7/glow/ring.psptck`) verified present; no code yet.
 
 ## 6. Budgets

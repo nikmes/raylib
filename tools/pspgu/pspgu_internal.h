@@ -91,7 +91,7 @@
     #define PSPGU_VRAM_FLOOR_KB 0
 #endif
 
-#define PSPGU_BUILD "b63"   // P7-S7: multiply blend pair + RTT filter/sub-64/alpha/colour-only depth detach
+#define PSPGU_BUILD "b64"   // P7-S7: multiply blend pair + RTT filter/sub-64/alpha/colour-only depth detach
 
 // P11-S4: the per-frame clip statistics line. Off in every shipped and every benchmark
 // build; =1 for the diagnostic build that watches the classifier.

@@ -1079,6 +1079,7 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     OBJS += platforms/rlpsp_mesh.o
     OBJS += platforms/rlpsp_2d.o
     OBJS += platforms/rlpsp_light2d.o
+    OBJS += platforms/rlpsp_asset.o
     ifeq ($(PSP_RAYMATH_CORE),1)
         OBJS += platforms/psp_raymath_abi.o
     endif
@@ -1228,6 +1229,7 @@ platforms/psp_raymath_abi.o : platforms/psp_raymath_abi.c raymath.h
 
 # P7-S7: opt-in 2D lightmap module (sprint 133).
 platforms/rlpsp_light2d.o : platforms/rlpsp_light2d.c platforms/rlpsp_light2d.h raylib.h rlgl.h
+platforms/rlpsp_asset.o : platforms/rlpsp_asset.c platforms/rlpsp_asset.h raylib.h
 	$(CC) -c $< $(CFLAGS) $(INCLUDE_PATHS) -o $@
 
 # P10-S30: the batched entry is NOT linked. Its first build crashed on device (EPC inside
