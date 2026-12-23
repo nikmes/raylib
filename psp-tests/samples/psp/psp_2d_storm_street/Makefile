@@ -1,12 +1,13 @@
 TARGET = psp_2d_storm_street
 FRAMES ?= 600
 VSYNC ?= 1
+DOWNSCALE ?= 2
 
 OBJS = main.o psp_counters.o
 include ../../Makefile.inc
 
 # The shared file assigns CFLAGS and LDFLAGS, so the demo's own switches come after it.
-CFLAGS += -DFRAMES=$(FRAMES) -DVSYNC=$(VSYNC) -I../../../profile
+CFLAGS += -DFRAMES=$(FRAMES) -DVSYNC=$(VSYNC) -DDOWNSCALE=$(DOWNSCALE) -I../../../profile
 TRIG_VFPU ?= 0
 CFLAGS += -DTRIG_VFPU=$(TRIG_VFPU)
 CFLAGS += -DWRAP_COUNTERS

@@ -19,6 +19,9 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 #define W 480
 #define H 272
 #define FRAMES 4
+#ifndef LIGHT2D_DOWNSCALE
+#define LIGHT2D_DOWNSCALE 2
+#endif
 
 static int near(int got, int want, int tol)
 {
@@ -197,9 +200,10 @@ int main(void)
     InitWindow(W, H, "light2d probe");
     SetTargetFPS(0);
 
-    PspLight2DTarget target = rlpspLoadLight2DTarget(2);
-    TraceLog(LOG_INFO, "LIGHT2D target ready=%d %dx%d downscale=%d fbo=%u tex=%u falloff=%u",
+    PspLight2DTarget target = rlpspLoadLight2DTarget(LIGHT2D_DOWNSCALE);
+    TraceLog(LOG_INFO, "LIGHT2D target ready=%d %dx%d downscale=%d format=%s fbo=%u tex=%u falloff=%u",
              target.ready, target.width, target.height, target.downscale,
+             (target.format == 1)? "5650" : "8888",
              target.rt.id, target.rt.texture.id, target.falloff.id);
 
 #ifdef LIGHT2D_FORCE_FALLBACK
@@ -217,7 +221,7 @@ int main(void)
         int created = 0;
         for (int i = 0; i < 12; i++)
         {
-            PspLight2DTarget tmp = rlpspLoadLight2DTarget(2);
+            PspLight2DTarget tmp = rlpspLoadLight2DTarget(LIGHT2D_DOWNSCALE);
             if (!tmp.ready || (tmp.rt.id == 0)) { created = -1; break; }
             rlpspUnloadLight2DTarget(&tmp);
             created++;

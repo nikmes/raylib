@@ -28,6 +28,9 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 #ifndef VSYNC
 #define VSYNC 1
 #endif
+#ifndef LIGHT2D_DOWNSCALE
+#define LIGHT2D_DOWNSCALE 2
+#endif
 
 #define TILE 32
 
@@ -37,7 +40,7 @@ int main(void)
     PSP_SetVsync(VSYNC);
     SetTargetFPS(0);
 
-    PspLight2DTarget target = rlpspLoadLight2DTarget(2);
+    PspLight2DTarget target = rlpspLoadLight2DTarget(LIGHT2D_DOWNSCALE);
     TraceLog(LOG_INFO, "LIGHTS target ready=%d %dx%d downscale=%d lights=%d",
              target.ready, target.width, target.height, target.downscale, LIGHTS);
 

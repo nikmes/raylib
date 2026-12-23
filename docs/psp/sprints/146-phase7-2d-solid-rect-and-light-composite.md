@@ -7,8 +7,8 @@
 | Branch / base commit | `master` @ `d1a211ca9` (merge sync `raysan5/raylib` master 20 commits; PSP fast paths unchanged; `examples/plants/` untracked — leave); driver pspgu `b63` content hash `0fc304b3…`, unchanged; defaults `RLPSP_NATIVE=1`, `PSP_BATCH=1`, `PSP_CULL=1`, `PSP_BATCH_FAST_QUAD` unset → `RLPSP_FAST_QUAD=1`, `PSP_VFPU_SINCOS=1` |
 | Started / closed | 2026-12-20 (written) / — |
 | Build number(s) | library rebuild; record `libraylib.a` sha256 per lane |
-| Tasks | 0/5 done |
-| Status | **Ready — not started** (reviewed 2026-12-23) |
+| Tasks | 0/5 done — T1/T2 candidate code written locally; device verification pending |
+| Status | **In progress** — T1/T2 arms implemented; awaiting Lane B run |
 
 ## 0. Handover
 
@@ -74,6 +74,20 @@ vice versa; do not double-count the same ms).**
   skips the light pass entirely (the control arm). `light2d_probe` currently
   hardcodes downscale 2 and has no `COST` arm (despite the Sprint 133 T4 note);
   adding arms/parameterisation must keep the default gate capture unchanged.
+
+**Implemented A/B arms (2026-12-23, defaults unchanged).**
+
+- `PSP_BATCH_SOLID_RECT ?= 0` (`RLPSP_SOLID_FAST`): `src/platforms/rlpsp_batch.h`
+  `rlpspDrawSolidQuad` cached-UV emitter; `rshapes.c` caches `texShapes` UVs and
+  refreshes them in `SetShapesTexture`.
+- `PSP_LIGHT2D_TARGET_5650 ?= 0` (`RLPSP_LIGHT2D_TARGET_5650`): target creation
+  wraps `PSP_SetTextureFormat(PSP_TEXTURE_5650)` / restore around
+  `rlLoadTexture(NULL, …, R5G6B5)`; `PspLight2DTarget.format` records the choice.
+- `PSP_LIGHT2D_PINNED_COMPOSITE ?= 0` (`RLPSP_LIGHT2D_PINNED_COMPOSITE`):
+  composite uses `rlpspDrawTextureQuadsEx` instead of `DrawTexturePro`.
+- `light2d_probe`, `psp_2d_lights`, `psp_2d_storm_street` accept `DOWNSCALE=2/3`
+  (compile-time; default 2). Local builds pass for default, solid, 5650 and
+  pinned arms; device timing/gates remain T1–T4.
 
 **Read before acting**, in this order:
 
@@ -172,6 +186,13 @@ make -C psp-tests/basic_shapes NATIVE=1
 make -C psp-tests/batch_check NATIVE=1
 make -C psp-tests/blend_gate NATIVE=1
 
+# S146 arms once implemented (all default off; mix only one arm at a time):
+#   make -C src clean && make -C src PLATFORM=PLATFORM_PSP -j8 PSP_BATCH_SOLID_RECT=1
+#   make -C src clean && make -C src PLATFORM=PLATFORM_PSP -j8 PSP_LIGHT2D_TARGET_5650=1
+#   make -C src clean && make -C src PLATFORM=PLATFORM_PSP -j8 PSP_LIGHT2D_PINNED_COMPOSITE=1
+#   make -C psp-tests/samples/psp/psp_2d_lights NATIVE=1 DOWNSCALE=3 FRAMES=600 VSYNC=0 LIGHTS=8
+#   make -C psp-tests/light2d_probe NATIVE=1 DOWNSCALE=3
+
 # copy each .prx to $HOSTFS (/home/psp/psp-lanes/street/<name>.prx), then:
 ./tools/psp-lane.sh --lane b lock --purpose "P7-S9 2D solid rect and light composite"
 ./tools/psp-lane.sh --lane b up
@@ -238,8 +259,8 @@ visual redesign, `examples/plants/` (untracked external assets).
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
 | T0 | **Baseline and profile.** On Lane B at `d1a211ca9` run storm (`FRAMES=600 VSYNC=1/0`; `SPLIT work`, `COUNT STORM gudraws`, fixed-frame `FRAMES=120 VSYNC=1` raw capture), `psp_2d_lights` `FRAMES=600 VSYNC=0` at `LIGHTS=0/1/8/32` and `VSYNC=1 LIGHTS=4` (parse `STATS`), `light2d_probe` default + `FALLBACK=1`, `blend_gate`, `basic_shapes`, `batch_check`; profile storm and light demo with `tools/psp-profile.sh` (user symbols, `DrawRectanglePro` share, light pass/`EndLight2D`/composite split, draw counts/binds); record library sha256, `.text`/anchors/size. | `todo` | baseline tables/captures archived; composite vs light-pass costs and storm `DrawRectanglePro` share recorded; historical Sprint 133/134 values re-verified or deltas explained | `/home/psp/evidence/p7s9/t0-*` |
-| T1 | **Solid-rectangle fast path on the existing emitter.** Shrink the existing `RLPSP_FAST_QUAD==1` unrotated path in `src/rshapes.c` (do not add a second first-time path): add a dedicated solid-rect emitter under a new documented compile switch (default off until adopted) that caches shape-texture UVs/dims (`texShapes`/`texShapesRec`, invalidated in `SetShapesTexture`/InitWindow; default is the font white glyph, not UV 0..1), writes the two-vertex sprite directly through `rlPspReserve`/mode/alternation handling, and shares the existing `rlpspDrawQuadSlow` fallback. Preserve exact `rlpsp` state side effects (`u/v/r/g/b/a/quads/quadN`, `pendTex`/`tex`), cull policy (`PSP_CULL`, FBO skip), and fallback for rotated/zero-size/invalid cases. Keep `PSP_BATCH_FAST_QUAD=0/1` (`RLPSP_FAST_QUAD`) and `PSP_CULL=0` controls. | `todo` | `basic_shapes` 284/capture, storm fixed-frame raw capture, `psp_2d_lights` capture, shapes/pad samples identical; storm `SPLIT` work reduced (target ≥0.3 ms or ≥5 % with T2 arm held fixed, control→change→control); `DrawRectanglePro` profile share falls; no draw-count/bind regression; pixel diff 0 | lane reports/captures |
-| T2 | **Light2D composite cost.** First add a stage breakdown (begin/clear, light accumulation, end/composite) via probe/demo timing or compile-time instrumentation so the ~3.2 ms is attributed before variants. Then A/B: (a) 5650 target requested with `PSP_SetTextureFormat(PSP_TEXTURE_5650)` save/restore around target creation (log must say 5650; VRAM 256→128 KiB; restore global format), (b) downscale 3 (160×91 → padded 256×128; 8888 128 KiB or 5650 64 KiB) and target-size policy, (c) composite path variants (current `DrawTexturePro` vs pinned/`rlpspDrawTextureQuadsEx` path, fewer redundant flushes/state changes if safe), (d) batch light quads through the pinned 2D path inside the target FBO if accumulation CPU is material. Measure VSYNC=0/1 at `LIGHTS=0/1/8/32` and storm (storm uses light2d: capture/hash + work); require `light2d_probe` PASS + fallback + 12-cycle lifecycle delta 0 and deterministic captures; record quantisation/tolerance and keep default-visible changes opt-in unless captures are byte-identical. Target extra work ≤1.5 ms at 8 lights; otherwise adopt the best exact/acceptable arm and document the residual. | `todo` | `light2d_probe` PASS/capture, `psp_2d_lights` `STATS` cost table, storm capture/hash + work, capture determinism, VRAM/heap delta; default/opt-in decision recorded | probe/demo logs, evidence |
+| T1 | **Solid-rectangle fast path on the existing emitter.** Shrink the existing `RLPSP_FAST_QUAD==1` unrotated path in `src/rshapes.c` (do not add a second first-time path): add a dedicated solid-rect emitter under a new documented compile switch (default off until adopted) that caches shape-texture UVs/dims (`texShapes`/`texShapesRec`, invalidated in `SetShapesTexture`/InitWindow; default is the font white glyph, not UV 0..1), writes the two-vertex sprite directly through `rlPspReserve`/mode/alternation handling, and shares the existing `rlpspDrawQuadSlow` fallback. Preserve exact `rlpsp` state side effects (`u/v/r/g/b/a/quads/quadN`, `pendTex`/`tex`), cull policy (`PSP_CULL`, FBO skip), and fallback for rotated/zero-size/invalid cases. Keep `PSP_BATCH_FAST_QUAD=0/1` (`RLPSP_FAST_QUAD`) and `PSP_CULL=0` controls. | `doing` | `basic_shapes` 284/capture, storm fixed-frame raw capture, `psp_2d_lights` capture, shapes/pad samples identical; storm `SPLIT` work reduced (target ≥0.3 ms or ≥5 % with T2 arm held fixed, control→change→control); `DrawRectanglePro` profile share falls; no draw-count/bind regression; pixel diff 0 | local: `PSP_BATCH_SOLID_RECT=1` library + `basic_shapes` build; default builds unchanged |
+| T2 | **Light2D composite cost.** First add a stage breakdown (begin/clear, light accumulation, end/composite) via probe/demo timing or compile-time instrumentation so the ~3.2 ms is attributed before variants. Then A/B: (a) 5650 target requested with `PSP_SetTextureFormat(PSP_TEXTURE_5650)` save/restore around target creation (log must say 5650; VRAM 256→128 KiB; restore global format), (b) downscale 3 (160×91 → padded 256×128; 8888 128 KiB or 5650 64 KiB) and target-size policy, (c) composite path variants (current `DrawTexturePro` vs pinned/`rlpspDrawTextureQuadsEx` path, fewer redundant flushes/state changes if safe), (d) batch light quads through the pinned 2D path inside the target FBO if accumulation CPU is material. Measure VSYNC=0/1 at `LIGHTS=0/1/8/32` and storm (storm uses light2d: capture/hash + work); require `light2d_probe` PASS + fallback + 12-cycle lifecycle delta 0 and deterministic captures; record quantisation/tolerance and keep default-visible changes opt-in unless captures are byte-identical. Target extra work ≤1.5 ms at 8 lights; otherwise adopt the best exact/acceptable arm and document the residual. | `doing` | `light2d_probe` PASS/capture, `psp_2d_lights` `STATS` cost table, storm capture/hash + work, capture determinism, VRAM/heap delta; default/opt-in decision recorded | local: `PSP_LIGHT2D_TARGET_5650=1` and `PSP_LIGHT2D_PINNED_COMPOSITE=1` libraries + `light2d_probe` build; stage timing still to add/measure |
 | T3 | **Regression and memory checks.** Run storm (VSYNC=1/0 + fixed capture), `psp_2d_lights` (`LIGHTS=0/4/8`, VSYNC=0/1), `light2d_probe` default + `FALLBACK=1`, `psp_2d_bunnymark` (`FRAMES=200 VSYNC=1 COUNT=7000 MODE=1`), `psp_2d_showcase` (`FRAMES=300 VSYNC=1`), `blend_gate`, `basic_shapes`, `batch_check`, `psp_showcase CHECKSUM=1` 400/700/800; verify VRAM/heap deltas, no per-frame allocation, 12-cycle create/unload delta 0, `PSP_CULL=0` and `PSP_BATCH_FAST_QUAD=0` builds; check Lane A 32 MB probe/demo boot (needs lane A approval). | `todo` | gates/captures 0 diff; VRAM/heap leak 0; fallback PASS; Lane A PASS | logs |
 | T4 | **Adoption, docs and close.** Decide default/opt-in for solid-rect and composite changes from measured gates; update Phase 7 page, `memory-map.md` §7/§8/§15 and decision log, `recipes/2d-light-effects.md`, `environment.md` if switches change, sprint task log/Result; `mkdocs build --strict`; archive evidence; unlock lanes/down bridge; leave unrelated files (`examples/plants/`) untouched; commit only sprint scope if requested. | `todo` | docs strict; evidence archived; default decision recorded; lanes free | docs log, commit sha |
 
@@ -253,6 +274,12 @@ visual redesign, `examples/plants/` (untracked external assets).
   sample switches, `STATS` vs `SPLIT` reporting, the 5650 target
   `chooseFormat`/`PSP_SetTextureFormat` trap, absence of a probe `COST` arm,
   and T1/T2 attribution rule; commands/gates expanded.
+
+- 2026-12-23 — T1/T2 code implemented locally: `PSP_BATCH_SOLID_RECT` cached-UV
+  solid emitter, `PSP_LIGHT2D_TARGET_5650` target format switch,
+  `PSP_LIGHT2D_PINNED_COMPOSITE` composite arm and `DOWNSCALE` sample/probe
+  switches; default/solid/5650/pinned libraries and probes build locally.
+  Device gates, stage timing and adoption decisions remain.
 
 ## 6. Budgets
 

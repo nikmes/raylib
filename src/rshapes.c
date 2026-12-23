@@ -82,6 +82,21 @@
 static Texture2D texShapes = { 1, 1, 1, 1, 7 };                // Texture used on shapes drawing (white pixel loaded by rlgl)
 static Rectangle texShapesRec = { 0.0f, 0.0f, 1.0f, 1.0f };    // Texture source rectangle used on shapes drawing
 
+#if defined(PLATFORM_PSP) && defined(RLPSP_BATCH_ENABLED) && defined(GRAPHICS_API_OPENGL_11) && (RLPSP_SOLID_FAST == 1)
+// P7-S9: shape-texture UV cache for the solid-rect emitter; SetShapesTexture/InitWindow
+// are the only writers of texShapes/texShapesRec and keep this in sync.
+static float pspSolidU0 = 0.0f, pspSolidV0 = 0.0f, pspSolidU1 = 1.0f, pspSolidV1 = 1.0f;
+static void pspSolidUpdateShapeCache(void)
+{
+    float invW = (texShapes.width > 0)? 1.0f/(float)texShapes.width : 1.0f;
+    float invH = (texShapes.height > 0)? 1.0f/(float)texShapes.height : 1.0f;
+    pspSolidU0 = texShapesRec.x*invW;
+    pspSolidV0 = texShapesRec.y*invH;
+    pspSolidU1 = (texShapesRec.x + texShapesRec.width)*invW;
+    pspSolidV1 = (texShapesRec.y + texShapesRec.height)*invH;
+}
+#endif
+
 //----------------------------------------------------------------------------------
 // Module Functions Definition
 //----------------------------------------------------------------------------------
@@ -103,6 +118,10 @@ void SetShapesTexture(Texture2D texture, Rectangle rec)
         texShapes = texture;
         texShapesRec = rec;
     }
+
+#if defined(PLATFORM_PSP) && defined(RLPSP_BATCH_ENABLED) && defined(GRAPHICS_API_OPENGL_11) && (RLPSP_SOLID_FAST == 1)
+    pspSolidUpdateShapeCache();
+#endif
 }
 
 // Get texture that is used for shapes drawing
@@ -668,6 +687,25 @@ void DrawRectanglePro(Rectangle rec, Vector2 origin, float rotation, Color color
                 (sy1 <= 0.0f) || (sy0 >= (float)pspCullH)) return;
         }
 #endif
+    }
+#endif
+
+#if defined(PLATFORM_PSP) && defined(RLPSP_BATCH_ENABLED) && defined(GRAPHICS_API_OPENGL_11) && (RLPSP_SOLID_FAST == 1)
+    // P7-S9: cached-UV solid-rect emitter (A/B arm; the existing RLPSP_FAST_QUAD path
+    // below stays the control). Same unrotated/valid-size predicate and state side effects.
+    if ((rotation == 0.0f) && (rec.width > 0.0f) && (rec.height > 0.0f))
+    {
+        float x = rec.x - origin.x;
+        float y = rec.y - origin.y;
+        rlpspDrawSolidQuad(texShapes.id, pspSolidU0, pspSolidV0, pspSolidU1, pspSolidV1,
+                           x, y, x + rec.width, y + rec.height,
+                           color.r, color.g, color.b, color.a);
+        rlpsp.u = pspSolidU1;
+        rlpsp.v = pspSolidV0;
+        rlpsp.r = color.r; rlpsp.g = color.g; rlpsp.b = color.b; rlpsp.a = color.a;
+        rlpsp.quads = 1;
+        rlpsp.quadN = 0;
+        return;
     }
 #endif
 

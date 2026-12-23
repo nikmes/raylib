@@ -23,6 +23,7 @@ typedef struct PspLight2DTarget {
     int downscale;           // 2 default; logical target = screen/downscale
     int width, height;       // logical target extent
     int ready;               // 1 = FBO lightmap path; 0 = additive fallback only
+    int format;              // 0 = 8888 (default), 1 = 5650 (RLPSP_LIGHT2D_TARGET_5650)
 } PspLight2DTarget;
 
 typedef struct PspLight2D {

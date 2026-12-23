@@ -40,6 +40,9 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 #ifndef VSYNC
 #define VSYNC 1
 #endif
+#ifndef DOWNSCALE
+#define DOWNSCALE 2
+#endif
 #ifndef TRIG_VFPU
 #define TRIG_VFPU 0
 #endif
@@ -1742,7 +1745,7 @@ int main(void)
     initMoonTables();
     initTraffic();
 
-    PspLight2DTarget lt = rlpspLoadLight2DTarget(2);
+    PspLight2DTarget lt = rlpspLoadLight2DTarget(DOWNSCALE);
     TraceLog(LOG_INFO, "STORM target ready=%d %dx%d downscale=%d",
              lt.ready, lt.width, lt.height, lt.downscale);
 

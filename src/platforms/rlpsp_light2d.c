@@ -24,6 +24,15 @@
 #ifndef RLPSP_LIGHT2D_FALLOFF_SIZE
     #define RLPSP_LIGHT2D_FALLOFF_SIZE 64
 #endif
+#ifndef RLPSP_LIGHT2D_TARGET_5650
+    #define RLPSP_LIGHT2D_TARGET_5650 0
+#endif
+#ifndef RLPSP_LIGHT2D_PINNED_COMPOSITE
+    #define RLPSP_LIGHT2D_PINNED_COMPOSITE 0
+#endif
+#if RLPSP_LIGHT2D_PINNED_COMPOSITE && defined(PSP_BATCH) && (PSP_BATCH == 1)
+    #include "rlpsp_2d.h"
+#endif
 
 static PspLight2DTarget *activeTarget = NULL;
 static int activeMode = 0;      // 0 = idle, 1 = lightmap FBO, 2 = additive fallback
@@ -88,13 +97,27 @@ PspLight2DTarget rlpspLoadLight2DTarget(int downscale)
     {
         // rlLoadFramebuffer() already logs once when the driver has no FBOs.
         target.ready = 0;
-        TraceLog(LOG_INFO, "LIGHT2D target %dx%d downscale=%d format=8888 ready=0 (fallback)",
-                 target.width, target.height, target.downscale);
+        TraceLog(LOG_INFO, "LIGHT2D target %dx%d downscale=%d format=%s ready=0 (fallback)",
+                 target.width, target.height, target.downscale,
+                 (target.format == 1)? "5650" : "8888");
         return target;
     }
 
-    unsigned int tex = rlLoadTexture(NULL, target.width, target.height,
-                                     RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1);
+    unsigned int tex;
+#if RLPSP_LIGHT2D_TARGET_5650
+    {
+        int prevFormat = PSP_GetTextureFormat();
+        PSP_SetTextureFormat(PSP_TEXTURE_5650);
+        tex = rlLoadTexture(NULL, target.width, target.height,
+                            RL_PIXELFORMAT_UNCOMPRESSED_R5G6B5, 1);
+        PSP_SetTextureFormat(prevFormat);
+        target.format = 1;
+    }
+#else
+    tex = rlLoadTexture(NULL, target.width, target.height,
+                        RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1);
+    target.format = 0;
+#endif
     if (tex == 0)
     {
         rlUnloadFramebuffer(fbo);
@@ -119,12 +142,14 @@ PspLight2DTarget rlpspLoadLight2DTarget(int downscale)
     target.rt.texture.id = tex;
     target.rt.texture.width = target.width;
     target.rt.texture.height = target.height;
-    target.rt.texture.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+    target.rt.texture.format = (target.format == 1)? PIXELFORMAT_UNCOMPRESSED_R5G6B5
+                                                   : PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
     target.rt.texture.mipmaps = 1;
     target.ready = 1;
 
-    TraceLog(LOG_INFO, "LIGHT2D target %dx%d downscale=%d format=8888 fbo=%u tex=%u ready=1",
-             target.width, target.height, target.downscale, fbo, tex);
+    TraceLog(LOG_INFO, "LIGHT2D target %dx%d downscale=%d format=%s fbo=%u tex=%u ready=1",
+             target.width, target.height, target.downscale,
+             (target.format == 1)? "5650" : "8888", fbo, tex);
 
     return target;
 }
@@ -206,12 +231,22 @@ void rlpspEndLight2D(PspLight2DTarget *target)
 
         // P7-S7 T1: multiply the target over the screen (Cd * Cs).
         glBlendFunc(GL_ZERO, GL_SRC_COLOR);
+#if RLPSP_LIGHT2D_PINNED_COMPOSITE && defined(PSP_BATCH) && (PSP_BATCH == 1)
+        {
+            Rectangle src = { 0.0f, 0.0f, (float)target->rt.texture.width,
+                              (float)target->rt.texture.height };
+            Rectangle dst = { 0.0f, 0.0f, (float)GetScreenWidth(),
+                              (float)GetScreenHeight() };
+            rlpspDrawTextureQuadsEx(target->rt.texture, &src, &dst, NULL, 1, WHITE);
+        }
+#else
         DrawTexturePro(target->rt.texture,
                        (Rectangle){ 0.0f, 0.0f, (float)target->rt.texture.width,
                                     (float)target->rt.texture.height },
                        (Rectangle){ 0.0f, 0.0f, (float)GetScreenWidth(),
                                     (float)GetScreenHeight() },
                        (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+#endif
         rlDrawRenderBatchActive();
         rlSetBlendMode(RL_BLEND_ALPHA);
     }

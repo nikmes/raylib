@@ -343,6 +343,65 @@ static inline void rlpspDrawQuad(unsigned int tex, float sx, float sy, float sw,
     rlpspDrawQuadSlow(tex, sx, sy, sw, sh, texW, texH, x0, y0, x1, y1, r, g, b, a);
 }
 
+// P7-S9: cached-UV solid rectangle emitter. A solid rectangle uses the current shapes
+// texture; the caller may cache its UVs (invalidated by SetShapesTexture) instead of
+// recomputing pixel-rect normalization on every DrawRectanglePro call. The fast case
+// writes the same two sprite vertices as rlpspDrawQuad; the out-of-line fallback keeps
+// the batch-full, alternation-budget and triangle-mode behavior identical.
+#ifndef RLPSP_SOLID_FAST
+    #define RLPSP_SOLID_FAST 0
+#endif
+
+static inline __attribute__((noinline)) void rlpspDrawSolidQuadSlow(unsigned int tex,
+                                 float u0, float v0, float u1, float v1,
+                                 float x0, float y0, float x1, float y1,
+                                 unsigned char r, unsigned char g, unsigned char b, unsigned char a)
+{
+    RLPspVertex *v;
+
+    rlpsp.pendTex = tex;
+
+    if (rlpsp.alternations < RLPSP_ALTERNATION_BUDGET)
+    {
+        rlPspSetMode(RLPSP_GL_SPRITES);
+        v = rlPspReserve(2);
+        v[0] = (RLPspVertex){ u0, v0, r, g, b, a, x0, y0, 0.0f };
+        v[1] = (RLPspVertex){ u1, v1, r, g, b, a, x1, y1, 0.0f };
+    }
+    else
+    {
+        rlPspSetMode(RLPSP_GL_TRIANGLES);
+        v = rlPspReserve(6);
+        v[0] = (RLPspVertex){ u0, v0, r, g, b, a, x0, y0, 0.0f };
+        v[1] = (RLPspVertex){ u0, v1, r, g, b, a, x0, y1, 0.0f };
+        v[2] = (RLPspVertex){ u1, v1, r, g, b, a, x1, y1, 0.0f };
+        v[3] = v[0];
+        v[4] = v[2];
+        v[5] = (RLPspVertex){ u1, v0, r, g, b, a, x1, y0, 0.0f };
+    }
+}
+
+static inline void rlpspDrawSolidQuad(unsigned int tex, float u0, float v0, float u1, float v1,
+                                      float x0, float y0, float x1, float y1,
+                                      unsigned char r, unsigned char g, unsigned char b, unsigned char a)
+{
+    if ((rlpsp.tex == tex) && (rlpsp.mode == RLPSP_GL_SPRITES) &&
+        (rlpsp.count + 2 <= RLPSP_BATCH_CAP) &&
+        (rlpsp.alternations < RLPSP_ALTERNATION_BUDGET))
+    {
+        RLPspVertex *v;
+
+        rlpsp.pendTex = tex;
+        v = &rlPspActiveBuf()[rlpsp.count];
+        rlpsp.count += 2;
+        v[0] = (RLPspVertex){ u0, v0, r, g, b, a, x0, y0, 0.0f };
+        v[1] = (RLPspVertex){ u1, v1, r, g, b, a, x1, y1, 0.0f };
+        return;
+    }
+
+    rlpspDrawSolidQuadSlow(tex, u0, v0, u1, v1, x0, y0, x1, y1, r, g, b, a);
+}
+
 // P10-S56: one text glyph quad, emitted without the four-corner staging. The common
 // case is the same axis-aligned sprite pair the generic path picks on the fourth corner;
 // all other cases fall back to the exact rlColor4ub/4x(rlTexCoord2f+rlVertex2f) sequence.
