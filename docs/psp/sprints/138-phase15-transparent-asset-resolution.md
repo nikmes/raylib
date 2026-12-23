@@ -4,7 +4,7 @@
 |---|---|
 | Roadmap phase | [Phase 15 — Asset pipeline](../phases/15-asset-pipeline/index.md) |
 | Sprint | P15-S2 (follows P15-S1 / Sprint 137) |
-| Branch / base commit | `master` @ Sprint 137 close (record sha); driver pspgu **b64**; record `libraylib.a` sha256 at start |
+| Branch / base commit | `master` @ `2ff109e1b` (137 partial; **blocked until 137 T5/T6 close**); driver pspgu `b64` `4903f2d0…`; record `libraylib.a` sha256 at start |
 | Started / closed | 2026-12-17 (written) / — |
 | Build number(s) | library rebuilds for `PSP_COOKED_ASSETS=0` (control) and `=1` (candidate); driver unchanged unless a loader bug is found |
 | Tasks | 0/6 done |
@@ -27,7 +27,7 @@ only the `.pspa` present.
 2. [PSPA1 spec](../specs/psp-cooked-assets.md) — the container contract; this sprint adds no new binary kind,
    only the sibling-path convention and loader dispatch.
 3. [Phase 15](../phases/15-asset-pipeline/index.md) — extension rings and non-goals.
-4. Existing code: `src/rtextures.c:4532-4545` (`LoadTexture`), `src/rmodels.c:1131-1170` (`LoadModel`, common
+4. Existing code: `src/rtextures.c:4558` (`LoadTexture`), `src/rmodels.c:1131-1170` (`LoadModel`, common
    `UploadMesh`/default material block), `src/rmodels.c:2162` (`UnloadMesh`), `src/rcore.c:2438` (`FileExists`,
    `ACCESS`), `src/rcore.c:235` (`MAX_FILEPATH_LENGTH`), `src/platforms/rlpsp_asset.c/.h` (Sprint 137),
    `src/platforms/rcore_psp.c:466-495` (`PSP_LoadTextureCooked`), `src/Makefile` PSP block around 1037-1050,
@@ -63,8 +63,8 @@ on Lane B `host0:` for 1,000 paths; write the numbers and the chosen sample name
   reproducible; flip the default to `1` only in T4 if every gate and the overhead budget pass. Record the
   switch in the existing boot `BUILD`/library log line if practical (or a loader log at first use).
 - **Lane discipline.** Lane B default; Lane A for the 32 MB check; check → lock → work → unlock on every
-  path. Do not touch unrelated working-tree files (`docs/psp/sprints/117-*`, audio sample/`src/raudio.c`
-  edits); stage only this sprint's scope.
+  path. Do not touch unrelated working-tree files (`examples/plants/` is untracked); stage only this
+  sprint's scope.
 - **Host dependencies:** Python 3.11+ and Pillow only; no ffmpeg required for this sprint.
 
 **Commands.**
@@ -79,9 +79,11 @@ eval "$(./tools/psp-lane.sh --lane b env)"
 # host tests
 python3 -m unittest discover -s tools/psp-asset/tests -v
 
-# library arms (record hashes of both archives)
-make -C src clean && make -C src PSP_COOKED_ASSETS=0 -j4 && sha256sum src/libraylib.a
-make -C src clean && make -C src PSP_COOKED_ASSETS=1 -j4 && sha256sum src/libraylib.a
+# library arms (record hashes of both archives; PSP headers staged after build)
+(cd src && make clean && make PLATFORM=PLATFORM_PSP PSP_COOKED_ASSETS=0 -j8) && sha256sum src/libraylib.a
+(cd src && make clean && make PLATFORM=PLATFORM_PSP PSP_COOKED_ASSETS=1 -j8) && sha256sum src/libraylib.a
+cp src/raylib.h src/rlgl.h src/raymath.h src/rcamera.h src/psp_raymath.h "$PSPDEV/psp/include/"
+cp -r src/platforms "$PSPDEV/psp/include/"
 
 # probe + fixtures
 make -C psp-tests/cooked_loader_probe fixtures
@@ -152,6 +154,7 @@ changes beyond bug fixes proven by gates; changing `PSP_LoadTextureCooked`/`PSP_
 ### Task log (append-only)
 
 - 2026-12-17 — sprint written after Sprint 137 plan; all tasks `todo`.
+- 2026-12-23 — readiness review: **blocked on Sprint 137 close** (137 currently `2ff109e1b`: host cooker + driver b64 + PSPA1 texture/mesh loaders + cooked_asset_probe PASS, but six-format/reload/existing-gate/Lane A loaders verification and T6 docs still open). Base recorded, `LoadTexture` line reference updated, PSP build/header staging commands fixed; do not start 138 until 137 T5/T6 close.
 
 ## 6. Budgets
 
