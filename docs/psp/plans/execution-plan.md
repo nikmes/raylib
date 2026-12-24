@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | Snapshot | 2026-12-24 |
-| Baseline | `master` @ `c3b7507fb`; driver pspgu `b64` content hash `4903f2d0…` |
-| Open sprints | **18** — 0 in progress, 18 written not started |
+| Baseline | `master` @ `9c8797441`; driver pspgu `b64` content hash `4903f2d0…` |
+| Open sprints | **17** — 0 in progress, 17 written not started |
 | Source of truth | Each sprint doc under `docs/psp/sprints/` and its phase page; this page records the agreed **order** and progress checklist |
 
 This page is the working order of the remaining work. It complements the sprint docs, the
@@ -16,14 +16,14 @@ if the order changes, record the reason in the update log at the bottom.
 
 | Phase | Open sprints | Count |
 |---|---|---:|
-| [7 — 2D specialisation](../phases/07-2d-specialisation/index.md) | 150, 151, 155 | 3 |
+| [7 — 2D specialisation](../phases/07-2d-specialisation/index.md) | 151, 155 | 2 |
 | [9 — Audio](../phases/09-audio/index.md) | 143, 154 | 2 |
 | [10 — 3D and advanced](../phases/10-3d-advanced/index.md) | — | 0 |
 | [11 — General optimisation](../phases/11-general-optimisation.md) | 145, 153 | 2 |
 | [13 — Samples porting](../phases/13-samples-porting/index.md) | 031, 032, 033, 034, 156, 157, 158, 159, 160 | 9 |
 | [15 — Asset pipeline](../phases/15-asset-pipeline/index.md) | — | 0 |
 | [12 — Release gate](../phases/12-release-gate/index.md) | 161, 162 | 2 |
-| **Total** | | **18** |
+| **Total** | | **17** |
 
 ## Ordered execution plan
 
@@ -66,8 +66,11 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
 
 ### Stage 3 — 2D text/lighting, audio, allocator and math policy
 
-- [ ] **10 — 150 (P7-S12)** — Text glyph-run emitter and cooked bitmap font — [sprint](../sprints/150-phase7-text-run-and-cooked-font.md)
-  - Needs 148/149, 147 baseline and P15-S3 (139) for the cooked font task.
+- [x] **10 — 150 (P7-S12)** — Text glyph-run emitter and cooked bitmap font — [sprint](../sprints/150-phase7-text-run-and-cooked-font.md)
+  - **Closed 2026-12-24**: glyph-run ASCII write + flat direct/scaled tables (`text_stress` 1.041→0.948 ms,
+    −8.9 %, residual vertex-write attributed), all captures exact; cooked font/profile validated (`d0969a7d`,
+    scene `5dc6e80c`); opt-in retained UI cache (179.4→170.0 µs, hash exact, 29.6 KB static); final library
+    `02318700…` text 1,757,356/bss 4,870,032; Lane A 32 MB PASS; next is step 11 (151 P7-S13).
 - [ ] **11 — 151 (P7-S13)** — 2D light batching and static lightmap bake — [sprint](../sprints/151-phase7-light-batching-and-bake.md)
   - Needs 146, 148 and 149; re-baselines after P7-S9.
 - [ ] **12 — 143 (P9-S10)** — Audio adapter hot paths — [sprint](../sprints/143-phase9-audio-adapter-hotpaths.md)
@@ -152,3 +155,4 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
 - 2026-12-24 — **148 (P7-S10) closed**: step 03 checked; direct arm stays off, `PspBatch` additive opt-in (bulk2 4.355 vs batch2 4.363 ms), gates exact, fallback `PSP_BATCH=0` fixed/runs; next is step 04 (149 P7-S11).
 - 2026-12-24 — **149 (P7-S11) closed**: step 04 checked; state cache opt-in (`PSP_STATE_CACHE=0`), 2D 60→54 / storm 400→3 emitted, pixel hash `32ef8465` exact, CPU neutral; next is step 05 (137 already closed) → step 09 (152 P15-S5).
 - 2026-12-24 — **152 (P15-S5) closed / Phase 15 done**: step 09 checked; `PSP_COOKED_ONLY` full (text 790,052, −54.7 %) + 2D trim (331,901, −81.0 %), lazy font/heap −98 KB, profile probe PASS both lanes, exact `16e3726d`/`b69830b8`/`674d6721` gates; next is step 10 (150 P7-S12).
+- 2026-12-24 — **150 (P7-S12) closed**: step 10 checked; text emitter/table `text_stress` 1.041→0.948 ms (−8.9 %, exact captures, residual attributable to vertex writes), cooked font `d0969a7d`/profile scene `5dc6e80c`, opt-in `PSP_TextCache*` (179.4→170.0 µs, 29.6 KB static), final `02318700…`, Lane A 32 MB PASS; 17 open sprints remain; next is step 11 (151 P7-S13).

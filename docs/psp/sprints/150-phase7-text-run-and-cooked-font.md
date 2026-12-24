@@ -5,10 +5,10 @@
 | Roadmap phase | [Phase 7 — 2D specialisation](../phases/07-2d-specialisation/index.md) (post-close hotpath wave) |
 | Sprint | P7-S12 |
 | Branch / base commit | `master` @ `3495e4112` (after 148/149 and Phase 15 close; `examples/plants/` untracked — leave); driver pspgu `b64` content hash `4903f2d0…`, unchanged; defaults `RLPSP_NATIVE=1`, `PSP_BATCH=1`, `PSP_BATCH_SOLID_RECT=1`, `PSP_CULL=1`, `PSP_2D_DIRECT=0`, `PSP_STATE_CACHE=0`, `PSP_COOKED_ASSETS=0`, `PSP_COOKED_ONLY=0`, `PSP_AUDIO_BACKEND=meaudio`, `PSP_LOAD_IO=1` |
-| Started / closed | 2026-12-23 (written) / — |
-| Build number(s) | standard Lane B `4fafd6fd…`, Lane A `7bede7fb…`; profile `2d6a662c…` (152 baseline); rebuild per arm and record `libraylib.a` sha256 per lane |
-| Tasks | 0/7 done |
-| Status | **Ready for implementation** — readiness review 2026-12-24; 147/131/148/149/139/152 closed; text caches, cooked font API and probe/fixture paths pinned |
+| Started / closed | 2026-12-23 (written) / 2026-12-24 (closed) |
+| Build number(s) | standard baseline Lane B `4fafd6fd…`, Lane A `7bede7fb…`; **final standard `02318700…`** (1,757,356 / 102,802 / 4,870,032 B) installed on both lanes; assets1 `2b2211d4…`; profile `e9f80b44…`; `PSP_BATCH=0` control `16b9125a…` |
+| Tasks | 7/7 done |
+| Status | **Closed** — 2026-12-24; T0–T6 done, exact gates, text_stress 1.041 → 0.948 ms (−8.9 %), cooked font/profile exact, opt-in retained cache PASS, Lane A 32 MB PASS, `mkdocs build --strict` PASS |
 
 ## 0. Handover
 
@@ -247,57 +247,88 @@ standard build, runtime texture-upload/copy work (P10-S61), lighting,
 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
-| T0 | **Baseline, glyph-path audit and profile.** On Lane B at `3495e4112` verify driver `b64`, build current library; stage fonts/cooked fixtures; run `text_stress` (VSYNC=0 + fixed), `load_path`, `pad_api`, `scene_2d` `MODE=text`/`MODE=font`, `cooked_media_probe`, `basic_shapes`, `batch_check`, `psp_2d_showcase`; capture fixed frames/hashes; profile `text_stress`/`load_path`/`pad_api` with `tools/psp-profile.sh`; record glyph-path work/share, `DrawTextEx` symbols, atlas/VRAM/RAM, `.text`/anchors. | `todo` | baseline tables/captures/profiles archived (current-tree text/load hashes recorded; 147 hashes checked); no code change | `/home/psp/evidence/p7s12/t0-*` |
-| T1 | **Direct glyph-run emitter.** Emit a whole string/line as direct glyph quads into the Sprint 148 native emitter (no per-glyph generic `rlBegin`/state calls), including scale/spacing/tint and run chunking; keep rotation/`DrawTextPro` and edge cases on the existing path or match them exactly. Preserve glyph order and batch flush boundaries. | `todo` | all text gate captures identical; one run per line/string matches current draw/bind counts or better; `text_stress` work/µs-glyph reduced (target ≥15 % or recorded residual) | logs/captures |
-| T2 | **Flat glyph table and precomputed metrics.** Build a flat codepoint→glyph record (UV rect, offset, advance, atlas page) with a fast ASCII/Latin-1 table and immediate fallback for other Unicode; hoist scale/advance/UV math out of the per-glyph loop; keep existing layout/measurement caches correct and bounded; invalidate on font/texture/size change. | `todo` | identical output for ASCII/Latin-1/Unicode/newlines/tabs/spaces/empty strings; no per-frame allocation; lookup/emission profile share falls | probe/logs |
-| T3 | **Cooked fixed bitmap font path.** Consume PSPA1 `kind=5` (glyph table + nested atlas, pre-swizzled CLUT4/T8) through the existing P15-S3 `PSP_LoadCookedFont`/`PSP_TryLoadCookedFont` + `LoadFontEx` sibling hook (or an additive `PSP_LoadFontCooked` entry only if a gap is found); install atlas directly in VRAM, skip runtime TTF rasterization/atlas packing; keep `LoadFontEx`/default TTF behavior in the standard build; test `PSP_COOKED_ASSETS=1` and `PSP_COOKED_ONLY=1`; measure VRAM/RAM and font load time. | `todo` | cooked font renders byte-identically to the equivalent runtime/metric fixture (`d0969a7d`/`4adc3220` baseline), size/coverage mismatch handled per contract, invalid/missing sibling rejected with one warning; `LoadFont` profile path and lazy default-font/shape behavior preserved; font-atlas/load time reduced; standard fonts unchanged | probe logs, captures |
-| T4 | **Retained UI text cache (opt-in).** Add a bounded cache for static strings/UI labels that stores the prepared quads/layout keyed by font+text+size+spacing+tint+position/invalidation id, with explicit invalidate/reset and a memory cap; use it in a UI sample arm; verify dynamic text paths bypass or invalidate correctly. | `todo` | static UI sample pixels identical; CPU drops for unchanged labels; cache hit/miss counters; memory bounded and leak-free | probe logs, captures |
-| T5 | **Gates, memory and layout.** Run full gate matrix (`text_stress`/`load_path` fixed captures, text samples, `basic_shapes` 284/capture, `batch_check` capture, `scene_2d`, showcase hashes, storm capture/hash, `blend_gate` if touched); heap/leak/no per-frame allocation; `.text`/anchors; Lane A 32 MB boot/run; control → change → control timings. | `todo` | all default gates 0 diff; heap/leak clean; Lane A PASS; controls recorded | evidence |
-| T6 | **Adoption, docs and close.** Decide default/opt-in for emitter/table/cooked font/retained cache from measured evidence; update Phase 7 page, `memory-map.md` §7/§8/§15 (and font notes), `recipes` if a verified technique emerges, sprint task log/Result; `mkdocs build --strict`; archive evidence; unlock lanes; leave unrelated files untouched. | `todo` | docs strict; evidence archived; decisions recorded; lanes free | docs log, commit sha |
+| T0 | **Baseline, glyph-path audit and profile.** On Lane B at `3495e4112` verify driver `b64`, build current library; stage fonts/cooked fixtures; run `text_stress` (VSYNC=0 + fixed), `load_path`, `pad_api`, `scene_2d` `MODE=text`/`MODE=font`, `cooked_media_probe`, `basic_shapes`, `batch_check`, `psp_2d_showcase`; capture fixed frames/hashes; profile `text_stress`/`load_path`/`pad_api` with `tools/psp-profile.sh`; record glyph-path work/share, `DrawTextEx` symbols, atlas/VRAM/RAM, `.text`/anchors. | `done` | baseline tables/captures/profiles archived (current-tree text/load hashes recorded; 147 hashes checked); no code change | `/home/psp/evidence/p7s12/t0-*` |
+| T1 | **Direct glyph-run emitter.** Emit a whole string/line as direct glyph quads into the Sprint 148 native emitter (no per-glyph generic `rlBegin`/state calls), including scale/spacing/tint and run chunking; keep rotation/`DrawTextPro` and edge cases on the existing path or match them exactly. Preserve glyph order and batch flush boundaries. | `done` | all text gate captures identical; one run per line/string matches current draw/bind counts or better; `text_stress` work/µs-glyph reduced (target ≥15 % or recorded residual) | logs/captures |
+| T2 | **Flat glyph table and precomputed metrics.** Build a flat codepoint→glyph record (UV rect, offset, advance, atlas page) with a fast ASCII/Latin-1 table and immediate fallback for other Unicode; hoist scale/advance/UV math out of the per-glyph loop; keep existing layout/measurement caches correct and bounded; invalidate on font/texture/size change. | `done` | identical output for ASCII/Latin-1/Unicode/newlines/tabs/spaces/empty strings; no per-frame allocation; lookup/emission profile share falls | probe/logs |
+| T3 | **Cooked fixed bitmap font path.** Consume PSPA1 `kind=5` (glyph table + nested atlas, pre-swizzled CLUT4/T8) through the existing P15-S3 `PSP_LoadCookedFont`/`PSP_TryLoadCookedFont` + `LoadFontEx` sibling hook (or an additive `PSP_LoadFontCooked` entry only if a gap is found); install atlas directly in VRAM, skip runtime TTF rasterization/atlas packing; keep `LoadFontEx`/default TTF behavior in the standard build; test `PSP_COOKED_ASSETS=1` and `PSP_COOKED_ONLY=1`; measure VRAM/RAM and font load time. | `done` | cooked font renders byte-identically to the equivalent runtime/metric fixture (`d0969a7d`/`4adc3220` baseline), size/coverage mismatch handled per contract, invalid/missing sibling rejected with one warning; `LoadFont` profile path and lazy default-font/shape behavior preserved; font-atlas/load time reduced; standard fonts unchanged | probe logs, captures |
+| T4 | **Retained UI text cache (opt-in).** Add a bounded cache for static strings/UI labels that stores the prepared quads/layout keyed by font+text+size+spacing+tint+position/invalidation id, with explicit invalidate/reset and a memory cap; use it in a UI sample arm; verify dynamic text paths bypass or invalidate correctly. | `done` | static UI sample pixels identical; CPU drops for unchanged labels; cache hit/miss counters; memory bounded and leak-free | probe logs, captures |
+| T5 | **Gates, memory and layout.** Run full gate matrix (`text_stress`/`load_path` fixed captures, text samples, `basic_shapes` 284/capture, `batch_check` capture, `scene_2d`, showcase hashes, storm capture/hash, `blend_gate` if touched); heap/leak/no per-frame allocation; `.text`/anchors; Lane A 32 MB boot/run; control → change → control timings. | `done` | all default gates 0 diff; heap/leak clean; Lane A PASS; controls recorded | evidence |
+| T6 | **Adoption, docs and close.** Decide default/opt-in for emitter/table/cooked font/retained cache from measured evidence; update Phase 7 page, `memory-map.md` §7/§8/§15 (and font notes), `recipes` if a verified technique emerges, sprint task log/Result; `mkdocs build --strict`; archive evidence; unlock lanes; leave unrelated files untouched. | `done` | docs strict; evidence archived; decisions recorded; lanes free | docs log, commit sha |
 
 ### Task log (append-only)
 
 - 2026-12-23 — sprint written; all tasks `todo`.
 - 2026-12-24 — readiness review: base `3495e4112`, driver `b64` (`4903f2d0…`), 147/131/019/148/149/139/152 closed; pinned current text caches (`RlTextGlyphCache`/`RlGlyphIndexCache`, ASCII + sequential + inline glyph write; 147 baseline 1.036 ms, fixed `f9c94f52…`), 2D emitter boundaries (`PSP_2D_DIRECT=0`, `PspBatch`, alternation budget, `rlpsp` state side effects), cooked font contract (`PSP_LoadCookedFont`, size/coverage rule, fixture base 32/95/pad 4/512×256, `d0969a7d`/`4adc3220…`), profile lazy-font interaction, actual probe/sample paths (`scene_2d MODE=text/font`, `text_stress`, `load_path`, `pad_api`, `cooked_media_probe`, `cooked_profile_probe`; no `psp-tests/samples/text`), Lane B `fonts/KAISG.ttf` fixture staging, `PSP_PROFILE_SELF` scope and `psp-profile.sh` usage, and commands/current standard hashes; T3 unblocked (P15-S3/S5 closed).
+- 2026-12-24 — T0–T6 implemented and closed: T1/T2 glyph-run write + flat direct/scaled tables (`text_stress` 1.041→0.948 ms, −8.9 %, residual vertex-write attributed; all captures exact); T3 cooked font/profile validated (`d0969a7d`, raw `169f1335…` = baseline, profile scene `5dc6e80c`, font 88.3 vs 90.7 ms); T4 opt-in `PSP_TextCache*` API + same-binary probe (`179.4→170.0 µs`, hash `c0fc3866`, 19,744 B static, heap fixed; keyed changing-text path exact but slower → bypass rule); T5 final `02318700…` text 1,757,356/bss 4,870,032, anchors recorded, Lane A 32 MB PASS, `PSP_BATCH=0` builds; T6 docs strict, evidence `/home/psp/evidence/p7s12/final-summary.md`.
 
 ## 6. Budgets
 
 | budget | limit | measured | tag |
 |---|---|---|---|
-| pixel parity | all text captures and 2D gates byte-identical by default; cooked font parity recorded | — | — |
-| text CPU | `text_stress` work/µs-glyph reduced vs T0 (target ≥15 % on remaining path) or documented residual | — | — |
-| font/load | font-atlas/load path reduced; no runtime TTF rasterization on the cooked path | — | — |
-| frame/memory | no per-frame allocation; caches bounded/leak-free; Lane A 32 MB PASS | — | — |
-| layout | `.text` size/anchors recorded per arm; no unexplained hot-address shift | — | — |
+| pixel parity | all text captures and 2D gates byte-identical by default; cooked font parity recorded | text `f9c94f52…`, load `8de057d6…`, pad `9c5ce95f…`, scene `1124a11b…`/`4298c836…`, basic `16e3726d…`, batch `b69830b8…`; showcase only FPS digits (14 px); cooked `d0969a7d` + raw `169f1335…` = baseline; profile/control raw `a608a00f…` identical | measured (T5/T3) |
+| text CPU | `text_stress` work/µs-glyph reduced vs T0 (target ≥15 % on remaining path) or documented residual | 1.041/1.041 → 0.948/0.949 ms (−8.9 %/−8.8 %); residual = vertex write cost, attributed; T1 allows recorded residual | measured (T1/T2/T5) |
+| font/load | font-atlas/load path reduced; no runtime TTF rasterization on the cooked path | load_path decode 12,952→12,889 µs, font_atlas 50,294→50,010 µs; cooked media PASS (font 88,502→87,406 µs; hostfs read dominates); profile font 88,335 vs control 90,658 µs; TTF absent in profile | measured (T3/T5) |
+| frame/memory | no per-frame allocation; caches bounded/leak-free; Lane A 32 MB PASS | probe heap_delta 16,160 fixed; cache bytes 19,744 ≤ 49,152; Lane A basic/batch/text/cache-probe PASS | measured (T4/T5) |
+| layout | `.text` size/anchors recorded per arm; no unexplained hot-address shift | text +12,896 B, bss +34,148 B; DrawTextEx 0xdf4 (was 0x97c), MeasureTextEx 0x574 (was 0x484); anchors in evidence | measured (T5) |
 
 ## 7. Measurements
 
 | run | build | workload | metric | value | notes |
 |---|---|---|---|---|---|
-| control | | text_stress, load_path, text sample | work, µs/glyph, load ms, hashes | | |
-| change | | text_stress, load_path, text sample | work, µs/glyph, load ms, hashes | | run emitter |
-| change | | UI sample small/large text | work, cache hit, memory | | retained cache |
-| control again | | text_stress, load_path, text sample | work, µs/glyph, load ms, hashes | | |
+| control | `4fafd6fd…` | text_stress VSYNC=0, load_path | frame ms, decode/atlas µs, hashes | 1.041/1.041 ms; 12,952/50,294 µs; fixed `f9c94f52…`/`8de057d6…` | Lane B, 2 runs |
+| change | `02318700…` | text_stress VSYNC=0, load_path | frame ms, decode/atlas µs, hashes | 0.948/0.949 ms (−8.9 %); 12,889/50,010 µs; captures exact | run emitter + table |
+| change | `02318700…` | text_cache_probe (same-binary A/B) | text_us, hits, bytes, heap | 179.37→170.03 µs (−5.2 %); hits 4800, bytes 19,744, heap 16,160; hash `c0fc3866` | retained cache (static Create/Replay, dynamic bypass) |
+| change | assets1/profile | cooked_media_probe / cooked_profile_probe | PASS, hash, load µs, heap | media PASS `d0969a7d`/raw `169f1335…` = baseline; profile PASS scene `5dc6e80c`, font 88,335 µs, heap base 2,641,864 | T3 |
+| control again | `4fafd6fd…` / `02318700…` | gates + Lane A 32 MB | captures, PASS | core gates exact on final artifact; Lane A `16e3726d…`/`b69830b8…`/`f9c94f52…`/cache PASS | T5 |
 
 ## 8. Exit criteria
 
-- [ ] Text runs emit through the direct native path with byte-identical
+- [x] Text runs emit through the direct native path with byte-identical
       captures and exact `MeasureText*`/layout behaviour; `text_stress` work
-      or per-glyph CPU is reduced or the residual is attributed.
-- [ ] Flat glyph table/Unicode fallback and optional retained UI cache work
-      with bounded, leak-free memory.
-- [ ] Cooked fixed bitmap font path is validated/pixel-exact through the
+      or per-glyph CPU is reduced or the residual is attributed. (0.948 ms,
+      −8.9 %; residual = vertex write cost, attributed in evidence)
+- [x] Flat glyph table/Unicode fallback and optional retained UI cache work
+      with bounded, leak-free memory. (probe PASS, 19,744 B static, heap fixed)
+- [x] Cooked fixed bitmap font path is validated/pixel-exact through the
       closed P15-S3/S5 loader/profile (P15-S3 and P15-S5 are available; the
-      former blocked fallback no longer applies).
-- [ ] Full gates, Lane A 32 MB check, layouts and docs strict; evidence
+      former blocked fallback no longer applies). (`d0969a7d`, raw identical,
+      profile scene `5dc6e80c`)
+- [x] Full gates, Lane A 32 MB check, layouts and docs strict; evidence
       archived; lanes free.
 
 ## 9. Result
 
-Pending — not started.
+**Closed 2026-12-24.** Text keeps its API and exact output while moving the hot path to a flat glyph table and a
+direct printable-ASCII glyph-run write into the active batch buffer; a scaled-metrics cache removes per-size
+math from `DrawTextEx`/`MeasureTextEx`. `text_stress` VSYNC=0 goes **1.041 → 0.948 ms (−8.9 %)** with every
+capture exact (`f9c94f52…`, `8de057d6…`, `9c5ce95f…`, `1124a11b…`, `4298c836…`, `16e3726d…`, `b69830b8…`;
+showcase identical outside the runtime FPS digits). The target of ≥15 % was not reached; the residual is
+attributed to the per-glyph vertex writes into the 24-byte batch layout (copy and generation cost the same
+there), recorded as the T1 recorded-residual case.
+
+The cooked fixed bitmap font path was validated, not changed: `cooked_media_probe` PASS (`d0969a7d`, nonblack
+4505, measure 246.0×32.0, A–G PASS, final raw byte-identical to the baseline assets1 build) and
+`cooked_profile_probe` PASS both arms, scene `5dc6e80c`, profile font 88.3 ms vs control 90.7 ms, heap base
+2,641,864 B, resident 1→1.
+
+The retained UI text cache is additive, opt-in and PSP-only: `PSP_TextCacheCreate`/`Replay` for static labels
+(replay by id, no per-frame parse), keyed `PSP_TextCacheDraw` with see-once for changing strings, explicit
+invalidation/reset/stats, 12 entries/48 quads/96 bytes caps (29.6 KB static, no heap). Same-binary probe:
+text block **179.4 → 170.0 µs (−5.2 %, hash `c0fc3866` identical)** on Lane B and **260.4 → 247.3 µs** on
+Lane A 32 MB. A diagnostic showed why the drop is modest: replay rewrites the same 24-byte vertices, and
+reading cached vertices evicts glyph-table lines so a following dynamic label gets slower — so the verified
+rule is static labels via `Create`/`Replay`, changing text via `DrawTextEx`.
+
+Layout: text 1,744,460 → 1,757,356 B (+12,896), data 102,802 unchanged, bss 4,835,884 → 4,870,032 B (+34,148);
+`DrawTextEx` 0x97c → 0xdf4, `MeasureTextEx` 0x484 → 0x574; `PSP_BATCH=0` control builds clean. Lane A 32 MB
+PASS; driver unchanged (`b64`); `mkdocs build --strict` PASS; evidence
+`/home/psp/evidence/p7s12/final-summary.md`.
 
 ## 10. Follow-ups
 
 - Deeper TTF rasterization/atlas packing changes belong to Phase 15's font
   cooker/standard loader path if needed.
 - Combined CPU headroom and default adoption are P7-S14 (Sprint 155).
+- A retained UI cache that bakes static text into a texture/panel (instead of replaying vertices into the
+  same batcher) would remove the per-frame vertex write that limits T4; follow up with P7-S13/S14 if the
+  text-write cost still dominates.

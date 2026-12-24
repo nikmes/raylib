@@ -1111,6 +1111,13 @@ RLAPI Mesh PSP_LoadCookedMesh(const char *path); // Load a PSPA1 cooked mesh (PS
 RLAPI void PSP_UnloadCookedMesh(Mesh mesh); // Unload a cooked mesh (PSP only)
 RLAPI Wave PSP_LoadCookedWave(const char *path); // Load a PSPA1 cooked wave (PSP only)
 RLAPI Font PSP_LoadCookedFont(const char *path); // Load a PSPA1 cooked bitmap font (PSP only)
+// P7-S12 T4: opt-in bounded retained UI text cache (PSP only). Draw returns 1 on a hit.
+RLAPI int PSP_TextCacheDraw(Font font, const char *text, Vector2 position, float fontSize, float spacing, Color tint);
+RLAPI int PSP_TextCacheCreate(Font font, const char *text, Vector2 position, float fontSize, float spacing, Color tint); // Prepare a static label, returns id (-1 on failure)
+RLAPI int PSP_TextCacheReplay(int id); // Emit a prepared label unchanged; returns 1 on replay
+RLAPI void PSP_TextCacheInvalidate(void); // Drop entries, keep hit/miss counters
+RLAPI void PSP_TextCacheReset(void);      // Drop entries and reset counters
+RLAPI void PSP_TextCacheStats(int *entries, int *hits, int *misses, int *bytes);
 
 typedef struct PspTileMap {
     int mapWidth;              // Width in tiles

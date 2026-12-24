@@ -159,6 +159,12 @@ no code change explains.
 - For any change whose expected gain is under one period, decide with a **step-free** metric: the free-running
   frame (`--vsync 0`) for attribution, or the last cube count that holds 30 fps for capacity.
 - `work = avg − swap` is a difference of two quantised values; on a step it is not a measurement.
+- **Do not compare timing across separately linked binaries for small deltas.** On the PSP a few hundred
+  bytes of code shift moves every linked library symbol and changes I-cache/branch alignment: P7-S12 T4 saw
+  the same source measure 184 µs in one probe binary and 205 µs in another (11 % drift) while repeating within
+  each binary to ±0.5 µs. Measure both arms inside the **same binary** (interleaved or sequential arms with
+  identical code) and keep the CPU-block timer around the region of interest; `frame_ms` after a screen
+  capture in the first arm is also biased, so compare the timed block, not `GetFrameTime` across arms.
 
 
 ## Ceilings

@@ -337,6 +337,9 @@ extern void LoadFontDefault(void)
 // Unload raylib default font
 extern void UnloadFontDefault(void)
 {
+#if defined(PLATFORM_PSP)
+    PSP_TextCacheInvalidate();
+#endif
     for (int i = 0; i < defaultFont.glyphCount; i++) UnloadImage(defaultFont.glyphs[i].image);
     UnloadTexture(defaultFont.texture);
     RL_FREE(defaultFont.glyphs);
@@ -1118,6 +1121,9 @@ void UnloadFont(Font font)
     if (font.texture.id != GetFontDefault().texture.id)
 #endif
     {
+#if defined(PLATFORM_PSP)
+        PSP_TextCacheInvalidate();
+#endif
         UnloadFontData(font.glyphs, font.glyphCount);
         UnloadTexture(font.texture);
         RL_FREE(font.recs);
@@ -1320,7 +1326,9 @@ typedef struct {
     float u0, v0, u1, v1;       // Normalized source rectangle
     float offX, offY;           // Glyph offset at font.baseSize
     float recW, recH;           // Source width/height without padding
+    float recWPad, recHPad;     // recW/recH plus 2*glyphPadding (precomputed at base size)
     float advance;              // advanceX, or rec.width when advanceX == 0
+    unsigned char uvValid;      // u0 <= u1 && v0 <= v1
 } RlTextGlyph;
 
 // Several fonts are normally live at once (a loaded UI font plus the default HUD font),
@@ -1356,6 +1364,7 @@ typedef struct {
     int sequential;
     int firstValue;
     int fallbackIndex;
+    int directIndex[256];       // codepoint 0..255 -> glyph index (P7-S12 T2 flat table)
     int mapCodepoint[256];
     int mapIndex[256];
     unsigned int lastUse;
@@ -1442,10 +1451,115 @@ static RlTextGlyphCache *textGlyphCacheEnsure(Font font)
         entry->glyphs[i].offY = font.glyphs[i].offsetY;
         entry->glyphs[i].recW = rec.width;
         entry->glyphs[i].recH = rec.height;
+        entry->glyphs[i].recWPad = rec.width + 2.0f*pad;
+        entry->glyphs[i].recHPad = rec.height + 2.0f*pad;
         entry->glyphs[i].advance = (font.glyphs[i].advanceX != 0)? (float)font.glyphs[i].advanceX : rec.width;
+        entry->glyphs[i].uvValid = (entry->glyphs[i].u0 <= entry->glyphs[i].u1) &&
+                                   (entry->glyphs[i].v0 <= entry->glyphs[i].v1);
     }
     entry->count = font.glyphCount;
 
+    return entry;
+}
+
+// P7-S12 T2: per-(font,fontSize) scaled metrics. The glyph table stores base-size
+// values; this small bounded LRU precomputes the exact products DrawTextEx uses so
+// the hot loop does only adds and a spacing add. Arithmetic order is preserved:
+// x = (px + offX*scale) - pad*scale, w = recWPad*scale, adv = advance*scale + spacing.
+#define RL_TEXT_SCALED_CACHE_SLOTS 8
+typedef struct {
+    float offX, offY;          // offX*scale, offY*scale
+    float w, h;                // recWPad*scale, recHPad*scale
+    float advance;             // advance*scale
+    unsigned char valid;       // uvValid and non-degenerate scaled size
+} RlTextGlyphScaled;
+
+typedef struct {
+    RlTextGlyphScaled *glyphs;
+    int count;
+    const GlyphInfo *fontGlyphs;
+    const Rectangle *fontRecs;
+    int glyphCount;
+    int baseSize;
+    int padding;
+    unsigned int texture;
+    int texW;
+    int texH;
+    float fontSize;
+    unsigned int lastUse;
+    int used;
+} RlTextScaledCache;
+
+static RlTextScaledCache textScaledCaches[RL_TEXT_SCALED_CACHE_SLOTS];
+static unsigned int textScaledCacheClock = 0;
+
+static RlTextScaledCache *textScaledCacheEnsure(Font font, RlTextGlyphCache *glyphCache, float fontSize)
+{
+    if ((glyphCache == NULL) || (glyphCache->glyphs == NULL) || (glyphCache->count <= 0)) return NULL;
+
+    RlTextScaledCache *entry = NULL;
+    for (int i = 0; i < RL_TEXT_SCALED_CACHE_SLOTS; i++)
+    {
+        RlTextScaledCache *c = &textScaledCaches[i];
+        if (!c->used) continue;
+        if ((c->fontGlyphs == font.glyphs) && (c->fontRecs == font.recs) &&
+            (c->glyphCount == font.glyphCount) && (c->baseSize == font.baseSize) &&
+            (c->padding == font.glyphPadding) && (c->texture == font.texture.id) &&
+            (c->texW == font.texture.width) && (c->texH == font.texture.height) &&
+            (c->fontSize == fontSize))
+        {
+            c->lastUse = ++textScaledCacheClock;
+            return c;
+        }
+    }
+
+    for (int i = 0; i < RL_TEXT_SCALED_CACHE_SLOTS; i++)
+    {
+        if (!textScaledCaches[i].used) { entry = &textScaledCaches[i]; break; }
+    }
+    if (entry == NULL)
+    {
+        entry = &textScaledCaches[0];
+        for (int i = 1; i < RL_TEXT_SCALED_CACHE_SLOTS; i++)
+        {
+            if (textScaledCaches[i].lastUse < entry->lastUse) entry = &textScaledCaches[i];
+        }
+    }
+
+    if (entry->glyphs != NULL)
+    {
+        RL_FREE(entry->glyphs);
+        entry->glyphs = NULL;
+    }
+
+    entry->used = 1;
+    entry->lastUse = ++textScaledCacheClock;
+    entry->count = 0;
+    entry->fontGlyphs = font.glyphs;
+    entry->fontRecs = font.recs;
+    entry->glyphCount = font.glyphCount;
+    entry->baseSize = font.baseSize;
+    entry->padding = font.glyphPadding;
+    entry->texture = font.texture.id;
+    entry->texW = font.texture.width;
+    entry->texH = font.texture.height;
+    entry->fontSize = fontSize;
+
+    entry->glyphs = (RlTextGlyphScaled *)RL_MALLOC((size_t)glyphCache->count * sizeof(RlTextGlyphScaled));
+    if (entry->glyphs == NULL) return NULL;
+
+    float scale = fontSize/(float)font.baseSize;
+    for (int i = 0; i < glyphCache->count; i++)
+    {
+        const RlTextGlyph *g = &glyphCache->glyphs[i];
+        entry->glyphs[i].offX = g->offX*scale;
+        entry->glyphs[i].offY = g->offY*scale;
+        entry->glyphs[i].w = g->recWPad*scale;
+        entry->glyphs[i].h = g->recHPad*scale;
+        entry->glyphs[i].advance = g->advance*scale;
+        entry->glyphs[i].valid = g->uvValid && (entry->glyphs[i].w != 0.0f) && (entry->glyphs[i].h != 0.0f);
+    }
+    entry->count = glyphCache->count;
     return entry;
 }
 
@@ -1499,27 +1613,53 @@ static void drawGlyphQuad(Font font, int index, Vector2 position, float fontSize
 #endif
 }
 
+#if defined(RLPSP_BATCH_ENABLED)
+// P7-S12 T1: hoisted state test for a direct glyph run; per-glyph checks stay
+// only for degenerate/fallback cases, so a whole string writes the same sprite
+// vertices without re-testing the batch mode/tex/budget on every glyph.
+static inline int pspTextBatchReady(void)
+{
+    return (rlpsp.quads == 1) && (rlpsp.tex == rlpsp.pendTex) &&
+           (rlpsp.mode == RLPSP_GL_SPRITES) &&
+           (rlpsp.alternations < RLPSP_ALTERNATION_BUDGET);
+}
+
+static inline RLPspVertex *pspTextWriteGlyph(RLPspVertex *v,
+                                             float x0, float y0, float x1, float y1,
+                                             float u0, float v0, float u1, float v1,
+                                             Color tint)
+{
+    rlpsp.r = tint.r; rlpsp.g = tint.g; rlpsp.b = tint.b; rlpsp.a = tint.a;
+    v[0].u = u0; v[0].v = v0;
+    v[0].r = tint.r; v[0].g = tint.g; v[0].b = tint.b; v[0].a = tint.a;
+    v[0].x = x0; v[0].y = y0; v[0].z = 0.0f;
+    v[1].u = u1; v[1].v = v1;
+    v[1].r = tint.r; v[1].g = tint.g; v[1].b = tint.b; v[1].a = tint.a;
+    v[1].x = x1; v[1].y = y1; v[1].z = 0.0f;
+    return v + 2;
+}
+#endif
+
 // Draw text using Font
 // NOTE: chars spacing is NOT proportional to fontSize
 void DrawTextEx(Font font, const char *text, Vector2 position, float fontSize, float spacing, Color tint)
 {
     if (font.texture.id == 0) font = GetFontDefault();  // Security check in case of not valid font
 
-    int size = TextLength(text);    // Total size in bytes of the text, scanned by codepoints in loop
-
     float textOffsetY = 0;          // Offset between lines (on linebreak '\n')
     float textOffsetX = 0.0f;       // Offset X to next character to draw
 
-    float scaleFactor = fontSize/font.baseSize;         // Character quad scaling factor
     float scale = fontSize/(float)font.baseSize;
+    float scaleFactor = scale;
     float pad = (float)font.glyphPadding;
     float padScaled = pad*scale;
-    float twoPad = 2.0f*pad;
 
     RlTextGlyphCache *cache = textGlyphCacheEnsure(font);
     RlGlyphIndexCache *indexCache = glyphIndexCacheEnsure(font);
     const int hasCache = (cache != NULL) && (cache->glyphs != NULL);
     const int cacheCount = hasCache? cache->count : 0;
+    RlTextScaledCache *scaled = hasCache? textScaledCacheEnsure(font, cache, fontSize) : NULL;
+    const int hasScaled = (scaled != NULL) && (scaled->glyphs != NULL);
     const int seqIndex = (indexCache != NULL) && indexCache->sequential;
     const int firstValue = seqIndex? indexCache->firstValue : 0;
     const int fallbackIndex = seqIndex? indexCache->fallbackIndex : 0;
@@ -1528,18 +1668,68 @@ void DrawTextEx(Font font, const char *text, Vector2 position, float fontSize, f
     rlSetTexture(font.texture.id);
     rlBegin(RL_QUADS);
 
-    for (int i = 0; i < size;)
+#if defined(RLPSP_BATCH_ENABLED)
+    int fastRun = pspTextBatchReady();
+    RLPspVertex *fastV = NULL;
+#endif
+
+    const char *cursor = (text != NULL)? text : "";
+    while (*cursor != '\0')
     {
+#if defined(RLPSP_BATCH_ENABLED)
+        // P7-S12 T1: tight printable-ASCII run. The batch/tex/mode/budget tests
+        // are hoisted into fastRun; the scaled table has already applied scale.
+        if (fastRun && hasCache && hasScaled && (indexCache != NULL))
+        {
+            const int *direct = indexCache->directIndex;
+            const RlTextGlyph *gbase = cache->glyphs;
+            const RlTextGlyphScaled *sbase = scaled->glyphs;
+            int count = rlpsp.count;
+            RLPspVertex *v = fastV;
+            float py = position.y + textOffsetY;
+            while (*cursor != '\0')
+            {
+                unsigned char c = (unsigned char)*cursor;
+                if ((c < 32) || (c >= 127)) break;
+
+                int gi = direct[c];
+                const RlTextGlyph *g = &gbase[gi];
+                const RlTextGlyphScaled *sg = &sbase[gi];
+                int draws = (c != ' ');
+                if (draws && (!sg->valid || (count + 2 > RLPSP_BATCH_CAP))) break;
+
+                if (draws)
+                {
+                    float px = position.x + textOffsetX;
+                    float x = (px + sg->offX) - padScaled;
+                    float y = (py + sg->offY) - padScaled;
+                    float x1 = x + sg->w;
+                    float y1 = y + sg->h;
+                    if (v == NULL) v = &rlPspActiveBuf()[count];
+                    v = pspTextWriteGlyph(v, x, y, x1, y1,
+                                          g->u0, g->v0, g->u1, g->v1, tint);
+                    count += 2;
+                }
+
+                textOffsetX += (sg->advance + spacing);
+                cursor++;
+            }
+            rlpsp.count = count;
+            fastV = v;
+            if (*cursor == '\0') break;
+        }
+#endif
         // P10-S61: ASCII fast path (1 byte, codepoint == byte); non-ASCII uses the exact
-        // UTF-8 decoder. Sequential fonts resolve the glyph index without a call.
-        unsigned char ch = (unsigned char)text[i];
+        // UTF-8 decoder. P7-S12 T2: direct ASCII/Latin-1 glyph table for cp < 256.
+        unsigned char ch = (unsigned char)*cursor;
         int codepoint;
         int codepointByteCount;
         if (ch < 0x80) { codepoint = (int)ch; codepointByteCount = 1; }
-        else codepoint = GetCodepointNext(&text[i], &codepointByteCount);
+        else codepoint = GetCodepointNext(cursor, &codepointByteCount);
 
         int index;
         if (indexCache == NULL) index = 0;
+        else if ((unsigned int)codepoint < 256u) index = indexCache->directIndex[codepoint];
         else if (seqIndex)
         {
             index = codepoint - firstValue;
@@ -1563,36 +1753,42 @@ void DrawTextEx(Font font, const char *text, Vector2 position, float fontSize, f
                 if (hasCache && (index >= 0) && (index < cacheCount))
                 {
                     const RlTextGlyph *g = &cache->glyphs[index];
-                    float x = px + g->offX*scale - padScaled;
-                    float y = py + g->offY*scale - padScaled;
-                    float w = (g->recW + twoPad)*scale;
-                    float h = (g->recH + twoPad)*scale;
+                    float x, y, w, h;
+                    if (hasScaled)
+                    {
+                        const RlTextGlyphScaled *sg = &scaled->glyphs[index];
+                        x = (px + sg->offX) - padScaled;
+                        y = (py + sg->offY) - padScaled;
+                        w = sg->w;
+                        h = sg->h;
+                    }
+                    else
+                    {
+                        x = px + g->offX*scale - padScaled;
+                        y = py + g->offY*scale - padScaled;
+                        w = g->recWPad*scale;
+                        h = g->recHPad*scale;
+                    }
 #if defined(RLPSP_BATCH_ENABLED)
                     float x1 = x + w;
                     float y1 = y + h;
-                    rlpsp.r = tint.r; rlpsp.g = tint.g; rlpsp.b = tint.b; rlpsp.a = tint.a;
-                    if ((rlpsp.quads == 1) && (x != x1) && (y != y1) &&
-                        (g->u0 <= g->u1) && (g->v0 <= g->v1) &&
-                        (rlpsp.tex == rlpsp.pendTex) && (rlpsp.mode == RLPSP_GL_SPRITES) &&
-                        (rlpsp.count + 2 <= RLPSP_BATCH_CAP) &&
-                        (rlpsp.alternations < RLPSP_ALTERNATION_BUDGET))
+                    if (fastRun && (x != x1) && (y != y1) && g->uvValid &&
+                        (rlpsp.count + 2 <= RLPSP_BATCH_CAP))
                     {
-                        RLPspVertex *v = &rlPspActiveBuf()[rlpsp.count];
+                        if (fastV == NULL) fastV = &rlPspActiveBuf()[rlpsp.count];
+                        fastV = pspTextWriteGlyph(fastV, x, y, x1, y1,
+                                                  g->u0, g->v0, g->u1, g->v1, tint);
                         rlpsp.count += 2;
-                        v[0].u = g->u0; v[0].v = g->v0;
-                        v[0].r = tint.r; v[0].g = tint.g; v[0].b = tint.b; v[0].a = tint.a;
-                        v[0].x = x; v[0].y = y; v[0].z = 0.0f;
-                        v[1].u = g->u1; v[1].v = g->v1;
-                        v[1].r = tint.r; v[1].g = tint.g; v[1].b = tint.b; v[1].a = tint.a;
-                        v[1].x = x1; v[1].y = y1; v[1].z = 0.0f;
                     }
                     else
                     {
                         rlpspPushGlyphQuad(x, y, x1, y1, g->u0, g->v0, g->u1, g->v1,
                                            tint.r, tint.g, tint.b, tint.a);
+                        fastRun = pspTextBatchReady();
+                        fastV = fastRun? &rlPspActiveBuf()[rlpsp.count] : NULL;
                     }
 #else
-                    (void)pad; (void)padScaled; (void)twoPad; (void)scale;
+                    (void)pad; (void)padScaled; (void)scale;
                     drawGlyphQuad(font, index, (Vector2){ px, py }, fontSize, tint, cache);
 #endif
                 }
@@ -1600,12 +1796,15 @@ void DrawTextEx(Font font, const char *text, Vector2 position, float fontSize, f
             }
 
             if (hasCache && (index >= 0) && (index < cacheCount))
-                textOffsetX += (cache->glyphs[index].advance*scaleFactor + spacing);
+            {
+                if (hasScaled) textOffsetX += (scaled->glyphs[index].advance + spacing);
+                else textOffsetX += (cache->glyphs[index].advance*scaleFactor + spacing);
+            }
             else if (font.glyphs[index].advanceX == 0) textOffsetX += (font.recs[index].width*scaleFactor + spacing);
             else textOffsetX += ((float)font.glyphs[index].advanceX*scaleFactor + spacing);
         }
 
-        i += codepointByteCount;   // Move text bytes counter to next codepoint
+        cursor += codepointByteCount;
     }
 
     rlEnd();
@@ -1690,6 +1889,492 @@ void DrawTextCodepoints(Font font, const int *codepoints, int codepointCount, Ve
     rlSetTexture(0);
 }
 
+#if defined(PLATFORM_PSP)
+// P7-S12 T4: bounded retained UI text cache. Static strings/UI labels are
+// prepared once into replayable vertices (or quads on a non-batch build) and
+// replayed without parsing text again. The key covers font identity, text
+// bytes, size, spacing, tint and position; Reset/Invalidate are explicit, and
+// UnloadFont invalidates automatically. Static storage caps entries/quads/text.
+#ifndef PSP_TEXT_CACHE_MAX_ENTRIES
+    #define PSP_TEXT_CACHE_MAX_ENTRIES 12
+#endif
+#ifndef PSP_TEXT_CACHE_MAX_QUADS
+    #define PSP_TEXT_CACHE_MAX_QUADS 48
+#endif
+#ifndef PSP_TEXT_CACHE_MAX_TEXT
+    #define PSP_TEXT_CACHE_MAX_TEXT 96
+#endif
+
+typedef struct {
+    float x0, y0, x1, y1;
+    float u0, v0, u1, v1;
+} PspTextCacheQuad;
+
+typedef struct {
+    int used;
+    const GlyphInfo *fontGlyphs;
+    const Rectangle *fontRecs;
+    int glyphCount;
+    int baseSize;
+    int padding;
+    unsigned int textureId;
+    int texW, texH;
+    float fontSize;
+    float spacing;
+    float posX, posY;
+    Color tint;
+    char text[PSP_TEXT_CACHE_MAX_TEXT];
+    int quadCount;
+    int fastValid;
+    unsigned int lastUse;
+#if !defined(RLPSP_BATCH_ENABLED)
+    PspTextCacheQuad quads[PSP_TEXT_CACHE_MAX_QUADS];
+#endif
+} PspTextCacheEntry;
+
+static PspTextCacheEntry pspTextCache[PSP_TEXT_CACHE_MAX_ENTRIES] __attribute__((aligned(16)));
+#if defined(RLPSP_BATCH_ENABLED)
+static RLPspVertex pspTextCacheVerts[PSP_TEXT_CACHE_MAX_ENTRIES][PSP_TEXT_CACHE_MAX_QUADS*2] __attribute__((aligned(16)));
+#endif
+static int pspTextCacheHits = 0;
+static int pspTextCacheMisses = 0;
+static unsigned int pspTextCacheClock = 0;
+
+static int pspTextCacheTextEqual(const char *a, const char *b)
+{
+    for (;;)
+    {
+        unsigned char ca = (unsigned char)*a++;
+        unsigned char cb = (unsigned char)*b++;
+        if (ca != cb) return 0;
+        if (ca == 0) return 1;
+    }
+}
+
+static int pspTextCacheKeyMatches(const PspTextCacheEntry *e, Font font, const char *text,
+                                  Vector2 position, float fontSize, float spacing, Color tint)
+{
+    if (!e->used) return 0;
+    if ((e->fontGlyphs != font.glyphs) || (e->fontSize != fontSize) ||
+        (e->spacing != spacing) || (e->posX != position.x) || (e->posY != position.y) ||
+        (e->tint.r != tint.r) || (e->tint.g != tint.g) ||
+        (e->tint.b != tint.b) || (e->tint.a != tint.a)) return 0;
+    if ((e->fontRecs != font.recs) || (e->glyphCount != font.glyphCount) ||
+        (e->baseSize != font.baseSize) || (e->padding != font.glyphPadding) ||
+        (e->textureId != font.texture.id) || (e->texW != font.texture.width) ||
+        (e->texH != font.texture.height)) return 0;
+    return pspTextCacheTextEqual(e->text, text);
+}
+
+static int pspTextCachePrepare(Font font, const char *text, Vector2 position,
+                               float fontSize, float spacing, Color tint, PspTextCacheEntry *entry)
+{
+    RlTextGlyphCache *cache = textGlyphCacheEnsure(font);
+    if ((cache == NULL) || (cache->glyphs == NULL)) return 0;
+    RlGlyphIndexCache *indexCache = glyphIndexCacheEnsure(font);
+    RlTextScaledCache *scaled = textScaledCacheEnsure(font, cache, fontSize);
+    const int hasScaled = (scaled != NULL) && (scaled->glyphs != NULL);
+    const int cacheCount = cache->count;
+    const int seqIndex = (indexCache != NULL) && indexCache->sequential;
+    const int firstValue = seqIndex? indexCache->firstValue : 0;
+    const int fallbackIndex = seqIndex? indexCache->fallbackIndex : 0;
+    const int glyphCount = font.glyphCount;
+#if defined(RLPSP_BATCH_ENABLED)
+    RLPspVertex *verts = pspTextCacheVerts[entry - pspTextCache];
+#endif
+
+    float scale = fontSize/(float)font.baseSize;
+    float scaleFactor = scale;
+    float padScaled = (float)font.glyphPadding*scale;
+    float textOffsetY = 0.0f;
+    float textOffsetX = 0.0f;
+    int qCount = 0;
+    int fastValid = 1;
+    const char *cursor = text;
+
+    // Tight printable-ASCII run: same arithmetic order as DrawTextEx so the cached
+    // vertices are bit-identical. Anything else falls through to the generic loop.
+    if (hasScaled && (indexCache != NULL))
+    {
+        const int *direct = indexCache->directIndex;
+        const RlTextGlyph *gbase = cache->glyphs;
+        const RlTextGlyphScaled *sbase = scaled->glyphs;
+        const float py = position.y + textOffsetY;
+        const char *fcursor = text;
+        float tx = 0.0f;
+        int qn = 0;
+        int len = 0;
+        int ok = 1;
+        while (*fcursor != '\0')
+        {
+            unsigned char c = (unsigned char)*fcursor;
+            if ((c < 32) || (c >= 127) || (++len >= PSP_TEXT_CACHE_MAX_TEXT)) { ok = 0; break; }
+            int gi = direct[c];
+            if ((gi < 0) || (gi >= cacheCount)) { ok = 0; break; }
+            const RlTextGlyph *g = &gbase[gi];
+            const RlTextGlyphScaled *sg = &sbase[gi];
+            if (c == ' ')
+            {
+                tx += (sg->advance + spacing);
+                fcursor++;
+                continue;
+            }
+            if (!sg->valid || (qn >= PSP_TEXT_CACHE_MAX_QUADS)) { ok = 0; break; }
+            float px = position.x + tx;
+            float x = (px + sg->offX) - padScaled;
+            float y = (py + sg->offY) - padScaled;
+            float x1 = x + sg->w;
+            float y1 = y + sg->h;
+#if defined(RLPSP_BATCH_ENABLED)
+            RLPspVertex *a = &verts[qn*2];
+            RLPspVertex *b = a + 1;
+            a->u = g->u0; a->v = g->v0;
+            a->r = tint.r; a->g = tint.g; a->b = tint.b; a->a = tint.a;
+            a->x = x; a->y = y; a->z = 0.0f;
+            b->u = g->u1; b->v = g->v1;
+            b->r = tint.r; b->g = tint.g; b->b = tint.b; b->a = tint.a;
+            b->x = x1; b->y = y1; b->z = 0.0f;
+#else
+            PspTextCacheQuad *q = &entry->quads[qn];
+            q->x0 = x; q->y0 = y; q->x1 = x1; q->y1 = y1;
+            q->u0 = g->u0; q->v0 = g->v0; q->u1 = g->u1; q->v1 = g->v1;
+#endif
+            qn++;
+            tx += (sg->advance + spacing);
+            fcursor++;
+        }
+        if (ok && (*fcursor == '\0'))
+        {
+            entry->quadCount = qn;
+            entry->fastValid = 1;
+            return 1;
+        }
+    }
+
+    int glen = 0;
+    while (*cursor != '\0')
+    {
+        if (++glen >= PSP_TEXT_CACHE_MAX_TEXT) return 0;
+        unsigned char ch = (unsigned char)*cursor;
+        int codepoint;
+        int codepointByteCount;
+        if (ch < 0x80) { codepoint = (int)ch; codepointByteCount = 1; }
+        else codepoint = GetCodepointNext(cursor, &codepointByteCount);
+
+        int index;
+        if (indexCache == NULL) index = 0;
+        else if ((unsigned int)codepoint < 256u) index = indexCache->directIndex[codepoint];
+        else if (seqIndex)
+        {
+            index = codepoint - firstValue;
+            if ((index < 0) || (index >= glyphCount)) index = fallbackIndex;
+        }
+        else index = glyphIndexLookup(indexCache, font, codepoint);
+
+        if (codepoint == '\n')
+        {
+            textOffsetY += (fontSize + textLineSpacing);
+            textOffsetX = 0.0f;
+        }
+        else
+        {
+            float px = position.x + textOffsetX;
+            float py = position.y + textOffsetY;
+            if ((codepoint != ' ') && (codepoint != '\t'))
+            {
+                if ((index < 0) || (index >= cacheCount)) return 0;
+                const RlTextGlyph *g = &cache->glyphs[index];
+                float x, y, w, h;
+                if (hasScaled)
+                {
+                    const RlTextGlyphScaled *sg = &scaled->glyphs[index];
+                    x = (px + sg->offX) - padScaled;
+                    y = (py + sg->offY) - padScaled;
+                    w = sg->w;
+                    h = sg->h;
+                }
+                else
+                {
+                    x = px + g->offX*scale - padScaled;
+                    y = py + g->offY*scale - padScaled;
+                    w = g->recWPad*scale;
+                    h = g->recHPad*scale;
+                }
+                if (qCount >= PSP_TEXT_CACHE_MAX_QUADS) return 0;
+                float x1 = x + w;
+                float y1 = y + h;
+                if ((x == x1) || (y == y1) || (g->u0 > g->u1) || (g->v0 > g->v1)) fastValid = 0;
+#if defined(RLPSP_BATCH_ENABLED)
+                RLPspVertex *a = &verts[qCount*2];
+                RLPspVertex *b = a + 1;
+                a->u = g->u0; a->v = g->v0;
+                a->r = tint.r; a->g = tint.g; a->b = tint.b; a->a = tint.a;
+                a->x = x; a->y = y; a->z = 0.0f;
+                b->u = g->u1; b->v = g->v1;
+                b->r = tint.r; b->g = tint.g; b->b = tint.b; b->a = tint.a;
+                b->x = x1; b->y = y1; b->z = 0.0f;
+#else
+                PspTextCacheQuad *q = &entry->quads[qCount];
+                q->x0 = x; q->y0 = y; q->x1 = x1; q->y1 = y1;
+                q->u0 = g->u0; q->v0 = g->v0; q->u1 = g->u1; q->v1 = g->v1;
+#endif
+                qCount++;
+            }
+            if ((index >= 0) && (index < cacheCount))
+            {
+                if (hasScaled) textOffsetX += (scaled->glyphs[index].advance + spacing);
+                else textOffsetX += (cache->glyphs[index].advance*scaleFactor + spacing);
+            }
+            else return 0;
+        }
+        cursor += codepointByteCount;
+    }
+
+    entry->quadCount = qCount;
+    entry->fastValid = fastValid;
+    return 1;
+}
+
+#if defined(RLPSP_BATCH_ENABLED)
+static void pspTextCacheCopyVerts(RLPspVertex *dst, const RLPspVertex *src, int qCount)
+{
+    const unsigned int *s = (const unsigned int *)src;
+    unsigned int *d = (unsigned int *)dst;
+    for (int i = 0; i < qCount; i++)
+    {
+        unsigned int w0 = s[0], w1 = s[1], w2 = s[2], w3 = s[3];
+        unsigned int w4 = s[4], w5 = s[5], w6 = s[6], w7 = s[7];
+        unsigned int w8 = s[8], w9 = s[9], w10 = s[10], w11 = s[11];
+        d[0] = w0; d[1] = w1; d[2] = w2; d[3] = w3;
+        d[4] = w4; d[5] = w5; d[6] = w6; d[7] = w7;
+        d[8] = w8; d[9] = w9; d[10] = w10; d[11] = w11;
+        s += 12; d += 12;
+    }
+}
+#endif
+
+static void pspTextCacheEmit(const PspTextCacheEntry *entry)
+{
+    int qCount = entry->quadCount;
+#if defined(RLPSP_BATCH_ENABLED)
+    const RLPspVertex *cached = pspTextCacheVerts[entry - pspTextCache];
+#endif
+    rlSetTexture(entry->textureId);
+    rlBegin(RL_QUADS);
+#if defined(RLPSP_BATCH_ENABLED)
+    if ((qCount > 0) && entry->fastValid && pspTextBatchReady() &&
+        (rlpsp.count + 2*qCount <= RLPSP_BATCH_CAP))
+    {
+        RLPspVertex *dst = &rlPspActiveBuf()[rlpsp.count];
+        pspTextCacheCopyVerts(dst, cached, qCount);
+        rlpsp.count += 2*qCount;
+        rlpsp.r = entry->tint.r; rlpsp.g = entry->tint.g;
+        rlpsp.b = entry->tint.b; rlpsp.a = entry->tint.a;
+    }
+    else
+    {
+        for (int i = 0; i < qCount; i++)
+        {
+            const RLPspVertex *a = &cached[i*2];
+            const RLPspVertex *b = a + 1;
+            rlpspPushGlyphQuad(a->x, a->y, b->x, b->y, a->u, a->v, b->u, b->v,
+                               a->r, a->g, a->b, a->a);
+        }
+    }
+#else
+    for (int i = 0; i < qCount; i++)
+    {
+        const PspTextCacheQuad *q = &entry->quads[i];
+        rlColor4ub(entry->tint.r, entry->tint.g, entry->tint.b, entry->tint.a);
+        rlTexCoord2f(q->u0, q->v0); rlVertex2f(q->x0, q->y0);
+        rlTexCoord2f(q->u0, q->v1); rlVertex2f(q->x0, q->y1);
+        rlTexCoord2f(q->u1, q->v1); rlVertex2f(q->x1, q->y1);
+        rlTexCoord2f(q->u1, q->v0); rlVertex2f(q->x1, q->y0);
+    }
+#endif
+    rlEnd();
+    rlSetTexture(0);
+}
+
+void PSP_TextCacheInvalidate(void)
+{
+    for (int i = 0; i < PSP_TEXT_CACHE_MAX_ENTRIES; i++) pspTextCache[i].used = 0;
+    pspTextCacheClock = 0;
+}
+
+void PSP_TextCacheReset(void)
+{
+    PSP_TextCacheInvalidate();
+    pspTextCacheHits = 0;
+    pspTextCacheMisses = 0;
+}
+
+void PSP_TextCacheStats(int *entries, int *hits, int *misses, int *bytes)
+{
+    int used = 0;
+    for (int i = 0; i < PSP_TEXT_CACHE_MAX_ENTRIES; i++) if (pspTextCache[i].used) used++;
+    if (entries != NULL) *entries = used;
+    if (hits != NULL) *hits = pspTextCacheHits;
+    if (misses != NULL) *misses = pspTextCacheMisses;
+    if (bytes != NULL)
+    {
+#if defined(RLPSP_BATCH_ENABLED)
+        *bytes = used * (int)(sizeof(PspTextCacheEntry) + sizeof(pspTextCacheVerts[0]));
+#else
+        *bytes = used * (int)sizeof(PspTextCacheEntry);
+#endif
+    }
+}
+
+static int pspTextCacheStoreKey(PspTextCacheEntry *entry, Font font, const char *text,
+                                Vector2 position, float fontSize, float spacing, Color tint)
+{
+    int i = 0;
+    while (text[i] != '\0')
+    {
+        if (i >= PSP_TEXT_CACHE_MAX_TEXT - 1) return 0;
+        entry->text[i] = text[i];
+        i++;
+    }
+    entry->text[i] = '\0';
+    entry->fontGlyphs = font.glyphs;
+    entry->fontRecs = font.recs;
+    entry->glyphCount = font.glyphCount;
+    entry->baseSize = font.baseSize;
+    entry->padding = font.glyphPadding;
+    entry->textureId = font.texture.id;
+    entry->texW = font.texture.width;
+    entry->texH = font.texture.height;
+    entry->fontSize = fontSize;
+    entry->spacing = spacing;
+    entry->posX = position.x;
+    entry->posY = position.y;
+    entry->tint = tint;
+    return 1;
+}
+
+// used: 0 = empty, 1 = prepared (vertices ready), 2 = seen once (key only, no vertices).
+// A key seen once is drawn through DrawTextEx and only prepared when it repeats, so
+// text that changes every frame (a timer, score, FPS) never pays the vertex build or
+// the replay copy just to be evicted on the next frame.
+int PSP_TextCacheDraw(Font font, const char *text, Vector2 position, float fontSize, float spacing, Color tint)
+{
+    if (font.texture.id == 0) font = GetFontDefault();
+    if ((text == NULL) || (text[0] == '\0'))
+    {
+        DrawTextEx(font, text, position, fontSize, spacing, tint);
+        pspTextCacheMisses++;
+        return 0;
+    }
+
+    for (int i = 0; i < PSP_TEXT_CACHE_MAX_ENTRIES; i++)
+    {
+        PspTextCacheEntry *e = &pspTextCache[i];
+        if (!pspTextCacheKeyMatches(e, font, text, position, fontSize, spacing, tint)) continue;
+        e->lastUse = ++pspTextCacheClock;
+        if (e->used == 2)
+        {
+            if (!pspTextCachePrepare(font, text, position, fontSize, spacing, tint, e))
+            {
+                e->used = 0;
+                DrawTextEx(font, text, position, fontSize, spacing, tint);
+                pspTextCacheMisses++;
+                return 0;
+            }
+            e->used = 1;
+            pspTextCacheEmit(e);
+            pspTextCacheMisses++;
+            return 0;
+        }
+        pspTextCacheEmit(e);
+        pspTextCacheHits++;
+        return 1;
+    }
+
+    PspTextCacheEntry *entry = NULL;
+    PspTextCacheEntry *seen = NULL;
+    PspTextCacheEntry *lru = NULL;
+    for (int i = 0; i < PSP_TEXT_CACHE_MAX_ENTRIES; i++)
+    {
+        PspTextCacheEntry *e = &pspTextCache[i];
+        if (!e->used) { entry = e; break; }
+        if ((e->used == 2) && (seen == NULL)) seen = e;
+        if ((lru == NULL) || (e->lastUse < lru->lastUse)) lru = e;
+    }
+    if (entry == NULL) entry = (seen != NULL)? seen : lru;
+
+    entry->used = 0;
+    if (!pspTextCacheStoreKey(entry, font, text, position, fontSize, spacing, tint))
+    {
+        DrawTextEx(font, text, position, fontSize, spacing, tint);
+        pspTextCacheMisses++;
+        return 0;
+    }
+    entry->lastUse = ++pspTextCacheClock;
+    entry->used = 2;
+
+    DrawTextEx(font, text, position, fontSize, spacing, tint);
+    pspTextCacheMisses++;
+    return 0;
+}
+int PSP_TextCacheCreate(Font font, const char *text, Vector2 position, float fontSize, float spacing, Color tint)
+{
+    if (font.texture.id == 0) font = GetFontDefault();
+    if ((text == NULL) || (text[0] == '\0') || (font.texture.id == 0)) return -1;
+
+    for (int i = 0; i < PSP_TEXT_CACHE_MAX_ENTRIES; i++)
+    {
+        PspTextCacheEntry *e = &pspTextCache[i];
+        if (!pspTextCacheKeyMatches(e, font, text, position, fontSize, spacing, tint)) continue;
+        if (e->used == 1)
+        {
+            e->lastUse = ++pspTextCacheClock;
+            return i;
+        }
+        if (!pspTextCachePrepare(font, text, position, fontSize, spacing, tint, e)) return -1;
+        e->used = 1;
+        e->lastUse = ++pspTextCacheClock;
+        pspTextCacheMisses++;
+        return i;
+    }
+
+    PspTextCacheEntry *entry = NULL;
+    for (int i = 0; i < PSP_TEXT_CACHE_MAX_ENTRIES; i++)
+    {
+        if (!pspTextCache[i].used) { entry = &pspTextCache[i]; break; }
+    }
+    if (entry == NULL)
+    {
+        entry = &pspTextCache[0];
+        for (int i = 1; i < PSP_TEXT_CACHE_MAX_ENTRIES; i++)
+        {
+            if (pspTextCache[i].lastUse < entry->lastUse) entry = &pspTextCache[i];
+        }
+    }
+
+    int idx = (int)(entry - pspTextCache);
+    entry->used = 0;
+    if (!pspTextCachePrepare(font, text, position, fontSize, spacing, tint, entry)) return -1;
+    if (!pspTextCacheStoreKey(entry, font, text, position, fontSize, spacing, tint)) return -1;
+    entry->used = 1;
+    entry->lastUse = ++pspTextCacheClock;
+    pspTextCacheMisses++;
+    return idx;
+}
+
+int PSP_TextCacheReplay(int id)
+{
+    if ((id < 0) || (id >= PSP_TEXT_CACHE_MAX_ENTRIES)) return 0;
+    PspTextCacheEntry *e = &pspTextCache[id];
+    if (e->used != 1) return 0;
+    e->lastUse = ++pspTextCacheClock;
+    pspTextCacheEmit(e);
+    pspTextCacheHits++;
+    return 1;
+}
+
+#endif // PLATFORM_PSP
+
 // Set vertical line spacing when drawing with line-breaks
 void SetTextLineSpacing(int spacing)
 {
@@ -1721,7 +2406,6 @@ Vector2 MeasureTextEx(Font font, const char *text, float fontSize, float spacing
 
     if ((font.texture.id == 0) || (text == NULL) || (text[0] == '\0')) return textSize; // Security check
 
-    int size = TextLength(text);    // Get size in bytes of text
     int tempByteCounter = 0;        // Used to count longer text line num chars
     int byteCounter = 0;
 
@@ -1734,15 +2418,20 @@ Vector2 MeasureTextEx(Font font, const char *text, float fontSize, float spacing
     int letter = 0;                 // Current character
     int index = 0;                  // Index position in sprite font
 
-    for (int i = 0; i < size;)
+    RlGlyphIndexCache *indexCache = glyphIndexCacheEnsure(font);
+    const char *cursor = text;
+
+    while (*cursor != '\0')
     {
         byteCounter++;
 
         int codepointByteCount = 0;
-        letter = GetCodepointNext(&text[i], &codepointByteCount);
-        index = GetGlyphIndex(font, letter);
+        letter = GetCodepointNext(cursor, &codepointByteCount);
+        if (indexCache == NULL) index = 0;
+        else if ((unsigned int)letter < 256u) index = indexCache->directIndex[letter];
+        else index = glyphIndexLookup(indexCache, font, letter);
 
-        i += codepointByteCount;
+        cursor += codepointByteCount;
 
         if (letter != '\n')
         {
@@ -1856,6 +2545,13 @@ static void glyphIndexCacheBuild(RlGlyphIndexCache *c, Font font)
     {
         c->mapCodepoint[i] = -1;
         c->mapIndex[i] = 0;
+        c->directIndex[i] = c->fallbackIndex;
+    }
+    // Flat ASCII/Latin-1 table: first occurrence wins, matching the linear scan.
+    for (int i = font.glyphCount - 1; i >= 0; i--)
+    {
+        int value = font.glyphs[i].value;
+        if ((value >= 0) && (value < 256)) c->directIndex[value] = i;
     }
 }
 
@@ -1899,6 +2595,8 @@ static RlGlyphIndexCache *glyphIndexCacheEnsure(Font font)
 static int glyphIndexLookup(RlGlyphIndexCache *c, Font font, int codepoint)
 {
     if (c == NULL) return 0;
+
+    if ((unsigned int)codepoint < 256u) return c->directIndex[codepoint];
 
     if (c->sequential)
     {
