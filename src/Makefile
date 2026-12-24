@@ -619,6 +619,9 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
         # override at runtime with SetAudioPoolSize() before InitAudioDevice().
         PSP_AUDIO_ME_POOL_KB ?= 1024
         CUSTOM_CFLAGS += -DPSP_AUDIO_ME_POOL_KB=$(PSP_AUDIO_ME_POOL_KB)
+        # P9-S10 T5: event-driven decoder/feeder wakeups (opt-in A/B arm; 0 = polling control).
+        PSP_AUDIO_EVENT_WAKE ?= 0
+        CUSTOM_CFLAGS += -DPSP_AUDIO_EVENT_WAKE=$(PSP_AUDIO_EVENT_WAKE)
     endif
     ifdef PSP_DISABLE_VSYNC
         CUSTOM_CFLAGS += -DPSP_DISABLE_VSYNC

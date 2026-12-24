@@ -22,6 +22,24 @@
 #include "host/music_input.h"
 #include "host/music_wav.h"
 #include "shared/me_abi.h"
+#include "raudio_meaudio_conv.h"
+
+#ifndef PSP_AUDIO_EVENT_WAKE
+#define PSP_AUDIO_EVENT_WAKE 0
+#endif
+static void me_wake_stream_feeders(void);
+static void me_stream_write_locked(AudioStream stream, const void *data, int frameCount, int wakeFeeders);
+#if PSP_AUDIO_EVENT_WAKE
+static SceUID g_feederWakeSema = -1;
+static volatile unsigned int g_feederWakeups = 0;
+static volatile unsigned int g_feederTimeouts = 0;
+static void me_wake_stream_feeders(void)
+{
+    if (g_feederWakeSema >= 0) sceKernelSignalSema(g_feederWakeSema, 1);
+}
+#else
+static void me_wake_stream_feeders(void) { }
+#endif
 
 #define ME_ADAPTER_STREAM_MIN 1024u
 #define ME_ADAPTER_STREAM_MAX 32768u
@@ -38,6 +56,11 @@ static float g_masterVolume = 1.0f;
 #endif
 static unsigned int g_audioPoolBytes = (unsigned int)PSP_AUDIO_ME_POOL_KB * 1024u;
 static unsigned int g_assetGroupSeq = 0u;
+
+/* P9-S10 T4: reusable UpdateSound conversion scratch (main-thread API; freed on close). */
+#define ME_UPDATE_SCRATCH_MAX_BYTES (512u*1024u)
+static int16_t *g_updateScratch = NULL;
+static size_t g_updateScratchBytes = 0;
 
 void raudioMeSetPoolSize(unsigned int bytes)
 {
@@ -107,8 +130,26 @@ struct PspMusicDecoder {
     unsigned int pcmFrames;
     unsigned char *pcm;
     PspMusicDecoder *next;
+#if PSP_AUDIO_EVENT_WAKE
+    SceUID wake;
+    volatile unsigned int wakeups;
+    volatile unsigned int timeouts;
+#endif
 };
 static PspMusicDecoder *pspMusicDecoders = NULL;
+
+#if PSP_AUDIO_EVENT_WAKE
+static void me_decoder_wait(PspMusicDecoder *decoder, SceUInt timeout)
+{
+    if (decoder->wake < 0) { sceKernelDelayThread(timeout); return; }
+    SceUInt t = timeout;
+    int r = sceKernelWaitSema(decoder->wake, 1, &t);
+    if (r < 0) decoder->timeouts++;
+    else decoder->wakeups++;
+}
+#else
+#define me_decoder_wait(d, t) sceKernelDelayThread(t)
+#endif
 
 static int PspMusicDecoderThread(SceSize args, void *argp)
 {
@@ -123,7 +164,7 @@ static int PspMusicDecoderThread(SceSize args, void *argp)
 
         if (music->stream.buffer == NULL)
         {
-            sceKernelDelayThread(5000);
+            me_decoder_wait(decoder, 5000);
             continue;
         }
 
@@ -145,12 +186,12 @@ static int PspMusicDecoderThread(SceSize args, void *argp)
 
         if (!playing)
         {
-            sceKernelDelayThread(5000);
+            me_decoder_wait(decoder, 5000);
             continue;
         }
         if (!freeSubBuffer)
         {
-            sceKernelDelayThread(2000);
+            me_decoder_wait(decoder, 2000);
             continue;
         }
 
@@ -226,12 +267,16 @@ static int PspMusicDecoderThread(SceSize args, void *argp)
             }
             ma_mutex_unlock(&AUDIO.System.lock);
 
-            sceKernelDelayThread(5000);
+            me_decoder_wait(decoder, 5000);
             continue;
         }
 
         ma_mutex_lock(&AUDIO.System.lock);
+#if PSP_AUDIO_EVENT_WAKE
+        me_stream_write_locked(music->stream, decoder->pcm, (int)frames, 0);
+#else
         UpdateAudioStreamInLockedState(music->stream, decoder->pcm, (int)frames);
+#endif
         ma_mutex_unlock(&AUDIO.System.lock);
     }
 
@@ -251,7 +296,14 @@ static void PspMusicDecoderSync(Music music)
 {
     for (PspMusicDecoder *decoder = pspMusicDecoders; decoder != NULL; decoder = decoder->next)
     {
-        if (decoder->music.stream.buffer == music.stream.buffer) { decoder->music = music; return; }
+        if (decoder->music.stream.buffer == music.stream.buffer)
+        {
+            decoder->music = music;
+#if PSP_AUDIO_EVENT_WAKE
+            if (decoder->wake >= 0) sceKernelSignalSema(decoder->wake, 1);
+#endif
+            return;
+        }
     }
 }
 
@@ -270,12 +322,22 @@ static void PspMusicDecoderCreate(Music music)
 
     decoder->pcm = (unsigned char *)RL_CALLOC(1, pcmBytes);
     decoder->thread = sceKernelCreateThread("music_decoder", PspMusicDecoderThread, 0x40, 0x10000, PSP_THREAD_ATTR_VFPU, NULL);
+#if PSP_AUDIO_EVENT_WAKE
+    decoder->wake = sceKernelCreateSema("music_dec_wake", 0, 0, 1, NULL);
+#endif
 
-    if ((decoder->pcm == NULL) || (decoder->thread < 0))
+    if ((decoder->pcm == NULL) || (decoder->thread < 0)
+#if PSP_AUDIO_EVENT_WAKE
+        || (decoder->wake < 0)
+#endif
+       )
     {
         TRACELOG(LOG_WARNING, "AUDIO: PSP music decoder thread could not start");
         if (decoder->pcm != NULL) RL_FREE(decoder->pcm);
         if (decoder->thread >= 0) sceKernelDeleteThread(decoder->thread);
+#if PSP_AUDIO_EVENT_WAKE
+        if (decoder->wake >= 0) sceKernelDeleteSema(decoder->wake);
+#endif
         RL_FREE(decoder);
         return;
     }
@@ -283,6 +345,9 @@ static void PspMusicDecoderCreate(Music music)
     decoder->next = pspMusicDecoders;
     pspMusicDecoders = decoder;
     sceKernelStartThread(decoder->thread, sizeof(decoder), &decoder);
+#if PSP_AUDIO_EVENT_WAKE
+    sceKernelSignalSema(decoder->wake, 1);
+#endif
     TRACELOG(LOG_INFO, "AUDIO: PSP music decoder thread started (%u frames x %u ch/%u bit)",
         decoder->pcmFrames, music.stream.channels, music.stream.sampleSize);
 }
@@ -299,8 +364,16 @@ static void PspMusicDecoderDestroy(Music music)
         {
             *link = decoder->next;
             decoder->stop = 1;
+#if PSP_AUDIO_EVENT_WAKE
+            if (decoder->wake >= 0) sceKernelSignalSema(decoder->wake, 1);
+#endif
             sceKernelWaitThreadEnd(decoder->thread, NULL);
             sceKernelDeleteThread(decoder->thread);
+#if PSP_AUDIO_EVENT_WAKE
+            TRACELOG(LOG_INFO, "AUDIO: decoder wakeups=%u timeouts=%u",
+                     (unsigned)decoder->wakeups, (unsigned)decoder->timeouts);
+            if (decoder->wake >= 0) sceKernelDeleteSema(decoder->wake);
+#endif
             RL_FREE(decoder->pcm);
             RL_FREE(decoder);
             return;
@@ -317,8 +390,16 @@ static void PspMusicDecoderDestroyAll(void)
         PspMusicDecoder *decoder = pspMusicDecoders;
         pspMusicDecoders = decoder->next;
         decoder->stop = 1;
+#if PSP_AUDIO_EVENT_WAKE
+        if (decoder->wake >= 0) sceKernelSignalSema(decoder->wake, 1);
+#endif
         sceKernelWaitThreadEnd(decoder->thread, NULL);
         sceKernelDeleteThread(decoder->thread);
+#if PSP_AUDIO_EVENT_WAKE
+        TRACELOG(LOG_INFO, "AUDIO: decoder wakeups=%u timeouts=%u",
+                 (unsigned)decoder->wakeups, (unsigned)decoder->timeouts);
+        if (decoder->wake >= 0) sceKernelDeleteSema(decoder->wake);
+#endif
         RL_FREE(decoder->pcm);
         RL_FREE(decoder);
     }
@@ -1702,60 +1783,95 @@ static void PspMeMusicUnload(Music music)
 
 static void raudio_psp_log_stats(void) { }
 
-static int16_t me_f32_to_s16(float v)
+static inline int16_t me_f32_to_s16(float v)
 {
-    if (v > 1.0f) v = 1.0f;
-    if (v < -1.0f) v = -1.0f;
-    return (int16_t)lrintf(v*32767.0f);
+    return raudioMeF32ToS16(v);
 }
 
-static int16_t me_u8_to_s16(unsigned char v)
+/* Convert a chunk of the caller's format to interleaved stereo S16/f32. */
+static void me_chunk_to_s16(const unsigned char *src, unsigned int channels,
+                            unsigned int sampleSize, int frames, int16_t *out)
 {
-    return (int16_t)(((int)v - 128) << 8);
-}
-
-/* Convert one frame of the caller's format to interleaved stereo S16. */
-static void me_frame_to_s16(const unsigned char *src, unsigned int channels,
-                            unsigned int sampleSize, int16_t out[2])
-{
-    if (sampleSize == 8)
+    if ((sampleSize == 16u) && (channels == 2u))
     {
-        out[0] = me_u8_to_s16(src[0]);
-        out[1] = (channels > 1u)? me_u8_to_s16(src[1]) : out[0];
+        memcpy(out, src, (size_t)frames*2u*sizeof(int16_t));
+        return;
     }
-    else if (sampleSize == 16)
+    if (sampleSize == 16u)
     {
         const int16_t *s = (const int16_t *)src;
-        out[0] = s[0];
-        out[1] = (channels > 1u)? s[1] : s[0];
+        for (int f = 0; f < frames; f++)
+        {
+            const int16_t *p = s + (size_t)f*channels;
+            int16_t l = p[0];
+            out[f*2 + 0] = l;
+            out[f*2 + 1] = (channels > 1u)? p[1] : l;
+        }
+        return;
     }
-    else
+    if (sampleSize == 8u)
     {
-        const float *f = (const float *)src;
-        out[0] = me_f32_to_s16(f[0]);
-        out[1] = (channels > 1u)? me_f32_to_s16(f[1]) : out[0];
+        for (int f = 0; f < frames; f++)
+        {
+            const unsigned char *p = src + (size_t)f*channels;
+            int16_t l = (int16_t)(((int)p[0] - 128) << 8);
+            out[f*2 + 0] = l;
+            out[f*2 + 1] = (channels > 1u)? (int16_t)(((int)p[1] - 128) << 8) : l;
+        }
+        return;
+    }
+    {
+        const float *srcF = (const float *)src;
+        for (int f = 0; f < frames; f++)
+        {
+            const float *p = srcF + (size_t)f*channels;
+            int16_t l = me_f32_to_s16(p[0]);
+            out[f*2 + 0] = l;
+            out[f*2 + 1] = (channels > 1u)? me_f32_to_s16(p[1]) : l;
+        }
     }
 }
 
-static void me_frame_to_f32(const unsigned char *src, unsigned int channels,
-                            unsigned int sampleSize, float out[2])
+static void me_chunk_to_f32(const unsigned char *src, unsigned int channels,
+                            unsigned int sampleSize, int frames, float *out)
 {
-    if (sampleSize == 8)
+    if ((sampleSize == 32u) && (channels == 2u))
     {
-        out[0] = ((float)src[0] - 128.0f)/128.0f;
-        out[1] = (channels > 1u)? (((float)src[1] - 128.0f)/128.0f) : out[0];
+        memcpy(out, src, (size_t)frames*2u*sizeof(float));
+        return;
     }
-    else if (sampleSize == 16)
+    if (sampleSize == 32u)
+    {
+        const float *srcF = (const float *)src;
+        for (int f = 0; f < frames; f++)
+        {
+            const float *p = srcF + (size_t)f*channels;
+            float l = p[0];
+            out[f*2 + 0] = l;
+            out[f*2 + 1] = (channels > 1u)? p[1] : l;
+        }
+        return;
+    }
+    if (sampleSize == 16u)
     {
         const int16_t *s = (const int16_t *)src;
-        out[0] = (float)s[0]/32768.0f;
-        out[1] = (channels > 1u)? ((float)s[1]/32768.0f) : out[0];
+        for (int f = 0; f < frames; f++)
+        {
+            const int16_t *p = s + (size_t)f*channels;
+            float l = (float)p[0]/32768.0f;
+            out[f*2 + 0] = l;
+            out[f*2 + 1] = (channels > 1u)? (float)p[1]/32768.0f : l;
+        }
+        return;
     }
-    else
     {
-        const float *f = (const float *)src;
-        out[0] = f[0];
-        out[1] = (channels > 1u)? f[1] : f[0];
+        for (int f = 0; f < frames; f++)
+        {
+            const unsigned char *p = src + (size_t)f*channels;
+            float l = ((float)p[0] - 128.0f)/128.0f;
+            out[f*2 + 0] = l;
+            out[f*2 + 1] = (channels > 1u)? (((float)p[1] - 128.0f)/128.0f) : l;
+        }
     }
 }
 
@@ -1852,6 +1968,9 @@ static void me_mixed_output_tap(void *user, int16_t *pcm, uint32_t frames,
     for (unsigned int i = 0; i < count; i++) fns[i] = g_mixedTapFns[i];
     me_mixed_lock_give();
     if (count == 0u) return;
+#if PSP_AUDIO_EVENT_WAKE
+    me_wake_stream_feeders();
+#endif
 
     while (off < frames)
     {
@@ -1928,8 +2047,20 @@ static void StreamFeederDestroy(AudioBuffer *buffer)
         {
             *link = feeder->next;
             feeder->stop = 1;
+#if PSP_AUDIO_EVENT_WAKE
+            if (g_feederWakeSema >= 0) sceKernelSignalSema(g_feederWakeSema, 1);
+#endif
             sceKernelWaitThreadEnd(feeder->thread, NULL);
             sceKernelDeleteThread(feeder->thread);
+#if PSP_AUDIO_EVENT_WAKE
+            if (streamFeeders == NULL && g_feederWakeSema >= 0)
+            {
+                TRACELOG(LOG_INFO, "AUDIO: feeder wakeups=%u timeouts=%u",
+                         (unsigned)g_feederWakeups, (unsigned)g_feederTimeouts);
+                sceKernelDeleteSema(g_feederWakeSema);
+                g_feederWakeSema = -1;
+            }
+#endif
             RL_FREE(feeder->raw);
             RL_FREE(feeder);
             return;
@@ -1945,11 +2076,23 @@ static void StreamFeederDestroyAll(void)
         StreamFeeder *feeder = streamFeeders;
         streamFeeders = feeder->next;
         feeder->stop = 1;
+#if PSP_AUDIO_EVENT_WAKE
+        if (g_feederWakeSema >= 0) sceKernelSignalSema(g_feederWakeSema, 1);
+#endif
         sceKernelWaitThreadEnd(feeder->thread, NULL);
         sceKernelDeleteThread(feeder->thread);
         RL_FREE(feeder->raw);
         RL_FREE(feeder);
     }
+#if PSP_AUDIO_EVENT_WAKE
+    if (g_feederWakeSema >= 0)
+    {
+        TRACELOG(LOG_INFO, "AUDIO: feeder wakeups=%u timeouts=%u",
+                 (unsigned)g_feederWakeups, (unsigned)g_feederTimeouts);
+        sceKernelDeleteSema(g_feederWakeSema);
+        g_feederWakeSema = -1;
+    }
+#endif
 }
 
 static int StreamFeederThread(SceSize args, void *argp)
@@ -1981,7 +2124,17 @@ static int StreamFeederThread(SceSize args, void *argp)
 
         if (!ready)
         {
+#if PSP_AUDIO_EVENT_WAKE
+            if (g_feederWakeSema >= 0)
+            {
+                SceUInt t = 3000;
+                if (sceKernelWaitSema(g_feederWakeSema, 1, &t) < 0) g_feederTimeouts++;
+                else g_feederWakeups++;
+            }
+            else sceKernelDelayThread(3000);
+#else
             sceKernelDelayThread(3000);
+#endif
             continue;
         }
 
@@ -1998,7 +2151,11 @@ static int StreamFeederThread(SceSize args, void *argp)
             st.sampleRate = feeder->sampleRate;
             st.sampleSize = feeder->sampleSize;
             st.channels = feeder->channels;
+#if PSP_AUDIO_EVENT_WAKE
+            me_stream_write_locked(st, feeder->raw, (int)feeder->frames, 0);
+#else
             UpdateAudioStreamInLockedState(st, feeder->raw, (int)feeder->frames);
+#endif
         }
         ma_mutex_unlock(&AUDIO.System.lock);
     }
@@ -2028,7 +2185,14 @@ static void StreamFeederCreate(AudioStream stream)
     feeder->raw = (unsigned char *)RL_CALLOC(1, rawBytes);
     feeder->thread = sceKernelCreateThread("stream_feeder", StreamFeederThread, 0x40,
                                            0x10000, PSP_THREAD_ATTR_VFPU, NULL);
-    if (feeder->raw == NULL || feeder->thread < 0)
+#if PSP_AUDIO_EVENT_WAKE
+    if (g_feederWakeSema < 0) g_feederWakeSema = sceKernelCreateSema("stream_feeder_wake", 0, 0, 8, NULL);
+#endif
+    if (feeder->raw == NULL || feeder->thread < 0
+#if PSP_AUDIO_EVENT_WAKE
+        || (g_feederWakeSema < 0)
+#endif
+       )
     {
         TRACELOG(LOG_WARNING, "AUDIO: stream feeder could not start");
         if (feeder->raw != NULL) RL_FREE(feeder->raw);
@@ -2090,35 +2254,40 @@ AudioBuffer *raudioMeLoadStaticFromWave(Wave wave)
     channels = (unsigned int)wave.channels;
     frames = (unsigned int)wave.frameCount;
     rate = (wave.sampleRate != 0u)? (unsigned int)wave.sampleRate : 44100u;
-    pcm = (int16_t *)RL_CALLOC((size_t)frames * channels, sizeof(int16_t));
-    if (pcm == NULL) return NULL;
-
-    if (wave.sampleSize == 8) {
-        const unsigned char *s = (const unsigned char *)wave.data;
-        for (unsigned int i = 0; i < frames * channels; i++)
-            pcm[i] = (int16_t)(((int)s[i] - 128) << 8);
-    } else if (wave.sampleSize == 16) {
-        memcpy(pcm, wave.data, (size_t)frames * channels * sizeof(int16_t));
-    } else {
-        const float *f = (const float *)wave.data;
-        for (unsigned int i = 0; i < frames * channels; i++)
-            pcm[i] = me_f32_to_s16(f[i]);
-    }
+    pcm = NULL;
 
     memset(&desc, 0, sizeof(desc));
     desc.struct_size = (uint32_t)sizeof(desc);
-    desc.data = pcm;
     desc.frames = frames;
     desc.sample_rate = rate;
     desc.channels = channels;
     desc.format = ME_AUDIO_FORMAT_S16;
 
+    /* me_asset_upload_desc copies the payload synchronously into the pool, so a 16-bit
+     * interleaved Wave can be uploaded straight from the caller's buffer. */
+    if (wave.sampleSize == 16) {
+        desc.data = wave.data;
+    } else {
+        pcm = (int16_t *)RL_MALLOC((size_t)frames * channels * sizeof(int16_t));
+        if (pcm == NULL) return NULL;
+        if (wave.sampleSize == 8) {
+            const unsigned char *s = (const unsigned char *)wave.data;
+            for (unsigned int i = 0; i < frames * channels; i++)
+                pcm[i] = (int16_t)(((int)s[i] - 128) << 8);
+        } else {
+            const float *fl = (const float *)wave.data;
+            for (unsigned int i = 0; i < frames * channels; i++)
+                pcm[i] = me_f32_to_s16(fl[i]);
+        }
+        desc.data = pcm;
+    }
+
     if (me_asset_upload_desc(g_meAudio, &desc, &asset) != ME_AUDIO_OK) {
-        RL_FREE(pcm);
+        if (pcm != NULL) RL_FREE(pcm);
         TRACELOG(LOG_WARNING, "AUDIO: libmeaudio asset upload failed");
         return NULL;
     }
-    RL_FREE(pcm);
+    if (pcm != NULL) RL_FREE(pcm);
 
     b = (AudioBuffer *)RL_CALLOC(1, sizeof(AudioBuffer));
     if (b == NULL) {
@@ -2162,8 +2331,29 @@ bool raudioMeUpdateStatic(AudioBuffer *b, const void *data, int frameCount)
     }
     frames = (unsigned int)frameCount;
     channels = (b->meChannels == 1u)? 1u : 2u;
-    pcm = (int16_t *)RL_CALLOC((size_t)frames * channels, sizeof(int16_t));
-    if (pcm == NULL) return false;
+    {
+        size_t pcmBytes = (size_t)frames * channels * sizeof(int16_t);
+        pcm = NULL;
+        if (pcmBytes <= ME_UPDATE_SCRATCH_MAX_BYTES)
+        {
+            if (pcmBytes > g_updateScratchBytes)
+            {
+                int16_t *grown = (int16_t *)RL_REALLOC(g_updateScratch, pcmBytes);
+                if (grown != NULL)
+                {
+                    g_updateScratch = grown;
+                    g_updateScratchBytes = pcmBytes;
+                }
+            }
+            if (g_updateScratchBytes >= pcmBytes) pcm = g_updateScratch;
+        }
+        if (pcm == NULL)
+        {
+            pcm = (int16_t *)RL_MALLOC(pcmBytes);
+            if (pcm == NULL) return false;
+        }
+    }
+    int ownsPcm = (pcm != g_updateScratch);
 
     {
         const float *f = (const float *)data;
@@ -2203,7 +2393,7 @@ bool raudioMeUpdateStatic(AudioBuffer *b, const void *data, int frameCount)
     desc.channels = channels;
     desc.format = ME_AUDIO_FORMAT_S16;
     if (me_asset_upload_desc(g_meAudio, &desc, &asset) != ME_AUDIO_OK) {
-        RL_FREE(pcm);
+        if (ownsPcm) RL_FREE(pcm);
         for (it = AUDIO.Buffer.first; it != NULL; it = it->next) {
             if (b->assetGroup != 0u && it->assetGroup != b->assetGroup) continue;
             if (b->assetGroup == 0u && it != b) continue;
@@ -2212,7 +2402,7 @@ bool raudioMeUpdateStatic(AudioBuffer *b, const void *data, int frameCount)
         TRACELOG(LOG_WARNING, "AUDIO: libmeaudio asset upload failed");
         return false;
     }
-    RL_FREE(pcm);
+    if (ownsPcm) RL_FREE(pcm);
 
     for (it = AUDIO.Buffer.first; it != NULL; it = it->next) {
         if (b->assetGroup != 0u && it->assetGroup != b->assetGroup) continue;
@@ -2237,7 +2427,7 @@ static bool me_upload_static(AudioBuffer *b)
 
     channels = (b->meChannels != 0u)? b->meChannels : 2u;
     frames = b->sizeInFrames;
-    pcm = (int16_t *)RL_CALLOC((size_t)frames*channels, sizeof(int16_t));
+    pcm = (int16_t *)RL_MALLOC((size_t)frames*channels*sizeof(int16_t));
     if (pcm == NULL) return false;
 
     {
@@ -2420,6 +2610,9 @@ void CloseAudioDevice(void)
     RL_FREE(AUDIO.System.pcmBuffer);
     AUDIO.System.pcmBuffer = NULL;
     AUDIO.System.pcmBufferSize = 0;
+    RL_FREE(g_updateScratch);
+    g_updateScratch = NULL;
+    g_updateScratchBytes = 0;
     TRACELOG(LOG_INFO, "AUDIO: libmeaudio device closed");
 }
 
@@ -2707,7 +2900,7 @@ void UntrackAudioBuffer(AudioBuffer *buffer)
     ma_mutex_unlock(&AUDIO.System.lock);
 }
 
-void UpdateAudioStreamInLockedState(AudioStream stream, const void *data, int frameCount)
+static void me_stream_write_locked(AudioStream stream, const void *data, int frameCount, int wakeFeeders)
 {
     int16_t tmp[1024*2];
     float proc[1024*2];
@@ -2723,30 +2916,19 @@ void UpdateAudioStreamInLockedState(AudioStream stream, const void *data, int fr
         uint32_t accepted = 0;
         if (chunk > 1024) chunk = 1024;
 
+        const unsigned char *src = (const unsigned char *)data + (size_t)i*bpf;
         if (stream.buffer->processor == NULL)
         {
-            for (int f = 0; f < chunk; f++)
-            {
-                const unsigned char *src = (const unsigned char *)data + (size_t)(i + f)*bpf;
-                me_frame_to_s16(src, stream.channels, stream.sampleSize, &tmp[f*2]);
-            }
+            me_chunk_to_s16(src, stream.channels, stream.sampleSize, chunk, tmp);
         }
         else
         {
-            for (int f = 0; f < chunk; f++)
-            {
-                const unsigned char *src = (const unsigned char *)data + (size_t)(i + f)*bpf;
-                me_frame_to_f32(src, stream.channels, stream.sampleSize, &proc[f*2]);
-            }
+            me_chunk_to_f32(src, stream.channels, stream.sampleSize, chunk, proc);
             for (rAudioProcessor *p = stream.buffer->processor; p != NULL; p = p->next)
             {
                 if (p->process != NULL) p->process(proc, (unsigned int)chunk);
             }
-            for (int f = 0; f < chunk; f++)
-            {
-                tmp[f*2 + 0] = me_f32_to_s16(proc[f*2 + 0]);
-                tmp[f*2 + 1] = me_f32_to_s16(proc[f*2 + 1]);
-            }
+            for (int k = 0; k < chunk*2; k++) tmp[k] = me_f32_to_s16(proc[k]);
         }
         if (stream.channels == 1u)
         {
@@ -2769,5 +2951,15 @@ void UpdateAudioStreamInLockedState(AudioStream stream, const void *data, int fr
         stream.buffer->isSubBufferProcessed[0] = freeHalf;
         stream.buffer->isSubBufferProcessed[1] = freeHalf;
     }
+#if PSP_AUDIO_EVENT_WAKE
+    if (wakeFeeders) me_wake_stream_feeders();
+#else
+    (void)wakeFeeders;
+#endif
+}
+
+void UpdateAudioStreamInLockedState(AudioStream stream, const void *data, int frameCount)
+{
+    me_stream_write_locked(stream, data, frameCount, 1);
 }
 

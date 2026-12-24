@@ -14,6 +14,7 @@
 #   make MODE=trackchange                          # OGG -> WAV live swap (P9-S5 T0)
 #   make MODE=pan                                 # equal-power pan A/B via scope (default ME arm)
 #   make MODE=update                              # UpdateSound stop/fence/replay (default ME arm)
+#   make MODE=loadcycle                           # P9-S10 50x load/update/unload lifecycle + timings
 #   make PSP_AUDIO_BACKEND=cpu MODE=...           # miniaudio fallback (needs CPU libraylib.a)
 #
 # Runtime libs must be appended after build.mak so its SDK stubs are linked first.
@@ -66,8 +67,10 @@ else ifeq ($(MODE),pan)
     CFLAGS += -DMODE_PAN
 else ifeq ($(MODE),update)
     CFLAGS += -DMODE_UPDATE
+else ifeq ($(MODE),loadcycle)
+    CFLAGS += -DMODE_LOADCYCLE
 else
-    $(error MODE must be tone, sound, api, mix, pitch, levels, heap, music, musicmix, stream, lifecycle, trackchange, pan or update)
+    $(error MODE must be tone, sound, api, mix, pitch, levels, heap, music, musicmix, stream, lifecycle, trackchange, pan, update or loadcycle)
 endif
 
 ifeq ($(STREAM_ARM),update)

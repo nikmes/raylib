@@ -6,9 +6,9 @@
 | Sprint | P9-S10 |
 | Branch / base commit | `master` @ `6f4f19066` (151 closed; `examples/plants/` untracked — leave); libmeaudio `main` @ `595b84f` (ABI 1.13, API 58, host 61/61; uncommitted S16e/S16f docs + `apps/metracker/main.c` — leave); driver pspgu `b64` content hash `4903f2d0…`, unchanged; baseline `libraylib.a` `94b79eaf…` (1,762,036 / 102,802 / 4,870,068 B) installed on both lanes |
 | Started / closed | 2026-12-20 (written) / — |
-| Build number(s) | host checks / `psp-release-p1000` (archives `d9159f08…`/`d6088a74…`/`05509638…`/`c803a2a1…`) / `psp-release-street` (`6f240296…`/`d89a744c…`/`a6ccdcab…`/`907a715f…`); record `libraylib.a` sha256 per lane |
-| Tasks | 0/6 done |
-| Status | **Ready for implementation** — readiness review 2026-12-24; baseline measured on Lane A+B, call-site audit / converter reference / fixtures / profile path pinned |
+| Build number(s) | baseline `94b79eaf…`; final Lane A `39a659dc…`, Lane B `f6dc44f4…` (text 1,765,644 / data 102,802 / bss 4,870,076 B; +3,608 text / +8 bss vs 151); host `audio_convert_probe`; libmeaudio archives p1000 `d9159f08…`/`d6088a74…`/`05509638…`/`c803a2a1…`, street `6f240296…`/`d89a744c…`/`a6ccdcab…`/`907a715f…` |
+| Tasks | 6/6 done |
+| Status | **Closed 2026-12-24** — exact integer converter adopted at all per-sample sites (NaN-safe, −6.1 % stream_cb / −1.8 % stream_proc user), load/update copies removed (load_s16 −60.6 %, update −18.2 %), event wakeups negative (default polling `PSP_AUDIO_EVENT_WAKE=0`), all Lane A+B gates exact |
 
 ## 0. Handover
 
@@ -268,54 +268,82 @@ audio design, UI/rendering work.
 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
-| T1 | **Baseline, call-site audit and profiling.** Archive current lane archives/logs; enumerate every `me_f32_to_s16`/`lrintf`/float conversion call site with line numbers; run `audio_smoke` `api/mix/stream/update/mixed` and `audio_demo` on Lane A+B; profile update/mix/stream with the Studio sampler/`psp-profile.sh`; record user-symbol shares and update latencies. | `todo` | audit table with file:line; baseline reports/logs; profile attribution recorded | `/home/psp/evidence/p9s10/t1-*` |
-| T2 | **Exact integer float→S16 converter.** Implement a small PSP-only inline helper (`raudio_meaudio_conv.h` or in adapter) matching `me_f32_to_s16` exactly: clamp >1/<−1, NaN→0, ±Inf→±32767, `lrintf(v*32767)` ties-to-even, ±0→0, subnormal handling; use 32-bit hi/lo integer arithmetic with no 64-bit division helpers. Add a probe/test (host if extractable, plus device `psp-tests/audio_convert_probe` or a mode in an existing probe) comparing integer vs `lrintf` on ≥200k random bit patterns, boundaries, NaN/Inf/subnormals, and hashing results. | `todo` | parity PASS (0 mismatches) on host/device; converter has no float/VFPU dependency (or explicitly VFPU-free) | probe log, test output |
-| T3 | **Adopt converter at every site.** Replace `me_f32_to_s16` uses in static Sound load (`raudioMeLoadSoundFromWave`/`me_upload_static`), `UpdateSound` (`raudioMeUpdateStatic`), `me_frame_to_s16`, mixed output tap processors (`me_mixed_output_tap`), `UpdateAudioStreamInLockedState` processors and any callback-feeder conversion. Keep `me_f32_to_s16` as the parity reference/test hook if useful. Verify deterministic PCM vector equality and rerun all audio gate modes. | `todo` | all audio modes pass with identical output/peaks; profile shows reduced soft-float/`lrintf`; 0 underruns/clips | lane logs + profiles |
-| T4 | **Adapter copy and allocation cleanup.** Remove avoidable temporary copies/allocs where safe: for S16 stereo/mono `Wave` on the ME path pass the source data directly to `me_asset_upload_desc` when channels/sample rate/layout are compatible (no `RL_CALLOC`+copy); reuse a bounded scratch buffer or convert in place for `UpdateSound` where API ownership allows; make `me_frame_to_s16`/stream conversion loops process frames directly instead of per-frame helper calls. Measure load/update latency and heap/fragmentation before/after; keep exact PCM and ownership/unload semantics. | `todo` | load/update latency or heap allocation reduced; 50× load/update/unload lifecycle no leak; identical audio output/peaks | logs, probe results |
-| T5 | **Event-driven decoder/feeder wakeups (measured decision).** Replace fixed 2–5 ms `sceKernelDelayThread` polling in `PspMusicDecoderThread`/`StreamFeederThread` with a bounded semaphore/event woken by `UpdateMusicStream`/stream writes/block completion, retaining a timeout fallback; ensure no main-thread blocking, priority inversion, lost wakeup or stop/deadlock. Measure wake count, user CPU samples, update p95, underruns/clips and `audio_demo` loop/track-change; adopt only if measured gain with no regression, else keep polling and record the negative. | `todo` | wakeups/CPU/update latency measured control→change→control; no deadlock/hang across lifecycle/soak; adopt or record negative | profiles, logs |
-| T6 | **Gates, regressions, docs close.** Lane A+B full audio matrix (`api/mix/stream/update/music/mixed/callback`, `audio_demo` loops, OGG/MP3/QOA/WAV/module smoke, 300 s or gate soak where applicable), `basic_shapes`/`batch_check`/`showcase` captures unaffected; host checks; rebuild lane archives and record hashes; update `COMPATIBILITY.md`/docs results; `mkdocs build --strict`; archive evidence; lanes free. | `todo` | every gate green/0 diff; underruns/clips 0; archives recorded; docs strict; lanes free | `/home/psp/evidence/p9s10/`, commit sha |
+| T1 | **Baseline, call-site audit and profiling.** Archive current lane archives/logs; enumerate every `me_f32_to_s16`/`lrintf`/float conversion call site with line numbers; run `audio_smoke` `api/mix/stream/update/mixed` and `audio_demo` on Lane A+B; profile update/mix/stream with the Studio sampler/`psp-profile.sh`; record user-symbol shares and update latencies. | `done` | audit table with file:line; baseline reports/logs; profile attribution recorded | `/home/psp/evidence/p9s10/t1-*`: stream_proc `lrintf` 258/1184 user (21.8 %), stream_cb 262/1187 (22.1 %); readiness matrix logs (0 underruns/clips) |
+| T2 | **Exact integer float→S16 converter.** Implement a small PSP-only inline helper (`raudio_meaudio_conv.h` or in adapter) matching `me_f32_to_s16` exactly: clamp >1/<−1, NaN→0, ±Inf→±32767, `lrintf(v*32767)` ties-to-even, ±0→0, subnormal handling; use 32-bit hi/lo integer arithmetic with no 64-bit division helpers. Add a probe/test (host if extractable, plus device `psp-tests/audio_convert_probe` or a mode in an existing probe) comparing integer vs `lrintf` on ≥200k random bit patterns, boundaries, NaN/Inf/subnormals, and hashing results. | `done` | parity PASS (0 mismatches) on host/device; converter has no float/VFPU dependency (or explicitly VFPU-free) | `t2-conv_probe.log` / `t2-conv_probe_host.log`: host 40 edges + 2,087,118 sweep + 5,000,000 random mismatches=0; device 40 + 260,350 + 300,000 mismatches=0; NaN new=0 / old traps (FPU IUV), ±Inf ±32767; FORMULA direct/mono/mixed/proc 0, old==new hash `0a5a5085`; BENCH old 395,878→new 320,739 µs (19.0 % faster); `AUDIO_CONVERT_GATE PASS` |
+| T3 | **Adopt converter at every site.** Replace `me_f32_to_s16` uses in static Sound load (`raudioMeLoadSoundFromWave`/`me_upload_static`), `UpdateSound` (`raudioMeUpdateStatic`), `me_frame_to_s16`, mixed output tap processors (`me_mixed_output_tap`), `UpdateAudioStreamInLockedState` processors and any callback-feeder conversion. Keep `me_f32_to_s16` as the parity reference/test hook if useful. Verify deterministic PCM vector equality and rerun all audio gate modes. | `done` | all audio modes pass with identical output/peaks; profile shows reduced soft-float/`lrintf`; 0 underruns/clips | `t3-prof-stream_proc.log` user 1184→1163 (−1.8 %, `lrintf` gone), `t3-prof-stream_cb.log` 1187→1115 (−6.1 %); all audio gates same peaks and 0 underruns/clips |
+| T4 | **Adapter copy and allocation cleanup.** Remove avoidable temporary copies/allocs where safe: for S16 stereo/mono `Wave` on the ME path pass the source data directly to `me_asset_upload_desc` when channels/sample rate/layout are compatible (no `RL_CALLOC`+copy); reuse a bounded scratch buffer or convert in place for `UpdateSound` where API ownership allows; make `me_frame_to_s16`/stream conversion loops process frames directly instead of per-frame helper calls. Measure load/update latency and heap/fragmentation before/after; keep exact PCM and ownership/unload semantics. | `done` | load/update latency or heap allocation reduced; 50× load/update/unload lifecycle no leak; identical audio output/peaks | `t4-loadcycle-*.log` Lane A control→change: load_s16 3.431→1.351 ms (−60.6 %), load_f32 5.925→4.868 (−17.8 %), update 6.983→5.715 (−18.2 %), unload 1.401→1.356; 50 cycles fail=0 free 765952→765952 delta=0 PASS; Lane B 0.881/3.104/3.741/1.130 delta=0 PASS |
+| T5 | **Event-driven decoder/feeder wakeups (measured decision).** Replace fixed 2–5 ms `sceKernelDelayThread` polling in `PspMusicDecoderThread`/`StreamFeederThread` with a bounded semaphore/event woken by `UpdateMusicStream`/stream writes/block completion, retaining a timeout fallback; ensure no main-thread blocking, priority inversion, lost wakeup or stop/deadlock. Measure wake count, user CPU samples, update p95, underruns/clips and `audio_demo` loop/track-change; adopt only if measured gain with no regression, else keep polling and record the negative. | `done` | wakeups/CPU/update latency measured control→change→control; no deadlock/hang across lifecycle/soak; adopt or record negative | **negative recorded, default stays polling** (`PSP_AUDIO_EVENT_WAKE=0`): feeder arm wakeups=877 timeouts=2163, user 1117→1195 (+7.0 %); decoder cpu_stream wakeups=660 timeouts=3651, p95 0.025→0.055 ms, user 1537→1523 (−0.9 %, noise); event arm no hang on stream callback/lifecycle/trackchange/music |
+| T6 | **Gates, regressions, docs close.** Lane A+B full audio matrix (`api/mix/stream/update/music/mixed/callback`, `audio_demo` loops, OGG/MP3/QOA/WAV/module smoke, 300 s or gate soak where applicable), `basic_shapes`/`batch_check`/`showcase` captures unaffected; host checks; rebuild lane archives and record hashes; update `COMPATIBILITY.md`/docs results; `mkdocs build --strict`; archive evidence; lanes free. | `done` | every gate green/0 diff; underruns/clips 0; archives recorded; docs strict; lanes free | `final-summary.md`, `final/lane{a,b}-*.log`: Lane A+B audio matrix all DONE 0 underruns/clips, peaks 2948/2948 & 1474/1474, music p95 0.051/0.028 ms, lifecycle pass, trackchange DONE, demo loops=2; gates `blend_gate PASS`, `16e3726d…`, `b69830b8…`, showcase `674d6721…` (run 2 exact, run 1 FPS-HUD only); libs `39a659dc…`/`f6dc44f4…`; link audit 0 `ma_*`; CPU fallback builds |
 
 ### Task log (append-only)
 
 - 2026-12-20 — sprint written; all tasks `todo`.
 - 2026-12-24 — readiness review on `6f4f19066` + libmeaudio `595b84f` + driver `b64`: call-site audit pinned with line numbers, converter rule/unit-test/NaN-risk and GPL-copy warning pinned, `me_asset_upload_desc` synchronous copy confirmed for T4, thread wake/destroy constraints pinned for T5, fixtures + `tools/psp-profile.sh` verified, baseline matrix measured on Lane A (plus Lane B api/mix/stream-callback/profile mix) with 0 underruns/clips; doc commands corrected (`PLATFORM=PLATFORM_PSP`, lane env/PATH, `MODE=stream STREAM_ARM=...`, `audio_demo` hostfs log/93.56 s); evidence `/home/psp/evidence/p9s10/readiness-summary.md`. Status → ready for implementation.
 - 2026-12-24 — second-pass readiness check: `PSP_AUDIO_BACKEND=cpu` temp-copy build rc=0 (2,459,972 B); confirmed `me_upload_static:2248` is defensive-only on the ME arm; pinned T3 deterministic-PCM plan (new PSP-only converter header + host/PSP probe, call-site formulas), T4 50× lifecycle harness gap (`MODE=lifecycle` is device cycles only), T5 race/wake-counter caveat, `tools/psp-meaudio-build.sh` link audit, and the COMPATIBILITY.md path (`../libmeaudio/adapters/raylib/`, external repo). Status stays ready.
+- 2026-12-24 — implemented T1–T6 (Lane A primary, Lane B final gates), driver `b64` unchanged. `src/platforms/raudio_meaudio_conv.h` exact integer float→S16 (NaN→0, ±Inf ±32767, clamp |v|≤1, ties-even) + `psp-tests/audio_convert_probe` host/PSP (0 mismatches over edges + 2.1M sweep + 5M random host / 40+260,350+300,000 device; NaN old path traps on device, new 0; 19 % faster than `lrintf`); all per-sample sites now use it (`me_f32_to_s16` wrapper, chunk helpers replacing per-frame helpers, mixed tap, static load/update, defensive `me_upload_static`). T3 profiles: stream_cb user 1187→1115 (−6.1 %), stream_proc 1184→1163 (−1.8 %), `lrintf` gone from top. T4: 16-bit Wave direct upload, `RL_MALLOC` for converted paths, bounded 512 KiB `UpdateSound` scratch freed on close; `audio_smoke MODE=loadcycle` 50 cycles PASS delta 0, load_s16 3.431→1.351 ms (−60.6 %), update 6.983→5.715 ms (−18.2 %). T5 event-wake switch `PSP_AUDIO_EVENT_WAKE` (default 0) implemented with sema/timeout fallback + counters; measured negative on both feeder (+7.0 % user) and decoder (−0.9 % noise, p95 0.025→0.055), polling kept. T6: Lane A+B audio matrix all DONE 0 underruns/clips, lanes 2948/1474 peaks, music p95 0.051/0.028 ms, lifecycle/trackchange/loadcycle/demo loops pass; regression gates `blend_gate PASS`, `basic_shapes 16e3726d…`, `batch_check b69830b8…`, showcase `674d6721…` (identical to P7-S9 raw; other run differs only in FPS HUD bytes); final libs Lane A `39a659dc…`, Lane B `f6dc44f4…` (1,765,644/102,802/4,870,076); `PSP_AUDIO_BACKEND=cpu` builds; link audit 0 `ma_*`; `mkdocs build --strict`; evidence `/home/psp/evidence/p9s10/final-summary.md`. Status → Closed.
 
 ## 6. Budgets
 
 | budget | limit | measured | tag |
 |---|---|---|---|
-| converter parity | 0 mismatches vs `lrintf` rule over ≥200k patterns + edges | — | — |
-| audio output | byte-identical deterministic vectors and unchanged sample peaks; 0 underruns/clips | — | — |
-| update cost | `UpdateMusicStream` p95 not worse than ~0.038 ms and no new spikes | — | — |
-| thread CPU | measurable user-CPU reduction in update/mix/stream profiles or documented negative | — | — |
-| memory | no new steady-state allocation; lifecycle/leak tests pass | — | — |
-| gates | `basic_shapes`/`batch_check`/`showcase` captures unchanged | — | — |
+| converter parity | 0 mismatches vs `lrintf` rule over ≥200k patterns + edges | host 40 edges + 2,087,118 sweep + 5,000,000 random: 0; device 40 + 260,350 + 300,000: 0; NaN→0 (old device path traps); formula vectors hash `0a5a5085` | final |
+| audio output | byte-identical deterministic vectors and unchanged sample peaks; 0 underruns/clips | peaks 2948/2948 (update/callback) and 1474/1474 (processor) unchanged; all modes 0 underruns/clips; finite PCM formula parity exact; NaN no longer traps | final |
+| update cost | `UpdateMusicStream` p95 not worse than ~0.038 ms and no new spikes | music p95 0.051 ms Lane A (baseline 0.056) / 0.028 ms Lane B, spikes>2ms=1 (baseline 1); `loadcycle` update 6.983→5.715 ms (−18.2 %) | final |
+| thread CPU | measurable user-CPU reduction in update/mix/stream profiles or documented negative | stream_cb user 1187→1115 (−6.1 %), stream_proc 1184→1163 (−1.8 %), `lrintf` removed from top; event-wake arms negative (recorded) | final |
+| memory | no new steady-state allocation; lifecycle/leak tests pass | `loadcycle` 50 cycles free 765952→765952 delta 0, fail 0; UpdateSound scratch bounded 512 KiB freed on close; BSS +8 B | final |
+| gates | `basic_shapes`/`batch_check`/`showcase` captures unchanged | `blend_gate PASS`, `16e3726d…`, `b69830b8…`, showcase `674d6721…` (identical to P7-S9 raw; FPS-digit-only diff on other run); Lane A+B PASS | final |
 
 ## 7. Measurements
 
 | run | build | workload | metric | value | notes |
 |---|---|---|---|---|---|
-| control | | `audio_smoke` mix/update/stream | user samples / p95 / underruns | | lane A/B |
-| change | | `audio_smoke` mix/update/stream | user samples / p95 / underruns | | integer converter |
-| control again | | `audio_smoke` mix/update/stream | user samples / p95 / underruns | | |
-| control | | `audio_demo` lifecycle / loops | p95 / loops / blocks | | |
-| change | | `audio_demo` lifecycle / loops | p95 / loops / blocks | | |
+| control | `94b79eaf…` | Lane A profiles 5 s @1 kHz | user samples | stream_proc 1184 (`lrintf` 258), stream_cb 1187 (`lrintf` 262), mix 195, music 539 | `t1-prof-*` |
+| change | `39a659dc…` | Lane A profiles | user samples | stream_proc 1163 (−1.8 %), stream_cb 1115 (−6.1 %), `lrintf` absent | `t3-prof-*` |
+| loadcycle | control→change | Lane A 50 cycles / 4410-frame stereo | ms per call / heap | load_s16 3.431→1.351 (−60.6 %), load_f32 5.925→4.868 (−17.8 %), update 6.983→5.715 (−18.2 %); free 765952→765952 delta 0 | `t4-loadcycle-*` |
+| event wake | `PSP_AUDIO_EVENT_WAKE=0→1` | Lane A stream_cb; cpu_stream music | user / wakeups / p95 | feeder 1117→1195 (+7.0 %), wakeups=877 timeouts=2163; decoder p95 0.025→0.055 ms, user 1537→1523, wakeups=660 timeouts=3651 | negative, default 0 (`t5-*`) |
+| gates | Lane A `39a659dc…`, Lane B `f6dc44f4…` | audio matrix, blend/basic/batch/showcase | DONE / peaks / captures | all DONE 0 underruns/clips; peaks 2948/2948, 1474/1474; music p95 0.051/0.028; `16e3726d…`, `b69830b8…`, showcase `674d6721…` | `final/lane*`, `final/gate-*` |
 
 ## 8. Exit criteria
 
-- [ ] Integer float→S16 converter passes parity over random/edge vectors and
+- [x] Integer float→S16 converter passes parity over random/edge vectors and
       all adapter call sites use it; output is byte-identical on device vectors.
-- [ ] Measured adapter user-CPU/update/load improvement (or documented negative
-      for each attempted item) recorded with control→change→control.
-- [ ] Copy/allocation cleanup shows no leak and no behavioral change; event
-      wakeups adopted only with measured gain or recorded negative.
-- [ ] Lane A+B audio matrix, 0 underruns/clips, regression captures and archive
+      (Host/device 0 mismatches; NaN→0 defined, old device path trapped; finite
+      output formulas hash-exact `0a5a5085`.)
+- [x] Measured adapter user-CPU/update/load improvement (or documented negative
+      for each attempted item) recorded with control→change→control. (stream_cb
+      −6.1 %, stream_proc −1.8 % user; load_s16 −60.6 %, update −18.2 %; event
+      wakeups both negative and recorded.)
+- [x] Copy/allocation cleanup shows no leak and no behavioral change; event
+      wakeups adopted only with measured gain or recorded negative. (50-cycle
+      delta 0; event switch default 0.)
+- [x] Lane A+B audio matrix, 0 underruns/clips, regression captures and archive
       hashes recorded; docs strict; evidence archived; lanes free.
 
 ## 9. Result
 
-Pending — no implementation yet.
+Closed 2026-12-24. **T1** baseline/profiles pinned (stream_proc `lrintf` 21.8 % of user, stream_cb
+22.1 %; update mode too short for the 5 s sampler). **T2/T3** exact integer float→S16 converter
+`src/platforms/raudio_meaudio_conv.h` adopted at every per-sample site (replaces `lrintf` clamp
+path; NaN→0, ±Inf→±32767, clamp |v|≤1, ties-even; no float arithmetic). `audio_convert_probe`
+host+device 0 mismatches over edges, 2.1M sweep and 5M random (host) / 40+260,350+300,000
+(device); formula vectors hash `0a5a5085` old==new; device bench 395,878→320,739 µs/1M (19.0 %
+faster). Finding: old `me_f32_to_s16(NaN)` traps (FPU IUV) on device; new returns 0. Chunk helpers
+replace per-frame loops; `lrintf` leaves the stream profiles and user drops 6.1 % (stream_cb) /
+1.8 % (stream_proc). **T4** 16-bit `Wave` uploads directly (synchronous pool copy), converted
+paths use `RL_MALLOC`, `UpdateSound` reuses a bounded 512 KiB scratch freed on close; new
+`MODE=loadcycle` 50 cycles PASS delta 0, load_s16 −60.6 %, load_f32 −17.8 %, update −18.2 %.
+**T5** event-driven decoder/feeder wakeups implemented behind `PSP_AUDIO_EVENT_WAKE` (default 0)
+with sema/timeout fallback and counters: both arms measured worse/neutral (feeder +7.0 % user;
+decoder p95 0.025→0.055 ms, user −0.9 % noise), so polling stays the default and the negative is
+recorded. **T6** Lane A and Lane B audio matrices all DONE with 0 underruns/clips, peaks
+2948/2948 and 1474/1474, music p95 0.051/0.028 ms, lifecycle/trackchange/loadcycle/demo loops
+pass; regression gates `blend_gate PASS`, `basic_shapes 16e3726d…`, `batch_check b69830b8…`,
+showcase `674d6721…` (byte-identical to P7-S9 raw; another run differs only in FPS HUD bytes);
+final libs Lane A `39a659dc…` / Lane B `f6dc44f4…` (text 1,765,644 / data 102,802 / bss
+4,870,076; +3,608 text / +8 bss); `PSP_AUDIO_BACKEND=cpu` builds; link audit 0 `ma_*`. No
+public API/ABI change; libmeaudio untouched; COMPATIBILITY.md needs no finite-behavior edit
+(NaN now defined as 0). Evidence `/home/psp/evidence/p9s10/final-summary.md`, `t1-*`…`t5-*`,
+`final/`.
 
 ## 10. Follow-ups
 
@@ -324,5 +352,9 @@ Pending — no implementation yet.
 - If OGG/MP3/other decoding is still visible on the main CPU for busy/forced
   CPU fallback, profile via Studio and treat as a libmeaudio codec-fallback
   follow-up.
-- `LoadSoundFromWave`/`UpdateSound` ownership changes must be reflected in
-  `COMPATIBILITY.md` if any public behavior nuance changes.
+- Event-driven wakeups need a real free-space/completion signal from the ME
+  (libmeaudio) to beat 2 ms polling; the app-frame `UpdateMusicStream` signal
+  alone cannot replace the timeout. Keep `PSP_AUDIO_EVENT_WAKE=0` until then.
+- The converter is ~19 % faster than `lrintf`; further stream-arm CPU wins are
+  in application processors/callbacks (`StreamCallback`/`StreamProcessor`/
+  `MixedProcessor` dominate the remaining user pool).

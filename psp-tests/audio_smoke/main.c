@@ -71,7 +71,7 @@ static int StreamPcmOffset;
     !defined(MODE_MIX) && !defined(MODE_PITCH) && !defined(MODE_LEVELS) && !defined(MODE_HEAP) && \
     !defined(MODE_MUSIC) && !defined(MODE_MUSICMIX) && !defined(MODE_STREAM) && \
     !defined(MODE_LIFECYCLE) && !defined(MODE_TRACKCHANGE) && \
-    !defined(MODE_PAN) && !defined(MODE_UPDATE)
+    !defined(MODE_PAN) && !defined(MODE_UPDATE) && !defined(MODE_LOADCYCLE)
     #define MODE_TONE
 #endif
 
@@ -348,6 +348,76 @@ static void UpdateMode(void)
     StopSound(sound);
     TraceLog(LOG_INFO, "UPDATE stopped playing=%d", IsSoundPlaying(sound));
     UnloadSound(sound);
+}
+#endif
+
+#if defined(MODE_LOADCYCLE)
+static void LoadCycleMode(void)
+{
+    const int frames = 4410;                 /* 100 ms at 44.1 kHz */
+    int fail = 0;
+    int cycles = 0;
+    double loadS16 = 0.0, loadF32 = 0.0, updateMs = 0.0, unloadMs = 0.0;
+    float *f32 = (float *)MemAlloc((size_t)frames*2*sizeof(float));
+    float *upd = (float *)MemAlloc((size_t)frames*2*sizeof(float));
+    short *s16 = (short *)MemAlloc((size_t)frames*2*sizeof(short));
+    if (f32 == NULL || upd == NULL || s16 == NULL) {
+        TraceLog(LOG_ERROR, "LOADCYCLE alloc failed");
+        return;
+    }
+    for (int i = 0; i < frames; i++)
+    {
+        float v = sinf(2.0f*3.14159265f*440.0f*((float)i/44100.0f))*0.20f;
+        f32[i*2 + 0] = v; f32[i*2 + 1] = v;
+        upd[i*2 + 0] = v*0.8f; upd[i*2 + 1] = v*0.8f;
+        short sm = (short)(v*32767.0f);
+        s16[i*2 + 0] = sm; s16[i*2 + 1] = sm;
+    }
+
+    int freeBefore = (int)sceKernelTotalFreeMemSize();
+    for (int i = 0; i < 50; i++)
+    {
+        Wave wf = { 0 };
+        wf.frameCount = frames; wf.sampleRate = 44100; wf.sampleSize = 32; wf.channels = 2; wf.data = f32;
+
+        double t0 = GetTime();
+        Sound sf = LoadSoundFromWave(wf);
+        double t1 = GetTime();
+        loadF32 += t1 - t0;
+        if (!IsSoundValid(sf)) fail++;
+        t0 = GetTime();
+        UpdateSound(sf, upd, frames);
+        t1 = GetTime();
+        updateMs += t1 - t0;
+        PlaySound(sf);
+        StopSound(sf);
+        t0 = GetTime();
+        UnloadSound(sf);
+        unloadMs += GetTime() - t0;
+
+        Wave ws = { 0 };
+        ws.frameCount = frames; ws.sampleRate = 44100; ws.sampleSize = 16; ws.channels = 2; ws.data = s16;
+        t0 = GetTime();
+        Sound ss = LoadSoundFromWave(ws);
+        t1 = GetTime();
+        loadS16 += t1 - t0;
+        if (!IsSoundValid(ss)) fail++;
+        PlaySound(ss);
+        StopSound(ss);
+        t0 = GetTime();
+        UnloadSound(ss);
+        unloadMs += GetTime() - t0;
+        cycles++;
+    }
+    int freeAfter = (int)sceKernelTotalFreeMemSize();
+    int delta = freeAfter - freeBefore;
+
+    MemFree(f32); MemFree(upd); MemFree(s16);
+    TraceLog(LOG_INFO, "LOADCYCLE cycles=%d fail=%d load_s16_ms=%.3f load_f32_ms=%.3f update_ms=%.3f unload_ms=%.3f free_before=%d free_after=%d delta=%d %s",
+             cycles, fail, loadS16*1000.0/50.0, loadF32*1000.0/50.0, updateMs*1000.0/50.0,
+             unloadMs*1000.0/50.0, freeBefore, freeAfter, delta,
+             (fail == 0 && delta == 0)? "PASS" : "FAIL");
+    RunFrames(30, "loadcycle", "50 cycles done");
 }
 #endif
 
@@ -822,6 +892,8 @@ int main(void)
     PanMode();
 #elif defined(MODE_UPDATE)
     UpdateMode();
+#elif defined(MODE_LOADCYCLE)
+    LoadCycleMode();
 #else
     ToneMode();
 #endif

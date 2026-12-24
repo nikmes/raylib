@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | Snapshot | 2026-12-24 |
-| Baseline | `master` @ `b2b638f41` (pre-151); driver pspgu `b64` content hash `4903f2d0…` |
-| Open sprints | **16** — 0 in progress, 16 written not started |
+| Baseline | `master` @ `6f4f19066` (pre-143); driver pspgu `b64` content hash `4903f2d0…` |
+| Open sprints | **15** — 0 in progress, 15 written not started |
 | Source of truth | Each sprint doc under `docs/psp/sprints/` and its phase page; this page records the agreed **order** and progress checklist |
 
 This page is the working order of the remaining work. It complements the sprint docs, the
@@ -17,13 +17,13 @@ if the order changes, record the reason in the update log at the bottom.
 | Phase | Open sprints | Count |
 |---|---|---:|
 | [7 — 2D specialisation](../phases/07-2d-specialisation/index.md) | 155 | 1 |
-| [9 — Audio](../phases/09-audio/index.md) | 143, 154 | 2 |
+| [9 — Audio](../phases/09-audio/index.md) | 154 | 1 |
 | [10 — 3D and advanced](../phases/10-3d-advanced/index.md) | — | 0 |
 | [11 — General optimisation](../phases/11-general-optimisation.md) | 145, 153 | 2 |
 | [13 — Samples porting](../phases/13-samples-porting/index.md) | 031, 032, 033, 034, 156, 157, 158, 159, 160 | 9 |
 | [15 — Asset pipeline](../phases/15-asset-pipeline/index.md) | — | 0 |
 | [12 — Release gate](../phases/12-release-gate/index.md) | 161, 162 | 2 |
-| **Total** | | **16** |
+| **Total** | | **15** |
 
 ## Ordered execution plan
 
@@ -75,8 +75,12 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
   - **Closed 2026-12-24**: BATCH=1 + SKIP=1 adopted defaults (exact gates; draw stage 39.3→36.4 µs,
     z0w 3.769→0.549 ms); scissor opt-in/rejected; additive `PspLight2DBake` exact/lifecycle-clean
     but slower (+0.891..+1.412 ms, negative); gates/Lane A PASS; final lib `94b79eaf…`; next is step 12 (143 P9-S10).
-- [ ] **12 — 143 (P9-S10)** — Audio adapter hot paths — [sprint](../sprints/143-phase9-audio-adapter-hotpaths.md)
-  - Can start earlier in parallel; must precede 154.
+- [x] **12 — 143 (P9-S10)** — Audio adapter hot paths — [sprint](../sprints/143-phase9-audio-adapter-hotpaths.md)
+  - **Closed 2026-12-24**: exact integer float→S16 converter (NaN→0, host/device 0 mismatches, 19 % faster
+    than `lrintf`; stream_cb user −6.1 %, stream_proc −1.8 %); 16-bit Wave direct upload + bounded UpdateSound
+    scratch (load_s16 −60.6 %, update −18.2 %, 50-cycle delta 0); event wakeups negative (default
+    `PSP_AUDIO_EVENT_WAKE=0`); Lane A+B matrix 0 underruns/clips, gates exact; libs `39a659dc…`/`f6dc44f4…`;
+    next is step 13 (154 P9-S11).
 - [ ] **13 — 154 (P9-S11)** — Fixed voice layer and ME-only music/streams — [sprint](../sprints/154-phase9-fixed-voice-and-me-streams.md)
   - Needs 143; cooked-audio task (T3) uses 139.
 - [ ] **14 — 153 (P11-S16)** — PSP allocator, scoped arenas and direct asset I/O — [sprint](../sprints/153-phase11-allocator-and-direct-io.md)
@@ -159,3 +163,4 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
 - 2026-12-24 — **152 (P15-S5) closed / Phase 15 done**: step 09 checked; `PSP_COOKED_ONLY` full (text 790,052, −54.7 %) + 2D trim (331,901, −81.0 %), lazy font/heap −98 KB, profile probe PASS both lanes, exact `16e3726d`/`b69830b8`/`674d6721` gates; next is step 10 (150 P7-S12).
 - 2026-12-24 — **150 (P7-S12) closed**: step 10 checked; text emitter/table `text_stress` 1.041→0.948 ms (−8.9 %, exact captures, residual attributable to vertex writes), cooked font `d0969a7d`/profile scene `5dc6e80c`, opt-in `PSP_TextCache*` (179.4→170.0 µs, 29.6 KB static), final `02318700…`, Lane A 32 MB PASS; 17 open sprints remain; next is step 11 (151 P7-S13).
 - 2026-12-24 — **151 (P7-S13) closed**: step 11 checked; `PSP_LIGHT2D_BATCH=1`/`PSP_LIGHT2D_SKIP=1` adopted (exact captures, z0w 3.769→0.549 ms; scissor opt-in/rejected), `PspLight2DBake` additive opt-in exact but slower (+0.891..+1.412 ms, negative recorded), final `94b79eaf…` (text 1,762,036), gates/Lane A PASS; 16 open sprints remain; next is step 12 (143 P9-S10).
+- 2026-12-24 — **143 (P9-S10) closed**: step 12 checked; integer converter + copy cleanup adopted (stream_cb −6.1 % user, load_s16 −60.6 %, update −18.2 %, 50-cycle delta 0); event wakeups negative (`PSP_AUDIO_EVENT_WAKE=0`); Lane A+B audio matrix/gates exact, libs `39a659dc…`/`f6dc44f4…` (text 1,765,644); 15 open sprints remain; next is step 13 (154 P9-S11).
