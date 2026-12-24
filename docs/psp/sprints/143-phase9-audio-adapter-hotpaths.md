@@ -44,8 +44,9 @@ makes the polling wakeups event-driven only if measured to win.
 4. `../libmeaudio/libs/libmeaudio/codecs/wav/wav_decode.c` — the exact integer
    IEEE-754 float32→S16 converter and its unit-tested edge rules (NaN→0,
    ±Inf/|v|>1 clamp ±32767, round-to-nearest ties-even, ±0→0, subnormals).
-5. `adapters/raylib/COMPATIBILITY.md`, `docs/psp/memory-map.md` §9/§15,
-   `psp-tests/audio_smoke/`, `audio_demo`, `audio_ledger`, `lights`.
+5. `../libmeaudio/adapters/raylib/COMPATIBILITY.md` (lives in the libmeaudio repo),
+   `docs/psp/memory-map.md` §9/§15, `psp-tests/audio_smoke/`, `audio_demo`,
+   `audio_ledger`, `lights`.
 6. libmeaudio `docs/API.md` audio contract and `S16e` (mixer/stream changes are
    a separate libmeaudio sprint; coordinate results but do not modify libmeaudio
    unless a measured adapter need requires its own change).
@@ -112,6 +113,40 @@ makes the polling wakeups event-driven only if measured to win.
   street,$(PSPDEV))`: build under the lane's `eval "$(./tools/psp-lane.sh --lane X env)"`
   (`export PATH="$PSPDEV/bin:$PATH"`) and install the result to that lane; `make -C src`
   alone builds desktop. Lane A/B are free.
+- **Second-pass checks (same review).**
+  - `me_upload_static` line 2248 is effectively defensive on the ME arm:
+    `raudioMeLoadStaticFromWave` sets `assetReady=true, data=NULL`; `LoadSoundAlias`
+    calls `me_upload_static` which early-returns at 2234, and the only
+    `LoadAudioBuffer(..., AUDIO_BUFFER_USAGE_STATIC)` callers are in the non-ME `#else`
+    branches of `LoadSoundFromWave`/`LoadSoundAlias` (raudio.c:1088/1153). Replace the
+    site for completeness; do not expect a measured gain there.
+  - **T3 deterministic-PCM plan.** There is no existing PCM-hash harness in raylib-psp;
+    `audio_smoke` only logs `me_scope_read` peaks and mode lines. Implement the converter
+    in a PSP-only header (e.g. `src/platforms/raudio_meaudio_conv.h`, pure integer, also
+    usable on host) and add a host+PSP probe (`psp-tests/audio_convert_probe` or similar)
+    hashing: converter vs rule over edges + ≥200k patterns (host `lrintf` reference and
+    device rule table), and call-site formulas (direct f32 stereo, mono `0.5*(L+R)`,
+    mixed-tap S16→f32→processor→S16, stream processor chain). On-device evidence stays
+    the audio_smoke matrix logs/peaks + 0 underruns/clips; a private debug hook precedent
+    exists (`raudio_meaudio_debug_handle`, raudio_meaudio.c:56) if end-to-end PCM hashing
+    is needed.
+  - **T4 lifecycle harness.** `audio_smoke MODE=lifecycle` is 10 device init/close
+    cycles only (main.c:565-594); the T4 "50× load/update/unload" check needs a new
+    loop arm/probe (can live in the same new probe or a mode hook) — plan for it in T4.
+  - **Static fallback and link audit.** `PSP_AUDIO_BACKEND=cpu` builds clean (temp-copy
+    build rc=0, `libraylib.a` 2,459,972 B, no lane/src change). `tools/psp-meaudio-build.sh`
+    builds ME in a temp tree, audits 0 `ma_*` symbols in `raudio.o`, checks merged
+    `me_audio_open`/`me_fence_wait`/`meLibOnProcess`/`meLibHandler`, and installs both
+    `libraylib.a` and `libraylib_meaudio.a` — use it for the T6 link/host check.
+  - **Compatibility doc path.** It lives at `../libmeaudio/adapters/raylib/COMPATIBILITY.md`
+    (libmeaudio repo; working tree has uncommitted S16e/S16f docs + `apps/metracker/main.c`
+    — leave). No public behavior change is expected from 143; if a nuance changes, update
+    the libmeaudio repo separately or record "no compat change needed" at T6.
+  - **T5 race caveat.** `PspMusicDecoderThread` reads `music->stream.buffer` before taking
+    `AUDIO.System.lock` (line 121) and `PspMusicDecoderSync` assigns `decoder->music = music`
+    unlocked (254). Any semaphore/event change must keep the stop path wakeable and not
+    widen these races (use the existing lock or atomics); add wake/poll counters so the
+    measured decision (wakeups, user samples, update p95, underruns) is logged.
 
 **First action.** Run T0/T1 baseline per the readiness audit: confirm driver `b64` and lane
 archives (`libraylib.a` `94b79eaf…`, libmeaudio `p1000`/`street` hashes above), rebuild under
@@ -208,7 +243,7 @@ also cleans up the rolling-thread polling before larger game workloads use
 
 **In:** `src/platforms/raudio_meaudio.c`, a PSP-only conversion helper/header
 if needed for host/device testing, `psp-tests/` audio probe(s) for converter
-parity and adapter arms, `adapters/raylib/COMPATIBILITY.md`/docs notes if
+parity and adapter arms, `../libmeaudio/adapters/raylib/COMPATIBILITY.md`/docs notes if
 behavior/measurement is documented, existing audio samples only for gating.
 
 **Out:** libmeaudio `core/mixer.c`/`core/engine.c`/codecs (S16e/S16f), public
@@ -244,6 +279,7 @@ audio design, UI/rendering work.
 
 - 2026-12-20 — sprint written; all tasks `todo`.
 - 2026-12-24 — readiness review on `6f4f19066` + libmeaudio `595b84f` + driver `b64`: call-site audit pinned with line numbers, converter rule/unit-test/NaN-risk and GPL-copy warning pinned, `me_asset_upload_desc` synchronous copy confirmed for T4, thread wake/destroy constraints pinned for T5, fixtures + `tools/psp-profile.sh` verified, baseline matrix measured on Lane A (plus Lane B api/mix/stream-callback/profile mix) with 0 underruns/clips; doc commands corrected (`PLATFORM=PLATFORM_PSP`, lane env/PATH, `MODE=stream STREAM_ARM=...`, `audio_demo` hostfs log/93.56 s); evidence `/home/psp/evidence/p9s10/readiness-summary.md`. Status → ready for implementation.
+- 2026-12-24 — second-pass readiness check: `PSP_AUDIO_BACKEND=cpu` temp-copy build rc=0 (2,459,972 B); confirmed `me_upload_static:2248` is defensive-only on the ME arm; pinned T3 deterministic-PCM plan (new PSP-only converter header + host/PSP probe, call-site formulas), T4 50× lifecycle harness gap (`MODE=lifecycle` is device cycles only), T5 race/wake-counter caveat, `tools/psp-meaudio-build.sh` link audit, and the COMPATIBILITY.md path (`../libmeaudio/adapters/raylib/`, external repo). Status stays ready.
 
 ## 6. Budgets
 
