@@ -8,6 +8,7 @@
 #include <string.h>
 #include <malloc.h>
 #include "raylib.h"
+extern void rlpspEnableCulling(int enable);
 
 #ifndef PSP_COOKED_ASSETS
     #define PSP_COOKED_ASSETS 0
@@ -16,15 +17,14 @@
 PSP_MODULE_INFO("cooked_model_probe", 0, 1, 1);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 
-static Camera makeCam(void)
+static void setupCam(Camera *c)
 {
-    Camera c = { 0 };
-    c.position = (Vector3){ 0.0f, 0.0f, 4.0f };
-    c.target = (Vector3){ 0.0f, 0.0f, 0.0f };
-    c.up = (Vector3){ 0.0f, 1.0f, 0.0f };
-    c.fovy = 45.0f;
-    c.projection = CAMERA_PERSPECTIVE;
-    return c;
+    memset(c, 0, sizeof(*c));
+    c->position = (Vector3){ 0.0f, 1.0f, 4.0f };
+    c->target = (Vector3){ 0.0f, 0.0f, 0.0f };
+    c->up = (Vector3){ 0.0f, 1.0f, 0.0f };
+    c->fovy = 45.0f;
+    c->projection = CAMERA_PERSPECTIVE;
 }
 
 static unsigned int hashImage(Image img)
@@ -47,7 +47,7 @@ static int countBright(Image img)
 
 static unsigned int drawModelHash(Model m, int *bright)
 {
-    Camera cam = makeCam();
+    Camera cam; setupCam(&cam);
     for (int f = 0; f < 4; f++)
     {
         BeginDrawing();
@@ -96,6 +96,7 @@ int main(void)
     setvbuf(stdout, NULL, _IONBF, 0);
     InitWindow(480, 272, "cooked model probe");
     SetTargetFPS(0);
+    rlpspEnableCulling(0);
     int ok = 1;
     int defId = defaultTexId();
 
@@ -208,17 +209,20 @@ int main(void)
 
     {
         Model show = PSP_LoadCookedModel("host0:/p15s4/model/cooked/model.glb.pspa");
-        Camera cam = makeCam();
-        BeginDrawing();
-            ClearBackground((Color){ 10, 20, 30, 255 });
-            if (show.meshes)
-            {
-                BeginMode3D(cam);
-                    DrawModel(show, (Vector3){ 0.0f, 0.0f, 0.0f }, 1.0f, WHITE);
-                EndMode3D();
-            }
-        EndDrawing();
-        if (show.meshes) PSP_UnloadCookedModel(show);
+        Camera cam; setupCam(&cam);
+        for (int f = 0; f < 2; f++)
+        {
+            BeginDrawing();
+                ClearBackground((Color){ 10, 20, 30, 255 });
+                if (show.meshes)
+                {
+                    BeginMode3D(cam);
+                        DrawModel(show, (Vector3){ 0.0f, 0.0f, 0.0f }, 1.0f, WHITE);
+                    EndMode3D();
+                }
+            EndDrawing();
+        }
+        /* keep final-frame assets resident until the host resets the module */
     }
 
     printf("COOKED_MODEL_PROBE %s (switch=%d)\n", ok? "PASS" : "FAIL", PSP_COOKED_ASSETS);

@@ -152,13 +152,15 @@ int main(void)
 
     if (m.tiles)
     {
-        BeginDrawing();
-            ClearBackground((Color){ 10, 20, 30, 255 });
-            PSP_DrawCookedTileMap(m, ts, 16, 16);
-        EndDrawing();
+        for (int f = 0; f < 2; f++)
+        {
+            BeginDrawing();
+                ClearBackground((Color){ 10, 20, 30, 255 });
+                PSP_DrawCookedTileMap(m, ts, 16, 16);
+            EndDrawing();
+        }
     }
-    if (m.tiles) PSP_UnloadCookedTileMap(m);
-    if (ts.id) UnloadTexture(ts);
+    /* keep final-frame tilemap/tileset resident until the host resets the module */
     printf("COOKED_TILEMAP_PROBE %s\n", ok? "PASS" : "FAIL");
     TraceLog(LOG_INFO, "DONE");
     sceKernelSleepThread();

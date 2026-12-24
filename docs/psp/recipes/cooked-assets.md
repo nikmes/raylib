@@ -93,7 +93,7 @@ psp-cook model hero.glb hero.glb.pspa           # static glTF/GLB -> v2 kind 6
   calls `UnloadModel`; `UnloadModel` alone does not release material textures (raylib convention) and would
   leak them. Recursive rules: `kind: "model"`, optional `textureFormat`.
 - Measured (`cooked_tilemap_probe`, `cooked_model_probe`): tilemap load 853 µs / 96 B, reference vs cooked
-  capture `571d11c5`; model runtime glTF 3.36 ms vs cooked 2.13 ms, capture `a484146f`, 50-cycle heap delta 0;
+  capture `571d11c5`; model runtime glTF 3.36 ms vs cooked 2.13 ms, capture `46d39a33`, 50-cycle heap delta 0;
   Lane A 32 MB both probes PASS both switch arms.
 
 ### Audio and fonts
@@ -168,7 +168,7 @@ target deploy medium, or use a cook index (follow-up P15-S5).
 - Tilemap probe: `psp-tests/cooked_tilemap_probe` (`make fixtures` then `make NATIVE=1`);
   reference vs cooked capture `571d11c5`, invalid blobs, 50-cycle leak, load time.
 - Model probe: `psp-tests/cooked_model_probe` (`make fixtures` then `make NATIVE=1
-  PSP_COOKED_ASSETS=1`); runtime glTF vs cooked capture `a484146f`, explicit loader,
+  PSP_COOKED_ASSETS=1`); runtime glTF vs cooked capture `46d39a33`, explicit loader,
   invalid sibling, 50-cycle leak, load time (`PSP_COOKED_ASSETS=0` skips hooked arms).
 - Gates with both switch arms: `basic_shapes` `16e3726d…`, `batch_check`
   `b69830b8…`, `cooked_probe`, `cooked_asset_probe` PASS, `scene_3d`,

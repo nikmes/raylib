@@ -304,15 +304,18 @@ int main(void)
     /* leave a cooked-font text frame for visual capture */
     {
         Font show = LoadFontEx((PSP_COOKED_ASSETS == 1)? ROOT "cooked/KAISG.ttf" : ROOT "src/KAISG.ttf", 32, NULL, 0);
-        BeginDrawing();
-            ClearBackground((Color){ 10, 20, 30, 255 });
-            if (show.texture.id)
-            {
-                DrawTextEx(show, "The quick brown fox 0123456789", (Vector2){ 10.0f, 60.0f }, 32.0f, 1.0f, RAYWHITE);
-                DrawTextEx(show, "jumps over the lazy dog! @#%&", (Vector2){ 10.0f, 110.0f }, 32.0f, 1.0f, RAYWHITE);
-            }
-        EndDrawing();
-        if (show.texture.id) UnloadFont(show);
+        for (int f = 0; f < 2; f++)
+        {
+            BeginDrawing();
+                ClearBackground((Color){ 10, 20, 30, 255 });
+                if (show.texture.id)
+                {
+                    DrawTextEx(show, "The quick brown fox 0123456789", (Vector2){ 10.0f, 60.0f }, 32.0f, 1.0f, RAYWHITE);
+                    DrawTextEx(show, "jumps over the lazy dog! @#%&", (Vector2){ 10.0f, 110.0f }, 32.0f, 1.0f, RAYWHITE);
+                }
+            EndDrawing();
+        }
+        /* keep the final-frame font/texture resident until the host resets the module */
     }
 
     printf("COOKED_MEDIA_PROBE %s (switch=%d)\n", ok? "PASS" : "FAIL", PSP_COOKED_ASSETS);
