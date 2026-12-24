@@ -5,10 +5,10 @@
 | Roadmap phase | [Phase 7 — 2D specialisation](../phases/07-2d-specialisation/index.md) (follow-up to P7-S7/P7-S9) |
 | Sprint | P7-S13 |
 | Branch / base commit | `master` @ `a7515ea2c` (150 closed; `examples/plants/` untracked — leave); driver pspgu `b64` content hash `4903f2d0…`, unchanged; defaults `RLPSP_NATIVE=1`, `PSP_BATCH=1`, `PSP_CULL=1`, `PSP_BATCH_SOLID_RECT=1`, `PSP_LIGHT2D_PINNED_COMPOSITE=1`, `PSP_LIGHT2D_TARGET_5650=0`, `PSP_STATE_CACHE=0`, `PSP_COOKED_ASSETS=0`, `PSP_COOKED_ONLY=0`, `PSP_LOAD_IO=1` |
-| Started / closed | 2026-12-23 (written) / — |
-| Build number(s) | baseline standard Lane B `02318700…` (1,757,356 / 102,802 / 4,870,032 B), Lane A `7bede7fb…`; rebuild and record `libraylib.a` sha256 per arm |
-| Tasks | 0/6 done |
-| Status | **Ready for implementation** — readiness review 2026-12-24; 146/148/149/150 closed; driver `b64`; baseline re-measured and archived; light2d API, batching hook, bake contract, probe switches and capture traps pinned |
+| Started / closed | 2026-12-23 (written) / 2026-12-24 |
+| Build number(s) | baseline standard Lane B `02318700…` (1,757,356 / 102,802 / 4,870,032 B), Lane A `7bede7fb…`; final standard `94b79eaf…` (1,762,036 / 102,802 / 4,870,068 B, +4,680 text / +36 bss), Lane A same lib |
+| Tasks | 6/6 done |
+| Status | **Closed 2026-12-24** — BATCH=1 + SKIP=1 adopted defaults (exact gates), SCISSOR opt-in/rejected, bake API additive opt-in (exact, lifecycle-clean, per-frame slower — negative recorded); all gates/Lane A exact |
 
 ## 0. Handover
 
@@ -256,51 +256,80 @@ alpha-target support, `RL_BLEND_MULTIPLIED` core changes, the 146 composite/targ
 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
-| T0 | **Baseline and stage breakdown.** On `a7515ea2c` verify driver `b64`; run the light/storm gate matrix; split target begin/clear, light accumulation and composite/restore (`STAGE_TIMING=1` already logs begin/draw/end); profile `psp_2d_lights`/storm with `tools/psp-profile.sh` (fallback to plain rows if app report races); record VRAM/heap, target format/downscale, draw/bind counts, `.text`/anchors and captures. | `todo` | baseline stage-cost table/captures/profiles archived; no code change | `/home/psp/evidence/p7s13/t0-*` (readiness baseline already in `t0-summary.md`) |
-| T1 | **Batched additive light run.** Emit all visible light quads (falloff texture, additive blend) as one vertex run (`rlpspDrawTextureQuadsEx` with per-light `dst`/`tint` arrays, `PSP_LIGHT2D_BATCH` switch, `PSP_BATCH==1` guard and per-light fallback); bind the falloff texture once; cull lights fully outside the target bounds; chunk/cap the active count and preserve light order/falloff quantisation. Keep per-light `rlpspDrawLight2D` path as fallback/control. | `todo` | `psp_2d_lights`/storm captures identical or quantisation diff recorded; accumulation CPU/bind/draw count falls; light-pass work reduced control→change→control; pinned draw inside FBO verified or batcher fallback used | logs/captures |
-| T2 | **Skip/fallback and partial-pass paths.** Skip target clear/switch/multiply only when it is pixel-identity (ambient RGB white + no valid lights; fallback with no valid lights); keep ambient-only `screen * ambient` exact (`caseAmbient`); evaluate partial composite/scissor over the union of valid lights (restore/disable scissor; `rlScissor` y-flip) and a cheaper direct additive fallback (opt-in only — it changes pixels). Ensure restore state is always exact. | `todo` | `LIGHTS=0/1/8/32` + API zero-light/ambient-only cost table; `FALLBACK=1` PASS; captures identical; no state/leak regression | logs |
-| T3 | **Baked static lightmap API.** Add `PspLight2DBake` + `rlpspBakeLight2D`/`rlpspUnloadLight2DBake`/`rlpspBeginBakedLight2D` (contract in §0): build ambient + static lights once into a colour-only FBO matching the target; per frame copy the baked layer and accumulate only dynamic lights; document ownership/resize/reload invalidation and unsupported fallback; test static-only, static+dynamic, 0 static, invalid/unload, unready/resize fallback; 12-cycle create/unload delta 0; pixel equivalence exact or recorded tolerance; `BAKE` probe/sample arms. | `todo` | bake probe modes/captures; static-only per-frame light work drops; memory/VRAM bounded; lifecycle leak 0; fallback when unsupported | probe logs, captures |
-| T4 | **Gates, memory and layout.** Run `light2d_probe` default/fallback (+bake), `psp_2d_lights` (`LIGHTS=0/4/8/32` VSYNC=0/1), storm VSYNC=1/0 + fixed capture/hash, `blend_gate`, `basic_shapes` 284/capture, `batch_check` capture, showcase checksum references if affected; VRAM/heap deltas; no per-frame allocation; `.text`/anchors; Lane A 32 MB boot/run; control → change → control. | `todo` | all default gates 0 diff; fallback PASS; leak 0; Lane A PASS; controls recorded | evidence |
-| T5 | **Adoption, docs and close.** Decide default/opt-in for batching/skip/scissor/bake from measurements; update Phase 7 page, `memory-map.md` §7/§8/§15, `recipes/2d-light-effects.md`, `environment.md` if switches change, sprint task log/Result; `mkdocs build --strict`; archive evidence; unlock lanes; leave unrelated files untouched. | `todo` | docs strict; evidence archived; decision recorded; lanes free | docs log, commit sha |
+| T0 | **Baseline and stage breakdown.** On `a7515ea2c` verify driver `b64`; run the light/storm gate matrix; split target begin/clear, light accumulation and composite/restore (`STAGE_TIMING=1` already logs begin/draw/end); profile `psp_2d_lights`/storm with `tools/psp-profile.sh` (fallback to plain rows if app report races); record VRAM/heap, target format/downscale, draw/bind counts, `.text`/anchors and captures. | `done` | baseline stage-cost table/captures/profiles archived; no code change | `/home/psp/evidence/p7s13/t0-summary.md`, `t0-*` (plain `STAGE_TIMING`/`SPLIT` rows used; optional `psp-profile.sh` not captured) |
+| T1 | **Batched additive light run.** Emit all visible light quads (falloff texture, additive blend) as one vertex run (`rlpspDrawTextureQuadsEx` with per-light `dst`/`tint` arrays, `PSP_LIGHT2D_BATCH` switch, `PSP_BATCH==1` guard and per-light fallback); bind the falloff texture once; cull lights fully outside the target bounds; chunk/cap the active count and preserve light order/falloff quantisation. Keep per-light `rlpspDrawLight2D` path as fallback/control. | `done` | `psp_2d_lights`/storm captures identical; accumulation CPU/draw count falls; cull arm exact; batched run emits via the direct `rlpspDrawQuad` batcher path (same 24-byte vertices; pinned `rlpspDrawTextureQuadsEx` was +21 µs stage and rejected) | `t1-*`/`t4-*`; L8 draw stage 39.3→36.4 µs; OFFSCREEN 3.952 ms `a8812d33…`; adopted default |
+| T2 | **Skip/fallback and partial-pass paths.** Skip target clear/switch/multiply only when it is pixel-identity (ambient RGB white + no valid lights; fallback with no valid lights); keep ambient-only `screen * ambient` exact (`caseAmbient`); evaluate partial composite/scissor over the union of valid lights (restore/disable scissor; `rlScissor` y-flip) and a cheaper direct additive fallback (opt-in only — it changes pixels). Ensure restore state is always exact. | `done` | `LIGHTS=0/1/8/32` + zero-light cost table; `FALLBACK=1` PASS; captures identical; no state/leak regression | `t2-*`: SKIP=1 adopted (z0a 3.769 ms `f6bcb1b4…` exact; z0w 0.549 ms `0726adc6…` = no-pass, −3.22 ms; SKIP=0 controls 3.768/3.769 ms `f6bcb1b4…`/`6287df4b…`); scissor 4.127→4.068 ms but quantised capture `49d19ed3…`≠`eca36248…`, opt-in/rejected |
+| T3 | **Baked static lightmap API.** Add `PspLight2DBake` + `rlpspBakeLight2D`/`rlpspUnloadLight2DBake`/`rlpspBeginBakedLight2D` (contract in §0): build ambient + static lights once into a colour-only FBO matching the target; per frame copy the baked layer and accumulate only dynamic lights; document ownership/resize/reload invalidation and unsupported fallback; test static-only, static+dynamic, 0 static, invalid/unload, unready/resize fallback; 12-cycle create/unload delta 0; pixel equivalence exact or recorded tolerance; `BAKE` probe/sample arms. | `done` | bake probe arms PASS; memory/VRAM bounded; lifecycle leak 0; fallback when unsupported; **per-frame static work goal NOT met** (bake copy+swap slower than direct static fills; negative recorded) | `t3-bake_probe.log`: static/static+dyn/mismatch/fallback/invalid/zero-static/rebake PASS, cycles delta 0, `BAKE_GATE PASS`, capture `74229c0f…`; sample L8 4.134→5.546 ms (+1.412), L32 5.141→6.032 (+0.891), SHOTHASH identical (`c9365052`/`79d25dc1`); re-bake reuses the existing target (driver recycled-id quirk) |
+| T4 | **Gates, memory and layout.** Run `light2d_probe` default/fallback (+bake), `psp_2d_lights` (`LIGHTS=0/4/8/32` VSYNC=0/1), storm VSYNC=1/0 + fixed capture/hash, `blend_gate`, `basic_shapes` 284/capture, `batch_check` capture, showcase checksum references if affected; VRAM/heap deltas; no per-frame allocation; `.text`/anchors; Lane A 32 MB boot/run; control → change → control. | `done` | all default gates 0 diff; fallback PASS; leak 0; Lane A PASS; controls recorded | `t4-*`: Lane B probe `74229c0f…`, L4 v1 `4fcf7049…`, storm `4c091358…`, `blend_gate PASS`, basic `16e3726d…`, batch `b69830b8…`; L0/1/8/32 0.540/3.814/4.127/5.136 ms; L8 stage 20.7/102.3/104.4 (227.4 µs); storm v1 7.823 work / 16.684, v0 7.887 / 7.645; Lane A probe/fallback/bake PASS, L4 v1 16.673 ms `4fcf7049…`, L8 v0 6.258, storm `4c091358…`; `PSP_BATCH=0` builds; layout +4,680 text/+36 bss |
+| T5 | **Adoption, docs and close.** Decide default/opt-in for batching/skip/scissor/bake from measurements; update Phase 7 page, `memory-map.md` §7/§8/§15, `recipes/2d-light-effects.md`, `environment.md` if switches change, sprint task log/Result; `mkdocs build --strict`; archive evidence; unlock lanes; leave unrelated files untouched. | `done` | docs strict; evidence archived; decision recorded; lanes free | adopted BATCH=1/SKIP=1, SCISSOR=0 opt-in, bake opt-in; docs + `final-summary.md`; commit recorded below |
 
 ### Task log (append-only)
 
 - 2026-12-23 — sprint written; all tasks `todo`.
 - 2026-12-24 — readiness review on `a7515ea2c` + driver `b64` (`4903f2d0…`): 146/148/149/150 closed; baseline re-measured (`t0-summary.md`: probe PASS `74229c0f…`, lights L0/1/8/32 = 0.543/3.814/4.127/5.136 ms, stage 90.1/38.1/105.8 = 234 µs, L4 VSYNC=1 capture `4fcf7049…`, storm capture `4c091358…` exact, storm v1/v0 work 7.986/8.070 ms vs 146 7.723/7.780 layout shift, `blend_gate` PASS, `basic_shapes` `16e3726d…`, `batch_check` `b69830b8…`); pinned current light2d implementation facts, T1 `rlpspDrawTextureQuadsEx` hook + parity/cull/chunk/switch rules, T2 exact-skip/scissor/fallback semantics, T3 `PspLight2DBake` API contract and probe arms, capture traps (lights SLIP>=14, DONE before capture), and header-install step; T2/T3 are the GE-cost levers (stage CPU only 0.234 ms). Status → ready for implementation.
+- 2026-12-24 — implemented T1–T5 on Lane B + Lane A, driver `b64` unchanged. T1 batched additive run via the direct `rlpspDrawQuad` batcher path (same vertices; pinned `rlpspDrawTextureQuadsEx` was slower +21 µs and rejected) + target-bounds cull; T2 lazy begin + identity-ambient skip (z0a 3.769 `f6bcb1b4…` exact; z0w 3.769→0.549 `0726adc6…` = no-pass, −3.22 ms; scissor 4.127→4.068 with quantised capture, opt-in/rejected); T3 `PspLight2DBake` API exact in probe (static/static+dyn/mismatch/fallback/invalid/zero-static/rebake, cycles delta 0, `BAKE_GATE PASS`, capture `74229c0f…`) and sample (SHOTHASH exact), re-bake reuses the existing colour target after the driver's recycled-FBO/texture-id stale-row quirk on recreate-after-use; bake is **slower** per frame (L8 4.134→5.546, L32 5.141→6.032 ms) — negative recorded, opt-in only. T4 gates exact on Lane B and Lane A 32 MB (probe `74229c0f…`, L4 v1 `4fcf7049…`, storm `4c091358…`, blend PASS, basic `16e3726d…`, batch `b69830b8…`); final lib `94b79eaf…` text 1,762,036 / bss 4,870,068; `PSP_BATCH=0` and control switches build. T5 adopted `PSP_LIGHT2D_BATCH=1`, `PSP_LIGHT2D_SKIP=1`; docs updated; `mkdocs build --strict`; evidence `/home/psp/evidence/p7s13/final-summary.md`. Status → Closed.
 
 ## 6. Budgets
 
 | budget | limit | measured | tag |
 |---|---|---|---|
-| pixel parity | default light2d/probe/storm/blend/basic/batch gates identical; opt-in bake tolerance recorded | baseline exact: `74229c0f…`/`4fcf7049…`/`4c091358…`/`16e3726d…`/`b69830b8…`, `blend_gate PASS` | readiness baseline |
-| light pass | 8 lights extra work ≤ 1.5 ms target (after 146 + 151) or best measured residual recorded | 146: d3 +2.464 ms (L8 3.009 vs L0 0.545), residual ~0.96 ms; current default d2 +3.584 ms (L8 4.127) | re-baselined |
-| frame time | 60 fps VSYNC=1 for storm/light demo; VSYNC=0 work reduced | L4 VSYNC=1 16.677 ms / 59.96 fps; storm v1 17.011 ms / 58.8 fps (work 7.986), v0 8.149 / work 8.070 | baseline |
-| memory/lifecycle | 12-cycle target/bake create/unload delta 0; no per-frame allocation; Lane A 32 MB PASS | target 256 KiB d2 8888 (128 KiB 5650), 12-cycle delta 0; bake adds 256 KiB d2 / 128 KiB 5650 | baseline + T3 |
-| layout | `.text` size/anchors recorded per arm; no unexplained hot-address shift | lights ELF text 1,399,180 B, storm 2,069,336 B; targets pinned in `t0-summary.md` | baseline |
+| pixel parity | default light2d/probe/storm/blend/basic/batch gates identical; opt-in bake tolerance recorded | final exact: probe `74229c0f…` (default/fb/bake), L4 `4fcf7049…`, storm `4c091358…`, `16e3726d…`, `b69830b8…`, `blend_gate PASS`; bake SHOTHASH exact (`c9365052`/`79d25dc1`); scissor/white-ambient-skip quantisation documented | final |
+| light pass | 8 lights extra work ≤ 1.5 ms target (after 146 + 151) or best measured residual recorded | final default d2 +3.587 ms (L8 4.127 vs L0 0.540); batching/skip save CPU/empty-pass cost (stage total 234.0→227.4 µs; z0w 3.769→0.549 ms) but GE fill unchanged; bake slower (+0.891..+1.412 ms); target not met, residual recorded | final |
+| frame time | 60 fps VSYNC=1 for storm/light demo; VSYNC=0 work reduced | L4 VSYNC=1 16.678 ms / 59.96 fps; storm cap120 16.692 ms / 59.91; storm 600 v1 work 7.823 (avg 16.684), v0 work 7.887 (avg 7.645) | final |
+| memory/lifecycle | 12-cycle target/bake create/unload delta 0; no per-frame allocation; Lane A 32 MB PASS | target 256 KiB d2 8888, bake adds 256 KiB; cycles created=12 free 638464 delta 0; Lane A probe/fallback/bake/lights/storm PASS; no per-frame heap | final |
+| layout | `.text` size/anchors recorded per arm; no unexplained hot-address shift | lib text 1,762,036 / data 102,802 / bss 4,870,068 (+4,680/+36 vs `02318700…`); anchors `rlpspDrawLight2D=0x10fc`, `rlpspEndLight2D=0x1354`, `rlpspBeginBakedLight2D=0xe68`, `rlpspBakeLight2D=0x16ac`; text cache anchors unchanged | final |
 
 ## 7. Measurements
 
 | run | build | workload | metric | value | notes |
 |---|---|---|---|---|---|
 | control | `02318700…` | psp_2d_lights LIGHTS=0/1/8/32, L4 v1; storm v1/v0/cap | work/avg/stage/hash | 0.543/3.814/4.127/5.136 ms; stage 90.1/38.1/105.8 µs (234); L4 16.677 ms `4fcf7049…`; storm 17.011/7.986 v1, 8.149/8.070 v0, cap `4c091358…` | readiness T0, Lane B, `b64` |
-| change | | psp_2d_lights, storm | work/avg/fps, stage split | | batching/skip/bake |
-| control again | | psp_2d_lights, storm | work/avg/fps, stage split | | same-build control |
+| change | `94b79eaf…` (BATCH=1 SKIP=1) | psp_2d_lights L0/1/8/32; L8 stage; L4 v1; storm v1/v0/cap | work/avg/stage/hash | 0.540/3.814/4.127/5.136 ms; stage 20.7/102.3/104.4 µs (227.4); L4 16.678 ms `4fcf7049…`; storm v1 7.823/16.684, v0 7.887/7.645, cap `4c091358…` | T4, Lane B, `b64` |
+| bake arms (opt-in) | `94b79eaf…` | psp_2d_lights L8/L32 `FREEZE_HALF=1` back vs `BAKE=1` | avg ms / SHOTHASH | L8 4.134/`c9365052` → 5.546/`c9365052`; L32 5.141/`79d25dc1` → 6.032/`79d25dc1` | exact, slower |
+| skip/scissor arms | `94b79eaf…` + controls | zero-light ambient `ALWAYS=1`; offscreen cull; scissor | ms / capture | z0a 3.769 `f6bcb1b4…` (=SKIP=0 3.768); z0w 0.549 `0726adc6…` (=no-pass; SKIP=0 3.769 `6287df4b…`); offscreen 3.952 `a8812d33…`; scissor 4.127→4.068 `49d19ed3…`→`eca36248…` | T2, Lane B |
 
 ## 8. Exit criteria
 
-- [ ] Light accumulation is batched/culled with zero default pixel change,
+- [x] Light accumulation is batched/culled with zero default pixel change,
       and the light pass costs measurably less; skip/fallback paths work and
-      are exact.
-- [ ] Baked static lightmap API is additive, lifecycle-clean, bounded and
-      verified in probe/demo arms; per-frame static work reduced.
-- [ ] Full light/2D gates, Lane A 32 MB check, layouts and docs strict;
+      are exact. (BATCH draw stage 39.3→36.4 µs, cull exact; SKIP z0w
+      3.769→0.549 ms; L8 total GE cost unchanged — fill bound residual.)
+- [x] Baked static lightmap API is additive, lifecycle-clean, bounded and
+      verified in probe/demo arms; per-frame static work reduced. (Exact
+      SHOTHASH/probe, lifecycle delta 0; **per-frame static work goal not met**
+      — bake is +0.891..+1.412 ms slower than direct static fills, recorded
+      negative; opt-in only.)
+- [x] Full light/2D gates, Lane A 32 MB check, layouts and docs strict;
       evidence archived; lanes free.
 
 ## 9. Result
 
-Pending — not started.
+Closed 2026-12-24. **T1 batched additive light run** (direct `rlpspDrawQuad` batcher
+path, target-bounds cull, `PSP_LIGHT2D_BATCH=1` adopted): exact captures, L8 draw
+stage 39.3→36.4 µs; offscreen cull arm 3.952 ms `a8812d33…`. **T2 lazy begin + skip**
+(`PSP_LIGHT2D_SKIP=1` adopted): ambient-only non-white stays exact (3.769 ms
+`f6bcb1b4…`), identity-ambient zero-light pass skips to 0.549 ms `0726adc6…` (= no
+pass) from 3.769 ms / `6287df4b…` (4/8 quantisation difference accepted as skip
+semantics); partial-composite scissor opt-in/rejected (4.127→4.068 ms, quantised
+capture). **T3 baked static lightmap** additive opt-in: `PspLight2DBake` +
+`Bake/Unload/BeginBaked`, re-bake reuses the existing colour target; probe all arms
+PASS, cycles delta 0, capture `74229c0f…`; sample SHOTHASH exact; **bake is slower**
+(L8 4.134→5.546 ms, L32 5.141→6.032 ms) because the per-frame copy+target swap costs
+more GE fill than the static fills it replaces — per-frame static-work goal recorded
+as a negative residual, opt-in only. **T4** all Lane B gates exact (`74229c0f…`,
+`4fcf7049…`, `4c091358…`, `16e3726d…`, `b69830b8…`, `blend_gate PASS`), Lane A 32 MB
+PASS (probe/fallback/bake/lights/storm exact), `PSP_BATCH=0` and control switches
+build, final lib `94b79eaf…` text 1,762,036 / bss 4,870,068 (+4,680/+36). Evidence
+`/home/psp/evidence/p7s13/final-summary.md`, `t2-*`, `t3-*`, `t4-*`.
 
 ## 10. Follow-ups
 
 - Combined CPU headroom and default switch adoption are P7-S14 (Sprint 155).
 - Any driver-side improvement needs a new driver number; `b64` is fixed.
+- Driver `b64` quirk: recreating a bake after a used bake was unloaded recycles the
+  same FBO/texture ids and shows stale bottom-row blocks; re-baking in place (reuses
+  the target) is exact. If a future sprint needs create/use/unload/recreate cycles,
+  address it driver-side.
+- The light pass remains GE fill bound at ~3.2 ms on d2; the bake approach does not
+  reduce it on this hardware. Further wins need lower fill (smaller target/downscale)
+  or folding lighting into scene emission, not another copy pass.

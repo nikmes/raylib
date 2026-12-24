@@ -36,6 +36,59 @@ rlpspUnloadLight2DTarget(&lights);
 target (`ready == 0`) draws the lights as direct additive glows on the screen; ambient
 darkening is not applied in that fallback. Only one light pass may be active at a time.
 
+### Baked static layer (opt-in, P7-S13)
+
+When most lights are static, bake ambient + static lights once into a `PspLight2DBake`
+colour-only FBO (same downscale/format as the target) and accumulate only dynamic lights per
+frame:
+
+```c
+#include "platforms/rlpsp_light2d.h"
+
+PspLight2DBake bake;
+memset(&bake, 0, sizeof(bake));
+
+BeginDrawing();
+    ClearBackground(bg);
+    // ...scene...
+    if (lights.ready)
+    {
+        // create during the drawing frame and use it in that same frame
+        if (!bake.ready)
+            rlpspBakeLight2D(&bake, &lights, ambient, staticLights, nStatic);
+        rlpspBeginBakedLight2D(&lights, &bake, ambient);   // falls back to direct if
+        rlpspDrawLight2D(&lights, dynamicLights, nDyn);    // bake is unready/mismatched
+        rlpspEndLight2D(&lights);
+    }
+EndDrawing();
+
+rlpspUnloadLight2DBake(&bake);   // not while a pass is active
+rlpspUnloadLight2DTarget(&lights);
+```
+
+- `rlpspBakeLight2D` returns 1 and sets `bake.ready = 1` on success, 0/`ready = 0` on invalid
+  args, unready target or allocation failure. Re-baking with the same width/height/downscale/
+  format reuses the existing target; a mismatch frees and recreates it. `rlpspUnloadLight2DBake`
+  ends an active pass that uses that bake before freeing.
+- `rlpspBeginBakedLight2D` copies the baked layer into the target (additive, opaque), then the
+  caller accumulates dynamic lights with `rlpspDrawLight2D` and composites with
+  `rlpspEndLight2D` as usual. An unready, zeroed or size/format-mismatched bake falls back to
+  `rlpspBeginLight2D(target, ambientFallback)` with the supplied lights.
+- Pixel parity: static-only, static+dynamic, zero-static and re-bake match the direct path
+  exactly (probe hashes and sample `SHOTHASH` identical). VRAM: +256 KiB at d2 8888 (half that
+  at 5650), 12-cycle create/unload delta 0.
+- **Cost note (measured on PSP Street / driver `b64`):** the per-frame copy+swap costs more GE
+  fill than the static light quads it replaces — LIGHTS=8 4.134→5.546 ms, LIGHTS=32
+  5.141→6.032 ms (direct vs baked, 600f VSYNC=0). Keep the direct path unless profiling shows
+  the static light count dominates; the bake is exact and lifecycle-clean, but not a win here.
+- **Driver quirk:** recreating a bake after a used bake was unloaded recycles the same FBO/
+  texture ids and can show stale bottom-row blocks on `b64`. Re-baking in place (same size/
+  format reuses the target) avoids it; create the bake once and re-bake rather than
+  unload/recreate. Create the bake during a drawing frame and use it in that frame.
+- `light2d_probe` `BAKE=1` runs the bake arms; it hashes the frame with `PSP_FramebufferHash()`
+  after `sceKernelDcacheWritebackInvalidateAll()` (using `LoadImageFromScreen` without the
+  cache invalidate on back-to-back frames can show stale 64-byte blocks in trailing rows).
+
 ## How it works
 
 - **Target:** colour-only FBO (`rlLoadFramebuffer` + `rlLoadTexture(NULL, w, h, R8G8B8A8, 1)` +
@@ -53,22 +106,28 @@ darkening is not applied in that fallback. Only one light pass may be active at 
   `rlSetBlendMode(RL_BLEND_ALPHA)`.
 - Native builds use the `rlnGlBlendFunc` shim so no GL entry point is linked.
 
-## Measured facts and limits (driver b63, PSP Street, Lane B)
+## Measured facts and limits (driver b64, PSP Street, Lane B)
 
 - `light2d_probe`: ambient / single / overlap / corner / orientation / restore all PASS
-  (`LIGHT2D_GATE PASS`, capture `74229c0f…`); fallback PASS; 12 create/unload cycles delta 0.
-  Default is 8888 target downscale 2 (256 KiB), pinned composite (`RLPSP_LIGHT2D_PINNED_COMPOSITE=1`
-  adopted P7-S9, byte-identical). `DOWNSCALE=3` (160×91, 128 KiB 8888 / 64 KiB 5650) passes the
-  probe within tolerance; `PSP_LIGHT2D_TARGET_5650=1` halves target VRAM (128 KiB at downscale 2)
-  but has quantised captures. Both are opt-in.
-- Demo `psp_2d_lights` 600 frames VSYNC=1: 4 lights 16.676 ms / 59.97 fps, 8 lights
-  16.688 ms / 59.92 fps. VSYNC=0 average frame: default 0.543 ms (LIGHTS=0), 4.126 (8),
-  5.135 (32); opt-in `DOWNSCALE=3`: 0.545 (0), **3.009 (8)**, 3.797 (32); combined
-  5650+pinned+downscale-3: 3.032 (8), 3.778 (32). Best light extra is **+2.464 ms at 8 lights**
-  (vs +3.547 at downscale 2), still ~0.96 ms over the ~1.5 ms budget. Stage CPU
-  begin/draw/end is 85.2/32.5/100.9 µs — the cost is GE fill, not CPU submission.
-  Storm demo (also consumes light2d) work falls 8.539→7.723 ms with the P7-S9 defaults, and
-  7.780 ms (VSYNC=0) with downscale 3.
+  (`LIGHT2D_GATE PASS`, capture `74229c0f…`); fallback PASS; 12 create/unload cycles delta 0;
+  `BAKE=1` all arms PASS (`BAKE_GATE PASS`, capture `74229c0f…`). Default is 8888 target
+  downscale 2 (256 KiB), pinned composite (`RLPSP_LIGHT2D_PINNED_COMPOSITE=1` adopted P7-S9,
+  byte-identical), batched light run + cull (`PSP_LIGHT2D_BATCH=1` adopted P7-S13, exact; draw
+  stage 39.3→36.4 µs) and lazy begin + identity-ambient skip (`PSP_LIGHT2D_SKIP=1` adopted
+  P7-S13; zero-light non-white exact, white-ambient no-light 3.769→0.549 ms = no pass, white
+  multiply identity quantisation 4/8). `DOWNSCALE=3` (160×91, 128 KiB 8888 / 64 KiB 5650)
+  passes the probe within tolerance; `PSP_LIGHT2D_TARGET_5650=1` halves target VRAM (128 KiB at
+  downscale 2) but has quantised captures. Both are opt-in. `PSP_LIGHT2D_SCISSOR=1` is
+  opt-in/rejected (4.127→4.068 ms, quantised capture differs).
+- Demo `psp_2d_lights` 600 frames VSYNC=1: 4 lights 16.678 ms / 59.96 fps capture
+  `4fcf7049…` (Lane A 16.673 / 59.98, same capture). VSYNC=0 average frame (final, P7-S13
+  defaults): 0.540 ms (LIGHTS=0), 3.814 (1), 4.127 (8), 5.136 (32); opt-in `DOWNSCALE=3`:
+  0.545 (0), **3.009 (8)**, 3.797 (32); combined 5650+pinned+downscale-3: 3.032 (8), 3.778 (32).
+  Best light extra is **+2.464 ms at 8 lights** (vs +3.587 at downscale 2), still ~0.96 ms over
+  the ~1.5 ms budget. Stage CPU begin/draw/end is 20.7/102.3/104.4 µs (227.4 total; lazy begin
+  moves pass-begin into draw) — the cost is GE fill, not CPU submission.
+  Storm demo (also consumes light2d) capture `4c091358…`; 600f v1 16.684 ms / work 7.823,
+  v0 avg 7.645 / work 7.887 (t0 7.986/8.070; layout + variance; same captures).
 - Render targets are sampled opaque RGB. The GE draw buffer retains no alpha in 8888, 4444
   or 5551 (all alpha readback 0), so transparent targets are unsupported.
 - Bilinear filtering on a render target works when requested (`SetTextureFilter(target.texture,

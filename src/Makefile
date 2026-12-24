@@ -670,6 +670,14 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     CUSTOM_CFLAGS += -DRLPSP_LIGHT2D_TARGET_5650=$(PSP_LIGHT2D_TARGET_5650)
     PSP_LIGHT2D_PINNED_COMPOSITE ?= 1
     CUSTOM_CFLAGS += -DRLPSP_LIGHT2D_PINNED_COMPOSITE=$(PSP_LIGHT2D_PINNED_COMPOSITE)
+    # P7-S13: batched additive light run/cull and lazy skip adopted (exact captures);
+    # partial-composite scissor stays opt-in (quantisation vs white ambient, negligible gain).
+    PSP_LIGHT2D_BATCH ?= 1
+    CUSTOM_CFLAGS += -DRLPSP_LIGHT2D_BATCH=$(PSP_LIGHT2D_BATCH)
+    PSP_LIGHT2D_SKIP ?= 1
+    CUSTOM_CFLAGS += -DRLPSP_LIGHT2D_SKIP=$(PSP_LIGHT2D_SKIP)
+    PSP_LIGHT2D_SCISSOR ?= 0
+    CUSTOM_CFLAGS += -DRLPSP_LIGHT2D_SCISSOR=$(PSP_LIGHT2D_SCISSOR)
     # P7-S10: direct UV quad emitter arm (default 0 = existing RLPSP_FAST_QUAD path).
     PSP_2D_DIRECT ?= 0
     CUSTOM_CFLAGS += -DRLPSP_2D_DIRECT=$(PSP_2D_DIRECT)

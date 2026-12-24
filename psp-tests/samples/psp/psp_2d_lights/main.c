@@ -11,6 +11,7 @@
 #include <pspkernel.h>
 #include <psppower.h>
 #include <stdio.h>
+#include <string.h>
 #include <math.h>
 
 #include "raylib.h"
@@ -35,6 +36,27 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 #ifndef LIGHT2D_STAGE_TIMING
 #define LIGHT2D_STAGE_TIMING 0
 #endif
+#ifndef LIGHT2D_ALWAYS
+#define LIGHT2D_ALWAYS 0
+#endif
+#ifndef LIGHT2D_AMBIENT_WHITE
+#define LIGHT2D_AMBIENT_WHITE 0
+#endif
+#ifndef LIGHT2D_FORCE_FALLBACK
+#define LIGHT2D_FORCE_FALLBACK 0
+#endif
+#ifndef LIGHT2D_OFFSCREEN
+#define LIGHT2D_OFFSCREEN 0
+#endif
+#ifndef LIGHT2D_BAKE
+#define LIGHT2D_BAKE 0
+#endif
+#ifndef LIGHT2D_FREEZE_HALF
+#define LIGHT2D_FREEZE_HALF 0
+#endif
+#ifndef LIGHT2D_SHOTHASH
+#define LIGHT2D_SHOTHASH 0
+#endif
 
 #define TILE 32
 
@@ -46,10 +68,20 @@ int main(void)
     SetTargetFPS(0);
 
     PspLight2DTarget target = rlpspLoadLight2DTarget(LIGHT2D_DOWNSCALE);
+#if LIGHT2D_FORCE_FALLBACK
+    target.ready = 0;
+    TraceLog(LOG_INFO, "LIGHTS arm=FALLBACK forced ready=0");
+#endif
+    Color ambient = LIGHT2D_AMBIENT_WHITE? (Color){ 255, 255, 255, 255 } : (Color){ 70, 70, 84, 255 };
     TraceLog(LOG_INFO, "LIGHTS target ready=%d %dx%d downscale=%d format=%s lights=%d",
              target.ready, target.width, target.height, target.downscale,
              (target.format == 1)? "5650" : "8888", LIGHTS);
 
+#if LIGHT2D_BAKE
+    PspLight2DBake bake;
+    int baked = 0;
+    memset(&bake, 0, sizeof(bake));
+#endif
     PspLight2D lights[32];
     Color cols[8] = {
         { 255, 64, 64, 255 }, { 64, 255, 96, 255 }, { 64, 160, 255, 255 }, { 255, 220, 64, 255 },
@@ -72,13 +104,22 @@ int main(void)
         if (LIGHTS > 0)
         {
             float t = (float)frame*0.025f;
+            int frozen = (LIGHT2D_BAKE || LIGHT2D_FREEZE_HALF)? (nLights/2) : 0;
             for (int i = 0; i < nLights; i++)
             {
+                if ((frame > 0) && (i < frozen)) continue;
                 float ph = t + (float)i*0.7f;
                 lights[i].position.x = 240.0f + 150.0f*cosf(ph*0.9f) + (float)(i%4)*12.0f;
                 lights[i].position.y = 136.0f + 70.0f*sinf(ph*1.3f) + (float)(i/4)*8.0f;
                 lights[i].radius = 70.0f + 18.0f*sinf(ph*0.6f);
                 lights[i].color = cols[i & 7];
+#if LIGHT2D_OFFSCREEN
+                if (i >= (nLights/2))
+                {
+                    lights[i].position.x = -800.0f - 64.0f*(float)i;
+                    lights[i].position.y = -800.0f;
+                }
+#endif
             }
         }
 
@@ -93,11 +134,11 @@ int main(void)
                     DrawRectangle(x, y, TILE - 1, TILE - 1, c);
                 }
 
-            if (LIGHTS > 0)
+            if ((LIGHTS > 0) || LIGHT2D_ALWAYS)
             {
 #if LIGHT2D_STAGE_TIMING
                 double t0 = GetTime();
-                rlpspBeginLight2D(&target, (Color){ 70, 70, 84, 255 });
+                rlpspBeginLight2D(&target, ambient);
                 double t1 = GetTime();
                 rlpspDrawLight2D(&target, lights, nLights);
                 double t2 = GetTime();
@@ -107,9 +148,26 @@ int main(void)
                 stageDraw += t2 - t1;
                 stageEnd += t3 - t2;
 #else
-                rlpspBeginLight2D(&target, (Color){ 70, 70, 84, 255 });
+#if LIGHT2D_BAKE
+                {
+                    /* static set = the first half; the moving lights are the dynamic rest */
+                    int nStatic = nLights/2;
+                    PspLight2D staticL[16];
+                    if (nStatic > 16) nStatic = 16;
+                    for (int i = 0; i < nStatic; i++) staticL[i] = lights[i];
+                    if (!baked)
+                    {
+                        baked = rlpspBakeLight2D(&bake, &target, ambient, staticL, nStatic);
+                    }
+                    rlpspBeginBakedLight2D(&target, baked? &bake : NULL, ambient);
+                    rlpspDrawLight2D(&target, lights + nStatic, nLights - nStatic);
+                    rlpspEndLight2D(&target);
+                }
+#else
+                rlpspBeginLight2D(&target, ambient);
                 rlpspDrawLight2D(&target, lights, nLights);
                 rlpspEndLight2D(&target);
+#endif
 #endif
             }
 
@@ -136,6 +194,23 @@ int main(void)
     }
 #endif
     TraceLog(LOG_INFO, "DONE frames %d", frame);
+#if LIGHT2D_SHOTHASH
+    {
+        Image shot = LoadImageFromScreen();
+        unsigned int h = 2166136261u;
+        if (shot.data != NULL)
+        {
+            const unsigned char *d = (const unsigned char *)shot.data;
+            int bytes = shot.width*shot.height*4;
+            for (int i = 0; i < bytes; i++) { h ^= d[i]; h *= 16777619u; }
+            UnloadImage(shot);
+        }
+        TraceLog(LOG_INFO, "SHOTHASH %08x", h);
+    }
+#endif
+#if LIGHT2D_BAKE
+    if (baked) rlpspUnloadLight2DBake(&bake);
+#endif
     rlpspUnloadLight2DTarget(&target);
 
     while (1)

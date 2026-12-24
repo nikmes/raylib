@@ -9,6 +9,7 @@
 #include <pspkernel.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "raylib.h"
 #include "platforms/rlpsp_light2d.h"
@@ -195,6 +196,157 @@ static int caseFallback(PspLight2DTarget *t)
     return ok;
 }
 
+#if defined(LIGHT2D_BAKE_PROBE)
+static unsigned int drawFrameHash(PspLight2DTarget *t, Color ambient, const PspLight2D *lights, int n,
+                                  const PspLight2DBake *bake, const PspLight2D *dyn, int dn)
+{
+    for (int f = 0; f < FRAMES; f++)
+    {
+        frameScene((Color){ 200, 150, 100, 255 });
+        for (int yy = 0; yy < H; yy += 32) for (int xx = 0; xx < W; xx += 32)
+            DrawRectangle(xx, yy, 31, 31, (Color){ 200, 150, 100, 255 });
+        if (bake != NULL)
+        {
+            rlpspBeginBakedLight2D(t, bake, ambient);
+            rlpspDrawLight2D(t, dyn, dn);
+        }
+        else
+        {
+            rlpspBeginLight2D(t, ambient);
+            rlpspDrawLight2D(t, lights, n);
+        }
+        rlpspEndLight2D(t);
+        DrawText("x", 10, 10, 10, RAYWHITE);
+        EndDrawing();
+    }
+    sceKernelDcacheWritebackInvalidateAll();
+    return PSP_FramebufferHash();
+}
+
+static unsigned int bakeLoopHash(PspLight2DTarget *t, PspLight2DBake *bake, Color ambient,
+                                 const PspLight2D *statics, int staticCount, int *bakedOut)
+{
+    int baked = 0;
+    for (int f = 0; f < FRAMES; f++)
+    {
+        frameScene((Color){ 200, 150, 100, 255 });
+        if (f == 0) baked = rlpspBakeLight2D(bake, t, ambient, statics, staticCount);
+        rlpspBeginBakedLight2D(t, bake, ambient);
+        rlpspDrawLight2D(t, NULL, 0);
+        rlpspEndLight2D(t);
+        DrawText("x", 10, 10, 10, RAYWHITE);
+        EndDrawing();
+    }
+    if (bakedOut != NULL) *bakedOut = baked;
+    sceKernelDcacheWritebackInvalidateAll();
+    return PSP_FramebufferHash();
+}
+
+static int runBakeCases(PspLight2DTarget *t)
+{
+    int ok = 1;
+    Color ambient = { 64, 64, 64, 255 };
+    PspLight2D statics[2] = {
+        { { 160.0f, 120.0f }, 90.0f, (Color){ 255, 64, 64, 255 } },
+        { { 300.0f, 150.0f }, 100.0f, (Color){ 64, 128, 255, 200 } }
+    };
+    PspLight2D dyn[2] = {
+        { { 240.0f, 150.0f }, 80.0f, (Color){ 64, 255, 96, 255 } },
+        { { 360.0f, 90.0f }, 70.0f, (Color){ 255, 220, 64, 180 } }
+    };
+    PspLight2D all[4];
+    all[0] = statics[0]; all[1] = statics[1]; all[2] = dyn[0]; all[3] = dyn[1];
+
+    if (!t->ready)
+    {
+        TraceLog(LOG_INFO, "BAKE target not ready; bake cases SKIP");
+        return 1;
+    }
+
+    PspLight2DBake bake;
+    memset(&bake, 0, sizeof(bake));
+    int baked = 0;
+    unsigned int b1 = bakeLoopHash(t, &bake, ambient, statics, 2, &baked);
+    unsigned int d1 = drawFrameHash(t, ambient, statics, 2, NULL, NULL, 0);
+    int s1 = baked && bake.ready && (d1 == b1);
+    TraceLog(LOG_INFO, "BAKE static      baked=%08x direct=%08x eq=%d %s", b1, d1, d1 == b1, s1? "PASS" : "FAIL");
+    ok &= s1;
+
+    unsigned int d2 = drawFrameHash(t, ambient, all, 4, NULL, NULL, 0);
+    unsigned int b2 = drawFrameHash(t, ambient, NULL, 0, &bake, dyn, 2);
+    int s2 = (d2 == b2);
+    TraceLog(LOG_INFO, "BAKE static+dyn  baked=%08x direct=%08x eq=%d %s", b2, d2, d2 == b2, s2? "PASS" : "FAIL");
+    ok &= s2;
+
+    /* size mismatch falls back to ambient + supplied lights */
+    PspLight2DBake mismatch = bake;
+    mismatch.width = bake.width + 1;
+    unsigned int d3 = drawFrameHash(t, ambient, all, 4, NULL, NULL, 0);
+    unsigned int b3 = drawFrameHash(t, ambient, NULL, 0, &mismatch, all, 4);
+    int s3 = (d3 == b3);
+    TraceLog(LOG_INFO, "BAKE mismatch    baked=%08x direct=%08x eq=%d %s", b3, d3, d3 == b3, s3? "PASS" : "FAIL");
+    ok &= s3;
+
+    /* unready bake falls back to ambient + supplied lights */
+    PspLight2DBake bad;
+    memset(&bad, 0, sizeof(bad));
+    unsigned int df = drawFrameHash(t, ambient, all, 4, NULL, NULL, 0);
+    unsigned int fb = drawFrameHash(t, ambient, NULL, 0, &bad, all, 4);
+    int sf = (df == fb);
+    TraceLog(LOG_INFO, "BAKE fallback    baked=%08x direct=%08x eq=%d %s", fb, df, df == fb, sf? "PASS" : "FAIL");
+    ok &= sf;
+
+    int inv = 1;
+    inv &= (rlpspBakeLight2D(NULL, t, ambient, statics, 2) == 0);
+    PspLight2DBake invb;
+    memset(&invb, 0, sizeof(invb));
+    inv &= (rlpspBakeLight2D(&invb, NULL, ambient, statics, 2) == 0) && (invb.ready == 0);
+    inv &= (rlpspBakeLight2D(&invb, t, ambient, statics, -1) == 0) && (invb.ready == 0);
+    inv &= (rlpspBakeLight2D(&invb, t, ambient, NULL, 2) == 0) && (invb.ready == 0);
+    rlpspUnloadLight2DBake(NULL);
+    TraceLog(LOG_INFO, "BAKE invalid     %s", inv? "PASS" : "FAIL");
+    ok &= inv;
+
+    /* zero-static re-bake on the same bake struct replaces the static layer */
+    unsigned int b0 = bakeLoopHash(t, &bake, ambient, NULL, 0, &baked);
+    unsigned int d0 = drawFrameHash(t, ambient, NULL, 0, NULL, NULL, 0);
+    int s0 = baked && bake.ready && (d0 == b0);
+    TraceLog(LOG_INFO, "BAKE zero-static baked=%08x direct=%08x eq=%d %s", b0, d0, d0 == b0, s0? "PASS" : "FAIL");
+    ok &= s0;
+
+    /* re-bake static lights again after zero-static */
+    unsigned int b4 = bakeLoopHash(t, &bake, ambient, statics, 2, &baked);
+    unsigned int d4 = drawFrameHash(t, ambient, statics, 2, NULL, NULL, 0);
+    int s4 = baked && bake.ready && (d4 == b4);
+    TraceLog(LOG_INFO, "BAKE rebake      baked=%08x direct=%08x eq=%d %s", b4, d4, d4 == b4, s4? "PASS" : "FAIL");
+    ok &= s4;
+
+    rlpspUnloadLight2DBake(&bake);
+
+    {
+        extern unsigned int pspguVramFreeBytes(void) __attribute__((weak));
+        PspLight2DBake cycles;
+        memset(&cycles, 0, sizeof(cycles));
+        unsigned int free0 = pspguVramFreeBytes? pspguVramFreeBytes() : 0;
+        int created = 0;
+        for (int i = 0; i < 12; i++)
+        {
+            if (!rlpspBakeLight2D(&cycles, t, ambient, statics, 2) || !cycles.ready) { created = -1; break; }
+            rlpspUnloadLight2DBake(&cycles);
+            created++;
+        }
+        unsigned int free1 = pspguVramFreeBytes? pspguVramFreeBytes() : 0;
+        int sc = (created == 12) && (free0 == free1);
+        TraceLog(LOG_INFO, "BAKE cycles      created=%d free_before=%u free_after=%u delta=%d %s",
+                 created, free0, free1, (int)free1 - (int)free0, sc? "PASS" : "FAIL");
+        ok &= sc;
+    }
+
+    TraceLog(LOG_INFO, "BAKE_GATE %s", ok? "PASS" : "FAIL");
+    return ok;
+}
+#endif
+
 int main(void)
 {
     InitWindow(W, H, "light2d probe");
@@ -236,6 +388,9 @@ int main(void)
     }
 
     int ok = 1;
+#if defined(LIGHT2D_BAKE_PROBE) && !defined(LIGHT2D_FORCE_FALLBACK)
+    if (target.ready) ok &= runBakeCases(&target);
+#endif
 #ifdef LIGHT2D_FORCE_FALLBACK
     ok &= caseFallback(&target);
 #else
