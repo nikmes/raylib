@@ -622,21 +622,18 @@ criteria: [Phase 14](phases/14-raylib-games/index.md). A seventh sprint added la
 Wolfenstein 3D through raylib (Sprint 106), was dropped 2026-12-15 (3/8 completed; details in the
 sprint file).
 
-### Phase 15 — Asset pipeline — **in progress (sprints written, not started)**
+### Phase 15 — Asset pipeline — **in progress (137 partial, 138 implemented)**
 Host-side asset cookers (PSP-Forge concept, raylib style) and opt-in runtime loaders. Current state: the
-legacy `tools/psp-texcook.py` + `PSPTCK1` CLUT texture path and `PSP_LoadTextureCooked("*.psptck")` exist and
-stay byte-compatible; **none of the Phase 15 code is implemented yet** — driver in the tree is `b63`, and
-`src/platforms/rlpsp_asset.c` / `tools/psp-asset/` are planned, not present. Planned: versioned `PSPA1`
-container (`docs/psp/specs/psp-cooked-assets.md`) with pre-swizzled textures in all six PSM formats and
-deduplicated 16-bit indexed meshes, loaded through `PSP_LoadTextureCooked` (PSPA1 branch) / planned
-`PSP_LoadCookedMesh` in `src/platforms/rlpsp_asset.c`, with a planned driver cooked-raw-texture path (`b64`,
-Sprint 137), plus planned `tools/psp-asset/` cookers. The PSP-Forge micro-engine (`libpspforge`) is not
-imported. Written sprints (all 0 tasks done): P15-S1 (137) foundation, texture + mesh cookers and loaders;
-P15-S2 (138) transparent sibling resolution `<path>.pspa`, recursive/incremental `psp-cook` with rules,
-`PSP_COOKED_ASSETS` hooks in `LoadTexture`/`LoadModel`; P15-S3 (139) audio (PSPA1 kind 3) and font (kind 5)
-cookers/loaders via `LoadWave`/`LoadSound` and `LoadFontEx`; P15-S4 (142) tilemaps, model materials and
-glTF; P15-S5 (152) PSP cooked-only build profile and load budget. Full phase:
-[Phase 15](phases/15-asset-pipeline/index.md).
+legacy `tools/psp-texcook.py` + `PSPTCK1` CLUT texture path stays byte-compatible. Sprint 137 (P15-S1)
+landed the PSPA1 v1 container, `tools/psp-asset` single-file texture/mesh cookers, driver `b64` PSPA1
+pre-swizzled texture install, `PSP_LoadTextureCooked` (PSPA1 branch) and `PSP_LoadCookedMesh` in
+`src/platforms/rlpsp_asset.c`; its remaining verification/docs tasks (137 T5/T6) are still open. Sprint 138
+(P15-S2) added transparent sibling resolution `<path>.pspa`, recursive/incremental `psp-cook cook` with
+rules and cache, and `PSP_COOKED_ASSETS` hooks in `LoadTexture`/`LoadModel` (default `0`; default decision
+kept `0` because host0 `FileExists` is ~0.26 ms). Written, not implemented: P15-S3 (139) audio (PSPA1
+kind 3) and font (kind 5); P15-S4 (142) tilemaps, model materials and glTF; P15-S5 (152) PSP cooked-only
+build profile and load budget. The PSP-Forge micro-engine (`libpspforge`) is not imported. Full phase:
+[Phase 15](phases/15-asset-pipeline/index.md). Recipe: [cooked assets](recipes/cooked-assets.md).
 
 ---
 
@@ -762,6 +759,7 @@ the techniques clean-room if they are to enter this tree. `3D-PSP-Tutorials` has
 | 2026-12-17 | **`psp_3d_storm_street` redeployed on Sculta models; ground instanced; 59.99 fps VSYNC=1 with near cells drawn in batch (z-sliced guard-band fix)** | 14 models authored in `models/*.sculta` (63 material parts, 3588 tris; `gen_models.py` bakes `models_data.h`, slicing only long z triangles: buildings/bus stop across z=0, traffic vehicles at 0.8 m); static road/sidewalk/dashes/puddles moved to instanced 8 m templates (`drawGround`); cells drawn from `z1 > -4` (was `z0 < -4`, which popped visible near-cell objects); near-camera cells/vehicles draw through the baked batch and rely on GE clipping, no software clip; native batch now gets projection/view from `rlpspNativeMathFlush()` in `BeginMode3D` (previously a frame whose first draw was a batch ran under boot identity projection); Lane B Street: 600 f VSYNC=1 16.669 ms / 59.99 fps (work 8.698), VSYNC=0 300 f 12.079 ms / 82.79 fps (work 5.847); frozen-offset A/B vs software clip at -8/-7/-6.2/-5/-2/-12 showed batch complete (remaining diffs were software-clip dropping trim/window/tree tris) | `/home/psp/evidence/p3d/` |
 | 2026-12-17 | **P7-S8 (Sprint 134) closes: storm demo work 15.36 → 8.45 ms (−45 %); cull cache + pinned sprite batch + demo culling** | Lane B Street, lib `eec74419…` b63: T0 VSYNC=0 15.369/15.360 ms, profile 4932/3694 user; T1 `rlpspNativeGetCull2D` cached affine getter 13.915/13.912 ms; T2 generic sprite batch writes directly into per-list pinned slots (`rlpspBatchSlotBegin/Commit`, `pspguDrawSpritesPinned`) 11.970/11.975 ms (slot offsets reset only when listIndex changes — mid-frame `BeginMode2D` reset bug fixed); T4/T5/T6 tile/object view culling + cloud-width table + carMotion/traffic-bob hoists + 16-bit rain stream 8.450/8.450 ms (−45.0 %), VSYNC=1 16.789/16.790 ms 59.6 fps, gudraws 9118; `TRIG_VFPU=1` 7.972/7.977 ms (−48.1 %) capture pixel diff 0; profile 4882/2604 user, `memcpy`/`lrintf` leave top paths; gates `basic_shapes`/`batch_check`/showcase `86b1e3c2`/`light2d` all pass | Sprint 134 §9; `/home/psp/evidence/p7s8/` |
 | 2026-12-17 | **Phase 15 opened: asset pipeline cookers/loaders (Sprints 137–139 written, not started)** | [Phase 15](phases/15-asset-pipeline/index.md) and [PSPA1 spec](specs/psp-cooked-assets.md) define the planned host cooker (`tools/psp-asset/`) and `src/platforms/rlpsp_asset.c` with `PSP_LoadTextureCooked` PSPA1 dispatch / `PSP_LoadCookedMesh` plus a planned driver cooked-texture path (`b64`; tree remains `b63`); legacy `PSPTCK1` stays byte-compatible. Reference `/home/psp/ref/psp-forge` (MIT) ideas only; `libpspforge` is not imported. Sprints 137 (0/7), 138 (0/6), 139 (0/7) written, none started | Phase 15 page; Sprints 137–139 |
+| 2026-12-24 | **P15-S2 (138) implemented; 137 partial** | Sibling resolution `<path>.pspa` with `PSP_COOKED_ASSETS` (default `0`, decision measured: host0 `FileExists` ~0.26 ms/0.57 ms per 1,000 → over 0.05 ms budget), recursive/incremental `psp-cook cook` with rules/cache/tests, `psp-tests/cooked_loader_probe` PASS both switch arms (A/B hash `2889e5d4`, no leak), gates identical (`basic_shapes` `16e3726d…`, `batch_check` `b69830b8…`, showcase `c548ce27/2e7b0b17/ba894810`), bunnymark cooked-only sample capture identical, Lane A 32 MB PASS. 137 T5/T6 still open | [Recipe](recipes/cooked-assets.md); Sprint 138 |
 | 2026-12-18 | **P10-S58 (Sprint 140) opened: wrap the standard DrawMesh/DrawModel 3D path in the GE-transform batch** | [Sprint 140](sprints/140-phase10-drawmesh-standard-path.md) targets R6: standard `psp_showcase` merged 400 cubes work 21.537 ms / 30 fps vs instanced 1500 10.135 ms / 59.9 fps. Plan: keep the existing `PspMergeRun` ordering queue + per-instance classification, flush eligible consecutive `DrawMesh`/`DrawModel` runs through existing `pspguDrawBakedBatch` (`PSP_MERGE_GE=0/1`, driver `b63` unchanged), add ordering/DrawModel/edge probe, A/B and default decision; no driver change (avoids Phase 15 planned `b64`) | Sprint 140 §1–§5; Phase 10 page |
 ---
 
@@ -1547,13 +1545,13 @@ The `where` column names the file that owns the default.
 | `PSPGU_LIST_VERTEX_BYTES` | `pspgu_internal.h` | `160*1024` | List-local vertex reserve budget (mode 1) |
 | `PSPGU_LIST_COMMAND_HEADROOM` | `pspgu_internal.h` | `16*1024` | Command headroom reserved beside list-local vertices |
 | `PSPGU_SINGLE_ARENA_BYTES` | `pspgu_internal.h` | `0` | Arena in single-list mode (0 = reference model) |
-| `PSPGU_BUILD` | `pspgu_internal.h` | `b63` | Fixed driver build identity printed at boot; bump on driver change (`b63` = multiply blend pair, RTT filter/odd-size/alpha-readback/colour-only depth detach, clear list ordering, Sprint 133) |
+| `PSPGU_BUILD` | `pspgu_internal.h` | `b64` | Fixed driver build identity printed at boot; bump on driver change (`b64` = PSPA1 pre-swizzled cooked texture install, Sprint 137; `b63` = multiply blend pair, RTT filter/odd-size/alpha-readback/colour-only depth detach, clear list ordering, Sprint 133) |
 
 Script modes: `tools/pspgu-build.sh` default builds+installs, `--check`, `--restore`,
 `--verify-repeat`, `--verify-install`, `--depth=N`, `--texfmt=auto`. The script still
 forwards `PSPGU_FAST2D`, `PSPGU_FAST_CLEAR` and `PSPGU_VFPU_CLIP`, but current driver
-sources do not consume them. Driver `b64` (PSPA1 cooked raw texture path) is planned in
-Sprint 137 (P15-S1); the tree is at `b63`.
+sources do not consume them. Driver `b64` (PSPA1 cooked raw texture path, Sprint 137) is
+installed on both lanes (content hash `4903f2d0…`).
 
 ### 15.3 Samples and benchmarks (`psp-tests/samples/**/Makefile`, `psp-tests/launcher/Makefile`)
 
@@ -1613,7 +1611,9 @@ Sprint 137 (P15-S1); the tree is at `b63`.
 |---|---|---:|---|
 | Vsync | `PSP_SetVsync(enable)` (`raylib.h`, `rcore_psp.c`) | on (`pspVsync=1`) | `1` locks frame presentation to the 59.94 Hz panel; `0` frees CPU for attribution/throughput |
 | Texture upload format | `PSP_SetTextureFormat(format)` (`raylib.h`, `rcore_psp.c`) | `PSP_TEXTURE_8888` (`3`) | Format for subsequent uploads: `0`=5650, `1`=5551, `2`=4444, `3`=8888, `4`=AUTO; 8888 preserves pixel parity; 16-bit saves VRAM/bandwidth |
-| Cooked CLUT texture | `PSP_LoadTextureCooked(path)` (`raylib.h`, `rcore_psp.c`) | n/a | Loads legacy `PSPTCK1` pre-swizzled T8/T4 CLUT blob (exact palette); smaller VRAM and faster 3D fetch than 8888. PSPA1 texture loading is planned in Phase 15 (Sprint 137), not yet implemented |
+| Cooked texture | `PSP_LoadTextureCooked(path)` (`raylib.h`, `rcore_psp.c`) | n/a | Loads legacy `PSPTCK1` CLUT blob or PSPA1 kind 1 pre-swizzled texture (all six PSM formats; driver `b64`) |
+| Cooked mesh | `PSP_LoadCookedMesh(path)` / `PSP_UnloadCookedMesh(mesh)` (`raylib.h`, `rlpsp_asset.c`) | n/a | Loads PSPA1 kind 2 indexed mesh; caller uploads via `UploadMesh`/`LoadModelFromMesh` |
+| Transparent cooked siblings | `PSP_COOKED_ASSETS` (`src/Makefile`, PSP block) | `0` | `1` makes `LoadTexture`/`LoadModel` resolve `<path>.pspa` (absent → standard loader; invalid → warning + zeroed handle). Kept `0` by default: host0 `FileExists` ~0.26 ms miss / 0.57 ms hit exceeds the 0.05 ms/asset budget |
 | Library trig helper | `PSP_SinCos(angle, &sin, &cos)` (`raylib.h`, `rlpsp_math.c`) | deterministic libm-equivalent unless app opts into it; implementation VFPU when `PSP_VFPU_SINCOS=1` | Single public helper for sin+cos; VFPU path removes libm trig cost; sample `TRIG_VFPU=1` is the opt-in that accepts changed pixels |
 | PSP VFPU math header | `psp_raymath.h` + `PSP_RaymathInit()` | opt-in include; `PSP_RAYMATH_VFPU=1` | Drop-in raymath v2.1 with VFPU trig; call `PSP_RaymathInit()` once per thread before first use (or set `THREAD_ATTR_VFPU`) |
 | Depth bias | `PSP_SetDepthBias(metres, distance)` | `0` | Per-draw GE depth offset; positive bias pulls decals toward the viewer |
@@ -1623,6 +1623,8 @@ Sprint 137 (P15-S1); the tree is at `b63`.
 | Framebuffer hash | `PSP_FramebufferHash()` (weak, pspgu only) | n/a | FNV-1a hash of the visible 480×272 frame after waiting for its list; checksum gate |
 | 2D lightmap API | `platforms/rlpsp_light2d.h` (`rlpspLoadLight2DTarget`, `rlpspBegin/EndLight2D`, `rlpspDrawLight2D`) | opt-in, 240×136 @ downscale 2 | Colour-only 256 KiB 8888 lightmap (5650/downscale 3 opt-in; pinned composite default), ambient + additive radial lights, multiply composite; `ready=0` falls back to direct additive glow sprites (ambient ignored); optional `TEXTURE_FILTER_BILINEAR` on the target. P7-S9: LIGHTS=8 4.126→3.009 ms (downscale 3; extra +2.464 ms vs ~1.5 ms budget); residual ~0.96 ms |
 
-Planned, not yet in the tree (Phase 15, Sprints 137–139): `PSP_LoadCookedMesh`/`PSP_UnloadCookedMesh` and
-`src/platforms/rlpsp_asset.c`, `tools/psp-asset/` cookers, `PSP_COOKED_ASSETS` hooks in
-`LoadTexture`/`LoadModel`, `PSPTCK1`-compatible PSPA1 audio/font loaders, and driver `b64`.
+Implemented in the tree (Phase 15): `src/platforms/rlpsp_asset.c` (`PSP_LoadCookedMesh`,
+`PSP_UnloadCookedMesh`, `PSP_TryLoadCookedTexture`, `PSP_TryLoadCookedMesh`), `tools/psp-asset/` recursive
+and single-file cookers, `PSP_COOKED_ASSETS` hooks in `LoadTexture`/`LoadModel`, and driver `b64`.
+Not yet implemented: PSPA1 audio/font kinds and loaders (P15-S3, 139), tilemaps/materials/glTF (P15-S4, 142),
+cooked-only profile (P15-S5, 152).

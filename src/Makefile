@@ -676,6 +676,9 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     # P7-S11: native 2D state block/change cache arm (default 0 = direct driver calls).
     PSP_STATE_CACHE ?= 0
     CUSTOM_CFLAGS += -DRLPSP_STATE_CACHE=$(PSP_STATE_CACHE)
+    # P15-S2: transparent cooked sibling resolution in LoadTexture/LoadModel (default off).
+    PSP_COOKED_ASSETS ?= 0
+    CUSTOM_CFLAGS += -DPSP_COOKED_ASSETS=$(PSP_COOKED_ASSETS)
 
     # P10-S28: draw the merged run from raylib's own buffer (two slots, one per list)
     # instead of copying it into the driver arena. Adopted 2026-11-28: 60 fps 270 -> 290,

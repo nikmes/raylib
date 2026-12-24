@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **specified, not implemented** — P15-S1 (Sprint 137) implements texture + mesh kinds; P15-S2 (138) adds sibling resolution; P15-S3 (139) adds audio + font kinds |
+| Status | **implemented for texture + mesh kinds** (P15-S1 / Sprint 137; P15-S2 / 138 adds sibling resolution and recursive cooking); audio + font kinds are P15-S3 (Sprint 139) |
 | Owner | Phase 15 — [Asset pipeline](../phases/15-asset-pipeline/index.md) |
 | Producer | `tools/psp-asset/psp-cook` (host, Python 3.11+ and Pillow) |
 | Consumer | `PSP_LoadTextureCooked` (texture), `PSP_LoadCookedMesh` (mesh) in `src/platforms/rlpsp_asset.c` |
@@ -59,6 +59,17 @@ Pixel packing within the pre-swizzled levels: `5650`/`5551`/`4444` are `u16` lit
 driver's `packRGBA` order (red low bits); `8888` is four bytes R,G,B,A; `T8` is one index byte; `T4` is two
 indices per byte, low nibble first. Mip levels for CLUT formats are box-filtered from level 0 and requantised
 against the level-0 palette; the level-0 palette is the only palette in the file.
+
+### Recursive cook (`psp-cook cook <src-dir> --out <dir>`)
+
+- Mirrors the source tree with `.pspa` appended to each file name; supports PNG (texture) and OBJ
+  (mesh). Unsupported files are reported and make the command exit non-zero.
+- Optional JSON rules: `{"rules": [{"glob": ..., "kind": "texture"|"mesh", "format": ..., "levels": ...,
+  "pot": ..., "budgetBytes": ...}]}`; first matching glob wins; PNG default is exact `8888`.
+- Incremental cache `.psp-cook-cache.json` in the output directory keyed by source sha256/size, the
+  normalised rule and the cooker version; unchanged files are skipped and only changed outputs re-cook.
+  `--clean` clears output first, `--verify` parses every output, `--strict-budget` turns budget
+  warnings into errors. Output is deterministic.
 
 ### Cooker rules (`psp-cook texture <in.png> <out.pspa>`)
 
@@ -139,12 +150,22 @@ the padded end offset. The loader derives array offsets from the counts; there a
   `PSP_UnloadCookedMesh(Mesh mesh)` delegates to `UnloadMesh(mesh)`.
 - **Naming:** public declarations live in `src/raylib.h` inside the existing `#if defined(PLATFORM_PSP)`
   extension block. Implementation lives in `src/platforms/rlpsp_asset.c`/`.h`, compiled only for PSP GL11.
+- **Sibling resolution (P15-S2):** a cooked file is deployed beside the original path with `.pspa`
+  appended (`a/b.png` → `a/b.png.pspa`, `a/b.obj` → `a/b.obj.pspa`; a path already ending in `.pspa`
+  is accepted). With `PSP_COOKED_ASSETS=1` the standard `LoadTexture`/`LoadModel` call
+  `PSP_TryLoadCookedTexture`/`PSP_TryLoadCookedMesh` in `src/platforms/rlpsp_asset.c`. Candidate paths
+  are built on the stack bounded by `MAX_FILEPATH_LENGTH` (1024 fallback), with no heap allocation and
+  no per-frame I/O. Outcomes: sibling absent → the standard loader runs unchanged; sibling valid for
+  the caller's kind → the cooked loader runs with no fallback; sibling present but invalid/wrong kind
+  → one `TRACELOG(LOG_WARNING, ...)` and a zeroed `Texture2D`/`Model`. `PSP_COOKED_ASSETS ?= 0`
+  compiles the hooks out; `=1` logs each resolved sibling at `LOG_INFO`. A v1 mesh has geometry only;
+  the transparent `LoadModel` returns `LoadMaterialDefault()` and the caller binds the texture.
+  See the [cooked-assets recipe](../recipes/cooked-assets.md).
 
 ## 5. Later kinds and future work
 
 - `kind = 3` audio (PCM s16 LE 44.1 kHz, 64-frame aligned) and `kind = 5` font (glyph table + nested atlas):
-  specified and implemented by P15-S3 (Sprint 139); T1 folds their exact payload sections into this spec
-  under the same `version = 1` container.
+  planned for P15-S3 (Sprint 139) under the same `version = 1` container.
 - `kind = 4` tilemap: reserved for P15-S4.
 - Non-CLUT mipmaps, compressed textures, multiple mesh materials/primitives, material descriptors, glTF
   sources and a container CRC32 are follow-ups; they require a `version` or `flags` bump and a loader update.

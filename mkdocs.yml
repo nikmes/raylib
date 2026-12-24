@@ -270,5 +270,6 @@ nav:
           - psp/recipes/sky-and-viewmodel.md
           - psp/recipes/external-instruments.md
           - psp/recipes/2d-light-effects.md
+          - psp/recipes/cooked-assets.md
 
 strict: true

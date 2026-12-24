@@ -65,6 +65,9 @@
 #if SUPPORT_MODULE_RTEXTURES
 
 #include "rlgl.h"               // OpenGL abstraction layer to multiple versions
+#if defined(PLATFORM_PSP)
+    #include "platforms/rlpsp_asset.h"
+#endif
 #if defined(PLATFORM_PSP) && defined(RLPSP_NATIVE)
     #include "platforms/rl_native_math.h"
 #endif
@@ -4559,6 +4562,12 @@ Texture2D LoadTexture(const char *fileName)
 {
     Texture2D texture = { 0 };
 
+#if defined(PLATFORM_PSP) && defined(PSP_COOKED_ASSETS) && (PSP_COOKED_ASSETS == 1)
+    {
+        int r = PSP_TryLoadCookedTexture(fileName, &texture);
+        if (r != 0) return texture;
+    }
+#endif
     Image image = LoadImage(fileName);
 
     if (image.data != NULL)

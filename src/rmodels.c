@@ -41,6 +41,9 @@
 *
 **********************************************************************************************/
 
+#if defined(PLATFORM_PSP)
+#include "platforms/rlpsp_asset.h"
+#endif
 #include "raylib.h"         // Declares module functions
 
 #include "config.h"         // Defines module configuration flags
@@ -1131,6 +1134,13 @@ void DrawGrid(int slices, float spacing)
 Model LoadModel(const char *fileName)
 {
     Model model = { 0 };
+
+#if defined(PLATFORM_PSP) && defined(PSP_COOKED_ASSETS) && (PSP_COOKED_ASSETS == 1)
+    {
+        int r = PSP_TryLoadCookedMesh(fileName, &model);
+        if (r != 0) return model;
+    }
+#endif
 
 #if SUPPORT_FILEFORMAT_OBJ
     if (IsFileExtension(fileName, ".obj")) model = LoadOBJ(fileName);

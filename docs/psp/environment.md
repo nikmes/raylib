@@ -18,6 +18,7 @@ Last verified: 2026-11-20.
 | exports | `PSPDEV` and `PATH` in `~/.bashrc`; the archive also carries `usbhostfs_pc` and `pspsh` |
 | PPSSPP | **not installed** — it answers "does it render", never "how fast" or "how much" |
 | docs venv | `/home/psp/mkdocs-venv` (MkDocs 1.6.1 + Material 9.8.2), nothing installed system-wide |
+| asset cooker | `tools/psp-asset/psp-cook` (Python 3.11+, Pillow 10.2) — `cook`, `texture`, `mesh`, `inspect`, `verify`; host-only, never linked into the device library |
 
 ```sh
 export PSPDEV=/home/psp/pspdev
@@ -195,6 +196,7 @@ cp -r src/platforms $PSPDEV/psp/include/     # rlgl.h includes platforms/rlpsp_b
 | `PSP_BATCH_NO_SPRITES=1` | forces the two-triangle quad path inside the batch, so the `GL_SPRITES_PSP` primitive can be A/B'd at one optimisation level |
 | `PSP_BATCH_TRACE=1` | logs every `rlPspBatchFlush` (texture, mode, vertex count, sprites emitted) and every deferred texture switch — the only way to see what a wrong frame actually submitted |
 | `PSP_BATCH_LOCK=1` | wraps each batched draw in `glLockArraysEXT`/`glUnlockArraysEXT`. Measured: no effect on pspGL `ae9a668` (sprint 007 T5) |
+| `PSP_COOKED_ASSETS` | library switch, **default `0`**: `1` makes `LoadTexture`/`LoadModel` resolve a `<path>.pspa` sibling beside the original asset (`cooked_loader_probe`, `PSP_TryLoadCookedTexture`/`PSP_TryLoadCookedMesh`). Kept `0` by default: on `host0:` a sibling `FileExists` miss is ~0.26 ms (hit ~0.57 ms), over the 0.05 ms/asset budget. Cook with `tools/psp-asset/psp-cook cook <src> --out <dir>`; see [cooked assets](recipes/cooked-assets.md) |
 
 ```sh
 make PLATFORM=PLATFORM_PSP                                    # native default, -O3, batched, 2-vertex sprites

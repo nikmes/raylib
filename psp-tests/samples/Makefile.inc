@@ -36,3 +36,20 @@ include $(PSPSDK)/lib/build.mak
 
 # Runtime libs must come after build.mak so its SDK stubs are linked first.
 LIBS += -lpspaudio -lpthread -latomic
+
+# P15-S2: optional cooked-asset staging. Off by default (cook is a no-op).
+# Enable with COOK=1 and point COOK_SRC at the asset tree to cook; COOK_OUT
+# defaults to the same directory (mirroring a/b.png -> a/b.png.pspa).
+COOK ?= 0
+COOK_SRC ?=
+COOK_OUT ?= $(COOK_SRC)
+COOK_RULES ?=
+PSP_COOK ?= $(abspath $(CURDIR)/../../../../tools/psp-asset/psp-cook)
+
+.PHONY: cook
+cook:
+	@if [ "$(COOK)" = "1" ] && [ -n "$(COOK_SRC)" ]; then \
+		$(PSP_COOK) cook "$(COOK_SRC)" --out "$(COOK_OUT)" $(if $(COOK_RULES),--rules "$(COOK_RULES)"); \
+	else \
+		echo "cook: disabled (set COOK=1 COOK_SRC=<dir>)"; \
+	fi

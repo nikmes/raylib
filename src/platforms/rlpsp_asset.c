@@ -54,4 +54,60 @@ Mesh PSP_LoadCookedMesh(const char *path)
 }
 
 void PSP_UnloadCookedMesh(Mesh mesh) { UnloadMesh(mesh); }
+#ifndef PSP_ASSET_PATH_MAX
+    #ifdef MAX_FILEPATH_LENGTH
+        #define PSP_ASSET_PATH_MAX MAX_FILEPATH_LENGTH
+    #else
+        #define PSP_ASSET_PATH_MAX 1024
+    #endif
+#endif
+
+// P15-S2: transparent sibling resolution. 0 = no sibling (fall through), 1 = loaded,
+// -1 = sibling present but invalid (caller returns zeroed object, no source fallback).
+static int pspSiblingPath(const char *path, char *out, size_t cap)
+{
+    size_t n = strlen(path);
+    if ((n >= 5) && (strcmp(path + n - 5, ".pspa") == 0))
+    {
+        if (n + 1 > cap) return -1;
+        memcpy(out, path, n + 1);
+        return 1;
+    }
+    if (n + 5 + 1 > cap) return -1;
+    memcpy(out, path, n);
+    memcpy(out + n, ".pspa", 6);
+    return 1;
+}
+
+int PSP_TryLoadCookedTexture(const char *path, Texture2D *out)
+{
+    char buf[PSP_ASSET_PATH_MAX];
+    if ((path == NULL) || (out == NULL)) return 0;
+    int sr = pspSiblingPath(path, buf, sizeof(buf));
+    if (sr == 0) return 0;
+    if (sr < 0) { TraceLog(LOG_WARNING, "ASSET: path too long for cooked sibling [%s]", path); return -1; }
+    if (!FileExists(buf)) return 0;
+    Texture2D t = PSP_LoadTextureCooked(buf);
+    if (t.id == 0) { TraceLog(LOG_WARNING, "ASSET: invalid cooked texture sibling [%s]", buf); return -1; }
+    TraceLog(LOG_INFO, "ASSET: cooked texture [%s]", buf);
+    *out = t;
+    return 1;
+}
+
+int PSP_TryLoadCookedMesh(const char *path, Model *out)
+{
+    char buf[PSP_ASSET_PATH_MAX];
+    if ((path == NULL) || (out == NULL)) return 0;
+    int sr = pspSiblingPath(path, buf, sizeof(buf));
+    if (sr == 0) return 0;
+    if (sr < 0) { TraceLog(LOG_WARNING, "ASSET: path too long for cooked sibling [%s]", path); return -1; }
+    if (!FileExists(buf)) return 0;
+    Mesh mesh = PSP_LoadCookedMesh(buf);
+    if (mesh.vertexCount == 0) { TraceLog(LOG_WARNING, "ASSET: invalid cooked mesh sibling [%s]", buf); return -1; }
+    Model model = LoadModelFromMesh(mesh);
+    UploadMesh(&model.meshes[0], false);
+    TraceLog(LOG_INFO, "ASSET: cooked mesh [%s]", buf);
+    *out = model;
+    return 1;
+}
 #endif
