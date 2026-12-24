@@ -4,7 +4,7 @@
 |---|---|
 | Roadmap phase | [Phase 15 — Asset pipeline](../phases/15-asset-pipeline/index.md) |
 | Sprint | P15-S3 (follows P15-S2 / Sprint 138) |
-| Branch / base commit | `master` @ Sprint 138 close (record sha); driver pspgu **b64**; record `libraylib.a` sha256 at start |
+| Branch / base commit | `master` @ `79d9d154f` (Sprint 138 implemented; 137 T5/T6 still open); driver pspgu **b64** `4903f2d0…` on both lanes; record `libraylib.a` sha256 at start |
 | Started / closed | 2026-12-17 (written) / — |
 | Build number(s) | library rebuild with `PSP_COOKED_ASSETS` as adopted in Sprint 138; record control/candidate hashes |
 | Tasks | 0/7 done |
@@ -170,16 +170,19 @@ dynamic atlas changes; sample-wide migration; container version bump (new kinds 
 
 ## 4. Preconditions
 
-- [ ] Sprint 138 closed: transparent resolver/hooks and `PSP_COOKED_ASSETS` switch committed, gate evidence
-      archived, `psp-cook` recursive/rules/cache tests green, sibling failure/fallback semantics fixed.
-- [ ] Driver `b64` installed and verified; baseline library hash and existing gates archived.
-- [ ] Lane B locked, Lane A free; `PSP_LARGE_MEMORY=0`, `PSP_RAYMATH_CORE=0`.
-- [ ] Fixtures present/accessible: `psp-tests/launcher/resources/sound.wav` and `coin.wav`,
-      `examples/text/resources/KAISG.ttf`; Pillow/FreeType available; `ffmpeg` availability recorded (optional).
-- [ ] T0 confirms the existing audio playback gate and font draw/unload contract before loader code changes.
-- [ ] Unrelated working-tree files (`docs/psp/sprints/117-*`, `src/raudio.c` / audio sample edits by another
-      owner) are not staged or modified by this sprint; if they conflict with the hook location, pin the
-      library to a clean copy or coordinate before editing `raudio.c`.
+- [x] Sprint 138 implemented (`79d9d154f`): transparent resolver/hooks and `PSP_COOKED_ASSETS` switch committed
+      (default `0`), gate evidence archived, `psp-cook` recursive/rules/cache tests green, sibling failure/fallback
+      semantics fixed. Caveat: Sprint 137 T5/T6 close remains open.
+- [x] Driver `b64` installed and verified on both lanes (content hash `4903f2d0…`); 138 gate baselines archived at `/home/psp/evidence/p15s2/`.
+- [x] Lane B and Lane A free; `PSP_LARGE_MEMORY=0`, `PSP_RAYMATH_CORE=0`.
+- [x] Fixtures present: `sound.wav` (mono, 32-bit PCM int, 44.1 kHz, 24,367 frames), `coin.wav` (mono, 8-bit
+      PCM, 22.05 kHz, 18,069 frames), `KAISG.ttf` (79,912 B). Pillow 10.2.0 with FreeType 2 (`freetype2: True`),
+      `ffmpeg` present at `/usr/bin/ffmpeg` (optional path).
+- [x] Contract audited (see readiness review below): cooked Wave flows through meaudio; zeroed glyph images
+      are safe; candidate playback gate `samples/audio/sound_loading` (WAV+OGG, auto-play) and `audio_smoke
+      MODE=api` (Wave API matrix).
+- [x] Working tree clean for scope (`examples/plants/` untracked only); `117-phase9-raylib-audio-libmeaudio.md`
+      and `src/raudio.c` unmodified.
 
 ## 5. Tasks
 
@@ -196,6 +199,29 @@ dynamic atlas changes; sample-wide migration; container version bump (new kinds 
 ### Task log (append-only)
 
 - 2026-12-17 — sprint written after Sprint 138 plan; all tasks `todo`.
+- 2026-12-24 — readiness review (base `79d9d154f`): **ready to implement with the clarifications below**. Nothing
+  blocks T1–T6; 137 T5/T6 close is still open but its PSPA1 texture/mesh loaders are working and gated.
+  - Audio contract confirmed: `LoadWave` (raudio.c:879) is the single hook; `LoadSound` (:1022) calls
+    `LoadWave` → `LoadSoundFromWave` → `UnloadWave`; PSP default backend is `PSP_AUDIO_MEAUDIO=1`
+    (Makefile:603), where `LoadSoundFromWave` calls `raudioMeLoadStaticFromWave` (raudio.c:1053;
+    raudio_meaudio.c:2066) which accepts mono/stereo s16 44.1 kHz and copies into the ME pool; `UnloadWave`
+    is `RL_FREE(wave.data)` (:1176). Cooked Wave data must be `RL_MALLOC`-owned. `sound.wav` is 32-bit
+    **integer PCM** (`wFormatTag 0x1`) — the cooker must downshift it (not treat 32-bit as float).
+  - Font contract confirmed: `LoadFont` (rtext.c:338) calls `LoadFontEx(name, 32, NULL, 95)` — NULL codepoints
+    with a **nonzero** count 95 means ASCII 32..126; the hook must cover `codepoints==NULL` as
+    `32..32+max(count,95)-1`, not only count 0. `UnloadFont` (:1073) → `UnloadFontData` → `UnloadImage`
+    (rtextures.c:654: `RL_FREE(image.data)`) is safe for zeroed glyph images. `DrawTextEx`/`MeasureTextEx`/
+    text caches use only `recs`, `glyphs[].offset/advance/value`, `glyphPadding`, `baseSize` and texture, not
+    `glyph.image`. Allocate `glyphs`/`recs` with `RL_*` so `UnloadFont` frees them.
+  - **Design decision to settle in T4:** `pspguLoadCookedTexture` (gl_texture.c:1413) expects a full 32-byte
+    PSPA1 header with `kind=1`; the font blob stores only the §2 payload at `atlasOffset`. Plan: synthesize a
+    32-byte kind-1 header + atlas payload in a temporary `RL_MALLOC` buffer, upload through the existing
+    driver call, fill `Texture2D` from the nested sub-header, free the temp — no driver bump needed. (The
+    alternative, a payload-level driver entry, would be `b65`.) T1's `parse_texture` should be refactored so
+    the same §2 validator can run on the nested payload at `atlasOffset`.
+  - `PSP_COOKED_ASSETS` stays `0` by default per 138 measurements; probes build with `=1`. Host container
+    currently accepts only kinds 1/2 and recursive discovery only `.png`/`.obj`, so T1/T2/T4 extend those
+    plus `inspect`/`verify` dispatch.
 
 ## 6. Budgets
 
