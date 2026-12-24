@@ -676,6 +676,42 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     # P7-S11: native 2D state block/change cache arm (default 0 = direct driver calls).
     PSP_STATE_CACHE ?= 0
     CUSTOM_CFLAGS += -DRLPSP_STATE_CACHE=$(PSP_STATE_CACHE)
+    # P15-S5: cooked-only profile (default off). Disables runtime decoders/generators and
+    # routes loads through the PSPA1 loaders; the standard build is unchanged.
+    PSP_COOKED_ONLY ?= 0
+    CUSTOM_CFLAGS += -DPSP_COOKED_ONLY=$(PSP_COOKED_ONLY)
+    ifeq ($(PSP_COOKED_ONLY),1)
+        # Profile defaults: transparent sibling resolution on, runtime decoders off.
+        PSP_COOKED_ASSETS ?= 1
+        CUSTOM_CFLAGS += -DSUPPORT_FILEFORMAT_PNG=0 -DSUPPORT_FILEFORMAT_BMP=0 \
+                         -DSUPPORT_FILEFORMAT_TGA=0 -DSUPPORT_FILEFORMAT_JPG=0 \
+                         -DSUPPORT_FILEFORMAT_GIF=0 -DSUPPORT_FILEFORMAT_QOI=0 \
+                         -DSUPPORT_FILEFORMAT_PEP=0 -DSUPPORT_FILEFORMAT_PSD=0 \
+                         -DSUPPORT_FILEFORMAT_DDS=0 -DSUPPORT_FILEFORMAT_HDR=0 \
+                         -DSUPPORT_FILEFORMAT_PIC=0 -DSUPPORT_FILEFORMAT_PNM=0 \
+                         -DSUPPORT_FILEFORMAT_KTX=0 -DSUPPORT_FILEFORMAT_ASTC=0 \
+                         -DSUPPORT_FILEFORMAT_PKM=0 -DSUPPORT_FILEFORMAT_PVR=0 \
+                         -DSUPPORT_FILEFORMAT_TTF=0 -DSUPPORT_FILEFORMAT_FNT=0 \
+                         -DSUPPORT_FILEFORMAT_BDF=0 \
+                         -DSUPPORT_FILEFORMAT_OBJ=0 -DSUPPORT_FILEFORMAT_MTL=0 \
+                         -DSUPPORT_FILEFORMAT_IQM=0 -DSUPPORT_FILEFORMAT_GLTF=0 \
+                         -DSUPPORT_FILEFORMAT_VOX=0 -DSUPPORT_FILEFORMAT_M3D=0 \
+                         -DSUPPORT_FILEFORMAT_WAV=0 -DSUPPORT_FILEFORMAT_OGG=0 \
+                         -DSUPPORT_FILEFORMAT_MP3=0 -DSUPPORT_FILEFORMAT_QOA=0 \
+                         -DSUPPORT_FILEFORMAT_FLAC=0 -DSUPPORT_FILEFORMAT_XM=0 \
+                         -DSUPPORT_FILEFORMAT_MOD=0 \
+                         -DSUPPORT_IMAGE_EXPORT=0 -DSUPPORT_IMAGE_GENERATION=0 \
+                         -DSUPPORT_MESH_GENERATION=0 -DSUPPORT_GPU_SKINNING=0 \
+                         -DSUPPORT_SCREEN_CAPTURE=0 -DSUPPORT_COMPRESSION_API=0 \
+                         -DSUPPORT_AUTOMATION_EVENTS=0
+        # Optional module trims: keep Makefile objects and config.h in step.
+        ifeq ($(RAYLIB_MODULE_MODELS),FALSE)
+            CUSTOM_CFLAGS += -DSUPPORT_MODULE_RMODELS=0
+        endif
+        ifeq ($(RAYLIB_MODULE_AUDIO),FALSE)
+            CUSTOM_CFLAGS += -DSUPPORT_MODULE_RAUDIO=0
+        endif
+    endif
     # P15-S2: transparent cooked sibling resolution in LoadTexture/LoadModel (default off).
     PSP_COOKED_ASSETS ?= 0
     CUSTOM_CFLAGS += -DPSP_COOKED_ASSETS=$(PSP_COOKED_ASSETS)
@@ -692,7 +728,11 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     endif
     # Adopted by sprint 078 T4: every gate is 0 differing pixels and the cube scene drops
     # from 43.2 to 27.7 ms. PSP_MERGE_DRAWS=0 rebuilds the per-object reference.
-    PSP_MERGE_DRAWS ?= 1
+    ifeq ($(RAYLIB_MODULE_MODELS),TRUE)
+        PSP_MERGE_DRAWS ?= 1
+    else
+        PSP_MERGE_DRAWS ?= 0
+    endif
     CUSTOM_CFLAGS += -DPSP_MERGE_DRAWS=$(PSP_MERGE_DRAWS)
     # P10-S58: standard DrawMesh/DrawModel flush via the baked GE-transform batch instead of
     # CPU world-space vertex expansion. Adopted 2026-12-18: 400-cube work 22.34 -> 15.15 ms
@@ -1079,7 +1119,9 @@ endif
 
 ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     OBJS += platforms/rlpsp_math.o
-    OBJS += platforms/rlpsp_mesh.o
+    ifeq ($(RAYLIB_MODULE_MODELS),TRUE)
+        OBJS += platforms/rlpsp_mesh.o
+    endif
     OBJS += platforms/rlpsp_2d.o
     OBJS += platforms/rlpsp_light2d.o
     OBJS += platforms/rlpsp_asset.o
@@ -1174,6 +1216,7 @@ else
 		$(AR) rcs $(RAYLIB_RELEASE_PATH)/lib$(RAYLIB_LIB_NAME).a $(OBJS)
 		@echo "raylib static library generated (lib$(RAYLIB_LIB_NAME).a) in $(RAYLIB_RELEASE_PATH)!"
 ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
+ifeq ($(RAYLIB_MODULE_AUDIO),TRUE)
 ifeq ($(PSP_AUDIO_BACKEND),meaudio)
 		@out="$(abspath $(RAYLIB_RELEASE_PATH))/lib$(RAYLIB_LIB_NAME).a"; \
 		for a in $(ME_AUDIO_ARCHIVES); do \
@@ -1185,6 +1228,7 @@ ifeq ($(PSP_AUDIO_BACKEND),meaudio)
 		  $(AR) rcs libraylib.a *.o *.obj ) || { rm -rf "$$tmp"; exit 1; }; \
 		cp "$$tmp/libraylib.a" "$$out" && rm -rf "$$tmp" && \
 		echo "merged libmeaudio runtime into $$out"
+endif
 endif
 endif
     endif

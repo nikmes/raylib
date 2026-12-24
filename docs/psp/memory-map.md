@@ -622,7 +622,7 @@ criteria: [Phase 14](phases/14-raylib-games/index.md). A seventh sprint added la
 Wolfenstein 3D through raylib (Sprint 106), was dropped 2026-12-15 (3/8 completed; details in the
 sprint file).
 
-### Phase 15 — Asset pipeline — **in progress (137, 138, 139, 142 implemented)**
+### Phase 15 — Asset pipeline — **done (137, 138, 139, 142, 152 closed)**
 Host-side asset cookers (PSP-Forge concept, raylib style) and opt-in runtime loaders. Current state: the
 legacy `tools/psp-texcook.py` + `PSPTCK1` CLUT texture path stays byte-compatible. Sprint 137 (P15-S1) landed the PSPA1 v1 container, `tools/psp-asset` texture/mesh cookers (all six PSM
 formats, CLUT mips, legacy PSPTCK1, deduplicated meshes, host negative tests), driver `b64` PSPA1
@@ -638,8 +638,12 @@ rasteriser, shelf-packed nested atlas; `LoadFontEx` hook with size/charset match
 switch arms. Sprint 142 (P15-S4) implemented v1 `kind=4` tilemaps (`PSP_LoadCookedTileMap`/`Draw`/`Unload`),
 v2 `kind=6` multi-material models with embedded textures (`PSP_LoadCookedModel`/`PSP_UnloadCookedModel`,
 `.gltf/.glb` sibling routing in `LoadModel`), glTF/GLB + Tiled cookers, `cooked_tilemap_probe`/
-`cooked_model_probe` on both lanes and switch arms. Written, not implemented: P15-S5 (152) PSP
-cooked-only build profile and load budget. The PSP-Forge micro-engine (`libpspforge`) is not imported. Full phase:
+`cooked_model_probe` on both lanes and switch arms. Sprint 152 (P15-S5) closed 2026-12-24: the
+`PSP_COOKED_ONLY` profile compiles out the runtime decoders/generators (full profile text 1,744,460 →
+790,052 B, −54.7 %; 2D module trim 331,901 B, −81.0 %; `basic_shapes` PRX 1,726,738 → 939,058 / 812,178 B),
+routes loads through PSPA1 only (missing/invalid zero + warning), makes the default font lazy
+(`BOOT zone font_us` 5,723→0 µs, heap base −98,144 B), and preserves exact gates and Lane A 32 MB.
+The PSP-Forge micro-engine (`libpspforge`) is not imported. Full phase:
 [Phase 15](phases/15-asset-pipeline/index.md). Recipe: [cooked assets](recipes/cooked-assets.md).
 
 ---
@@ -769,6 +773,7 @@ the techniques clean-room if they are to enter this tree. `3D-PSP-Tutorials` has
 | 2026-12-24 | **P15-S2 (138) implemented** | Sibling resolution `<path>.pspa` with `PSP_COOKED_ASSETS` (default `0`, decision measured: host0 `FileExists` ~0.26 ms/0.57 ms per 1,000 → over 0.05 ms budget), recursive/incremental `psp-cook cook` with rules/cache/tests, `psp-tests/cooked_loader_probe` PASS both switch arms (A/B hash `2889e5d4`, no leak), gates identical (`basic_shapes` `16e3726d…`, `batch_check` `b69830b8…`, showcase `c548ce27/2e7b0b17/ba894810`), bunnymark cooked-only sample capture identical, Lane A 32 MB PASS | [Recipe](recipes/cooked-assets.md); Sprint 138 |
 | 2026-12-24 | **P15-S1 (137) closed; 138 implemented** | 137 T5/T6: `cooked_asset_probe` PASS both lanes (six PSM pixel readback, reload evict=3/reload=1, invalid heapDelta=0, mesh cooked/raw `f19f8db8`, 50-cycle delta 0, timings); gates byte-identical x2 (`16e3726d…`, `b69830b8…`, `c548ce27/2e7b0b17/ba894810`, scene `abeb5e81…`, storm `0f1cf925…`); host tests 17 OK; docs/recipe/spec updated | [Sprint 137](sprints/137-phase15-asset-cooker-foundation.md) |
 | 2026-12-24 | **P15-S3 (139) implemented: audio + font cookers, loaders, probe** | PSPA1 kinds 3/5 + container validation + 25 host tests; audio WAV->s16 44.1k 64-frame aligned, font Pillow/FreeType 32px ASCII -> 512x256 nested atlas (524 KiB); `LoadWave`/`LoadFontEx` sibling hooks, explicit `PSP_LoadCookedWave`/`PSP_LoadCookedFont`, nested-atlas upload via temporary kind-1 header (no driver change); `cooked_media_probe` PASS Lane B x2 and Lane A both arms (PCM `ccd8638f`/`0935e146`, font capture `d0969a7d`/`4adc3220`, size/coverage fallback, invalid zero+warning, 50-cycle deltas 0); timings sound 22.4→11.5 ms, wave 12.4→5.9 ms, font 88.3→87.4 ms; gates both switch arms identical (`16e3726d…`, `b69830b8…`, `dd8c0acc…`, showcase `c548ce27/2e7b0b17/ba894810`), sound_loading underruns=0; default `PSP_COOKED_ASSETS=0` kept | [Sprint 139](sprints/139-phase15-audio-font-cookers.md) |
+| 2026-12-24 | **P15-S5 (152) closes: `PSP_COOKED_ONLY` full + 2D profile; Phase 15 done** | Lane B/A: default `4fafd6fd…`/`7bede7fb…`; full profile `2d6a662c…` text 790,052/data 101,138/bss 4,834,132 (−54.7 % text); 2D profile `f0fb91fc…` text 331,901/data 98,748/bss 1,218,520 (−81.0 %/−74.8 %); `basic_shapes` PRX 1,726,738→939,058→812,178 B; decoder symbols stbi/stbtt/cgltf/tinyobj/par_shapes/stbir/drwav/drmp3/stb_vorbis all 0; `cooked_profile_probe` PASS both lanes/arms scene `5dc6e80c`, raw decoders absent, missing/invalid zero, Save/callback PASS; gates exact `16e3726d…`/`b69830b8…`/`674d6721…` (profile and standard); font boot zone 5,723→0 µs; heap base 2,740,008→2,641,864 B (B) / 2,740,184→2,641,864 (A), resident 2→1, cycle delta 0; Lane A 32 MB PASS; driver unchanged | Sprint 152 §7/§9; `/home/psp/evidence/p15s5/final-summary.md` |
 | 2026-12-24 | **P15-S4 (142) implemented: tilemaps + v2 multi-material models/glTF** | PSPA1 v1 kind 4 + v2 kind 6 format module/spec; tilemap cooker (flat Tiled JSON, u16 gids, layers) + `PSP_LoadCookedTileMap`/`PSP_DrawCookedTileMap`; model glTF/GLB cooker (multi-material, embedded textures, transforms, strip/fan, dedupe) + `PSP_LoadCookedModel`/`PSP_UnloadCookedModel` + `.gltf/.glb` LoadModel hook; 33 host tests; tilemap probe `571d11c5` ref=cooked (853 µs, 96 B); model probe runtime glTF=cooked `46d39a33` (3.36→2.13 ms, 50-cycle delta 0); gates both switch arms identical incl tiled_drawing `00f10a87…`; Lane A 32 MB both probes both arms PASS; default `PSP_COOKED_ASSETS=0` kept | [Sprint 142](sprints/142-phase15-materials-and-glTF.md); [Recipe](recipes/cooked-assets.md) |
 | 2026-12-18 | **P10-S58 (Sprint 140) opened: wrap the standard DrawMesh/DrawModel 3D path in the GE-transform batch** | [Sprint 140](sprints/140-phase10-drawmesh-standard-path.md) targets R6: standard `psp_showcase` merged 400 cubes work 21.537 ms / 30 fps vs instanced 1500 10.135 ms / 59.9 fps. Plan: keep the existing `PspMergeRun` ordering queue + per-instance classification, flush eligible consecutive `DrawMesh`/`DrawModel` runs through existing `pspguDrawBakedBatch` (`PSP_MERGE_GE=0/1`, driver `b63` unchanged), add ordering/DrawModel/edge probe, A/B and default decision; no driver change (avoids Phase 15 planned `b64`) | Sprint 140 §1–§5; Phase 10 page |
 ---
@@ -1476,6 +1481,7 @@ The `where` column names the file that owns the default.
 | `PSP_MERGE_DIAG` | `src/Makefile` (if defined) | off | One-shot merge classification diagnostics |
 | `PSP_BATCH_FAST_QUAD` | `src/Makefile` / `rlpsp_batch.h` | `1` | One-call axis-aligned quad fast path (P10-S30); `0` restores the 12-call seam |
 | `PSP_BATCH_SOLID_RECT` | `src/Makefile` / `rlpsp_batch.h` | `1` | Cached-UV solid-rect emitter (P7-S9, adopted 2026-12-23); `0` = existing `RLPSP_FAST_QUAD` control |
+| `PSP_COOKED_ONLY` | `src/Makefile` / `src/platforms/rlpsp_asset.c` / `rtextures.c` / `rtext.c` / `rcore.c` | `0` | Cooked-only profile (P15-S5): disables runtime decoders/generators and uses PSPA1-only loaders + lazy default font; `RAYLIB_MODULE_MODELS/AUDIO=FALSE` trims the 2D profile; full text −54.7 %, 2D −81.0 % |
 | `PSP_2D_DIRECT` | `src/Makefile` / `rlpsp_batch.h` | `0` | Direct UV quad emitter arm (P7-S10); rejected (MODE=1 14.108 vs 13.267 ms), `0` keeps the existing `RLPSP_FAST_QUAD` path |
 | `PSP_STATE_CACHE` | `src/Makefile` / `rlpsp_native_gl.c` | `0` | Native state change-cache arm (P7-S11); probe pixel-exact (`32ef8465`), storm writes 400→3, CPU neutral (−0.16 %), opt-in only |
 | `PSP_LIGHT2D_TARGET_5650` | `src/Makefile` / `rlpsp_light2d.c` | `0` | Opt-in 5650 light2d target (128 KiB vs 256 KiB); probe PASS with quantised captures |
@@ -1627,7 +1633,8 @@ installed on both lanes (content hash `4903f2d0…`).
 | Texture upload format | `PSP_SetTextureFormat(format)` (`raylib.h`, `rcore_psp.c`) | `PSP_TEXTURE_8888` (`3`) | Format for subsequent uploads: `0`=5650, `1`=5551, `2`=4444, `3`=8888, `4`=AUTO; 8888 preserves pixel parity; 16-bit saves VRAM/bandwidth |
 | Cooked texture | `PSP_LoadTextureCooked(path)` (`raylib.h`, `rcore_psp.c`) | n/a | Loads legacy `PSPTCK1` CLUT blob or PSPA1 kind 1 pre-swizzled texture (all six PSM formats; driver `b64`) |
 | Cooked mesh | `PSP_LoadCookedMesh(path)` / `PSP_UnloadCookedMesh(mesh)` (`raylib.h`, `rlpsp_asset.c`) | n/a | Loads PSPA1 kind 2 indexed mesh; caller uploads via `UploadMesh`/`LoadModelFromMesh` |
-| Transparent cooked siblings | `PSP_COOKED_ASSETS` (`src/Makefile`, PSP block) | `0` | `1` makes `LoadTexture`/`LoadModel` resolve `<path>.pspa` (absent → standard loader; invalid → warning + zeroed handle). Kept `0` by default: host0 `FileExists` ~0.26 ms miss / 0.57 ms hit exceeds the 0.05 ms/asset budget |
+| Transparent cooked siblings | `PSP_COOKED_ASSETS` (`src/Makefile`, PSP block) | `0` standard / `1` in profile | `1` makes `LoadTexture`/`LoadModel`/`LoadWave`/`LoadFontEx` resolve `<path>.pspa` (absent → standard loader; invalid → warning + zeroed handle). Kept `0` in the standard build: host0 `FileExists` ~0.26 ms miss / 0.57 ms hit exceeds the 0.05 ms/asset budget; profile skips the extra probe (single open) |
+| Cooked-only profile | `PSP_COOKED_ONLY` (`src/Makefile`, PSP block) | `0` | `1` disables runtime image/font/model/audio decoders, generators, compression/automation/screen capture and uses PSPA1-only loaders + lazy default font + `ImageResizeNN`; `RAYLIB_MODULE_MODELS/AUDIO=FALSE` gives the 2D trim (331,901 B text). P15-S5/152 |
 | Library trig helper | `PSP_SinCos(angle, &sin, &cos)` (`raylib.h`, `rlpsp_math.c`) | deterministic libm-equivalent unless app opts into it; implementation VFPU when `PSP_VFPU_SINCOS=1` | Single public helper for sin+cos; VFPU path removes libm trig cost; sample `TRIG_VFPU=1` is the opt-in that accepts changed pixels |
 | PSP VFPU math header | `psp_raymath.h` + `PSP_RaymathInit()` | opt-in include; `PSP_RAYMATH_VFPU=1` | Drop-in raymath v2.1 with VFPU trig; call `PSP_RaymathInit()` once per thread before first use (or set `THREAD_ATTR_VFPU`) |
 | Depth bias | `PSP_SetDepthBias(metres, distance)` | `0` | Per-draw GE depth offset; positive bias pulls decals toward the viewer |
@@ -1637,8 +1644,8 @@ installed on both lanes (content hash `4903f2d0…`).
 | Framebuffer hash | `PSP_FramebufferHash()` (weak, pspgu only) | n/a | FNV-1a hash of the visible 480×272 frame after waiting for its list; checksum gate |
 | 2D lightmap API | `platforms/rlpsp_light2d.h` (`rlpspLoadLight2DTarget`, `rlpspBegin/EndLight2D`, `rlpspDrawLight2D`) | opt-in, 240×136 @ downscale 2 | Colour-only 256 KiB 8888 lightmap (5650/downscale 3 opt-in; pinned composite default), ambient + additive radial lights, multiply composite; `ready=0` falls back to direct additive glow sprites (ambient ignored); optional `TEXTURE_FILTER_BILINEAR` on the target. P7-S9: LIGHTS=8 4.126→3.009 ms (downscale 3; extra +2.464 ms vs ~1.5 ms budget); residual ~0.96 ms |
 
-Implemented in the tree (Phase 15): `src/platforms/rlpsp_asset.c` (`PSP_LoadCookedMesh`,
-`PSP_UnloadCookedMesh`, `PSP_TryLoadCookedTexture`, `PSP_TryLoadCookedMesh`), `tools/psp-asset/` recursive
-and single-file cookers, `PSP_COOKED_ASSETS` hooks in `LoadTexture`/`LoadModel`, and driver `b64`.
-Not yet implemented: PSPA1 audio/font kinds and loaders (P15-S3, 139), tilemaps/materials/glTF (P15-S4, 142),
-cooked-only profile (P15-S5, 152).
+Implemented in the tree (Phase 15, all sprints closed): `src/platforms/rlpsp_asset.c` (texture/mesh/audio/
+font/tilemap/model loaders), `tools/psp-asset/` cookers, `PSP_COOKED_ASSETS` sibling hooks, driver `b64`
+PSPA1 pre-swizzled texture path, `cooked_*_probe`, and the `PSP_COOKED_ONLY` build profile (full and 2D
+module trim). Open follow-up: cooked music streaming (`LoadMusicStream` stays standard) and any additional
+asset kinds/spec changes.

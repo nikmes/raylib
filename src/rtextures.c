@@ -224,6 +224,7 @@
     #include "external/stb_perlin.h"        // Required for: stb_perlin_fbm_noise3
 #endif
 
+#if !(defined(PSP_COOKED_ONLY) && (PSP_COOKED_ONLY == 1))
 #define STBIR_MALLOC(size,c) ((void)(c), RL_MALLOC(size))
 #define STBIR_FREE(ptr,c) ((void)(c), RL_FREE(ptr))
 
@@ -241,6 +242,7 @@
 #if defined(__GNUC__) // GCC and Clang
     #pragma GCC diagnostic pop
 #endif
+#endif // !PSP_COOKED_ONLY
 
 //----------------------------------------------------------------------------------
 // Defines and Macros
@@ -1859,6 +1861,9 @@ void ImageResizeNN(Image *image, int newWidth, int newHeight)
 // STBIR_DEFAULT_FILTER_DOWNSAMPLE  STBIR_FILTER_MITCHELL   (high-quality Catmull-Rom)
 void ImageResize(Image *image, int newWidth, int newHeight)
 {
+#if defined(PSP_COOKED_ONLY) && (PSP_COOKED_ONLY == 1)
+    ImageResizeNN(image, newWidth, newHeight);
+#else
     // Security check to avoid program crash
     if ((image->data == NULL) || (image->width == 0) || (image->height == 0)) return;
 
@@ -1907,6 +1912,7 @@ void ImageResize(Image *image, int newWidth, int newHeight)
 
         ImageFormat(image, format);  // Reformat 32bit RGBA image to original format
     }
+#endif // PSP_COOKED_ONLY
 }
 
 // Resize canvas and fill with color
@@ -4562,10 +4568,16 @@ Texture2D LoadTexture(const char *fileName)
 {
     Texture2D texture = { 0 };
 
-#if defined(PLATFORM_PSP) && defined(PSP_COOKED_ASSETS) && (PSP_COOKED_ASSETS == 1)
+#if defined(PLATFORM_PSP) && ((defined(PSP_COOKED_ASSETS) && (PSP_COOKED_ASSETS == 1)) || (defined(PSP_COOKED_ONLY) && (PSP_COOKED_ONLY == 1)))
     {
         int r = PSP_TryLoadCookedTexture(fileName, &texture);
+        if (r > 0) return texture;
+#if defined(PSP_COOKED_ONLY) && (PSP_COOKED_ONLY == 1)
+        if (r == 0) TRACELOG(LOG_WARNING, "ASSET: cooked-only texture sibling missing [%s]", fileName);
+        return texture;
+#else
         if (r != 0) return texture;
+#endif
     }
 #endif
     Image image = LoadImage(fileName);

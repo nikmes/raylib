@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | Snapshot | 2026-12-24 |
-| Baseline | `master` @ `a96ab3143`; driver pspgu `b64` content hash `4903f2d0…` |
-| Open sprints | **19** — 0 in progress, 19 written not started |
+| Baseline | `master` @ `c3b7507fb`; driver pspgu `b64` content hash `4903f2d0…` |
+| Open sprints | **18** — 0 in progress, 18 written not started |
 | Source of truth | Each sprint doc under `docs/psp/sprints/` and its phase page; this page records the agreed **order** and progress checklist |
 
 This page is the working order of the remaining work. It complements the sprint docs, the
@@ -21,9 +21,9 @@ if the order changes, record the reason in the update log at the bottom.
 | [10 — 3D and advanced](../phases/10-3d-advanced/index.md) | — | 0 |
 | [11 — General optimisation](../phases/11-general-optimisation.md) | 145, 153 | 2 |
 | [13 — Samples porting](../phases/13-samples-porting/index.md) | 031, 032, 033, 034, 156, 157, 158, 159, 160 | 9 |
-| [15 — Asset pipeline](../phases/15-asset-pipeline/index.md) | 152 | 1 |
+| [15 — Asset pipeline](../phases/15-asset-pipeline/index.md) | — | 0 |
 | [12 — Release gate](../phases/12-release-gate/index.md) | 161, 162 | 2 |
-| **Total** | | **19** |
+| **Total** | | **18** |
 
 ## Ordered execution plan
 
@@ -60,9 +60,9 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
   - Closed 2026-12-24: PSPA1 kinds 3/5, audio/font cookers + loaders, probe PASS both lanes, gates 0 diff; unblocks 150 T3 and 154 T3.
 - [x] **08 — 142 (P15-S4)** — Cooked tilemaps, model materials and glTF — [sprint](../sprints/142-phase15-materials-and-glTF.md)
   - Closed 2026-12-24: v1 kind 4 tilemaps + v2 kind 6 glTF models, cookers/loaders, probes PASS both lanes/arms, gates identical, Lane A 32 MB.
-- [ ] **09 — 152 (P15-S5)** — PSP cooked-only build profile and load budget — [sprint](../sprints/152-phase15-cooked-only-profile.md)
-  - Needs P15-S1..S4 (137/138/139/142); scheduled immediately after the chain so the profile/load
-    hooks are ready for 153. Independent of the audio sprints.
+- [x] **09 — 152 (P15-S5)** — PSP cooked-only build profile and load budget — [sprint](../sprints/152-phase15-cooked-only-profile.md)
+  - **Closed 2026-12-24**: `PSP_COOKED_ONLY` full + 2D module trim (text −54.7 %/−81.0 %, basic PRX
+    −45.6 %/−53.0 %), profile probe PASS both lanes, exact gates, Lane A 32 MB PASS; **Phase 15 closed**.
 
 ### Stage 3 — 2D text/lighting, audio, allocator and math policy
 
@@ -151,3 +151,4 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
 - 2026-12-23 — 148 (P7-S10) partial: T1 arm rejected (14.108 vs 13.267 ms), T2 PspBatch parity PASS (7000: 4.352 vs 4.280 ms residual), default gates exact; Lane A/final adoption pending.
 - 2026-12-24 — **148 (P7-S10) closed**: step 03 checked; direct arm stays off, `PspBatch` additive opt-in (bulk2 4.355 vs batch2 4.363 ms), gates exact, fallback `PSP_BATCH=0` fixed/runs; next is step 04 (149 P7-S11).
 - 2026-12-24 — **149 (P7-S11) closed**: step 04 checked; state cache opt-in (`PSP_STATE_CACHE=0`), 2D 60→54 / storm 400→3 emitted, pixel hash `32ef8465` exact, CPU neutral; next is step 05 (137 already closed) → step 09 (152 P15-S5).
+- 2026-12-24 — **152 (P15-S5) closed / Phase 15 done**: step 09 checked; `PSP_COOKED_ONLY` full (text 790,052, −54.7 %) + 2D trim (331,901, −81.0 %), lazy font/heap −98 KB, profile probe PASS both lanes, exact `16e3726d`/`b69830b8`/`674d6721` gates; next is step 10 (150 P7-S12).

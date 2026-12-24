@@ -156,12 +156,14 @@ static int PspMusicDecoderThread(SceSize args, void *argp)
 
         unsigned int frames = 0;
 
+#if SUPPORT_FILEFORMAT_OGG
         if (music->ctxType == MUSIC_AUDIO_OGG)
         {
             frames = (unsigned int)stb_vorbis_get_samples_short_interleaved((stb_vorbis *)music->ctxData,
                 music->stream.channels, (short *)decoder->pcm,
                 (int)(decoder->pcmFrames*music->stream.channels));
         }
+#endif
 #if SUPPORT_FILEFORMAT_WAV
         else if (music->ctxType == MUSIC_AUDIO_WAV)
         {
@@ -194,7 +196,9 @@ static int PspMusicDecoderThread(SceSize args, void *argp)
         {
             if (music->looping)
             {
+#if SUPPORT_FILEFORMAT_OGG
                 if (music->ctxType == MUSIC_AUDIO_OGG) stb_vorbis_seek_start((stb_vorbis *)music->ctxData);
+#endif
 #if SUPPORT_FILEFORMAT_WAV
                 else if (music->ctxType == MUSIC_AUDIO_WAV) drwav_seek_to_first_pcm_frame((drwav *)music->ctxData);
 #endif

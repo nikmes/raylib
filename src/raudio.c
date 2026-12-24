@@ -885,10 +885,16 @@ Wave LoadWave(const char *fileName)
 {
     Wave wave = { 0 };
 
-#if defined(PLATFORM_PSP) && defined(PSP_COOKED_ASSETS) && (PSP_COOKED_ASSETS == 1)
+#if defined(PLATFORM_PSP) && ((defined(PSP_COOKED_ASSETS) && (PSP_COOKED_ASSETS == 1)) || (defined(PSP_COOKED_ONLY) && (PSP_COOKED_ONLY == 1)))
     {
         int r = PSP_TryLoadCookedWave(fileName, &wave);
+        if (r > 0) return wave;
+#if defined(PSP_COOKED_ONLY) && (PSP_COOKED_ONLY == 1)
+        if (r == 0) TRACELOG(LOG_WARNING, "ASSET: cooked-only audio sibling missing [%s]", fileName);
+        return wave;
+#else
         if (r != 0) return wave;
+#endif
     }
 #endif
 

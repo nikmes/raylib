@@ -1135,11 +1135,17 @@ Model LoadModel(const char *fileName)
 {
     Model model = { 0 };
 
-#if defined(PLATFORM_PSP) && defined(PSP_COOKED_ASSETS) && (PSP_COOKED_ASSETS == 1)
+#if defined(PLATFORM_PSP) && ((defined(PSP_COOKED_ASSETS) && (PSP_COOKED_ASSETS == 1)) || (defined(PSP_COOKED_ONLY) && (PSP_COOKED_ONLY == 1)))
     {
         int r = PSP_IsCookedModelV2Path(fileName)? PSP_TryLoadCookedModel(fileName, &model)
                                                 : PSP_TryLoadCookedMesh(fileName, &model);
+        if (r > 0) return model;
+#if defined(PSP_COOKED_ONLY) && (PSP_COOKED_ONLY == 1)
+        if (r == 0) TRACELOG(LOG_WARNING, "ASSET: cooked-only model sibling missing [%s]", fileName);
+        return model;
+#else
         if (r != 0) return model;
+#endif
     }
 #endif
 

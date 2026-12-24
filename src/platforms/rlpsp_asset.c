@@ -3,12 +3,14 @@
 #include <string.h>
 #include <stdlib.h>
 #include "raylib.h"
+#include "config.h"
 
 static unsigned int rd16(const unsigned char *p) { return (unsigned int)p[0] | ((unsigned int)p[1] << 8); }
 static unsigned int rd32(const unsigned char *p)
 { return (unsigned int)p[0] | ((unsigned int)p[1]<<8) | ((unsigned int)p[2]<<16) | ((unsigned int)p[3]<<24); }
 static int pad16(int n) { return (n + 15) & ~15; }
 
+#if SUPPORT_MODULE_RMODELS
 Mesh PSP_LoadCookedMesh(const char *path)
 {
     Mesh mesh = { 0 };
@@ -54,6 +56,7 @@ Mesh PSP_LoadCookedMesh(const char *path)
 }
 
 void PSP_UnloadCookedMesh(Mesh mesh) { UnloadMesh(mesh); }
+#endif // SUPPORT_MODULE_RMODELS
 #ifndef PSP_ASSET_PATH_MAX
     #ifdef MAX_FILEPATH_LENGTH
         #define PSP_ASSET_PATH_MAX MAX_FILEPATH_LENGTH
@@ -61,6 +64,18 @@ void PSP_UnloadCookedMesh(Mesh mesh) { UnloadMesh(mesh); }
         #define PSP_ASSET_PATH_MAX 1024
     #endif
 #endif
+
+// P15-S5: in the cooked-only profile there is no raw fallback, so the loader's own
+// LoadFileData (stat + open with PSP_LOAD_IO) is the single probe; skip the extra FileExists.
+static int pspCookedSiblingPresent(const char *path)
+{
+#if defined(PSP_COOKED_ONLY) && (PSP_COOKED_ONLY == 1)
+    (void)path;
+    return 1;
+#else
+    return FileExists(path);
+#endif
+}
 
 // P15-S2: transparent sibling resolution. 0 = no sibling (fall through), 1 = loaded,
 // -1 = sibling present but invalid (caller returns zeroed object, no source fallback).
@@ -86,7 +101,7 @@ int PSP_TryLoadCookedTexture(const char *path, Texture2D *out)
     int sr = pspSiblingPath(path, buf, sizeof(buf));
     if (sr == 0) return 0;
     if (sr < 0) { TraceLog(LOG_WARNING, "ASSET: path too long for cooked sibling [%s]", path); return -1; }
-    if (!FileExists(buf)) return 0;
+    if (!pspCookedSiblingPresent(buf)) return 0;
     Texture2D t = PSP_LoadTextureCooked(buf);
     if (t.id == 0) { TraceLog(LOG_WARNING, "ASSET: invalid cooked texture sibling [%s]", buf); return -1; }
     TraceLog(LOG_INFO, "ASSET: cooked texture [%s]", buf);
@@ -94,6 +109,7 @@ int PSP_TryLoadCookedTexture(const char *path, Texture2D *out)
     return 1;
 }
 
+#if SUPPORT_MODULE_RMODELS
 int PSP_TryLoadCookedMesh(const char *path, Model *out)
 {
     char buf[PSP_ASSET_PATH_MAX];
@@ -101,7 +117,7 @@ int PSP_TryLoadCookedMesh(const char *path, Model *out)
     int sr = pspSiblingPath(path, buf, sizeof(buf));
     if (sr == 0) return 0;
     if (sr < 0) { TraceLog(LOG_WARNING, "ASSET: path too long for cooked sibling [%s]", path); return -1; }
-    if (!FileExists(buf)) return 0;
+    if (!pspCookedSiblingPresent(buf)) return 0;
     Mesh mesh = PSP_LoadCookedMesh(buf);
     if (mesh.vertexCount == 0) { TraceLog(LOG_WARNING, "ASSET: invalid cooked mesh sibling [%s]", buf); return -1; }
     Model model = LoadModelFromMesh(mesh);
@@ -110,6 +126,7 @@ int PSP_TryLoadCookedMesh(const char *path, Model *out)
     *out = model;
     return 1;
 }
+#endif // SUPPORT_MODULE_RMODELS
 
 // P15-S3: PSPA1 kind 3 audio and kind 5 bitmap fonts, plus the transparent hooks.
 static float rdf32(const unsigned char *p)
@@ -184,7 +201,7 @@ int PSP_TryLoadCookedWave(const char *path, Wave *out)
     int sr = pspSiblingPath(path, buf, sizeof(buf));
     if (sr == 0) return 0;
     if (sr < 0) { TraceLog(LOG_WARNING, "ASSET: path too long for cooked sibling [%s]", path); return -1; }
-    if (!FileExists(buf)) return 0;
+    if (!pspCookedSiblingPresent(buf)) return 0;
     Wave w = PSP_LoadCookedWave(buf);
     if (w.data == NULL) return -1;
     TraceLog(LOG_INFO, "ASSET: cooked wave [%s]", buf);
@@ -389,7 +406,7 @@ int PSP_TryLoadCookedFont(const char *path, int fontSize, const int *codepoints,
     int sr = pspSiblingPath(path, buf, sizeof(buf));
     if (sr == 0) return 0;
     if (sr < 0) { TraceLog(LOG_WARNING, "ASSET: path too long for cooked sibling [%s]", path); return -1; }
-    if (!FileExists(buf)) return 0;
+    if (!pspCookedSiblingPresent(buf)) return 0;
     int size = 0;
     unsigned char *data = LoadFileData(buf, &size);
     if (data == NULL)
@@ -423,6 +440,7 @@ int PSP_TryLoadCookedFont(const char *path, int fontSize, const int *codepoints,
 }
 
 // P15-S4: PSPA1 v1 kind 4 tilemaps and v2 kind 6 multi-material models.
+#if SUPPORT_MODULE_RMODELS
 static int pspEndsWithCI(const char *s, const char *suffix)
 {
     if ((s == NULL) || (suffix == NULL)) return 0;
@@ -444,6 +462,7 @@ int PSP_IsCookedModelV2Path(const char *path)
     return pspEndsWithCI(path, ".gltf") || pspEndsWithCI(path, ".glb") ||
            pspEndsWithCI(path, ".gltf.pspa") || pspEndsWithCI(path, ".glb.pspa");
 }
+#endif // SUPPORT_MODULE_RMODELS
 
 static int pspValidateTexturePayload(const unsigned char *a, unsigned int bytes,
                                      unsigned int *outW, unsigned int *outH,
@@ -635,6 +654,7 @@ void PSP_DrawCookedTileMap(PspTileMap map, Texture2D tileset, int originX, int o
     if (n > 0) pspDrawTileQuads(tileset, src, dst, n);
 }
 
+#if SUPPORT_MODULE_RMODELS
 typedef struct {
     unsigned int vc, ic, material;
     unsigned int posOff, norOff, uvOff, idxOff;
@@ -852,7 +872,7 @@ int PSP_TryLoadCookedModel(const char *path, Model *out)
     int sr = pspSiblingPath(path, buf, sizeof(buf));
     if (sr == 0) return 0;
     if (sr < 0) { TraceLog(LOG_WARNING, "ASSET: path too long for cooked sibling [%s]", path); return -1; }
-    if (!FileExists(buf)) return 0;
+    if (!pspCookedSiblingPresent(buf)) return 0;
     int size = 0;
     unsigned char *data = LoadFileData(buf, &size);
     if (data == NULL)
@@ -893,4 +913,5 @@ void PSP_UnloadCookedModel(Model model)
     for (int i = 0; i < n; i++) UnloadTexture((Texture2D){ .id = ids[i] });
     UnloadModel(model);
 }
+#endif // SUPPORT_MODULE_RMODELS
 #endif

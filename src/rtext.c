@@ -315,6 +315,22 @@ extern void LoadFontDefault(void)
 
     defaultFont.baseSize = (int)defaultFont.recs[0].height;
 
+#if defined(PSP_COOKED_ONLY) && (PSP_COOKED_ONLY == 1)
+    // P15-S5: InitWindow leaves shapes on the 1x1 white texel so it can skip the font.
+    // Once the default font is loaded on demand, restore the standard font white rectangle
+    // so shape/text batching and pixels match the standard build.
+    #if SUPPORT_MODULE_RSHAPES
+    if ((GetShapesTexture().id == 0) || (GetShapesTexture().id == 1))
+    {
+        Rectangle rec = defaultFont.recs[95];
+        if (IsWindowState(FLAG_MSAA_4X_HINT))
+            SetShapesTexture(defaultFont.texture, (Rectangle){ rec.x + 2, rec.y + 2, 1, 1 });
+        else
+            SetShapesTexture(defaultFont.texture, (Rectangle){ rec.x + 1, rec.y + 1, rec.width - 2, rec.height - 2 });
+    }
+    #endif
+#endif
+
     TRACELOG(LOG_INFO, "FONT: Default font loaded successfully (%i glyphs)", defaultFont.glyphCount);
 }
 
@@ -333,6 +349,11 @@ extern void UnloadFontDefault(void)
 // Get the default font
 Font GetFontDefault()
 {
+#if defined(PSP_COOKED_ONLY) && (PSP_COOKED_ONLY == 1)
+    // P15-S5: default font is lazy in the cooked-only profile; InitWindow does not pay
+    // its upload when the app supplies its own cooked font or draws no text.
+    if ((defaultFont.glyphs == NULL) && IsWindowReady()) LoadFontDefault();
+#endif
     return defaultFont;
 }
 
@@ -356,6 +377,11 @@ Font LoadFont(const char *fileName)
 
     Font font = { 0 };
 
+#if defined(PLATFORM_PSP) && defined(PSP_COOKED_ONLY) && (PSP_COOKED_ONLY == 1)
+    font = LoadFontEx(fileName, FONT_TTF_DEFAULT_SIZE, NULL, FONT_TTF_DEFAULT_NUMCHARS);
+    if (font.texture.id != 0) SetTextureFilter(font.texture, TEXTURE_FILTER_POINT);
+    return font;
+#else
 #if SUPPORT_FILEFORMAT_TTF
     if (IsFileExtension(fileName, ".ttf") || IsFileExtension(fileName, ".otf")) font = LoadFontEx(fileName, FONT_TTF_DEFAULT_SIZE, NULL, FONT_TTF_DEFAULT_NUMCHARS);
     else
@@ -374,6 +400,7 @@ Font LoadFont(const char *fileName)
         else font = GetFontDefault();
         UnloadImage(image);
     }
+#endif // PSP_COOKED_ONLY
 
     if (font.texture.id == 0) TRACELOG(LOG_WARNING, "FONT: [%s] Failed to load font texture -> Using default font", fileName);
     else
@@ -393,10 +420,16 @@ Font LoadFontEx(const char *fileName, int fontSize, const int *codepoints, int c
 {
     Font font = { 0 };
 
-#if defined(PLATFORM_PSP) && defined(PSP_COOKED_ASSETS) && (PSP_COOKED_ASSETS == 1)
+#if defined(PLATFORM_PSP) && ((defined(PSP_COOKED_ASSETS) && (PSP_COOKED_ASSETS == 1)) || (defined(PSP_COOKED_ONLY) && (PSP_COOKED_ONLY == 1)))
     {
         int r = PSP_TryLoadCookedFont(fileName, fontSize, codepoints, codepointCount, &font);
+        if (r > 0) return font;
+#if defined(PSP_COOKED_ONLY) && (PSP_COOKED_ONLY == 1)
+        if (r == 0) TRACELOG(LOG_WARNING, "ASSET: cooked-only font unavailable [%s]", fileName);
+        return font;
+#else
         if (r != 0) return font;
+#endif
     }
 #endif
 
@@ -1079,7 +1112,11 @@ void UnloadFontData(GlyphInfo *glyphs, int glyphCount)
 void UnloadFont(Font font)
 {
     // NOTE: Make sure font is not default font (fallback)
+#if defined(PSP_COOKED_ONLY) && (PSP_COOKED_ONLY == 1)
+    if (font.texture.id != defaultFont.texture.id)
+#else
     if (font.texture.id != GetFontDefault().texture.id)
+#endif
     {
         UnloadFontData(font.glyphs, font.glyphCount);
         UnloadTexture(font.texture);

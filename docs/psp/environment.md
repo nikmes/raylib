@@ -193,6 +193,7 @@ cp -r src/platforms $PSPDEV/psp/include/     # rlgl.h includes platforms/rlpsp_b
 | `PSP_BATCH_CAP` | library switch, **default `4096`** vertices per 2D batch: raising it to 16384 cut 7,000-sprite work only 14.011 -> 13.801 ms, so the default stays; exposed for A/B |
 | `PSPGU_QUEUE` | driver build switch, **default `1` since P10-S53**: `1` builds each frame as a `GU_SEND` list and enqueues once per frame, removing the per-draw `sceGeListUpdateStallAddr` syscall (showcase 1500 work 9.709 vs 12.398 ms direct; all gates byte-identical). Merged runs now build zero-copy in the per-list arena via `pspguMergeAlloc`, with a two-template index cache, so the merged 400-cube path is at parity with direct (23.594 vs 23.665 ms same-session); `PSPGU_QUEUE=0` restores `GU_DIRECT`; driver `b59` |
 | `PSP_BATCH=1` / `0` | **`1` is the default since sprint 009**: one static 4,096-vertex buffer, one `glDrawArrays` per texture run, 2-vertex sprites for axis-aligned quads. `0` is the immediate GL11 path — one `glBegin`/`glEnd` per primitive — kept as the reference arm; since P7-S10 it forces `RLPSP_NATIVE=0` because the native immediate entries are batcher inlines |
+| `PSP_COOKED_ONLY` | library switch, **default `0`**: cooked-only profile (P15-S5/152) disables runtime image/font/model/audio decoders, generators, compression/automation/screen capture, routes loads through PSPA1 only and lazy-loads the default font (full text 790,052 B, −54.7 %); add `RAYLIB_MODULE_MODELS=FALSE RAYLIB_MODULE_AUDIO=FALSE` for the 2D trim (331,901 B, −81.0 %) |
 | `PSP_2D_DIRECT` | library switch, **default `0`**: opt-in direct UV quad emitter arm (P7-S10); rejected as default (MODE=1 14.108 vs 13.267 ms) |
 | `PSP_STATE_CACHE` | library switch, **default `0`**: opt-in native state change-cache arm (P7-S11); probe pixel-exact, storm writes 400→3, CPU neutral (−0.16 %), so default stays 0 |
 | `PSP_BATCH_NO_SPRITES=1` | forces the two-triangle quad path inside the batch, so the `GL_SPRITES_PSP` primitive can be A/B'd at one optimisation level |
@@ -205,6 +206,8 @@ make PLATFORM=PLATFORM_PSP                                    # native default, 
 make PLATFORM=PLATFORM_PSP RLPSP_NATIVE=0                     # GL control archive
 make PLATFORM=PLATFORM_PSP PSP_BATCH=1 PSP_BATCH_NO_SPRITES=1 # batched, triangles only
 make PLATFORM=PLATFORM_PSP PSP_BATCH=0                        # reference library (immediate mode)
+make PLATFORM=PLATFORM_PSP PSP_COOKED_ONLY=1                  # cooked-only full profile
+make PLATFORM=PLATFORM_PSP PSP_COOKED_ONLY=1 RAYLIB_MODULE_MODELS=FALSE RAYLIB_MODULE_AUDIO=FALSE  # 2D cooked-only profile
 make PLATFORM=PLATFORM_PSP PSP_OPT=-O0                        # reproduce the pre-sprint-008 numbers
 ```
 

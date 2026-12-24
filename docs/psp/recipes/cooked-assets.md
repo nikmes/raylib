@@ -153,6 +153,36 @@ for textures (64²/128²/256²); all existing gates were pixel-identical with th
 switch on (no siblings present). Adopt `=1` per project after measuring the
 target deploy medium, or use a cook index (follow-up P15-S5).
 
+
+## Cooked-only profile (P15-S5, Sprint 152)
+
+For a production build that carries no runtime decoders and uses only PSPA1 assets:
+
+```sh
+# full profile: textures/meshes/audio/fonts/tilemaps/models, decoders compiled out
+(cd src && make clean && make PLATFORM=PLATFORM_PSP PSP_COOKED_ONLY=1 -j8)
+
+# 2D profile: no rmodels/raudio/meaudio, models/audio asset code excluded
+(cd src && make clean && make PLATFORM=PLATFORM_PSP PSP_COOKED_ONLY=1 \
+    RAYLIB_MODULE_MODELS=FALSE RAYLIB_MODULE_AUDIO=FALSE -j8)
+```
+
+`PSP_COOKED_ONLY=1` sets `PSP_COOKED_ASSETS=1` by default and disables the runtime PNG/BMP/TGA/JPG/GIF/
+QOI/PEP/PSD/DDS/HDR/PIC/PNM/KTX/ASTC/PKM/PVR, TTF/FNT/BDF, OBJ/MTL/IQM/GLTF/VOX/M3D, WAV/OGG/MP3/QOA/FLAC/
+XM/MOD decoders plus image export/generation, mesh generation, GPU skinning, screen capture, compression
+API and automation events; `ImageResize` uses `ImageResizeNN`. Transparent loads require a `.pspa` sibling
+(and explicit tilemap/model APIs work as usual); missing/invalid returns zero + one warning with no raw
+fallback. The default font is lazy: `InitWindow` skips its upload, `GetFontDefault()` loads it on demand
+and restores the standard font white rectangle for shapes.
+
+Measured 2026-12-24 on Lane B/Lane A: full profile text 790,052 B vs standard 1,744,460 B (−54.7 %),
+2D profile 331,901 B (−81.0 %); `basic_shapes` PRX 1,726,738 → 939,058 / 812,178 B; standard/profile
+gates (`basic_shapes 16e3726d…`, `batch_check b69830b8…`, `psp_2d_showcase 674d6721…`) exact; profile
+boot zone font 5,723→0 µs and init heap −98,144 B; `cooked_profile_probe` PASS both lanes/arms.
+Profile caveats: `LoadMusicStream` stays standard (no cooked music streaming yet); audio-enabled profile
+retains libmeaudio stream objects (`qoa_decode`), while the 2D trim removes audio entirely; cooked font
+siblings require matching `baseSize`/codepoint coverage.
+
 ## Verification
 
 - Host tests: `python3 -m unittest discover -s tools/psp-asset/tests -v`

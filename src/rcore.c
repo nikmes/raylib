@@ -707,6 +707,16 @@ void InitWindow(int width, int height, const char *title)
 #if SUPPORT_MODULE_RTEXT
     // Load default font
     // WARNING: External function: Module required: rtext
+#if defined(PLATFORM_PSP) && defined(PSP_COOKED_ONLY) && (PSP_COOKED_ONLY == 1)
+    // P15-S5: lazy default font; GetFontDefault() loads it on first use. Shapes use the
+    // driver default white texel so InitWindow does not force the font upload.
+    #if (PSP_BOOT_ZONES == 1)
+    TRACELOG(LOG_INFO, "BOOT zone font_us=0 (lazy cooked-only)");
+    #endif
+    #if SUPPORT_MODULE_RSHAPES
+    SetShapesTexture((Texture2D){ 0 }, (Rectangle){ 0.0f, 0.0f, 1.0f, 1.0f });
+    #endif
+#else
 #if defined(PLATFORM_PSP) && (PSP_BOOT_ZONES == 1)
     {
         unsigned long long fontStart = (unsigned long long)sceKernelGetSystemTimeWide();
@@ -731,6 +741,7 @@ void InitWindow(int width, int height, const char *title)
         SetShapesTexture(GetFontDefault().texture, (Rectangle){ rec.x + 1, rec.y + 1, rec.width - 2, rec.height - 2 });
     }
     #endif
+#endif // PSP_COOKED_ONLY
 #else
     #if SUPPORT_MODULE_RSHAPES
     // Set default texture and rectangle to be used for shapes drawing
