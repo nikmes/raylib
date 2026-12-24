@@ -1089,6 +1089,11 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     # P10-S47/P10-S52: the native backend is the default PSP build; RLPSP_NATIVE=0
     # selects the GL control archive.
     RLPSP_NATIVE ?= 1
+    # The native rl* surface takes rlBegin/rlVertex2f/rlTexCoord2f from the batcher's
+    # inline header; with PSP_BATCH=0 only the GL reference archive supplies them.
+    ifeq ($(PSP_BATCH),0)
+        RLPSP_NATIVE := 0
+    endif
 ifeq ($(RLPSP_NATIVE),1)
     # The native backend supplies the rl* surface; no GL entry points are linked.
     CUSTOM_CFLAGS += -DRLPSP_NATIVE=1

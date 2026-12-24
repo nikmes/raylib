@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Snapshot | 2026-12-23 |
-| Baseline | `master` @ `d1a211ca9` (upstream sync merged); driver pspgu `b63` content hash `0fc304b3…` |
-| Open sprints | **27** — 1 in progress (`146`), 26 written not started |
+| Snapshot | 2026-12-24 |
+| Baseline | `master` @ `a96ab3143`; driver pspgu `b64` content hash `4903f2d0…` |
+| Open sprints | **19** — 0 in progress, 19 written not started |
 | Source of truth | Each sprint doc under `docs/psp/sprints/` and its phase page; this page records the agreed **order** and progress checklist |
 
 This page is the working order of the remaining work. It complements the sprint docs, the
@@ -16,14 +16,14 @@ if the order changes, record the reason in the update log at the bottom.
 
 | Phase | Open sprints | Count |
 |---|---|---:|
-| [7 — 2D specialisation](../phases/07-2d-specialisation/index.md) | 146 (in progress), 148, 149, 150, 151, 155 | 6 |
+| [7 — 2D specialisation](../phases/07-2d-specialisation/index.md) | 150, 151, 155 | 3 |
 | [9 — Audio](../phases/09-audio/index.md) | 143, 154 | 2 |
-| [10 — 3D and advanced](../phases/10-3d-advanced/index.md) | 147 | 1 |
+| [10 — 3D and advanced](../phases/10-3d-advanced/index.md) | — | 0 |
 | [11 — General optimisation](../phases/11-general-optimisation.md) | 145, 153 | 2 |
 | [13 — Samples porting](../phases/13-samples-porting/index.md) | 031, 032, 033, 034, 156, 157, 158, 159, 160 | 9 |
-| [15 — Asset pipeline](../phases/15-asset-pipeline/index.md) | 137, 138, 139, 142, 152 | 5 |
+| [15 — Asset pipeline](../phases/15-asset-pipeline/index.md) | 152 | 1 |
 | [12 — Release gate](../phases/12-release-gate/index.md) | 161, 162 | 2 |
-| **Total** | | **27** |
+| **Total** | | **19** |
 
 ## Ordered execution plan
 
@@ -43,10 +43,12 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
 
 - [x] **02 — 147 (P10-S61)** — Text residual and runtime texture upload — [sprint](../sprints/147-phase10-text-and-runtime-texture.md)
   - **Closed 2026-12-23**: text_stress 1.147→1.036 ms; texture_stress 5.844→5.054 ms; decode_png 22.811→12.953 ms; fixed captures/gates/Lane A exact; tex_update driver-bound follow-up.
-- [ ] **03 — 148 (P7-S10)** — 2D direct quad emitter and `PspBatch` API — [sprint](../sprints/148-phase7-2d-direct-emitter-and-batch.md)
-  - Foundation for 149/150/151.
-- [ ] **04 — 149 (P7-S11)** — Native 2D state block and call-surface trim — [sprint](../sprints/149-phase7-native-2d-state-block.md)
-  - Needs 148's emitter seam; can start after 146/147 while the P15 chain runs on a parallel lane.
+- [x] **03 — 148 (P7-S10)** — 2D direct quad emitter and `PspBatch` API — [sprint](../sprints/148-phase7-2d-direct-emitter-and-batch.md)
+  - **Closed 2026-12-24**: direct emitter arm rejected (default 0); additive `PspBatch` parity PASS
+    (second-round residual +0.18 %); gates exact; Lane A PASS; `PSP_BATCH=0` fallback fixed/runs.
+- [x] **04 — 149 (P7-S11)** — Native 2D state block and call-surface trim — [sprint](../sprints/149-phase7-native-2d-state-block.md)
+  - **Closed 2026-12-24**: state cache `PSP_STATE_CACHE=0` opt-in, 60→54 (2D) and 400→3 (storm)
+    writes with pixel parity; CPU neutral; T2/T3 exact negatives; gates exact; Lane A PASS.
 
 ### Stage 2 — Asset pipeline chain through the cooked profile (parallelisable with Stages 1/3)
 
@@ -147,3 +149,5 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
 - 2026-12-23 — **146 (P7-S9) closed**: step 01 checked; solid-rect + pinned composite defaults, 5650/downscale-3 opt-in, T2 residual ~0.96 ms over 1.5 ms budget; next is step 02 (147 P10-S61).
 - 2026-12-23 — **147 (P10-S61) closed**: step 02 checked; text/stb changes + T4 gates; next is step 03 (148 P7-S10).
 - 2026-12-23 — 148 (P7-S10) partial: T1 arm rejected (14.108 vs 13.267 ms), T2 PspBatch parity PASS (7000: 4.352 vs 4.280 ms residual), default gates exact; Lane A/final adoption pending.
+- 2026-12-24 — **148 (P7-S10) closed**: step 03 checked; direct arm stays off, `PspBatch` additive opt-in (bulk2 4.355 vs batch2 4.363 ms), gates exact, fallback `PSP_BATCH=0` fixed/runs; next is step 04 (149 P7-S11).
+- 2026-12-24 — **149 (P7-S11) closed**: step 04 checked; state cache opt-in (`PSP_STATE_CACHE=0`), 2D 60→54 / storm 400→3 emitted, pixel hash `32ef8465` exact, CPU neutral; next is step 05 (137 already closed) → step 09 (152 P15-S5).

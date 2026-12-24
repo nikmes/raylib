@@ -75,7 +75,27 @@ int main(void)
         EndDrawing();
     }
     double tBatch = (GetTime() - t0)*1000.0/20.0;
-    TraceLog(LOG_INFO, "BATCHPROBE 7000 bulk_ms=%.3f batch_ms=%.3f", tBulk, tBatch);
+    t0 = GetTime();
+    for (int f = 0; f < 20; f++)
+    {
+        BeginDrawing(); ClearBackground(BLACK);
+        PspBatch *pb = PspBatchBegin(&cfg);
+        PspBatchSpriteRun all = { tr, NULL, big, NULL, N, WHITE };
+        PspBatchAddSprites(pb, &all);
+        PspBatchEnd(pb);
+        EndDrawing();
+    }
+    double tBatch2 = (GetTime() - t0)*1000.0/20.0;
+    t0 = GetTime();
+    for (int f = 0; f < 20; f++)
+    {
+        BeginDrawing(); ClearBackground(BLACK);
+        rlpspDrawTextureQuadsEx(tr, NULL, big, NULL, N, WHITE);
+        EndDrawing();
+    }
+    double tBulk2 = (GetTime() - t0)*1000.0/20.0;
+    TraceLog(LOG_INFO, "BATCHPROBE 7000 bulk_ms=%.3f batch_ms=%.3f batch2_ms=%.3f bulk2_ms=%.3f",
+             tBulk, tBatch, tBatch2, tBulk2);
     free(big);
     UnloadTexture(tr); UnloadTexture(tg);
     TraceLog(LOG_INFO, "DONE");

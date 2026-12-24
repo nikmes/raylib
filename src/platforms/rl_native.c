@@ -179,6 +179,7 @@ const char *rlGetPixelFormatName(unsigned int format)
 
 unsigned int rlLoadTexture(const void *data, int width, int height, int format, int mipmapCount)
 {
+    rlnStateInvalidate();
     unsigned int id = 0;
     int mipWidth = width;
     int mipHeight = height;
@@ -230,6 +231,7 @@ unsigned int rlLoadTexture(const void *data, int width, int height, int format, 
 
 void rlUpdateTexture(unsigned int id, int offsetX, int offsetY, int width, int height, int format, const void *data)
 {
+    rlnStateInvalidate();
     unsigned int glInternalFormat, glFormat, glType;
 
     rlNativeTextureFormats(format, &glInternalFormat, &glFormat, &glType);
@@ -243,6 +245,7 @@ void rlUpdateTexture(unsigned int id, int offsetX, int offsetY, int width, int h
 
 void rlUnloadTexture(unsigned int id)
 {
+    rlnStateInvalidate();
     pspguNativeDeleteTextures(1, &id);
     RLN_BOUND_TEX(0xFFFFFFFFu);   // The deleted id may have been bound; binding now unknown
 }
@@ -255,6 +258,7 @@ void rlGenTextureMipmaps(unsigned int id, int width, int height, int format, int
 
 void *rlReadTexturePixels(unsigned int id, int width, int height, int format)
 {
+    rlnStateInvalidate();
     void *pixels = NULL;
     unsigned int glInternalFormat, glFormat, glType;
 
@@ -314,6 +318,7 @@ unsigned char *rlReadScreenPixels(int width, int height)
 
 void rlTextureParameters(unsigned int id, int param, int value)
 {
+    rlnStateInvalidate();
     pspguNativeBindTexture(GL_TEXTURE_2D, id);
 
     switch (param)
@@ -700,6 +705,7 @@ int *rlGetShaderLocsDefault(void) { return NULL; }
 
 unsigned int rlLoadFramebuffer(void)
 {
+    rlnStateInvalidate();
     unsigned int id = 0;
 
     pspguNativeGenFramebuffers(1, &id);
@@ -710,6 +716,7 @@ unsigned int rlLoadFramebuffer(void)
 
 void rlFramebufferAttach(unsigned int id, unsigned int texId, int attachType, int texType, int mipLevel)
 {
+    rlnStateInvalidate();
     pspguNativeBindFramebuffer(GL_FRAMEBUFFER, id);
 
     if ((attachType == RL_ATTACHMENT_COLOR_CHANNEL0) && (texType == RL_ATTACHMENT_TEXTURE2D))
@@ -727,6 +734,7 @@ void rlFramebufferAttach(unsigned int id, unsigned int texId, int attachType, in
 
 bool rlFramebufferComplete(unsigned int id)
 {
+    rlnStateInvalidate();
     GLenum status;
 
     pspguNativeBindFramebuffer(GL_FRAMEBUFFER, id);
@@ -749,6 +757,7 @@ bool rlFramebufferComplete(unsigned int id)
 
 void rlUnloadFramebuffer(unsigned int id)
 {
+    rlnStateInvalidate();
     // GL11 parity: the depth renderbuffer's VRAM is not freed here in either build; the
     // framebuffer object is deleted and the tracker is cleared if it pointed at this id.
     if (rlpspActiveFbo == id)
@@ -856,5 +865,6 @@ void rlglInit(int width, int height)
 
 void rlglClose(void)
 {
+    rlnStateInvalidate();
     // The driver owns the display and exits with the process.
 }

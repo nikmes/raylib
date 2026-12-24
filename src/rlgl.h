@@ -634,6 +634,10 @@ RLAPI float rlGetCullDistanceFar(void);                 // Get cull plane distan
 #if defined(GRAPHICS_API_OPENGL_11) && defined(PLATFORM_PSP) && defined(PSP_BATCH) && (PSP_BATCH == 1)
     // Sprint 095 T2: the batcher lives in platforms/ so an upstream merge sees one line.
     #include "platforms/rlpsp_batch.h"
+#elif defined(PLATFORM_PSP)
+    // PSP_BATCH=0 fallback: there is no buffered run to settle.
+    void rlPspBatchFlush(void);
+    void rlPspBatchFrameEnd(void);
 #endif
 
 //------------------------------------------------------------------------------------

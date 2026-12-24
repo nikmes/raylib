@@ -120,6 +120,17 @@ void PspBatchEnd(PspBatch *batch)
 {
     if ((batch != &pspBatchState) || !batch->active) return;
 
+    // Single sprite run: emit straight through the existing bulk entry (same call the
+    // multi-run loop makes, but without the sort/indexing work for the common case).
+    if ((batch->count == 1) && (batch->runs[0].kind == 0))
+    {
+        PspBatchSpriteRun *r = &batch->runs[0].sprites;
+        rlpspDrawTextureQuadsEx(r->texture, r->src, r->dst, r->tints, r->count, r->tint);
+        batch->active = 0;
+        batch->count = 0;
+        return;
+    }
+
     // Stable insertion sort by render key; equal keys keep submission order.
     for (int i = 1; i < batch->count; i++)
     {

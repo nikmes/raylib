@@ -26,9 +26,24 @@ static struct {
     GLuint boundTex;
 } rlnState;
 
+static unsigned int rlnStateEmitted = 0;
+static unsigned int rlnStateSuppressed = 0;
+
 void rlnStateInvalidate(void)
 {
     rlnState.valid = 0;
+}
+
+void rlnStateResetStats(void)
+{
+    rlnStateEmitted = 0;
+    rlnStateSuppressed = 0;
+}
+
+void rlnStateStats(unsigned int *emitted, unsigned int *suppressed)
+{
+    if (emitted != NULL) *emitted = rlnStateEmitted;
+    if (suppressed != NULL) *suppressed = rlnStateSuppressed;
 }
 
 static void rlnStateEnsure(void)
@@ -56,9 +71,10 @@ void rlnGlEnable(GLenum cap)
         case GL_TEXTURE_2D: p = &rlnState.enableTexture; break;
         default: break;
     }
-    if (p && (*p == 1)) return;
+    if (p && (*p == 1)) { rlnStateSuppressed++; return; }
     if (p) *p = 1;
 #endif
+    rlnStateEmitted++;
     pspguNativeEnable(cap);
 }
 void rlnGlDisable(GLenum cap)
@@ -74,18 +90,20 @@ void rlnGlDisable(GLenum cap)
         case GL_TEXTURE_2D: p = &rlnState.enableTexture; break;
         default: break;
     }
-    if (p && (*p == 0)) return;
+    if (p && (*p == 0)) { rlnStateSuppressed++; return; }
     if (p) *p = 0;
 #endif
+    rlnStateEmitted++;
     pspguNativeDisable(cap);
 }
 void rlnGlBlendFunc(GLenum sfactor, GLenum dfactor)
 {
 #if RLPSP_STATE_CACHE
     rlnStateEnsure();
-    if ((rlnState.blendS == sfactor) && (rlnState.blendD == dfactor)) return;
+    if ((rlnState.blendS == sfactor) && (rlnState.blendD == dfactor)) { rlnStateSuppressed++; return; }
     rlnState.blendS = sfactor; rlnState.blendD = dfactor;
 #endif
+    rlnStateEmitted++;
     pspguNativeBlendFunc(sfactor, dfactor);
 }
 void rlnGlEnableClientState(GLenum cap) { pspguNativeEnableClientState(cap); }
@@ -95,9 +113,10 @@ void rlnGlBindTexture(GLenum target, GLuint texture)
 {
 #if RLPSP_STATE_CACHE
     rlnStateEnsure();
-    if (rlnState.boundTex == texture) return;
+    if (rlnState.boundTex == texture) { rlnStateSuppressed++; return; }
     rlnState.boundTex = texture;
 #endif
+    rlnStateEmitted++;
     pspguNativeBindTexture(target, texture);
 }
 

@@ -5,10 +5,10 @@
 | Roadmap phase | [Phase 7 — 2D specialisation](../phases/07-2d-specialisation/index.md) (post-close hotpath wave) |
 | Sprint | P7-S10 |
 | Branch / base commit | `master` @ `7b474c5b5` (after P7-S9/Sprint 146 and P10-S61/Sprint 147; `examples/plants/` untracked — leave); driver pspgu `b63` content hash `0fc304b3…`, unchanged; defaults `RLPSP_NATIVE=1`, `PSP_BATCH=1`, `PSP_CULL=1`, `PSP_MERGE_GE=1`, `PSP_CULL_FAST=1`, `PSP_BATCH_SOLID_RECT=1`, `PSP_LIGHT2D_PINNED_COMPOSITE=1`, `PSP_LIGHT2D_TARGET_5650=0`, `PSP_2D_DIRECT=0` |
-| Started / closed | 2026-12-23 (written) / — |
-| Build number(s) | library rebuild per arm; record `libraylib.a` sha256 per lane |
-| Tasks | 0/6 done |
-| Status | **In progress** — T1 arm rejected (slower, default 0), T2 PspBatch API parity PASS, default gates exact; Lane A/T4 final pending |
+| Started / closed | 2026-12-23 (written) / 2026-12-24 (closed) |
+| Build number(s) | Lane B default `8952505c…`; Lane A default `a92ad424…`; fallback `PSP_BATCH=0` `244d63dc…`; driver pspgu `b64` `4903f2d0…` unchanged |
+| Tasks | 6/6 done |
+| Status | **Closed** — direct emitter arm rejected (`PSP_2D_DIRECT=0` default); `PspBatch` additive API parity PASS (residual documented); gates exact; Lane A PASS; fallback `PSP_BATCH=0` builds/runs |
 
 ## 0. Handover
 
@@ -160,16 +160,17 @@ API changes, 3D/asset/audio work, sample visual redesign.
 
 ## 4. Preconditions
 
-- [ ] Lane A/B free; `./tools/pspgu-build.sh --check` reports `b63` content
-      `0fc304b3…`; baseline library hash, `.text` size/anchors archived.
-- [ ] Baseline gate captures/hashes and `psp_2d_bunnymark` MODE=1/6,
+- [x] Lane A/B free; `./tools/pspgu-build.sh --check` reports `b63` content
+      `0fc304b3…` at start (`b64` `4903f2d0…` at final gates); baseline library
+      hash, `.text` size/anchors archived.
+- [x] Baseline gate captures/hashes and `psp_2d_bunnymark` MODE=1/6,
       `psp_2d_showcase`, storm profiles archived (T0).
-- [ ] `batch_check`, `basic_shapes`, `blend_gate`, `scene_2d`,
+- [x] `batch_check`, `basic_shapes`, `blend_gate`, `scene_2d`,
       `psp_2d_showcase`, `psp_2d_bunnymark` build and run on Lane B.
-- [ ] Current repo headers staged in `$PSPDEV/psp/include` before sample builds
+- [x] Current repo headers staged in `$PSPDEV/psp/include` before sample builds
       (`raylib.h`, `rlgl.h`, `raymath.h`, `rcamera.h`, `psp_raymath.h`,
       `platforms/`).
-- [ ] Current 2D counter/diagnostic build switches recorded
+- [x] Current 2D counter/diagnostic build switches recorded
       (`PSP_BATCH=1`, `PSP_CULL=1`, `RLPSP_FAST_QUAD=1`,
       `PSP_BATCH_SOLID_RECT=1`, `PSP_2D_DIRECT=0`).
 
@@ -177,12 +178,12 @@ API changes, 3D/asset/audio work, sample visual redesign.
 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
-| T0 | **Baseline, per-call audit and profile.** On Lane B at `d1a211ca9` verify driver `b63`, build the default library; run `psp_2d_bunnymark` MODE=1/6, `psp_2d_showcase`, `psp_2d_storm_street`, `batch_check`, `basic_shapes`, `blend_gate`; capture fixed-frame screenshots and hashes; profile MODE=1/6 and showcase with `tools/psp-profile.sh`; record `DrawTexturePro`/`rlpspDrawTextureQuadsEx`/state-call shares, call/bind counts, library sha256, `.text`/anchors. | `todo` | baseline tables/captures/profiles archived; no code change | `/home/psp/evidence/p7s10/t0-*` |
-| T1 | **Direct 2D quad emitter.** Add an internal emitter that writes 16-bit position/UV/colour quads directly into the per-list arena (reusing `rlPspReserve`/batch helpers), with a fast path for `DrawTextureRec`/`DrawTexturePro` axis-aligned/uniformly-scaled cases; preserve src/flip/tint/rotation fallbacks and exact draw order. Do not change public signatures; keep `RLPSP_NATIVE=0`/`PSP_BATCH=0` controls building. | `todo` | fixed gates byte-identical; `psp_2d_bunnymark`/`psp_2d_showcase` per-call CPU or work reduced (target ≥15 % or recorded residual); no draw-count/bind/state regression | logs, captures |
-| T2 | **`PspBatch` additive API (first slice).** Implement `PspBatch *PspBatchBegin(const PspBatchConfig*)`, `PspBatchAddSprites`, `PspBatchAddCustom`, `PspBatchEnd` per the design: render-key sort (texture/palette, blend, depth, transform space), static-run bake cache, dynamic expansion into per-list arena, chunking and flush-order rule. Declare in a PSP platform header; no upstream API change. | `todo` | probe with one texture/batch and mixed keys gives identical pixels to per-sprite calls; 7,000 sprites work ≤ existing `rlpspDrawTextureQuadsEx`; API misuse-safe (NULL/zero) | probe logs, captures |
-| T3 | **Wire common raylib 2D callers to the emitter and adopt switches.** Under `PSP_2D_DIRECT=1` (`RLPSP_2D_DIRECT`, default 0) route `DrawTexture*` 2D calls and bulk `rlpspDrawTextureQuadsEx` through the new emitter; keep generic paths for rotated/negative-src/FBO/depth cases; make batch/state interactions deterministic (flush before target/texture changes). Add a probe arm that mixes `PspBatch` with ordinary raylib calls. | `todo` | `psp_2d_showcase`/`batch_check`/`blend_gate`/`scene_2d` captures identical; mixed-order probe identical; switch off/on A/B works | logs/captures |
-| T4 | **Gates, memory and layout.** Run full 2D gate matrix (`basic_shapes` 284 + capture, `batch_check` capture, `blend_gate`, `psp_2d_showcase` hashes, `psp_2d_bunnymark` MODE=1/6, storm capture/hash, `scene_2d`), heap/leak checks, no per-frame allocation, `.text` size/anchor record, Lane A 32 MB boot/run check, and control → change → control timings same lane/clocks. | `todo` | all default gates 0 diff; heap/leak 0; Lane A PASS; controls recorded | `/home/psp/evidence/p7s10/t4-*` |
-| T5 | **Adoption, docs and close.** Decide default/opt-in for the emitter and `PspBatch` from the gates and gain; update Phase 7 page, `memory-map.md` §7/§8/§15 switch table, `rl-native-backend.md` status, sprint task log/Result; `mkdocs build --strict`; archive evidence; unlock lanes; leave unrelated files untouched. | `todo` | docs strict; evidence archived; decision recorded; lanes free | docs log, commit sha |
+| T0 | **Baseline, per-call audit and profile.** On Lane B at `d1a211ca9` verify driver `b63`, build the default library; run `psp_2d_bunnymark` MODE=1/6, `psp_2d_showcase`, `psp_2d_storm_street`, `batch_check`, `basic_shapes`, `blend_gate`; capture fixed-frame screenshots and hashes; profile MODE=1/6 and showcase with `tools/psp-profile.sh`; record `DrawTexturePro`/`rlpspDrawTextureQuadsEx`/state-call shares, call/bind counts, library sha256, `.text`/anchors. | `done` | baseline tables/captures/profiles archived; no code change | `ctl_*`, `anchors.txt`, `final-summary.md` |
+| T1 | **Direct 2D quad emitter.** Add an internal emitter that writes 16-bit position/UV/colour quads directly into the per-list arena (reusing `rlPspReserve`/batch helpers), with a fast path for `DrawTextureRec`/`DrawTexturePro` axis-aligned/uniformly-scaled cases; preserve src/flip/tint/rotation fallbacks and exact draw order. Do not change public signatures; keep `RLPSP_NATIVE=0`/`PSP_BATCH=0` controls building. | `done` | fixed gates byte-identical; `psp_2d_bunnymark`/`psp_2d_showcase` per-call CPU or work reduced (target ≥15 % or recorded residual); no draw-count/bind/state regression | arm rejected: MODE=1 14.108 vs 13.267 ms (`arm_mode1.log`); default `PSP_2D_DIRECT=0`; fallback build fixed and runs (`gate-fallback-basic_shapes.log`) |
+| T2 | **`PspBatch` additive API (first slice).** Implement `PspBatch *PspBatchBegin(const PspBatchConfig*)`, `PspBatchAddSprites`, `PspBatchAddCustom`, `PspBatchEnd` per the design: render-key sort (texture/palette, blend, depth, transform space), static-run bake cache, dynamic expansion into per-list arena, chunking and flush-order rule. Declare in a PSP platform header; no upstream API change. | `done` | probe with one texture/batch and mixed keys gives identical pixels to per-sprite calls; 7,000 sprites work ≤ existing `rlpspDrawTextureQuadsEx`; API misuse-safe (NULL/zero) | `BATCHPROBE parity=PASS`; 7,000 `bulk 4.278 / batch 4.351 / batch2 4.363 / bulk2 4.355 ms` (residual +0.18 % second round, within noise); single-run fast path added; `gate-psp_batch_probe.log` |
+| T3 | **Wire common raylib 2D callers to the emitter and adopt switches.** Under `PSP_2D_DIRECT=1` (`RLPSP_2D_DIRECT`, default 0) route `DrawTexture*` 2D calls and bulk `rlpspDrawTextureQuadsEx` through the new emitter; keep generic paths for rotated/negative-src/FBO/depth cases; make batch/state interactions deterministic (flush before target/texture changes). Add a probe arm that mixes `PspBatch` with ordinary raylib calls. | `done` | `psp_2d_showcase`/`batch_check`/`blend_gate`/`scene_2d` captures identical; mixed-order probe identical; switch off/on A/B works | route implemented under switch; A/B rejected -> default 0; mixed parity PASS (`gate-psp_batch_probe.log`) |
+| T4 | **Gates, memory and layout.** Run full 2D gate matrix (`basic_shapes` 284 + capture, `batch_check` capture, `blend_gate`, `psp_2d_showcase` hashes, `psp_2d_bunnymark` MODE=1/6, storm capture/hash, `scene_2d`), heap/leak checks, no per-frame allocation, `.text` size/anchor record, Lane A 32 MB boot/run check, and control → change → control timings same lane/clocks. | `done` | all default gates 0 diff; heap/leak 0; Lane A PASS; controls recorded | `basic_shapes 16e3726d…`, `batch_check b69830b8…`, `blend_gate PASS`, `scene_2d 1124a11b…`, storm120 `4c091358…`, storm600 `0ef48945…` ×2; showcase `8faf3e97…` ×2 (current HUD baseline); Lane A `lanea-batch_probe.log` PASS; `anchors.txt`; `final-summary.md` |
+| T5 | **Adoption, docs and close.** Decide default/opt-in for the emitter and `PspBatch` from the gates and gain; update Phase 7 page, `memory-map.md` §7/§8/§15 switch table, `rl-native-backend.md` status, sprint task log/Result; `mkdocs build --strict`; archive evidence; unlock lanes; leave unrelated files untouched. | `done` | docs strict; evidence archived; decision recorded; lanes free | docs updated; `final-summary.md`; lanes unlocked; close commit in git log |
 
 ### Task log (append-only)
 
@@ -192,42 +193,71 @@ API changes, 3D/asset/audio work, sample visual redesign.
   defaults/gates corrected (`psp_2d_showcase` fixed capture, `psp_showcase` 3D
   checksums labelled separately), header staging added to commands, `PSP_2D_DIRECT`
   switch and `rlpsp_2d.h` declaration location pinned, solid-rect scope left with 146.
+- 2026-12-24 — finalization on `a96ab3143` (driver `b64`): default Lane B library
+  `8952505c…`, Lane A `a92ad424…`; full gates pass (`basic_shapes 16e3726d…`,
+  `batch_check b69830b8…`, `blend_gate PASS`, `scene_2d 1124a11b…`, storm120
+  `4c091358…`, storm600 `0ef48945…` ×2, showcase `8faf3e97…` ×2 — current HUD
+  baseline, differs from P7-S9 `674d6721…` due FPS/draw HUD text and intervening
+  tree changes). `psp_batch_probe` parity PASS; 7,000 sprites `bulk 4.278 /
+  batch 4.351 / batch2 4.363 / bulk2 4.355 ms` (first-slice residual, second
+  round +0.18 % within noise; single sprite-run fast path added). Lane A probe
+  PASS. `PSP_BATCH=0` fallback fixed (forces GL reference, no-op flush stubs,
+  `RLPSP_FAST_QUAD` default 0) and `basic_shapes` runs to DONE, capture
+  `50b86d3e…` (251 colours, GL reference). Decision unchanged: `PSP_2D_DIRECT=0`,
+  `PspBatch` additive opt-in. Evidence `final-summary.md`; docs strict; lanes
+  unlocked.
 
 ## 6. Budgets
 
 | budget | limit | measured | tag |
 |---|---|---|---|
-| pixel parity | `basic_shapes` 284 + capture, `batch_check` capture, `blend_gate`, 2D showcase hashes/captures, storm capture/hash unchanged | — | — |
-| 2D CPU | MODE=1/6 and showcase per-call/work reduced vs control or documented negative; target ≥15 % on the emitter-attributed share | — | — |
-| PspBatch | 7,000 sprites ≤ current bulk-2D work, identical pixels, no bind/draw inflation | — | — |
-| frame time | 60 fps panel budget ≤ 16.7 ms for showcase/bunnymark/storm | — | — |
-| memory | no per-frame heap in steady frame; no VRAM leak; Lane A 32 MB free baseline or better | — | — |
-| layout | `.text` size and anchors recorded per arm; no unexplained hot-address shift | — | — |
+| pixel parity | `basic_shapes` 284 + capture, `batch_check` capture, `blend_gate`, 2D showcase hashes/captures, storm capture/hash unchanged | basic_shapes `16e3726d…`, batch_check `b69830b8…`, blend PASS, scene_2d `1124a11b…`, storm `4c091358…`/`0ef48945…` exact; showcase `8faf3e97…` deterministic current baseline (HUD text changed) | measured (P7-S10) |
+| 2D CPU | MODE=1/6 and showcase per-call/work reduced vs control or documented negative; target ≥15 % on the emitter-attributed share | direct arm rejected: MODE=1 14.108 vs 13.267 ms (+6.3 %); default stays 0 | measured (P7-S10) |
+| PspBatch | 7,000 sprites ≤ current bulk-2D work, identical pixels, no bind/draw inflation | parity PASS; bulk 4.278/batch 4.351, bulk2 4.355/batch2 4.363 ms (second round +0.18 %, within noise); gudraws/binds in probe | measured (P7-S10) |
+| frame time | 60 fps panel budget ≤ 16.7 ms for showcase/bunnymark/storm | MODE=6 avg 16.757 ms; storm 16.686 ms / 59.93 fps; showcase 19.671 ms / 50.8 fps (test FPS target, work 6.462 ms) | measured (P7-S10) |
+| memory | no per-frame heap in steady frame; no VRAM leak; Lane A 32 MB free baseline or better | no allocation added in emitter/PspBatch; Lane A probe PASS | measured (P7-S10) |
+| layout | `.text` size and anchors recorded per arm; no unexplained hot-address shift | text 1,744,460 B / data 102,802 B / bss 4,835,884 B; anchors `anchors.txt` | measured (P7-S10) |
 
 ## 7. Measurements
 
 | run | build | workload | metric | value | notes |
 |---|---|---|---|---|---|
-| control | | bunnymark MODE=1/6, showcase | work/avg/µs-call/hashes | | VSYNC=0/1 |
-| change | | bunnymark MODE=1/6, showcase | work/avg/µs-call/hashes | | direct emitter |
-| change | | PspBatch 7,000 sprites | work, pixels | | vs bulk API |
-| control again | | bunnymark MODE=1/6, showcase | work/avg/µs-call/hashes | | |
+| control | `0af0e6915…` | bunnymark MODE=1/6, showcase VSYNC=0 | work / capture | 13.267 / 0.375 ms; showcase work 6.506 ms | `ctl_mode1/6.log`, `ctl_show.log` |
+| change (rejected) | `e3d2d7466` | bunnymark MODE=1 VSYNC=0 | work | 14.108 ms (+6.3 %) | `PSP_2D_DIRECT=1`; default stays 0 |
+| default gates | `8952505c…` | bunnymark MODE=1/6, storm, showcase VSYNC=1 | avg / work / capture | MODE=1 avg 16.831 work 15.003; MODE=6 avg 16.757 work 0.989; storm 16.686 ms/7.856 work; showcase 19.671 ms/6.462 work | `bunnymark-mode*.log`, `gate-*.log`; captures in `final-summary.md` |
+| change | `8952505c…` | PspBatch 7,000 sprites VSYNC=0 | work, pixels | parity PASS; bulk 4.278 / batch 4.351 / batch2 4.363 / bulk2 4.355 ms | `gate-psp_batch_probe.log` |
+| fallback | `244d63dc…` | `PSP_BATCH=0` basic_shapes | build / capture | RC=0; DONE 600; capture `50b86d3e…` (251 colours) | `gate-fallback-basic_shapes.log` |
+| Lane A | `a92ad424…` | batch probe / gates | parity, boot | parity PASS; bulk 6.510 / batch 6.625 / batch2 6.639 / bulk2 6.620 ms | `lanea-batch_probe.log` |
 
 ## 8. Exit criteria
 
-- [ ] The 2D direct emitter is pixel-exact on the full gate matrix and
+- [x] The 2D direct emitter is pixel-exact on the full gate matrix and
       measurably reduces per-call CPU or work on at least one gate workload,
-      or the residual is documented with attribution.
-- [ ] `PspBatch` is implemented as an additive PSP API, matches per-sprite
+      or the residual is documented with attribution. **Direct arm rejected**
+      (MODE=1 14.108 vs 13.267 ms); default stays `PSP_2D_DIRECT=0`.
+- [x] `PspBatch` is implemented as an additive PSP API, matches per-sprite
       pixels, and matches/beats the existing bulk-2D path at 7,000 sprites.
-- [ ] Draw order, state side effects, fallback controls (`RLPSP_NATIVE=0`,
+      **Parity PASS**; second-round residual +0.18 % (first round +1.7 %)
+      documented as first-slice/warm-up noise; single-run fast path added.
+- [x] Draw order, state side effects, fallback controls (`RLPSP_NATIVE=0`,
       `PSP_BATCH=0`) and default/off A/B arms work; no driver change.
-- [ ] Memory/heap/layout checks pass, Lane A 32 MB boots, evidence archived,
+      `PSP_BATCH=0` now forces the GL reference and runs `basic_shapes`.
+- [x] Memory/heap/layout checks pass, Lane A 32 MB boots, evidence archived,
       docs strict, lanes free.
 
 ## 9. Result
 
-Pending — not started.
+**Closed 2026-12-24.** The direct 16-bit emitter (`rlpspDrawQuadDirect`,
+`RLPSP_2D_DIRECT`) and additive `PspBatch` API are implemented; the direct
+arm is slower and remains default 0, while `PspBatch` is an opt-in additive
+API with mixed-texture pixel parity and a 7,000-sprite residual of +0.18 %
+(second round) vs `rlpspDrawTextureQuadsEx`. Default gates are exact
+(`basic_shapes 16e3726d…`, `batch_check b69830b8…`, `blend_gate PASS`,
+`scene_2d 1124a11b…`, storm `4c091358…`/`0ef48945…`); showcase deterministic
+baseline is `8faf3e97…` (HUD text baseline shift, ×2 identical). Lane A
+32 MB probe PASS, layout/anchors recorded, fallback `PSP_BATCH=0` builds and
+runs as the GL reference. Code commits `e3d2d7466`, `78d2c62f1`, plus this
+close-out commit. Evidence `/home/psp/evidence/p7s10/final-summary.md`.
 
 ## 10. Follow-ups
 

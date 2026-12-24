@@ -60,6 +60,10 @@
     #include "rlpsp_native_gl_names.h"
 #endif
 
+#ifndef RLPSP_FAST_QUAD
+    #define RLPSP_FAST_QUAD 0
+#endif
+
 
 // P11-S7: the direct sceIo arm of LoadFileData. One stat for the size, one allocation, one
 // read loop, no zero-fill and no second buffer. A short read is a failure, not a partial file:
@@ -1533,6 +1537,10 @@ void rlPspBatchFrameEnd(void)
 #endif
 }
 
+#else
+// PSP_BATCH=0 fallback: callers outside the batcher still settle before a direct draw.
+void rlPspBatchFlush(void) { }
+void rlPspBatchFrameEnd(void) { }
 #endif
 
 // EOF

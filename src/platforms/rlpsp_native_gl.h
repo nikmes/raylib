@@ -31,6 +31,8 @@ void rlnGlLockArraysEXT(GLint first, GLsizei count);
 void rlnGlUnlockArraysEXT(void);
 const GLubyte *rlnGlGetString(GLenum name);
 void rlnStateInvalidate(void);
+void rlnStateResetStats(void);
+void rlnStateStats(unsigned int *emitted, unsigned int *suppressed);
 
 #define glEnable             rlnGlEnable
 #define glDisable            rlnGlDisable

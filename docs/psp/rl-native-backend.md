@@ -1,7 +1,9 @@
 # rl-native backend — design proposal
 
-> **Status:** Proposed · **Date:** 2026-12-08 · **Depends on:** phase 5 (native GU
-> backend), phase 4 (rlgl batcher), sprint 114 T3 (per-call cost)
+> **Status:** Implemented backend (default `RLPSP_NATIVE=1`); 2D hotpath follow-ups closed 2026-12-24 —
+> P7-S10 (148) additive `PspBatch` first slice opt-in, direct emitter rejected; P7-S11 (149) state
+> change cache opt-in (`PSP_STATE_CACHE=0`), pixel-exact, CPU neutral. · **Date:** 2026-12-08 · **Depends on:**
+> phase 5 (native GU backend), phase 4 (rlgl batcher), sprint 114 T3 (per-call cost)
 
 ## Context
 
@@ -166,6 +168,13 @@ void      PspBatchEnd(PspBatch*);                         // sort, build lists, 
 The contract has three parts: a **render key** (texture/palette, blend, depth, fog, transform space), a
 **lifetime rule** (static data baked once, dynamic expanded per frame), and a **submission model** (two lists,
 pinned per-list buffers, one writeback). raylib's per-object API stays for HUD, one-offs and unported code.
+
+**Implementation status (first slice, Sprint 148).** `src/platforms/rlpsp_2d.h` now ships
+`PspBatchBegin/AddSprites/AddCustom/End` over a bounded RUN table (texture-id key, stable sort, sprite runs
+through the pinned `rlpspDrawTextureQuadsEx`, custom quads through the direct emitter). Mixed-texture parity
+PASS; 7,000 sprites match bulk within residual (+0.18 % second round). `AddMesh`, static-run baking and
+per-instance culling in the batch are not implemented yet; `PspBatchMaterial.blend` is reserved. The native
+state change cache is implemented behind `PSP_STATE_CACHE=0` and stays opt-in (pixel-exact, CPU neutral).
 
 ### What has to exist behind it
 
