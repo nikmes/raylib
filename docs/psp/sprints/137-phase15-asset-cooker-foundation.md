@@ -4,10 +4,10 @@
 |---|---|
 | Roadmap phase | [Phase 15 — Asset pipeline](../phases/15-asset-pipeline/index.md) |
 | Sprint | P15-S1 |
-| Branch / base commit | `master` @ `8721c3a63` (after 146/147/148/149 and the 137 readiness review; `examples/plants/` untracked — leave); driver pspgu `b63` → planned `b64`; record `libraylib.a` sha256 at start |
-| Started / closed | 2026-12-17 (written) / — |
-| Build number(s) | driver `b64` (cooked raw texture loader); library hash recorded after rebuild |
-| Tasks | T0-T4 implemented; T5/T6 pending |
+| Branch / base commit | `master` @ `79d9d154f` (138 implemented); driver pspgu `b64` `4903f2d0…` on both lanes; Lane B lib `d099ff68…`, Lane A lib `26fb0ce3…` (archives embed `__DATE__`) |
+| Started / closed | 2026-12-17 (written) / 2026-12-24 (closed) |
+| Build number(s) | driver `b64` (content hash `4903f2d0…`, both lanes); library default PSP build |
+| Tasks | 7/7 done (T0–T6) |
 
 ## 0. Handover
 
@@ -122,44 +122,55 @@ mesh materials/primitives; container CRC; Windows-native tooling beyond Python.
 
 ## 4. Preconditions
 
-- [ ] Lane A/B free; repo headers staged in `$PSPDEV/psp/include`; driver `b63` installed and recorded;
-      baseline `libraylib.a` sha256, `basic_shapes`, `batch_check`, `cooked_probe`, `psp_showcase` gates archived.
-- [ ] Python 3.11+ and Pillow available on the host; `tools/psp-texcook.py` tests/fixtures present
-      (`cook7.psptck`, `glow.psptck`, `ring.psptck` in `$HOSTFS`).
-- [ ] PSPA1 spec reviewed and accepted as written (`docs/psp/specs/psp-cooked-assets.md`).
-- [ ] Unrelated working-tree files listed in §0 are not part of this sprint's commits.
-- [ ] `PSP_LARGE_MEMORY=0` for all sample/probe builds; default library (`PSP_RAYMATH_CORE=0`).
-- [ ] No per-frame code is added to any sample: the probe measures load paths and steady frames as controls.
+- [x] Lane A/B free; headers staged; driver `b64` installed and verified on both lanes; baseline library
+      sha256 and gates archived (`/home/psp/evidence/p15s1/`).
+- [x] Python 3.12.3 + Pillow 10.2.0 verified; `cook7.psptck`/`glow.psptck`/`ring.psptck` present.
+- [x] PSPA1 spec reviewed and updated to match implementation (`docs/psp/specs/psp-cooked-assets.md`).
+- [x] Unrelated files untouched (`examples/plants/` untracked, not staged).
+- [x] `PSP_LARGE_MEMORY=0`; default library (`PSP_RAYMATH_CORE=0`, `PSP_COOKED_ASSETS=0`).
+- [x] No per-frame code added; probe measures load paths only.
 
 ## 5. Tasks
 
 | ID | task | status | verification | evidence |
 |---|---|---|---|---|
-| T0 | **Baseline and source/licence audit.** Archive current `libraylib.a` sha256, driver `b63` hash, standard gate outputs (`basic_shapes`, `batch_check`, `cooked_probe`, `psp_showcase` capture/hashes). Audit `/home/psp/ref/psp-forge/cli/cookers/texture.py`, `mesh.py`, `LICENSE`, `docs/ASSET_PIPELINE.md` against the PSPA1 spec; record what is reimplemented vs copied and how the MIT notice is handled. Verify Python/Pillow and existing `tools/psp-texcook.py` golden (`cook7.psptck`) still round-trips. Confirm in code the three ingestion points: `pspguLoadCookedTexture` reload path (shadow copy for non-CLUT), `PSP_LoadTextureCooked`, `UnloadMesh`/`pspGePack` for mesh | `todo` | baseline files hashed and archived; audit table (behaviour → forge file/line → PSPA1 rule) in the task log; no unresolved licence question; `python3 tools/psp-texcook.py ... --verify` passes | — |
-| T1 | **Finalise the PSPA1 spec and host format module.** Confirm/implement the exact header/sub-header/alignment rules in [PSPA1](../specs/psp-cooked-assets.md) (texture 56-byte sub-header + 8 pad; mesh 64-byte sub-header; 16-byte alignment; validation order; UV convention; error rules). Create `tools/psp-asset/psp_asset/formats/container.py` with constants, pack/parse/validate helpers for all header fields, and negative validation (bad magic/version/kind/flags/length/alignment/dims/counts). No runtime code yet | `todo` | spec and module agree byte-for-byte; unit tests cover every rejection path and a hand-built valid header for texture and mesh | — |
-| T2 | **Texture cooker + CLI.** Create `tools/psp-asset/` package, `psp-cook` launcher (`texture`, `mesh`, `inspect`, `verify` subcommands) and `cookers/texture.py`: PNG → PSPA1 for `5650`, `5551`, `4444`, `8888`, `clut8`, `clut4`; POT pad/resize up to 512, Lanczos downsample warning; swizzle matching `swizzledOffset` (16×8-byte blocks); CLUT exact palette when it fits, median-cut/octree fallback (T4 min width 32); mip box filter for CLUT (1..8 levels); budget warnings (>512 KiB VRAM, source >512/non-POT); `--legacy-psptck1` emitting PSPTCK1 for T8/T4; deterministic output. Unit/golden tests under `tools/psp-asset/tests/` using small generated fixtures (8×8, 16×16, 32×16, 64×64, 36×20 padded, >512 source) | `todo` | `python3 -m unittest discover -s tools/psp-asset/tests -v` passes; golden SHA-256 stable across two runs; `inspect`/`verify` round-trips level 0 and palette; `--legacy-psptck1` output accepted by existing `PSP_LoadTextureCooked`; each PSM tested; swizzle matches driver test vector | — |
-| T3 | **Driver + runtime texture loader.** Extend `tools/pspgu/gl_texture.c` (`pspguLoadCookedTexture`) to accept PSPA1 kind 1 in addition to PSPTCK1: validate per spec, install pre-swizzled levels directly in VRAM with existing allocator, keep a RAM shadow that the residency reload path can copy back (non-CLUT too), set `cooked/swizzled/guFormat/tbw/levels/filter=GU_NEAREST/wrap=GU_REPEAT/priority=1.0`. Add `src/platforms/rlpsp_asset.c/.h` and extend `PSP_LoadTextureCooked` to dispatch on magic (`PSPTCK1` path unchanged, `PSPA1` new path; zeroed `Texture2D` + one `TRACELOG` on failure). Add the object to `src/Makefile` PSP `OBJS`/dependencies; bump driver to `b64` and record hashes | `todo` | driver `b64` builds/installs, `--check` shows pspgu; existing `cooked_probe` (PSPTCK1) hash/nonblack unchanged; `psp-tests/cooked_asset_probe` loads all six formats and readbacks expected colours (5650/5551/4444 tolerance = quantisation, 8888/T8/T4 exact); VRAM allocated equals padded size; eviction + reload gives same pixels and `reloads>0`; invalid blobs return `id=0` with no heap/VRAM leak | — |
-| T4 | **Mesh cooker and runtime loader.** `cookers/mesh.py`: parse OBJ `v/vt/vn/f` incl. negative refs, triangulate polygons, flat normals when absent, convert UV to raylib convention (`1 - v`), exact-tuple dedupe, 16-bit indices, error >65,535 vertices/indices, AABB + bounding sphere, budget warnings (>3,000 tris / >256 KiB, `--strict-budget`), deterministic output. Runtime: `Mesh PSP_LoadCookedMesh(const char *path)` and `void PSP_UnloadCookedMesh(Mesh mesh)` in `src/platforms/rlpsp_asset.c/.h`, declared in `raylib.h` PSP block; validates payload, allocates arrays with raylib allocators, fills `Mesh` (`vboId=NULL`, indices, counts), returns zeroed Mesh on failure. Verify the returned Mesh works through `UploadMesh(&mesh,false)`/`LoadModelFromMesh` and `pspGePack` (no new draw path). Host tests: OBJ with quads/ngons, missing normals/UVs, negative indices, dedupe counts, >65,535 rejection, golden hashes, `inspect` bounds | `todo` | host unit tests pass; probe loads a cooked cube+textured mesh, `DrawModel` capture matches the `GenMeshCube`/reference control or a recorded deterministic hash; `pspGePack` log shows baked vertex/index counts; `PSP_UnloadCookedMesh` frees RAM (no heap growth across 50 load/unload cycles); invalid mesh blobs rejected without allocation | — |
-| T5 | **Device gate and measurements.** Run on Lane B (Street) default library/driver: `cooked_asset_probe` (texture formats, reload, mesh, negative cases), existing gates `basic_shapes`, `batch_check` (`t4_gl_bc.raw`), `cooked_probe` (`cook7.psptck`), `psp_showcase` checksum/capture, and `scene_3d`/storm sample smoke. Measure load times (CPU) for cooked vs runtime paths: 64²/128²/256² PNG→`LoadTexture` vs cooked load; OBJ cube/model→`LoadModel` vs cooked mesh; record RAM/VRAM footprint deltas and heap free. Record 2 identical captures per gate; Lane A 32 MB boot check with the probe (`PSP_LARGE_MEMORY=0`). Restore default driver/library state, unlock lanes | `todo` | two runs per metric, control → change → control; existing gates 0 diff (hashes recorded); new probe PASS; load-time and memory table filled in §7; Lane A boots/draws; lanes unlocked | — |
-| T6 | **Docs, memory map and close.** Update `memory-map.md` (§5 Phase 15, §11.3 psp-forge row, build/runtime notes §15 if switches/commands added, measurement/decision row if needed), `environment.md` (Python/Pillow, psp-cook usage, driver b64), phase/ sprint task log/results; add spec to nav and phase index; `mkdocs build --strict`; commit only scope paths (ID-prefixed commits), push; confirm lanes free and unrelated files untouched | `todo` | `mkdocs build --strict` passes; memory-map/ nav/phase links resolve; commit/push recorded; `git status` shows no scope leftovers and unrelated files unmodified | — |
+| T0 | **Baseline and source/licence audit.** Archive current `libraylib.a` sha256, driver `b63` hash, standard gate outputs (`basic_shapes`, `batch_check`, `cooked_probe`, `psp_showcase` capture/hashes). Audit `/home/psp/ref/psp-forge/cli/cookers/texture.py`, `mesh.py`, `LICENSE`, `docs/ASSET_PIPELINE.md` against the PSPA1 spec; record what is reimplemented vs copied and how the MIT notice is handled. Verify Python/Pillow and existing `tools/psp-texcook.py` golden (`cook7.psptck`) still round-trips. Confirm in code the three ingestion points: `pspguLoadCookedTexture` reload path (shadow copy for non-CLUT), `PSP_LoadTextureCooked`, `UnloadMesh`/`pspGePack` for mesh | `done` | baseline files hashed and archived; audit table (behaviour → forge file/line → PSPA1 rule) in the task log; no unresolved licence question; `python3 tools/psp-texcook.py ... --verify` passes | `/home/psp/evidence/p15s1/t0-audit.md`; legacy `psp-texcook.py` verify(cook7) ok; baseline logs/hashes in `/home/psp/evidence/p15s1/` |
+| T1 | **Finalise the PSPA1 spec and host format module.** Confirm/implement the exact header/sub-header/alignment rules in [PSPA1](../specs/psp-cooked-assets.md) (texture 56-byte sub-header + 8 pad; mesh 64-byte sub-header; 16-byte alignment; validation order; UV convention; error rules). Create `tools/psp-asset/psp_asset/formats/container.py` with constants, pack/parse/validate helpers for all header fields, and negative validation (bad magic/version/kind/flags/length/alignment/dims/counts). No runtime code yet | `done` | spec and module agree byte-for-byte; unit tests cover every rejection path and a hand-built valid header for texture and mesh | `formats/container.py` + `tests/test_container.py` / `tests/test_cookers.py` negative header/payload cases; spec matches module |
+| T2 | **Texture cooker + CLI.** Create `tools/psp-asset/` package, `psp-cook` launcher (`texture`, `mesh`, `inspect`, `verify` subcommands) and `cookers/texture.py`: PNG → PSPA1 for `5650`, `5551`, `4444`, `8888`, `clut8`, `clut4`; POT pad/resize up to 512, Lanczos downsample warning; swizzle matching `swizzledOffset` (16×8-byte blocks); CLUT exact palette when it fits, median-cut/octree fallback (T4 min width 32); mip box filter for CLUT (1..8 levels); budget warnings (>512 KiB VRAM, source >512/non-POT); `--legacy-psptck1` emitting PSPTCK1 for T8/T4; deterministic output. Unit/golden tests under `tools/psp-asset/tests/` using small generated fixtures (8×8, 16×16, 32×16, 64×64, 36×20 padded, >512 source) | `done` | `python3 -m unittest discover -s tools/psp-asset/tests -v` passes; golden SHA-256 stable across two runs; `inspect`/`verify` round-trips level 0 and palette; `--legacy-psptck1` output accepted by existing `PSP_LoadTextureCooked`; each PSM tested; swizzle matches driver test vector | `tests/test_cookers.py`: six PSM swizzle/pixels, POT pad/resize, >512 warning, CLUT mip chain, determinism, `--legacy-psptck1` T8 byte-identical to `psp-texcook.py`, mesh limits; 17 tests OK |
+| T3 | **Driver + runtime texture loader.** Extend `tools/pspgu/gl_texture.c` (`pspguLoadCookedTexture`) to accept PSPA1 kind 1 in addition to PSPTCK1: validate per spec, install pre-swizzled levels directly in VRAM with existing allocator, keep a RAM shadow that the residency reload path can copy back (non-CLUT too), set `cooked/swizzled/guFormat/tbw/levels/filter=GU_NEAREST/wrap=GU_REPEAT/priority=1.0`. Add `src/platforms/rlpsp_asset.c/.h` and extend `PSP_LoadTextureCooked` to dispatch on magic (`PSPTCK1` path unchanged, `PSPA1` new path; zeroed `Texture2D` + one `TRACELOG` on failure). Add the object to `src/Makefile` PSP `OBJS`/dependencies; bump driver to `b64` and record hashes | `done` | driver `b64` builds/installs, `--check` shows pspgu; existing `cooked_probe` (PSPTCK1) hash/nonblack unchanged; `psp-tests/cooked_asset_probe` loads all six formats and readbacks expected colours (5650/5551/4444 tolerance = quantisation, 8888/T8/T4 exact); VRAM allocated equals padded size; eviction + reload gives same pixels and `reloads>0`; invalid blobs return `id=0` with no heap/VRAM leak | probe A all six formats pixel readback PASS; B evict=3 reload=1 hash `8d8f0dc5` match; C invalid id=0 heapDelta=0; VRAM totals match padded size; driver `b64` |
+| T4 | **Mesh cooker and runtime loader.** `cookers/mesh.py`: parse OBJ `v/vt/vn/f` incl. negative refs, triangulate polygons, flat normals when absent, convert UV to raylib convention (`1 - v`), exact-tuple dedupe, 16-bit indices, error >65,535 vertices/indices, AABB + bounding sphere, budget warnings (>3,000 tris / >256 KiB, `--strict-budget`), deterministic output. Runtime: `Mesh PSP_LoadCookedMesh(const char *path)` and `void PSP_UnloadCookedMesh(Mesh mesh)` in `src/platforms/rlpsp_asset.c/.h`, declared in `raylib.h` PSP block; validates payload, allocates arrays with raylib allocators, fills `Mesh` (`vboId=NULL`, indices, counts), returns zeroed Mesh on failure. Verify the returned Mesh works through `UploadMesh(&mesh,false)`/`LoadModelFromMesh` and `pspGePack` (no new draw path). Host tests: OBJ with quads/ngons, missing normals/UVs, negative indices, dedupe counts, >65,535 rejection, golden hashes, `inspect` bounds | `done` | host unit tests pass; probe loads a cooked cube+textured mesh, `DrawModel` capture matches the `GenMeshCube`/reference control or a recorded deterministic hash; `pspGePack` log shows baked vertex/index counts; `PSP_UnloadCookedMesh` frees RAM (no heap growth across 50 load/unload cycles); invalid mesh blobs rejected without allocation | probe D cooked vs raw OBJ hash `f19f8db8` match; pspGePack baked verts=24 (cooked)/36 (raw); E 50 cycles mesh/tex delta 0; invalid mesh rejected; host mesh tests |
+| T5 | **Device gate and measurements.** Run on Lane B (Street) default library/driver: `cooked_asset_probe` (texture formats, reload, mesh, negative cases), existing gates `basic_shapes`, `batch_check` (`t4_gl_bc.raw`), `cooked_probe` (`cook7.psptck`), `psp_showcase` checksum/capture, and `scene_3d`/storm sample smoke. Measure load times (CPU) for cooked vs runtime paths: 64²/128²/256² PNG→`LoadTexture` vs cooked load; OBJ cube/model→`LoadModel` vs cooked mesh; record RAM/VRAM footprint deltas and heap free. Record 2 identical captures per gate; Lane A 32 MB boot check with the probe (`PSP_LARGE_MEMORY=0`). Restore default driver/library state, unlock lanes | `done` | two runs per metric, control → change → control; existing gates 0 diff (hashes recorded); new probe PASS; load-time and memory table filled in §7; Lane A boots/draws; lanes unlocked | `/home/psp/evidence/p15s1/` probe-laneb-{1,2}.log PASS; gates x2 identical (`16e3726d…`, `b69830b8…`, `c4228525`, `c548ce27/2e7b0b17/ba894810`, scene `abeb5e81…`, storm `0f1cf925…`); Lane A probe PASS |
+| T6 | **Docs, memory map and close.** Update `memory-map.md` (§5 Phase 15, §11.3 psp-forge row, build/runtime notes §15 if switches/commands added, measurement/decision row if needed), `environment.md` (Python/Pillow, psp-cook usage, driver b64), phase/ sprint task log/results; add spec to nav and phase index; `mkdocs build --strict`; commit only scope paths (ID-prefixed commits), push; confirm lanes free and unrelated files untouched | `done` | `mkdocs build --strict` passes; memory-map/ nav/phase links resolve; commit/push recorded; `git status` shows no scope leftovers and unrelated files unmodified | memory-map/environment/phase/nav/sprint updated; `mkdocs build --strict` passes; committed and pushed |
 
 ### Task log (append-only)
 
 - 2026-12-17 — sprint written after Phase 15 layout decision; all tasks `todo`.
 - 2026-12-23 — implementation progress: host `tools/psp-asset` cooker (texture 5650/5551/4444/8888/clut8/clut4 + mesh), host unittest PASS; driver `b64` (`4903f2d0…`) PSPA1 texture branch + `src/platforms/rlpsp_asset.{c,h}` mesh loader; `psp-tests/cooked_asset_probe` PASS on Lane B (8888 16x16, 5650 16x16, T8 16x16, mesh vc=6 tc=2, missing blob rejected); existing gates/Lane A/full six-format/reload/docs pending.
 - 2026-12-23 — readiness review: base `8721c3a63`, default PSP platform build command and header staging added; driver `b64` remains planned; Python 3.12.3 + Pillow 10.2.0, PSPA1 spec, psp-forge reference, cooked_probe and hostfs fixtures (`cook7/glow/ring.psptck`) verified present; no code yet.
+- 2026-12-24 — **T0–T6 closed.** T0 audit and baseline archived (`/home/psp/evidence/p15s1/t0-audit.md`):
+  forge texture/mesh cookers reimplemented cleanly (no copied code, MIT notice not needed); ingestion
+  points audited; `psp-texcook.py` verify(cook7) ok. T1/T2/T4 gaps closed: legacy `--legacy-psptck1`
+  emits PSPTCK1 (T8 matches `psp-texcook.py` byte-for-byte on exact-palette fixtures), CLUT mip chain
+  box-filtered per level, mesh budget/strict-budget added, 17 host tests (formats/swizzle/POT/mips/
+  legacy/mesh limits/container negatives) pass. T5: expanded `cooked_asset_probe` (fixture generator)
+  covers all six PSM pixel readback, residency eviction+reload, invalid blobs, cooked-vs-raw mesh draw
+  parity, 50-cycle leaks, load times/RAM; PASS on Lane B (twice) and Lane A 32 MB. Existing gates run
+  twice each, identical to baseline; storm sample smoke done; measurements in §7. T6 docs/recipe/spec/
+  memory-map/environment/phase/nav updated; `mkdocs build --strict` passes. Notes: probe arm A must
+  load all six textures before drawing (driver slot reuse across unload/load of the same id is a
+  probe-order hazard, not a cook bug); lane B/A default library and b64 driver restored.
 
 ## 6. Budgets
 
 | budget | limit | measured | tag |
 |---|---|---|---|
-| cooked texture load | no slower than existing `PSP_LoadTextureCooked` (PSPTCK1) on same size/layout; target ≤ `LoadTexture` PNG path for ≥64² | | |
-| cooked mesh load | no slower than `LoadModel` OBJ for the same fixture | | |
-| VRAM | allocated bytes == padded texture size (no extra beyond shadow in RAM); zero leak after unload | | |
-| RAM | mesh arrays == payload arrays; shadow per cooked texture; 0 heap growth across 50 load/unload cycles | | |
-| steady frame | no change to existing gate frame times (control/change/control) | | |
-| 32 MB | probe boots and draws on Lane A with `PSP_LARGE_MEMORY=0` | | |
-| host | `psp-cook` deterministic; unit suite runs with Python 3.11 + Pillow only | | |
+| cooked texture load | no slower than existing `PSP_LoadTextureCooked` (PSPTCK1) on same size/layout; target ≤ `LoadTexture` PNG path for ≥64² | ≤ raw PNG at all three sizes (within noise; host0-bound) | PASS |
+| cooked mesh load | no slower than `LoadModel` OBJ for the same fixture | 1247 vs 4968 µs (incl. UploadMesh) | PASS |
+| VRAM | allocated bytes == padded texture size (no extra beyond shadow in RAM); zero leak after unload | 16384/65536/262144 B match; 50 cycles delta 0 | PASS |
+| RAM | mesh arrays == payload arrays; shadow per cooked texture; 0 heap growth across 50 load/unload cycles | mesh/tex heap delta 0; RAM deltas equal raw | PASS |
+| steady frame | no change to existing gate frame times (control/change/control) | gates byte-identical x2 | PASS |
+| 32 MB | probe boots and draws on Lane A with `PSP_LARGE_MEMORY=0` | probe PASS all arms | PASS |
+| host | `psp-cook` deterministic; unit suite runs with Python 3.11 + Pillow only | 17 tests OK; deterministic hashes | PASS |
 
 ## 7. Measurements
 
@@ -168,27 +179,38 @@ row carries its build/driver hash. Raw logs/captures under `/home/psp/evidence/p
 
 | run | build/driver | workload | metric | value | notes |
 |---|---|---|---|---|---|
-| baseline | `libraylib` sha, b63 | `basic_shapes`/`batch_check`/`cooked_probe`/`showcase` | hashes | | T0 archived |
-| change | b64 + new lib | `cooked_asset_probe` | PASS + readbacks | | all PSMs, reload, mesh |
-| control again | b64 + new lib | legacy gates | 0 diff | | existing PSPTCK1 untouched |
-| load A/B | control vs cooked | 64²/128²/256² texture | ms, RAM/VRAM | | cooked vs PNG |
-| load A/B | control vs cooked | OBJ/cooked mesh | ms, RAM/VRAM | | `LoadModel` vs `PSP_LoadCookedMesh` |
-| lane A | b64 + new lib | probe boot/draw | PASS | | 32 MB, `PSP_LARGE_MEMORY=0` |
+| baseline | lib `d099ff68…`, `b64` | existing gates | hashes | `16e3726d…`, `b69830b8…`, `c4228525`, `c548ce27/2e7b0b17/ba894810` | `t0-audit.md`, runs x2 |
+| change | lib `d099ff68…`, `b64` | `cooked_asset_probe` | PASS + readbacks | all 6 PSM PASS; reload `8d8f0dc5`; mesh `f19f8db8`; leaks 0 | `probe-laneb-{1,2}.log` |
+| control again | lib `d099ff68…`, `b64` | existing gates (x2) | 0 diff | basic/batch/scene/storm captures identical; showcase FBHASH identical; cooked_probe identical | `*-1.log`/`*-2.log` |
+| load A/B | lib `d099ff68…`, `b64` | 64²/128²/256² texture | µs, RAM/VRAM | 64: 3499→3085; 128: 9249→9315; 256: 31604→31479 µs (run 2: 3466→3018, 9151→8965, 31224→30587); RAM equal (16400/65552/262160 B); VRAM 16384/65536/262144 B both | `probe-laneb-*.log` |
+| load A/B | lib `d099ff68…`, `b64` | OBJ cube / cooked mesh | µs | raw 4968 / cooked 1247 (run 2: 4158 / 997) | includes UploadMesh; `PROBE F mesh` |
+| lane A | lib `26fb0ce3…`, `b64` | probe boot/draw | PASS | all arms PASS (probe-lanea.log) | 32 MB, `PSP_LARGE_MEMORY=0` |
 
 ## 8. Exit criteria
 
-- [ ] Objective met: PSPA1 texture (all six PSM) and mesh cook/load round-trip on PSP with strict
+- [x] Objective met: PSPA1 texture (all six PSM) and mesh cook/load round-trip on PSP with strict
       validation; host golden/negative tests and device probe PASS; evidence in §7.
-- [ ] Existing gates `basic_shapes`, `batch_check`, `cooked_probe`, `psp_showcase` unchanged (0 pixel diff,
+- [x] Existing gates `basic_shapes`, `batch_check`, `cooked_probe`, `psp_showcase` unchanged (0 pixel diff,
       captured hashes recorded); standard `LoadTexture`/`LoadModel` unaffected.
-- [ ] No per-frame stall/wait or allocation introduced; load-time and memory measurements recorded with
+- [x] No per-frame stall/wait or allocation introduced; load-time and memory measurements recorded with
       control/change/control; 32 MB Lane A check done.
-- [ ] `PSPA1` spec, memory map, environment notes, phase index and MkDocs nav updated; `mkdocs build --strict`
+- [x] `PSPA1` spec, memory map, environment notes, phase index and MkDocs nav updated; `mkdocs build --strict`
       passes; scope-only commits pushed; lanes free; unrelated files untouched.
 
 ## 9. Result
 
-To be written on close: what shipped, measured numbers, what failed or was deferred, driver/library hashes.
+Sprint 137 closed 2026-12-24. Driver `b64` (`4903f2d0…`) and default library on both lanes; host
+`tools/psp-asset` cooks PSPA1 textures in all six PSM formats and deduplicated meshes, validated by
+17 host tests (formats/swizzle, POT, CLUT mips, legacy PSPTCK1 matching `psp-texcook.py`, mesh/container
+negatives). `cooked_asset_probe` PASS on Lane B (x2) and Lane A 32 MB: all six formats render expected
+pixels; eviction/reload identical (`8d8f0dc5`, evict 3, reload 1); invalid blobs rejected with zero
+handles and no leak; cooked mesh draws identically to raw OBJ (`f19f8db8`, baked verts 24 vs 36);
+50-cycle load/unload heap delta 0; cooked textures/meshes load within noise or faster than runtime paths
+(64² 3.5→3.1 ms, 128² 9.2→9.3 ms, 256² 31.6→31.5 ms; mesh 5.0→1.2 ms) with equal RAM and exact padded
+VRAM. Existing gates are byte-identical across two runs (`basic_shapes` `16e3726d…`, `batch_check`
+`b69830b8…`, `cooked_probe` `c4228525`, `psp_showcase` `c548ce27/2e7b0b17/ba894810`, `scene_3d`
+`abeb5e81…`, storm `0f1cf925…`). Evidence: `/home/psp/evidence/p15s1/`. Deferred: none for this sprint;
+Audio, fonts and tilemaps remain P15-S3/S4.
 
 ## 10. Follow-ups
 

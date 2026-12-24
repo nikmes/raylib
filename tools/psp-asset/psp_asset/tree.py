@@ -253,7 +253,7 @@ def cook_tree(src, out, rules_path=None, clean=False, verify=False, strict_budge
             if ext_kind == "texture":
                 cook_texture(full, tmp_path, rule["format"], rule["levels"], rule["pot"], rule["legacy_psptck1"])
             else:
-                cook_mesh(full, tmp_path)
+                cook_mesh(full, tmp_path, strict_budget)
             if verify:
                 verify_output(tmp_path, ext_kind)
             os.replace(tmp_path, out_path)

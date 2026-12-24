@@ -6,7 +6,8 @@ def pad16(b):
     b = bytes(b)
     return b + b"\0" * ((16 - len(b) % 16) % 16)
 
-def cook_mesh(src, out):
+def cook_mesh(src, out, strict_budget=False):
+    import sys
     verts = []; tcs = []; norms = []; faces = []
     for line in open(src, encoding="utf-8", errors="ignore"):
         p = line.split()
@@ -61,5 +62,15 @@ def cook_mesh(src, out):
     payload = sub + pad16(posb) + pad16(norb) + pad16(uvb) + pad16(idxb)
     payload = pad16(payload)
     blob = pack_header(KIND_MESH, payload)
-    open(out, "wb").write(blob)
+    message = None
+    if ic // 3 > 3000:
+        message = "%s: %d triangles exceeds advisory 3000" % (src, ic // 3)
+    elif len(blob) > 256 * 1024:
+        message = "%s: cooked mesh %d B exceeds advisory 256 KiB" % (src, len(blob))
+    if message is not None:
+        if strict_budget:
+            raise ValueError(message)
+        print("WARNING: " + message, file=sys.stderr)
+    with open(out, "wb") as f:
+        f.write(blob)
     return len(blob)

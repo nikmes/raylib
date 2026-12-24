@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| State | **in progress** — P15-S1 partially implemented, P15-S2 implemented; P15-S3..S5 written |
+| State | **in progress** — P15-S1 and P15-S2 implemented; P15-S3..S5 written |
 | Depends on | Phases 5–7 (native GU, textures/VRAM, 2D), Phase 10 (3D mesh path, baked-mesh cache), Phase 11 (load path and I/O) |
 | Exit criterion | the host-side cooker produces validated PSPA1 textures and meshes, the PSP loads them through opt-in raylib-style APIs with no runtime PNG/OBJ parsing, all existing gates stay byte-identical, and load time / VRAM / RAM are measured against the standard loaders on hardware; audio, fonts and tilemaps are covered by follow-up sprints or explicitly deferred |
 
@@ -59,7 +59,7 @@ Formats and behaviour are in the [PSPA1 spec](../../specs/psp-cooked-assets.md).
 
 | sprint | scope | state |
 |---|---|---|
-| [P15-S1 — Cooker foundation, textures and meshes](../../sprints/137-phase15-asset-cooker-foundation.md) | extension layout, PSPA1 v1 spec, texture + mesh cookers, runtime loaders, driver cooked-texture path, host golden tests, device gates | written |
+| [P15-S1 — Cooker foundation, textures and meshes](../../sprints/137-phase15-asset-cooker-foundation.md) | extension layout, PSPA1 v1 spec, texture + mesh cookers, runtime loaders, driver cooked-texture path, host golden tests, device gates | implemented (closed 2026-12-24) |
 | [P15-S2 — Transparent cooked asset resolution](../../sprints/138-phase15-transparent-asset-resolution.md) | sibling convention `<path>.pspa`, recursive/incremental `psp-cook` with rules, PSP hooks in `LoadTexture`/`LoadModel`, `PSP_COOKED_ASSETS`, probe and gates | implemented (default `PSP_COOKED_ASSETS=0`) |
 | [P15-S3 — Audio and font cookers](../../sprints/139-phase15-audio-font-cookers.md) | PSPA1 kinds 3 (PCM s16 LE 44.1 kHz) and 5 (bitmap font + nested atlas), `LoadWave`/`LoadSound` and `LoadFontEx` hooks, probes and gates | written |
 | [P15-S4 — Cooked tilemaps, model materials and glTF](../../sprints/142-phase15-materials-and-glTF.md) | PSPA1 `kind=4` tilemap payload, v2 `kind=6` multi-material model + glTF/GLB static cooker, material descriptors/embedded textures, runtime loaders/probes/gates | written |
