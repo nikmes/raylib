@@ -4,10 +4,10 @@
 |---|---|
 | Roadmap phase | [Phase 15 — Asset pipeline](../phases/15-asset-pipeline/index.md) |
 | Sprint | P15-S3 (follows P15-S2 / Sprint 138) |
-| Branch / base commit | `master` @ `5d38ed712` (Sprint 137 closed, 138 implemented); driver pspgu **b64** `4903f2d0…` on both lanes; record `libraylib.a` sha256 at start |
-| Started / closed | 2026-12-17 (written) / — |
-| Build number(s) | library rebuild with `PSP_COOKED_ASSETS` as adopted in Sprint 138; record control/candidate hashes |
-| Tasks | 0/7 done |
+| Branch / base commit | `master` @ `2a5d52db6`; driver pspgu **b64** `4903f2d0…` on both lanes; Lane B lib `=0` `725dd263…` / `=1` `65c9f529…`; Lane A lib `=0` `e4352318…` / `=1` `2bdafe9e…` |
+| Started / closed | 2026-12-17 (written) / 2026-12-24 (closed) |
+| Build number(s) | library rebuilt with `PSP_COOKED_ASSETS=0` (control) and `=1` (candidate) on both lanes; driver `b64` unchanged |
+| Tasks | 7/7 done (T0–T6) |
 
 ## 0. Handover
 
@@ -188,13 +188,13 @@ dynamic atlas changes; sample-wide migration; container version bump (new kinds 
 
 | ID | task | status | verification | evidence |
 |---|---|---|---|---|
-| T0 | **Baseline and contract audit.** Archive Sprint 138 evidence/hashes and existing gate outputs. Audit `LoadWave`/`LoadSoundFromWave`/`UnloadWave` and the PSP audio backend to confirm a cooked 16-bit 44.1 kHz mono/stereo `Wave` flows through the existing `LoadSound` path (frames, channels, `RL_MALLOC` ownership, `UnloadWave`). Audit `LoadFont`/`LoadFontEx`/`MeasureTextEx`/`DrawTextEx`/`UnloadFont` to confirm required `Font` fields and that zeroed `GlyphInfo.image` is safe on unload/draw (record what `UnloadImage` does for empty data). Verify `LoadFont` default size (32) and default charset (95 ASCII) constants, check fixture formats (`sound.wav`: rate/bits/channels; `KAISG.ttf`), record `ffmpeg` presence, and choose the audio sample/probe gate | `todo` | audit notes with file:line; fixture metadata recorded; playback gate named; no unresolved contract question | `/home/psp/evidence/p15s3/t0-*` |
-| T1 | **Spec update + format module.** Add kinds 3 (audio) and 5 (font) to `docs/psp/specs/psp-cooked-assets.md` with the exact §0 layouts, validation rules and runtime rules; update the header status/future-kinds section. Extend `psp_asset/formats/container.py` with audio/font payload pack/parse/validate helpers and negative tests (bad channels/bits/rate/frame alignment/dataBytes; bad font offsets/counts/sorted glyphs/rects/atlas). No runtime code | `todo` | spec examples match module byte-for-byte; unit tests cover every rejection path and a valid hand-built header for each kind | — |
-| T2 | **Audio cooker + host tests.** Add `cookers/audio.py` and `psp-cook audio <in.wav> <out.pspa>`: read WAV (8/16/24/32-bit, mono/stereo/multi), downshift to s16, downmix >2 channels to stereo, preserve mono unless `--stereo`, resample to 44100 Hz (linear, deterministic), pad frames to a multiple of 64 with silence, emit kind 3. Optional compressed inputs via `ffmpeg` (clear error if absent). Budget warnings: PCM > 2 MiB or duration > 10 s (streaming suggestion); deterministic bytes. Extend recursive `cook` discovery/rules (`audio` globs/options), `inspect`/`verify`. Host tests with generated WAV fixtures: all widths, mono/stereo/multi, 22050/48000→44100, non-64-aligned padding, malformed input, expected PCM/hash, rules/recursive integration, determinism | `todo` | `python3 -m unittest discover -s tools/psp-asset/tests -v` passes; fixtures round-trip through verify; same input → same SHA-256; 64-frame alignment verified; ffmpeg-absent path tested (error or skip, no failure) | — |
-| T3 | **Transparent audio loader + probe arm.** In `src/platforms/rlpsp_asset.c/.h` add a kind 3 resolver loader returning a raylib `Wave` (`sampleRate=44100`, `sampleSize=16`, `channels`, `frameCount`, `data` copied with `RL_MALLOC`). Hook `LoadWave` (`src/raudio.c:879-895`) behind `PSP_COOKED_ASSETS` using the Sprint 138 sibling semantics (missing → standard; invalid/wrong kind → zero Wave + warning, no fallback). Ensure `LoadSound`/`LoadSoundFromWave`/`UnloadWave` work without a new mixer path and `LoadMusicStream` is untouched. Add host/device fixture conversion (`sound.wav`/`coin.wav` → `.pspa`) and verify PCM hash, Wave fields, `LoadSound` frame/rate/channels, play/stop/unload | `todo` | probe loads cooked-only sound (source WAV absent) via `LoadSound`; Wave fields and PCM hash match host expectation; `LoadSound` produces a valid stream and plays without underruns/crash; invalid sibling returns zero Wave + warning; standard source-only path unchanged | — |
-| T4 | **Font cooker + transparent loader + probe arm.** Add `cookers/font.py` and `psp-cook font <in.ttf|otf> <out.pspa>`: rasterise TTF/OTF with Pillow/ImageFont at `--size` (default 32), charset `ascii` (32..126) by default or explicit range/list, `--padding` (default 4), shelf/skyline packer into a single POT atlas ≤512 (error with guidance if it overflows), glyph metrics/offsets/advances and rects, nested §2 texture payload (default `8888`, rules override), sorted glyph table, deterministic output. Extend rules (`font` globs), recursive `cook`, `inspect`/`verify`. Runtime: kind 5 loader builds `Font` (`baseSize`, `glyphCount`, `glyphPadding`, `recs`, `glyphs`, cooked `texture` via existing loader; glyph images zeroed), zeros on failure, frees partials; hook `LoadFontEx` (covers `LoadFont` default) behind `PSP_COOKED_ASSETS`: use sibling only when requested size == `baseSize` and requested codepoints (NULL/0 = ASCII) are covered; otherwise fall through to TTF; invalid sibling fails. Probe: cooked-only `LoadFontEx` with source TTF absent, draw ASCII text, hash capture, check glyph coverage/`MeasureTextEx` bounds vs metrics, size-mismatch fallback, `UnloadFont` 50× leak check, load time cooked vs TTF | `todo` | host tests pass (atlas packing, overflow error, glyph table sort/validation, determinism); probe renders cooked text with deterministic capture and complete ASCII coverage; size-mismatch falls back to TTF; `UnloadFont` frees without leak; invalid font blob rejected | — |
-| T5 | **Device gates and measurements.** Create `psp-tests/cooked_media_probe/` (pattern `cooked_probe`, `NATIVE=1`, `PSP_LARGE_MEMORY=0`) covering audio + font arms and fixture staging; run on Lane B: probe arms (source-only fallback, cooked-only, invalid sibling, explicit behavior, leak, load-time), existing gates (`basic_shapes`, `batch_check`, `cooked_probe`, `cooked_asset_probe`, `cooked_loader_probe`, `psp_showcase`, audio gate chosen in T0) with `PSP_COOKED_ASSETS=0` and `=1` — existing captures 0 diff; measure cooked vs runtime load time/RAM/VRAM for audio (`LoadWave`/`LoadSound`) and font (`LoadFontEx`), missing-sibling overhead, audio playback stability (no underruns/dropouts over the gate run); Lane A 32 MB boot/probe for both arms; decide/keep switch default per Sprint 138 rule with numbers | `todo` | gate captures 0 diff / recorded; audio plays clean; font capture deterministic and text legible/operator-confirmed; load-time/memory table in §7; Lane A PASS; evidence archived | `/home/psp/evidence/p15s3/t5-*` |
-| T6 | **Docs, recipe, memory map and close.** Update PSPA1 spec, `docs/psp/recipes/cooked-assets.md` (audio/font usage, rules, fixture notes, font size/charset matching rule, streaming limitation), `memory-map.md` (Phase 15 state/§5), `environment.md` (deps, rules, switches), phase page sprint table, task log/Result; add nav entries; `mkdocs build --strict`; commit/push scope only; unlock lanes; confirm unrelated files untouched | `todo` | docs strict pass; links resolve; commit/push recorded; lanes free; git status clean for scope | — |
+| T0 | **Baseline and contract audit.** Archive Sprint 138 evidence/hashes and existing gate outputs. Audit `LoadWave`/`LoadSoundFromWave`/`UnloadWave` and the PSP audio backend to confirm a cooked 16-bit 44.1 kHz mono/stereo `Wave` flows through the existing `LoadSound` path (frames, channels, `RL_MALLOC` ownership, `UnloadWave`). Audit `LoadFont`/`LoadFontEx`/`MeasureTextEx`/`DrawTextEx`/`UnloadFont` to confirm required `Font` fields and that zeroed `GlyphInfo.image` is safe on unload/draw (record what `UnloadImage` does for empty data). Verify `LoadFont` default size (32) and default charset (95 ASCII) constants, check fixture formats (`sound.wav`: rate/bits/channels; `KAISG.ttf`), record `ffmpeg` presence, and choose the audio sample/probe gate | `done` | audit notes with file:line; fixture metadata recorded; playback gate named; no unresolved contract question | contract audit in task log; fixtures metadata + ffmpeg/Pillow verified; playback gate `sound_loading` (meaudio underruns=0); `/home/psp/evidence/p15s3/` |
+| T1 | **Spec update + format module.** Add kinds 3 (audio) and 5 (font) to `docs/psp/specs/psp-cooked-assets.md` with the exact §0 layouts, validation rules and runtime rules; update the header status/future-kinds section. Extend `psp_asset/formats/container.py` with audio/font payload pack/parse/validate helpers and negative tests (bad channels/bits/rate/frame alignment/dataBytes; bad font offsets/counts/sorted glyphs/rects/atlas). No runtime code | `done` | spec examples match module byte-for-byte; unit tests cover every rejection path and a valid hand-built header for each kind | `formats/container.py` `AUDIO_SUB`/`FONT_SUB`/`GLYPH_ENTRY` + parse/pack/validate; `tests/test_media.py` negative cases; spec §4/§5 updated |
+| T2 | **Audio cooker + host tests.** Add `cookers/audio.py` and `psp-cook audio <in.wav> <out.pspa>`: read WAV (8/16/24/32-bit, mono/stereo/multi), downshift to s16, downmix >2 channels to stereo, preserve mono unless `--stereo`, resample to 44100 Hz (linear, deterministic), pad frames to a multiple of 64 with silence, emit kind 3. Optional compressed inputs via `ffmpeg` (clear error if absent). Budget warnings: PCM > 2 MiB or duration > 10 s (streaming suggestion); deterministic bytes. Extend recursive `cook` discovery/rules (`audio` globs/options), `inspect`/`verify`. Host tests with generated WAV fixtures: all widths, mono/stereo/multi, 22050/48000→44100, non-64-aligned padding, malformed input, expected PCM/hash, rules/recursive integration, determinism | `done` | `python3 -m unittest discover -s tools/psp-asset/tests -v` passes; fixtures round-trip through verify; same input → same SHA-256; 64-frame alignment verified; ffmpeg-absent path tested (error or skip, no failure) | `cookers/audio.py`; tests cover 8/16/24/32-bit, mono/stereo/4ch downmix, 22050->44100, padding, malformed, ffmpeg-absent, determinism, tree integration; 25 host tests OK |
+| T3 | **Transparent audio loader + probe arm.** In `src/platforms/rlpsp_asset.c/.h` add a kind 3 resolver loader returning a raylib `Wave` (`sampleRate=44100`, `sampleSize=16`, `channels`, `frameCount`, `data` copied with `RL_MALLOC`). Hook `LoadWave` (`src/raudio.c:879-895`) behind `PSP_COOKED_ASSETS` using the Sprint 138 sibling semantics (missing → standard; invalid/wrong kind → zero Wave + warning, no fallback). Ensure `LoadSound`/`LoadSoundFromWave`/`UnloadWave` work without a new mixer path and `LoadMusicStream` is untouched. Add host/device fixture conversion (`sound.wav`/`coin.wav` → `.pspa`) and verify PCM hash, Wave fields, `LoadSound` frame/rate/channels, play/stop/unload | `done` | probe loads cooked-only sound (source WAV absent) via `LoadSound`; Wave fields and PCM hash match host expectation; `LoadSound` produces a valid stream and plays without underruns/crash; invalid sibling returns zero Wave + warning; standard source-only path unchanged | `PSP_LoadCookedWave`/`PSP_TryLoadCookedWave` + `LoadWave` hook; probe A/B/C/D/G: PCM FNV `ccd8638f`/`0935e146`, fields 24384/36160 frames s16 44.1k, playback arm; invalid zero+warning |
+| T4 | **Font cooker + transparent loader + probe arm.** Add `cookers/font.py` and `psp-cook font <in.ttf|otf> <out.pspa>`: rasterise TTF/OTF with Pillow/ImageFont at `--size` (default 32), charset `ascii` (32..126) by default or explicit range/list, `--padding` (default 4), shelf/skyline packer into a single POT atlas ≤512 (error with guidance if it overflows), glyph metrics/offsets/advances and rects, nested §2 texture payload (default `8888`, rules override), sorted glyph table, deterministic output. Extend rules (`font` globs), recursive `cook`, `inspect`/`verify`. Runtime: kind 5 loader builds `Font` (`baseSize`, `glyphCount`, `glyphPadding`, `recs`, `glyphs`, cooked `texture` via existing loader; glyph images zeroed), zeros on failure, frees partials; hook `LoadFontEx` (covers `LoadFont` default) behind `PSP_COOKED_ASSETS`: use sibling only when requested size == `baseSize` and requested codepoints (NULL/0 = ASCII) are covered; otherwise fall through to TTF; invalid sibling fails. Probe: cooked-only `LoadFontEx` with source TTF absent, draw ASCII text, hash capture, check glyph coverage/`MeasureTextEx` bounds vs metrics, size-mismatch fallback, `UnloadFont` 50× leak check, load time cooked vs TTF | `done` | host tests pass (atlas packing, overflow error, glyph table sort/validation, determinism); probe renders cooked text with deterministic capture and complete ASCII coverage; size-mismatch falls back to TTF; `UnloadFont` frees without leak; invalid font blob rejected | `cookers/font.py` + `PSP_LoadCookedFont`/`PSP_TryLoadCookedFont` + `LoadFontEx` hook; probe B/D/E/F/G: base32/glyphs95/pad4, coverage, size/coverage fallback, leaks 0, capture `d0969a7d` stable |
+| T5 | **Device gates and measurements.** Create `psp-tests/cooked_media_probe/` (pattern `cooked_probe`, `NATIVE=1`, `PSP_LARGE_MEMORY=0`) covering audio + font arms and fixture staging; run on Lane B: probe arms (source-only fallback, cooked-only, invalid sibling, explicit behavior, leak, load-time), existing gates (`basic_shapes`, `batch_check`, `cooked_probe`, `cooked_asset_probe`, `cooked_loader_probe`, `psp_showcase`, audio gate chosen in T0) with `PSP_COOKED_ASSETS=0` and `=1` — existing captures 0 diff; measure cooked vs runtime load time/RAM/VRAM for audio (`LoadWave`/`LoadSound`) and font (`LoadFontEx`), missing-sibling overhead, audio playback stability (no underruns/dropouts over the gate run); Lane A 32 MB boot/probe for both arms; decide/keep switch default per Sprint 138 rule with numbers | `done` | gate captures 0 diff / recorded; audio plays clean; font capture deterministic and text legible/operator-confirmed; load-time/memory table in §7; Lane A PASS; evidence archived | `cooked_media_probe` PASS Lane B x2 + Lane A both arms; gates both switch arms identical (`16e3726d…`, `b69830b8…`, `dd8c0acc…`, showcase `c548ce27/2e7b0b17/ba894810`, cooked probes PASS); measurements §7 |
+| T6 | **Docs, recipe, memory map and close.** Update PSPA1 spec, `docs/psp/recipes/cooked-assets.md` (audio/font usage, rules, fixture notes, font size/charset matching rule, streaming limitation), `memory-map.md` (Phase 15 state/§5), `environment.md` (deps, rules, switches), phase page sprint table, task log/Result; add nav entries; `mkdocs build --strict`; commit/push scope only; unlock lanes; confirm unrelated files untouched | `done` | docs strict pass; links resolve; commit/push recorded; lanes free; git status clean for scope | spec/recipe/memory-map/environment/phase/plan/nav updated; `mkdocs build --strict` passes; committed and pushed |
 
 ### Task log (append-only)
 
@@ -222,17 +222,28 @@ dynamic atlas changes; sample-wide migration; container version bump (new kinds 
   - `PSP_COOKED_ASSETS` stays `0` by default per 138 measurements; probes build with `=1`. Host container
     currently accepts only kinds 1/2 and recursive discovery only `.png`/`.obj`, so T1/T2/T4 extend those
     plus `inspect`/`verify` dispatch.
+- 2026-12-24 — **T0–T6 implemented.** T1: PSPA1 kinds 3/5 helpers + spec §4/§5. T2: `cookers/audio.py`
+  (WAV 8/16/24/32-bit -> s16 44.1 kHz 64-frame aligned, stereo/downmix, ffmpeg optional) + tree/CLI/rules.
+  T3: `PSP_LoadCookedWave`/`PSP_TryLoadCookedWave` + `LoadWave` hook. T4: `cookers/font.py` (Pillow/FreeType
+  rasteriser, deterministic rectangular-POT shelf atlas, nested §2 atlas) + `PSP_LoadCookedFont`/
+  `PSP_TryLoadCookedFont` + `LoadFontEx` hook (size/coverage match; nested atlas uploaded by synthesising a
+  32-byte kind-1 header around the §2 payload, so driver stays `b64`). T5: `cooked_media_probe` PASS Lane B
+  x2 and Lane A both arms; gates both switch arms identical incl `sound_loading` (`dd8c0acc…`, underruns=0);
+  measurements §7. T6: spec/recipe/memory-map/environment/phase/plan updated; `mkdocs build --strict` passes.
+  Notes: font default atlas for ASCII/32/pad4 is 512x256 (`524288 B` at 8888); cooked font load is slightly
+  faster than TTF in every run but host0 transfer of the atlas dominates, so a `clut8` rule is the size
+  lever; FreeType vs stb_truetype captures differ by design and the cooked capture is recorded.
 
 ## 6. Budgets
 
 | budget | limit | measured | tag |
 |---|---|---|---|
-| audio cooked load | no slower than `LoadSound` WAV decode for the fixture; audio thread unaffected | | |
-| font cooked load | expected below TTF `LoadFontEx` atlas generation (39–52 ms recorded); no worse in all arms | | |
-| memory | 50× load/unload sound and font cycles: no heap/VRAM growth; font atlas VRAM == nested padded size | | |
-| runtime audio | cooked sound plays through existing backend with 0 underruns in the gate run | | |
-| captures | existing gates 0 diff; font text deterministic (cooked-font capture hash stable across runs) | | |
-| 32 MB | Lane A boot/draw/audio probe with `PSP_LARGE_MEMORY=0` | | |
+| audio cooked load | no slower than `LoadSound` WAV decode for the fixture; audio thread unaffected | `LoadSound` 22.4→11.5 ms; `LoadWave` 12.4→5.9 ms (Lane B) | PASS |
+| font cooked load | expected below TTF `LoadFontEx` atlas generation (39–52 ms recorded); no worse in all arms | Lane B 88.3→87.4 / 87.1→84.4 ms; Lane A 134.7→122.8 ms; faster in every run, host0 atlas read dominates | PASS |
+| memory | 50× load/unload sound and font cycles: no heap/VRAM growth; font atlas VRAM == nested padded size | waveDelta 0, fontDelta 0, resident 2→2; atlas VRAM 524288 B | PASS |
+| runtime audio | cooked sound plays through existing backend with 0 underruns in the gate run | `sound_loading` meaudio `underruns=0 clips=0` both arms | PASS |
+| captures | existing gates 0 diff; font text deterministic (cooked-font capture hash stable across runs) | gates identical both arms; `d0969a7d` x2; screen `4adc3220…` x2 | PASS |
+| 32 MB | Lane A boot/draw/audio probe with `PSP_LARGE_MEMORY=0` | PASS both arms | PASS |
 
 ## 7. Measurements
 
@@ -241,28 +252,46 @@ build/driver hash. Raw logs/captures under `/home/psp/evidence/p15s3/`.
 
 | run | build/driver | workload | metric | value | notes |
 |---|---|---|---|---|---|
-| baseline | Sprint 138 lib sha, b64 | existing gates | hashes | | T0 archive |
-| audio control | source WAV | `LoadWave`/`LoadSound` | ms, RAM/VRAM, PCM hash | | standard path |
-| audio cooked | cooked-only `.pspa` | `LoadWave`/`LoadSound` | ms, RAM/VRAM, PCM hash, playback | | transparent path |
-| font control | source TTF | `LoadFontEx(32)` | ms, RAM/VRAM, capture | | stb_truetype path |
-| font cooked | cooked-only `.pspa` | `LoadFontEx(32)` | ms, RAM/VRAM, capture/metrics | | transparent path |
-| overlay A/B | switch 1 vs 0 | source-only assets | load µs overhead | | missing-sibling check |
-| lane A | both | media probe | PASS | | `PSP_LARGE_MEMORY=0` |
+| baseline | lib `=0` `725dd263…` / `=1` `65c9f529…`, `b64` | existing gates | hashes | `16e3726d…`, `b69830b8…`, `dd8c0acc…`, `c548ce27/2e7b0b17/ba894810` | `/home/psp/evidence/p15s3/` |
+| audio control | lib `=1` `65c9f529…`, `b64` | source WAV (`sound.wav` 32-bit mono 44.1k) | µs, RAM | `LoadWave` 12377/11408 µs; `LoadSound` 22387/21709 µs (runs 1/2); 50-cycle leak 0 | `probe-laneb-{1,2}.log` |
+| audio cooked | lib `=1` `65c9f529…`, `b64` | cooked-only `.pspa` | µs, PCM hash, playback | `LoadWave` 5962/5313 µs; `LoadSound` 11550/11395 µs; PCM `ccd8638f` (frames 24384) / coin `0935e146` (36160); data 48768/72320 B; `sound_loading` underruns=0 | transparent path |
+| font control | lib `=1` `65c9f529…`, `b64` | source TTF `LoadFontEx(32)` | µs, capture | 88317/87074 µs (runs 1/2) | stb_truetype path |
+| font cooked | lib `=1` `65c9f529…`, `b64` | cooked-only `.pspa` | µs, VRAM/RAM, capture | 87375/84393 µs; atlas 512x256 8888 = 524288 B VRAM + shadow; glyphs 95 pad4 base32; capture `d0969a7d` x2; final scene `4adc3220…` x2; 50-cycle fontDelta 0 | transparent path |
+| overlay A/B | switch 1 vs 0 | source-only assets | load µs overhead | inherited resolver cost: host0 `FileExists` ~0.26 ms miss / ~0.57 ms hit per 1,000 (138 `PROBE G`); source-only arms PASS both switches | no new lookup path |
+| lane A | `=0` `e4352318…` / `=1` `2bdafe9e…`, `b64` | media probe both arms | PASS | `=1` PASS all arms (wave 16.9→7.9 ms, sound 32.6→17.1 ms, font 134.7→122.8 ms); `=0` PASS with cooked arms SKIP | `PSP_LARGE_MEMORY=0` |
 
 ## 8. Exit criteria
 
-- [ ] Objective met: `psp-cook` audio + font round-trip, probe PASS with source files absent in cooked arms,
+- [x] Objective met: `psp-cook` audio + font round-trip, probe PASS with source files absent in cooked arms,
       invalid blobs rejected, leaks checked, playback clean.
-- [ ] Existing gates unchanged on `PSP_COOKED_ASSETS=0`/`=1` without siblings; audio/font load-time and
+- [x] Existing gates unchanged on `PSP_COOKED_ASSETS=0`/`=1` without siblings; audio/font load-time and
       memory measured with control/change/control; Lane A 32 MB check passes.
-- [ ] Kind 3 and kind 5 specs implemented and validated; host tests green; determinism proven.
-- [ ] Docs/recipe/spec/memory-map/environment/nav updated; `mkdocs build --strict`; scope-only commits
+- [x] Kind 3 and kind 5 specs implemented and validated; host tests green; determinism proven.
+- [x] Docs/recipe/spec/memory-map/environment/nav updated; `mkdocs build --strict`; scope-only commits
       pushed; lanes free; unrelated files untouched.
 
 ## 9. Result
 
-To be written on close: measured load-time/memory benefits, font rasterisation/layout notes, playback
-evidence, failures/deferred items, library hashes and evidence paths.
+Implemented and closed 2026-12-24. PSPA1 kinds 3 (PCM s16 44.1 kHz 64-frame aligned) and 5 (bitmap font +
+nested swizzled atlas) are specified, cooked on the host, and loaded through `LoadWave`/`LoadSound` and
+`LoadFontEx` under the P15-S2 sibling convention (`PSP_COOKED_ASSETS=1`), with explicit
+`PSP_LoadCookedWave`/`PSP_LoadCookedFont` loaders.
+
+- Audio: `LoadSound` 22.4→11.5 ms, `LoadWave` 12.4→5.9 ms (Lane B); PCM hashes `ccd8638f`/`0935e146` match
+  host expectation; `sound_loading` plays both arms with meaudio `underruns=0`; invalid siblings zero+warning;
+  50-cycle heap delta 0.
+- Font: ASCII/32/pad4 bakes to a 512x256 atlas (`524288 B` 8888, nested payload 524352 B); `LoadFontEx(32)`
+  88.3→87.4 ms (Lane B) / 134.7→122.8 ms (Lane A) — faster in every run, with host0 atlas transfer
+  dominating; cooked capture `d0969a7d` stable across runs (screen `4adc3220…`); glyph coverage 32..126,
+  size/coverage mismatch falls through to TTF, invalid blob fails no-fallback; 50-cycle heap delta 0,
+  residency 2→2.
+- Gates on both switch arms are identical: `basic_shapes` `16e3726d…`, `batch_check` `b69830b8…`,
+  `sound_loading` `dd8c0acc…`, `psp_showcase` `c548ce27/2e7b0b17/ba894810`, `cooked_probe`,
+  `cooked_asset_probe`, `cooked_loader_probe` PASS (SKIP cooked arms at switch 0). Lane A 32 MB PASS both
+  arms. Default stays `PSP_COOKED_ASSETS=0`.
+- Notes/deferred: FreeType rasterisation is not pixel-identical to stb_truetype (cooked captures recorded);
+  streaming music stays standard (P15 follow-up); font atlas size is dominated by default 8888 — a `clut8`
+  rule shrinks it. Evidence: `/home/psp/evidence/p15s3/`.
 
 ## 10. Follow-ups
 

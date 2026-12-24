@@ -81,6 +81,10 @@
     #include "meaudio.h"
 #endif
 
+#if defined(PLATFORM_PSP)
+    #include "platforms/rlpsp_asset.h"
+#endif
+
 #if SUPPORT_MODULE_RAUDIO || defined(RAUDIO_STANDALONE)
 
 #if defined(_WIN32)
@@ -880,6 +884,13 @@ void UntrackAudioBuffer(AudioBuffer *buffer)
 Wave LoadWave(const char *fileName)
 {
     Wave wave = { 0 };
+
+#if defined(PLATFORM_PSP) && defined(PSP_COOKED_ASSETS) && (PSP_COOKED_ASSETS == 1)
+    {
+        int r = PSP_TryLoadCookedWave(fileName, &wave);
+        if (r != 0) return wave;
+    }
+#endif
 
     // Loading file to memory
     int dataSize = 0;

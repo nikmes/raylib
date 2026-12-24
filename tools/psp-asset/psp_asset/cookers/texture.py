@@ -34,13 +34,10 @@ def pack_pixel(r, g, b, a, fmt):
     if fmt == 2:  # 4444
         v = ((r >> 4) & 15) | (((g >> 4) & 15) << 4) | (((b >> 4) & 15) << 8) | (((a >> 4) & 15) << 12)
         return v.to_bytes(2, "little")
-    if fmt == 3:
-        return bytes((r, g, b, a))
     return bytes((r, g, b, a))
 
 
 def swizzle_level(raw, w, h, tbw, fmt):
-    """Return pre-swizzled bytes for one level; narrow mips stay linear."""
     if fmt == 4:
         if w < 32:
             return raw
@@ -119,11 +116,56 @@ def encode_clut(lv, entries, exact, exact_map, colors, pal_img):
     return q.tobytes()
 
 
-def cook_texture(src, out, fmt_name, levels=1, pot="pad", legacy=False, warn=True):
+def cook_pixels(img, fmt_name, levels=1):
+    """img must be POT RGBA. Returns (payload, fmt_id, w, h, entries, level_blobs, palette)."""
     fmt = FORMAT_IDS[{"clut8": "T8", "clut4": "T4"}.get(fmt_name, fmt_name)]
+    w, h = img.size
+    entries = 0
+    palette = b""
+    clamp_levels = 1 if fmt not in (4, 5) else max(1, min(8, levels))
+    chain = mip_chain(img, clamp_levels)
+    if fmt in (4, 5):
+        entries = 16 if fmt == 4 else 256
+        palette, exact, exact_map, colors, pal_img = build_clut(img, entries)
+
+    level_blobs = []
+    for lv in chain:
+        lw, lh = lv.size
+        if fmt == 4:
+            idx = encode_clut(lv, entries, exact, exact_map, colors, pal_img)
+            raw = bytes((idx[i] | ((idx[i + 1] if i + 1 < len(idx) else 0) << 4))
+                        for i in range(0, len(idx), 2))
+        elif fmt == 5:
+            raw = encode_clut(lv, entries, exact, exact_map, colors, pal_img)
+        else:
+            raw = b"".join(pack_pixel(*c, fmt) for c in lv.convert("RGBA").getdata())
+        blob = swizzle_level(raw, lw, lh, lw, fmt)
+        if len(blob) % 16:
+            blob += b"\0" * (16 - len(blob) % 16)
+        level_blobs.append(blob)
+
+    level_bytes = [len(b) for b in level_blobs] + [0] * (8 - len(level_blobs))
+    sub = TEX_SUB.pack(w, h, w, fmt, len(level_blobs), entries, 0, *level_bytes, b"\0" * 12)
+    payload = sub + b"\0" * 8 + palette + b"".join(level_blobs)
+    if len(payload) % 16:
+        payload += b"\0" * (16 - len(payload) % 16)
+    return payload, fmt, w, h, entries, level_blobs, palette
+
+
+def build_texture_payload(img, fmt_name="8888", levels=1):
+    """Build a §2 texture payload from an RGBA PIL image (POT, <=512)."""
+    payload, _, _, _, _, _, _ = cook_pixels(img, fmt_name, levels)
+    return payload
+
+
+def cook_texture(src, out, fmt_name, levels=1, pot="pad", legacy=False, warn=True):
+    fmt_key = {"clut8": "T8", "clut4": "T4"}.get(fmt_name, fmt_name)
+    if fmt_key not in FORMAT_IDS:
+        raise ValueError("unknown texture format %r" % fmt_name)
     if pot not in ("pad", "resize"):
         raise ValueError("pot mode must be pad or resize")
-    if legacy and fmt not in (4, 5):
+    fmt_id = FORMAT_IDS[fmt_key]
+    if legacy and fmt_id not in (4, 5):
         raise ValueError("--legacy-psptck1 requires clut8 or clut4")
 
     img = Image.open(src).convert("RGBA")
@@ -142,49 +184,16 @@ def cook_texture(src, out, fmt_name, levels=1, pot="pad", legacy=False, warn=Tru
             img = canvas
         else:
             img = img.resize((pw, ph), Image.LANCZOS)
-    w, h = pw, ph
 
-    entries = 0
-    palette = b""
-    clamp_levels = 1 if fmt not in (4, 5) else max(1, min(8, levels))
-    chain = mip_chain(img, clamp_levels)
-    if fmt in (4, 5):
-        entries = 16 if fmt == 4 else 256
-        palette, exact, exact_map, colors, pal_img = build_clut(img, entries)
-
-    level_blobs = []
-    for lv in chain:
-        lw, lh = lv.size
-        tbw = lw
-        if fmt == 4:
-            idx = encode_clut(lv, entries, exact, exact_map, colors, pal_img) if fmt in (4, 5) else b""
-            raw = bytes((idx[i] | ((idx[i + 1] if i + 1 < len(idx) else 0) << 4)) for i in range(0, len(idx), 2))
-        elif fmt == 5:
-            raw = encode_clut(lv, entries, exact, exact_map, colors, pal_img)
-        else:
-            raw = b"".join(pack_pixel(*c, fmt) for c in lv.convert("RGBA").getdata())
-        blob = swizzle_level(raw, lw, lh, tbw, fmt)
-        if len(blob) % 16:
-            blob += b"\0" * (16 - len(blob) % 16)
-        level_blobs.append(blob)
-
-    level_bytes = [len(b) for b in level_blobs] + [0] * (8 - len(level_blobs))
+    payload, fmt, w, h, entries, level_blobs, palette = cook_pixels(img, fmt_name, levels)
 
     if legacy:
+        level_bytes = [len(b) for b in level_blobs] + [0] * (8 - len(level_blobs))
         header = PSPTCK1_MAGIC + struct.pack("<BBHHHH", fmt, len(level_blobs), entries, w, h, w)
         header += struct.pack("<8I", *level_bytes)
-        with open(out, "wb") as f:
-            f.write(header)
-            f.write(palette)
-            for b in level_blobs:
-                f.write(b)
-        return len(header) + len(palette) + sum(level_bytes)
-
-    sub = TEX_SUB.pack(w, h, w, fmt, len(level_blobs), entries, 0, *level_bytes, b"\0" * 12)
-    payload = sub + b"\0" * 8 + palette + b"".join(level_blobs)
-    if len(payload) % 16:
-        payload += b"\0" * (16 - len(payload) % 16)
-    blob = pack_header(KIND_TEXTURE, payload)
+        blob = header + palette + b"".join(level_blobs)
+    else:
+        blob = pack_header(KIND_TEXTURE, payload)
     with open(out, "wb") as f:
         f.write(blob)
     return len(blob)

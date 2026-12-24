@@ -18,7 +18,7 @@ Last verified: 2026-11-20.
 | exports | `PSPDEV` and `PATH` in `~/.bashrc`; the archive also carries `usbhostfs_pc` and `pspsh` |
 | PPSSPP | **not installed** — it answers "does it render", never "how fast" or "how much" |
 | docs venv | `/home/psp/mkdocs-venv` (MkDocs 1.6.1 + Material 9.8.2), nothing installed system-wide |
-| asset cooker | `tools/psp-asset/psp-cook` (Python 3.11+, Pillow 10.2) — `cook`, `texture`, `mesh`, `inspect`, `verify`; host-only, never linked into the device library. Cooked fixture tests: `python3 -m unittest discover -s tools/psp-asset/tests -v`; device gate `psp-tests/cooked_asset_probe` (`make fixtures` then `make NATIVE=1`) |
+| asset cooker | `tools/psp-asset/psp-cook` (Python 3.11+, Pillow 10.2 with FreeType; `ffmpeg` optional only for compressed audio) — `cook`, `texture`, `mesh`, `audio`, `font`, `inspect`, `verify`; host-only, never linked into the device library. Cooked fixture tests: `python3 -m unittest discover -s tools/psp-asset/tests -v`; device gates `psp-tests/cooked_asset_probe` and `psp-tests/cooked_media_probe` (`make fixtures` then `make NATIVE=1`) |
 
 ```sh
 export PSPDEV=/home/psp/pspdev

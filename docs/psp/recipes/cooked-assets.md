@@ -11,6 +11,8 @@ A cooked file is the original path plus `.pspa`:
 |---|---|
 | `LoadTexture("a/b/hero.png")` | `a/b/hero.png.pspa` |
 | `LoadModel("a/b/cube.obj")` | `a/b/cube.obj.pspa` |
+| `LoadWave("sfx/blip.wav")` / `LoadSound(...)` | `sfx/blip.wav.pspa` |
+| `LoadFontEx("ui/font.ttf", 32, ...)` | `ui/font.ttf.pspa` |
 | `LoadTexture("host0:/x.png")` | `host0:/x.png.pspa` |
 
 The suffix makes `tree.png` and `tree.obj` distinct, and a path that already
@@ -69,6 +71,29 @@ tools/psp-asset/psp-cook cook assets --out assets-cooked \
 First matching rule wins. A pattern without `/` also matches basenames; `**`
 spans directories. `kind` must match the extension (PNG texture, OBJ mesh).
 
+### Audio and fonts
+
+```sh
+psp-cook audio sound.wav sound.wav.pspa            # WAV -> s16 44.1 kHz, 64-frame aligned
+psp-cook font KAISG.ttf KAISG.ttf.pspa --size 32 --padding 4 --charset ascii
+```
+
+- Audio: 8/16/24/32-bit PCM WAV, mono/stereo/multi; wider samples downshift to s16, >2 channels downmix to
+  stereo, mono stays mono unless `--stereo`, non-44.1 kHz is resampled, frames are padded to a multiple of 64.
+  Compressed inputs (`.mp3/.ogg/.flac/.m4a`) need `ffmpeg` on the host; without it the cooker returns a clear
+  error. `LoadWave`/`LoadSound` use the sibling when `PSP_COOKED_ASSETS=1`; `LoadMusicStream` is unchanged.
+- Font: `LoadFontEx` uses the sibling only when the requested size equals the baked `baseSize` and the cooked
+  glyph table covers all requested codepoints (NULL/0 = ASCII 32..126; NULL with count N = ASCII 32..32+N-1).
+  A size or charset mismatch falls through to the TTF/OTF loader; a malformed sibling fails with a warning
+  and a zeroed `Font`. Baked text uses Pillow/FreeType, so keep baked-size text on the cooked path (FreeType
+  and stb_truetype metrics differ), and verify captures rather than assuming TTF pixel parity. Atlas size
+  is a POT rectangle (ASCII 32/padding 4 -> 512x256, 512 KiB at 8888; a `format: "clut8"` rule shrinks it
+  but changes palette precision). `LoadFont` (default 32/ASCII) uses the same hook.
+- Measured on Lane B (`cooked_media_probe`, `PSP_COOKED_ASSETS=1`): `LoadSound` 22.4 -> 11.5 ms,
+  `LoadWave` 12.4 -> 5.9 ms, `LoadFontEx(32)` 88.3 -> 87.4 ms (host0 read of the 512 KiB atlas dominates);
+  50-cycle load/unload heap deltas 0; cooked-font capture `d0969a7d` stable across runs; audio gate
+  `sound_loading` meaudio `underruns=0`.
+
 ### NPOT sources
 
 PSPA1 textures are powers of two (8..512). The cooker pads non-POT sources to
@@ -111,6 +136,10 @@ target deploy medium, or use a cook index (follow-up P15-S5).
   PSP_COOKED_ASSETS=1`): arms A source-only, B cooked-only (identical capture
   `2889e5d4`), C invalid sibling, D explicit loaders, E 50-cycle leak check,
   F load-time table, G `FileExists` cost.
+- Media probe: `psp-tests/cooked_media_probe` (`make fixtures` then `make NATIVE=1
+  PSP_COOKED_ASSETS=1`): audio/font source fallback, cooked-only, invalid siblings,
+  explicit loaders, size/coverage fallback, 50-cycle leaks, load times; capture
+  `4adc3220…` stable across two runs (`PSP_COOKED_ASSETS=0` skips cooked arms).
 - Gates with both switch arms: `basic_shapes` `16e3726d…`, `batch_check`
   `b69830b8…`, `cooked_probe`, `cooked_asset_probe` PASS, `scene_3d`,
   `psp_showcase` `c548ce27/2e7b0b17/ba894810`; Lane A 32 MB probe PASS both arms.

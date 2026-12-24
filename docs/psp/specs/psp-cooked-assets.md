@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Status | **implemented for texture + mesh kinds** (P15-S1 / Sprint 137; P15-S2 / 138 adds sibling resolution and recursive cooking); audio + font kinds are P15-S3 (Sprint 139) |
+| Status | **implemented** for texture (1), mesh (2), audio (3) and font (5) kinds — P15-S1/137, P15-S2/138 sibling resolution + recursive cooking, P15-S3/139 audio + font; kind 4 tilemap and v2 model/material are P15-S4/142 |
 | Owner | Phase 15 — [Asset pipeline](../phases/15-asset-pipeline/index.md) |
 | Producer | `tools/psp-asset/psp-cook` (host, Python 3.11+ and Pillow) |
-| Consumer | `PSP_LoadTextureCooked` (texture), `PSP_LoadCookedMesh` (mesh) in `src/platforms/rlpsp_asset.c` |
+| Consumer | `PSP_LoadTextureCooked` (texture), `PSP_LoadCookedMesh` (mesh), `PSP_LoadCookedWave` (audio), `PSP_LoadCookedFont` (font) plus the transparent `LoadTexture`/`LoadModel`/`LoadWave`/`LoadFontEx` hooks in `src/platforms/rlpsp_asset.c` |
 | Replaces | nothing: the existing `PSPTCK1` CLUT texture blob and `PSP_LoadTextureCooked` stay supported; `psp-cook --legacy-psptck1` still emits it |
 
 This is the binary contract between the host-side asset cooker and the PSP runtime loaders. No PNG, JPEG,
-OBJ or glTF parsing happens on the device. Every byte is little-endian and every payload is 16-byte aligned,
+OBJ, WAV/MP3/OGG, TTF/OTF or glTF parsing happens on the device for cooked assets. Every byte is little-endian and every payload is 16-byte aligned,
 because the GE reads vertex and texture memory through DMA.
 
 ## 1. Container header
@@ -135,7 +135,84 @@ the padded end offset. The loader derives array offsets from the counts; there a
   defaults; the runtime can draw more, the warning is advisory).
 - Deterministic output: same input and flags produce the same SHA-256.
 
-## 4. Runtime ingestion
+## 4. Audio payload (`kind = 3`)
+
+Sub-header, 16 bytes at payload offset 0:
+
+| offset | size | field | rule |
+|---|---|---|---|
+| 0 | 1 | `channels` | 1 or 2 |
+| 1 | 1 | `bitsPerSample` | 16 |
+| 2 | 2 | `reserved` | 0 |
+| 4 | 4 | `sampleRate` | 44100 (v1 fixed; other rates rejected) |
+| 8 | 4 | `frameCount` | > 0, multiple of 64 frames |
+| 12 | 4 | `dataBytes` | `frameCount * channels * 2` |
+| 16 | `dataBytes` | PCM | interleaved signed 16-bit little-endian |
+
+`payloadBytes == 16 + dataBytes`; `dataBytes` is already a multiple of 128 (mono 64 frames = 128 B), so no
+trailing pad is needed. The loader rejects any mismatch, channel/bits/rate error, non-64-aligned frame count,
+or kind/header error, returning a zeroed `Wave`.
+
+### Cooker rules (`psp-cook audio <in.wav> <out.pspa>`)
+
+- Input: WAV 8/16/24/32-bit PCM, mono/stereo/multi-channel. Wider samples are downshifted to s16; >2 channels
+  are downmixed to stereo (even channels -> left mean, odd -> right mean); mono is preserved unless
+  `--stereo` duplicates it. Non-44.1 kHz input is resampled to 44100 Hz with deterministic integer linear
+  interpolation. Frame count is padded with silence to a multiple of 64.
+- Optional compressed input (`.mp3/.ogg/.flac/.m4a`, or a WAV the stdlib cannot read) is converted through
+  `ffmpeg` when present; if absent the command returns a clear error and host tests do not require ffmpeg.
+- Budget warnings: duration > 10 s or PCM payload > 2 MiB (consider streaming); `--strict-budget` makes them
+  errors.
+- Deterministic output: same input and flags produce the same SHA-256.
+- Recursive `cook` treats `.wav`/compressed extensions as audio; rules accept `kind: "audio"` and `stereo`.
+
+## 5. Font payload (`kind = 5`)
+
+Sub-header, 32 bytes at payload offset 0:
+
+| offset | size | field | rule |
+|---|---|---|---|
+| 0 | 2 | `baseSize` | 1..128; baked pixel height |
+| 2 | 2 | `glyphCount` | 1..512 |
+| 4 | 2 | `glyphPadding` | 0..16; matches the baked padding |
+| 6 | 2 | `reserved` | 0 |
+| 8 | 4 | `atlasOffset` | 32 in v1 |
+| 12 | 4 | `atlasBytes` | size of a complete §2 texture payload (multiple of 16) |
+| 16 | 4 | `glyphsOffset` | 16-aligned; equals `atlasOffset + atlasBytes` |
+| 20 | 4 | `reserved` | 0 |
+| 24 | 8 | `reserved` | 0 |
+
+At `atlasOffset` sits a complete §2 texture payload (56-byte sub-header + 8 pad + palette + pre-swizzled
+levels, POT <= 512). At `glyphsOffset` sit `glyphCount` entries of 32 bytes, strictly sorted ascending by
+`value`:
+
+| offset | size | field |
+|---|---|---|
+| 0 | 4 | `value` (Unicode codepoint, i32) |
+| 4 | 4 | `offsetX` (i32, from glyph origin) |
+| 8 | 4 | `offsetY` (i32, from line top = ascent + bearing) |
+| 12 | 4 | `advanceX` (i32) |
+| 16 | 16 | `recX, recY, recW, recH` (f32 pixel rectangle inside the atlas) |
+
+`payloadBytes == align16(glyphsOffset + glyphCount * 32)`. Validation rejects bad sizes/counts/padding,
+non-zero reserved bytes, bad offsets/alignment/gap between atlas and glyph table, malformed nested atlas,
+unsorted or duplicate glyph values, negative rectangles, and rectangles outside the atlas. Nested atlas
+defaults to `8888` (rules/config override); atlas pixels are white RGB with glyph coverage in alpha.
+
+### Cooker rules (`psp-cook font <in.ttf|otf> <out.pspa>`)
+
+- Rasterises with Pillow/FreeType at `--size` (default 32), charset `ascii` 32..126 by default or an explicit
+  list/range (`--charset 65-90,97`, max 512 codepoints), `--padding` default 4. Metrics: `offsetY = ascent +
+  bearing`, `advanceX = round(getlength)`, glyph rectangles point at glyph pixels inside padded cells.
+- Packs glyphs into a single POT atlas (rectangular POT allowed, <= 512x512) with a deterministic shelf
+  packer; overflow is an error with guidance. The atlas is cooked through the §2 texture payload path
+  (default `8888`, `--format`/rules override).
+- Deterministic output for the same input/options/Pillow version; FreeType rasterisation is not
+  bit-identical to raylib's stb_truetype, so cooked-font captures are recorded rather than compared
+  pixel-for-pixel with the TTF path.
+- Recursive `cook` treats `.ttf/.otf` as font; rules accept `kind: "font"` with size/padding/charset/format.
+
+## 6. Runtime ingestion
 
 - **Texture:** `Texture2D PSP_LoadTextureCooked(const char *path)` accepts both `PSPTCK1` (unchanged path) and
   `PSPA1` kind 1. `PSPA1` textures are uploaded by a new driver entry in `tools/pspgu/gl_texture.c` that
@@ -148,6 +225,19 @@ the padded end offset. The loader derives array offsets from the counts; there a
   `UploadMesh(&mesh, false)` / `LoadModelFromMesh(mesh)` as usual, so the existing `pspGePack` baked-mesh
   cache and thin draw path are used with no new draw path. `RL_FREE`-style ownership:
   `PSP_UnloadCookedMesh(Mesh mesh)` delegates to `UnloadMesh(mesh)`.
+- **Audio (P15-S3):** `Wave PSP_LoadCookedWave(const char *path)` validates a kind 3 blob and returns a
+  normal raylib `Wave` (`sampleRate=44100`, `sampleSize=16`, `channels`, `frameCount`, `data` allocated with
+  `RL_MALLOC`). With `PSP_COOKED_ASSETS=1`, `LoadWave` resolves a `<path>.pspa` sibling through
+  `PSP_TryLoadCookedWave` (same absent/valid/invalid contract as textures); `LoadSound` and the existing
+  meaudio/miniaudio path are unchanged. `LoadMusicStream` and streaming stay on the standard path.
+- **Font (P15-S3):** `Font PSP_LoadCookedFont(const char *path)` validates a kind 5 blob, uploads the nested
+  atlas through the existing pre-swizzled texture path (a temporary 32-byte kind-1 header is synthesised in
+  RAM around the §2 payload; no driver change), and builds a normal raylib `Font` (`recs`, `glyphs` with
+  zeroed `image`, `glyphPadding`, `baseSize`, `texture`). `UnloadFont` frees it unchanged. With
+  `PSP_COOKED_ASSETS=1`, `LoadFontEx` uses a kind 5 sibling only when `fontSize == baseSize` and the glyph
+  table covers the requested codepoints (NULL codepoints mean ASCII 32.. for `max(count,95)` entries; NULL/0
+  means ASCII 32..126); size/coverage mismatch falls through to the standard TTF/OTF loader, while a
+  malformed or wrong-kind sibling fails with a warning and a zeroed `Font`.
 - **Naming:** public declarations live in `src/raylib.h` inside the existing `#if defined(PLATFORM_PSP)`
   extension block. Implementation lives in `src/platforms/rlpsp_asset.c`/`.h`, compiled only for PSP GL11.
 - **Sibling resolution (P15-S2):** a cooked file is deployed beside the original path with `.pspa`
@@ -162,10 +252,8 @@ the padded end offset. The loader derives array offsets from the counts; there a
   the transparent `LoadModel` returns `LoadMaterialDefault()` and the caller binds the texture.
   See the [cooked-assets recipe](../recipes/cooked-assets.md).
 
-## 5. Later kinds and future work
+## 7. Later kinds and future work
 
-- `kind = 3` audio (PCM s16 LE 44.1 kHz, 64-frame aligned) and `kind = 5` font (glyph table + nested atlas):
-  planned for P15-S3 (Sprint 139) under the same `version = 1` container.
-- `kind = 4` tilemap: reserved for P15-S4.
+- `kind = 4` tilemap and v2 model/material descriptors: P15-S4 (Sprint 142).
 - Non-CLUT mipmaps, compressed textures, multiple mesh materials/primitives, material descriptors, glTF
   sources and a container CRC32 are follow-ups; they require a `version` or `flags` bump and a loader update.

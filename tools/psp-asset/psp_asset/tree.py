@@ -4,16 +4,25 @@ import fnmatch, hashlib, json, os, re, shutil, sys
 from . import COOKER_VERSION
 from .cookers.texture import cook_texture
 from .cookers.mesh import cook_mesh
-from .formats.container import parse_header, parse_texture, parse_mesh
+from .cookers.audio import cook_audio
+from .cookers.font import cook_font
+from .formats.container import (parse_header, parse_texture, parse_mesh, parse_audio, parse_font,
+                               KIND_TEXTURE, KIND_MESH, KIND_AUDIO, KIND_FONT)
 
 CACHE_NAME = ".psp-cook-cache.json"
 CACHE_VERSION = 1
 
-KIND_BY_EXT = {".png": "texture", ".obj": "mesh"}
+KIND_BY_EXT = {
+    ".png": "texture", ".obj": "mesh",
+    ".wav": "audio", ".mp3": "audio", ".ogg": "audio", ".flac": "audio", ".m4a": "audio",
+    ".ttf": "font", ".otf": "font",
+}
 
 DEFAULT_RULES = {
     "texture": {"kind": "texture", "format": "8888", "levels": 1, "pot": "pad", "legacy_psptck1": False},
     "mesh": {"kind": "mesh"},
+    "audio": {"kind": "audio", "stereo": False},
+    "font": {"kind": "font", "size": 32, "padding": 4, "charset": "ascii", "format": "8888"},
 }
 
 
@@ -75,7 +84,7 @@ def load_rules(path):
     for i, r in enumerate(rules):
         if not isinstance(r, dict) or "glob" not in r:
             raise ValueError("rule %d must be an object with a glob" % i)
-        if "kind" in r and r["kind"] not in ("texture", "mesh"):
+        if "kind" in r and r["kind"] not in ("texture", "mesh", "audio", "font"):
             raise ValueError("rule %d has unknown kind %r" % (i, r["kind"]))
     global_budget = doc.get("budgetBytes")
     return rules, global_budget
@@ -103,6 +112,16 @@ def normalize_rule(rule):
             "pot": rule.get("pot", "pad"),
             "legacy_psptck1": bool(rule.get("legacy_psptck1", False)),
         }
+    elif rule["kind"] == "audio":
+        norm = {"kind": "audio", "stereo": bool(rule.get("stereo", False))}
+    elif rule["kind"] == "font":
+        norm = {
+            "kind": "font",
+            "size": int(rule.get("size", 32)),
+            "padding": int(rule.get("padding", 4)),
+            "charset": rule.get("charset", "ascii"),
+            "format": rule.get("format", "8888"),
+        }
     else:
         norm = {"kind": "mesh"}
     for k in ("budgetBytes", "budget"):
@@ -127,12 +146,17 @@ def verify_output(path, kind):
     with open(path, "rb") as f:
         data = f.read()
     got, _ = parse_header(data)
-    if got != (1 if kind == "texture" else 2):
+    expected = {"texture": KIND_TEXTURE, "mesh": KIND_MESH, "audio": KIND_AUDIO, "font": KIND_FONT}[kind]
+    if got != expected:
         raise ValueError("kind mismatch in %s" % path)
     if kind == "texture":
         parse_texture(data)
-    else:
+    elif kind == "mesh":
         parse_mesh(data)
+    elif kind == "audio":
+        parse_audio(data)
+    else:
+        parse_font(data)
 
 
 def walk_sources(src):
@@ -251,9 +275,14 @@ def cook_tree(src, out, rules_path=None, clean=False, verify=False, strict_budge
                 pass
         try:
             if ext_kind == "texture":
-                cook_texture(full, tmp_path, rule["format"], rule["levels"], rule["pot"], rule["legacy_psptck1"])
-            else:
+                cook_texture(full, tmp_path, rule["format"], rule["levels"], rule["pot"],
+                             rule["legacy_psptck1"], warn=False)
+            elif ext_kind == "mesh":
                 cook_mesh(full, tmp_path, strict_budget)
+            elif ext_kind == "audio":
+                cook_audio(full, tmp_path, rule["stereo"], strict_budget, warn=False)
+            else:
+                cook_font(full, tmp_path, rule["size"], rule["padding"], rule["charset"], rule["format"])
             if verify:
                 verify_output(tmp_path, ext_kind)
             os.replace(tmp_path, out_path)

@@ -1109,6 +1109,8 @@ RLAPI void PSP_ClearDepthRegion(int x, int y, int width, int height); // Clear o
 RLAPI Texture2D PSP_LoadTextureCooked(const char *path); // Load a PSPTCK1 or PSPA1 cooked texture (PSP only)
 RLAPI Mesh PSP_LoadCookedMesh(const char *path); // Load a PSPA1 cooked mesh (PSP only)
 RLAPI void PSP_UnloadCookedMesh(Mesh mesh); // Unload a cooked mesh (PSP only)
+RLAPI Wave PSP_LoadCookedWave(const char *path); // Load a PSPA1 cooked wave (PSP only)
+RLAPI Font PSP_LoadCookedFont(const char *path); // Load a PSPA1 cooked bitmap font (PSP only)
 RLAPI void PSP_GetResidencyStats(int *resident, int *evictions, int *reloads, int *failed); // VRAM residency counters (PSP only)
 RLAPI int  PSP_GetTextureFormat(void);                  // Active upload format
 RLAPI unsigned int PSP_FramebufferHash(void) __attribute__((weak)); // Deterministic hash of the frame just drawn (pspgu only)

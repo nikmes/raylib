@@ -56,6 +56,9 @@
 #if SUPPORT_MODULE_RTEXT
 
 #include "rlgl.h"           // OpenGL abstraction layer to OpenGL 1.1, 2.1, 3.3+ or ES2 -> Only DrawTextPro()
+#if defined(PLATFORM_PSP)
+    #include "platforms/rlpsp_asset.h"
+#endif
 
 #include <stdlib.h>         // Required for: malloc(), free()
 #include <stdio.h>          // Required for: vsprintf(), snprintf()
@@ -389,6 +392,13 @@ Font LoadFont(const char *fileName)
 Font LoadFontEx(const char *fileName, int fontSize, const int *codepoints, int codepointCount)
 {
     Font font = { 0 };
+
+#if defined(PLATFORM_PSP) && defined(PSP_COOKED_ASSETS) && (PSP_COOKED_ASSETS == 1)
+    {
+        int r = PSP_TryLoadCookedFont(fileName, fontSize, codepoints, codepointCount, &font);
+        if (r != 0) return font;
+    }
+#endif
 
     // Loading file to memory
     int dataSize = 0;
