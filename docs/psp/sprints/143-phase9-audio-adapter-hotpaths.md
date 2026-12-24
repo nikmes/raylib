@@ -4,11 +4,11 @@
 |---|---|
 | Roadmap phase | [Phase 9 — Audio](../phases/09-audio/index.md) (follow-up to P9-S9 / Sprint 117) |
 | Sprint | P9-S10 |
-| Branch / base commit | `master` @ `4452aad3e`; libmeaudio `main` @ `595b84f` (ABI 1.13, API 58, host 61/61); driver pspgu `b63` unchanged |
+| Branch / base commit | `master` @ `6f4f19066` (151 closed; `examples/plants/` untracked — leave); libmeaudio `main` @ `595b84f` (ABI 1.13, API 58, host 61/61; uncommitted S16e/S16f docs + `apps/metracker/main.c` — leave); driver pspgu `b64` content hash `4903f2d0…`, unchanged; baseline `libraylib.a` `94b79eaf…` (1,762,036 / 102,802 / 4,870,068 B) installed on both lanes |
 | Started / closed | 2026-12-20 (written) / — |
-| Build number(s) | host checks / `psp-release-p1000` / `psp-release-street`; record `libraylib.a` sha256 per lane |
+| Build number(s) | host checks / `psp-release-p1000` (archives `d9159f08…`/`d6088a74…`/`05509638…`/`c803a2a1…`) / `psp-release-street` (`6f240296…`/`d89a744c…`/`a6ccdcab…`/`907a715f…`); record `libraylib.a` sha256 per lane |
 | Tasks | 0/6 done |
-| Status | **Written — not started** |
+| Status | **Ready for implementation** — readiness review 2026-12-24; baseline measured on Lane A+B, call-site audit / converter reference / fixtures / profile path pinned |
 
 ## 0. Handover
 
@@ -50,12 +50,74 @@ makes the polling wakeups event-driven only if measured to win.
    a separate libmeaudio sprint; coordinate results but do not modify libmeaudio
    unless a measured adapter need requires its own change).
 
-**First action.** Run T0 baseline: archive current lane archives + gate logs;
-run `audio_smoke` `api`, `mix`, `music`, `stream`, `update`,
-`mixed_processor`/callback arms and `audio_demo` on both lanes with
-`PSP_AUDIO_BACKEND=meaudio`; profile `audio_smoke` mix/update/stream with
-`psp-tools/psp-profile.sh` (or the existing profile script) and record the
-current `lrintf`/soft-float shares before editing.
+**Readiness audit (2026-12-24).** Verified on `6f4f19066` + libmeaudio `595b84f` + driver `b64`; evidence `/home/psp/evidence/p9s10/readiness-summary.md` and `readiness-*` logs. Keep these facts pinned while implementing:
+
+- **Adapter call sites (`src/platforms/raudio_meaudio.c`).** `me_f32_to_s16` 1705-1710
+  (definition; clamp `>1`/`<-1` then `(int16_t)lrintf(v*32767.0f)`, no `v != v` test);
+  `me_frame_to_s16` 1718-1739 (f32 path 1735-1736); `me_frame_to_f32` 1740-1764 (adjacent
+  S16→f32 `/32768.0f`, `/128.0f` for processors); `me_mixed_output_tap` 1839-1877
+  (1868 S16→f32, 1869 `me_f32_to_s16`, ≤256-frame chunks, early-out when count 0);
+  `raudioMeLoadStaticFromWave` 2070-2146 (RL_CALLOC 2093, 16-bit memcpy 2101, f32 2105,
+  free 2121); `raudioMeUpdateStatic` 2149-2225 (RL_CALLOC 2165, stereo 2171, mono average
+  2175, free 2215; conversion runs before the lock); `me_upload_static` 2227-2264
+  (RL_CALLOC 2240, per-channel 2248, free 2262); `UpdateAudioStreamInLockedState` 2710-2764
+  (per-frame `me_frame_to_s16` 2731; processor path `me_frame_to_f32` 2739 → processors →
+  `me_f32_to_s16` 2747-2748). Control-rate `lrintf` sites 682/697-698/714, 1468-1471,
+  1619/1635-1636/1652, 1786-1787, 2437 are per-call control values — keep out of scope.
+- **Converter reference.** `../libmeaudio/libs/libmeaudio/codecs/wav/wav_decode.c:65`
+  `static decode_float32(uint32_t)` implements the rule (NaN→0, ±Inf→±32767, clamp [-1,1],
+  ties-even `lrintf(v*32767)`, zero/subnormal→0, no float/64-bit-div). Host test
+  `tests/unit/test_wav_decode.c` (`host_float32`, 28 edge vectors + 200k xorshift patterns +
+  rounding thresholds) passes (`build/host-release/tests/wav_decode` rc=0). **Licensing:**
+  `wav_decode.c` is GPL-2.0-or-later, raylib-psp is zlib — implement the helper independently
+  in the adapter from the rule; do not copy the source or link `wav_decode_frame`.
+  **NaN risk:** current `me_f32_to_s16` has no `v != v` check; the T2 device probe must pin
+  device `lrintf(NaN)` and assert the rule (NaN→0) over finite patterns + NaN/Inf edges.
+- **T4 ownership fact.** `me_asset_upload_desc` copies the payload synchronously into the
+  pool (`../libmeaudio/libs/libmeaudio/src/host/api.c:458 memcpy`), so a 16-bit S16 `Wave`
+  can be passed directly with no adapter copy/free. `UpdateSound` conversion happens on the
+  caller thread before the lock; a reusable scratch is main-thread-only or guarded.
+- **T5 threads.** `PspMusicDecoderThread` 113-239 polls 5000/2000 µs (126, 148, 153, 229),
+  locks `AUDIO.System.lock` per poll, created 0x40/64 KiB/VFPU (272); it serves only the
+  `cpu_stream` fallback (`reason=busy` etc. — e.g. second concurrent Music in `MODE=music`
+  API matrix); ME music (`path=me_music`) pumps from `UpdateMusicStream` on the main thread.
+  `PspMusicDecoderSync` 250-256 is called by `UpdateMusicStream` each frame (wake source).
+  `StreamFeederThread` 1955-2009 polls 3000 µs (1984), locks per poll, calls the callback
+  outside the lock (1988), created 0x40/64 KiB/VFPU (2029); in callback streams the app loop
+  need not call `UpdateAudioStream`/`IsAudioStreamProcessed`, so a feeder wake source is
+  limited to a timeout fallback or an existing per-frame/output signal. Destroy paths wait
+  `sceKernelWaitThreadEnd(..., NULL)` (302, 320, 1931, 1948) — keep a bounded semaphore timeout
+  or signal on stop.
+- **Harness/fixtures.** `audio_smoke` modes: `api`, `mix [COUNT=16]`, `update`, `stream
+  STREAM_ARM=update|callback|processor` (all stream arms attach the mixed processor;
+  `processor` also exercises the stream processor), `music` (ME `path=me_music codec=tremor`
+  baseline; API matrix WAV/OGG-from-memory fall back `path=cpu_stream reason=busy` and start
+  the decoder thread), `lifecycle`, `trackchange`, `pan`, `pitch`, `levels`, `heap`, `tone`.
+  Fixtures present on both lanes: `p9s4_target.ogg`, `p9s4_sound.wav`, `country.mp3`,
+  `tone.{mp3,wav,qoa}`, `stream.wav`, `wav_2s_mono_f32.wav`, `wav_2s_stereo_s16.wav`,
+  `ogg_2s_stereo.ogg`.
+- **Profile path.** `tools/psp-profile.sh` (not `psp-tools/...`), needs a `PSP_PROFILE_SELF=1`
+  PRX + ELF; it locks the lane itself and reuses an owner-held lock. Verified on Lane B
+  `MODE=mix`: samples=4862 user=169 kernel=4693 unknown=0 attributed=100%; top user is
+  `memset` 30, `__muldf3` 14, `thread_main` 13, `__adddf3` 12, `DrawTextEx` 10,
+  `publish_scope` 10, `__pack_d` 10; `lrintf` not in top 20, user pool only 3.5 % — profile
+  `update`/`stream`/`music` too and record a negative if the user-CPU delta is below noise.
+- **Baseline (Lane A, all 0 underruns/clips, blocks):** `api` 282; `mix` 1468 (count=16
+  valid=11); `update` 129; `stream update` 876 PEAK 2948/2948; `stream callback` 875 PEAK
+  2948/2948 (Lane B 870); `stream processor` 876 PEAK 1474/1474; `music` 1062, p95=0.056 ms,
+  max=8.429 ms, spikes>2ms=1, time=5.00/length=6.00. `audio_demo`: `fmt=mp3 path=me_music
+  codec=libmad`, length=93.56 s, 2 loops ≈ 187 s; logs to `host0:/audio_demo.log` (hostfs
+  file, not console); use `DEMO_MUSIC=/tone.mp3` for quick arms or allow the long run.
+- **Build/lane trap.** `src/Makefile` picks libmeaudio archives from `$(findstring
+  street,$(PSPDEV))`: build under the lane's `eval "$(./tools/psp-lane.sh --lane X env)"`
+  (`export PATH="$PSPDEV/bin:$PATH"`) and install the result to that lane; `make -C src`
+  alone builds desktop. Lane A/B are free.
+
+**First action.** Run T0/T1 baseline per the readiness audit: confirm driver `b64` and lane
+archives (`libraylib.a` `94b79eaf…`, libmeaudio `p1000`/`street` hashes above), rebuild under
+the lane env, archive the audio matrix logs already recorded in
+`/home/psp/evidence/p9s10/readiness-summary.md`, and add `update`/`stream`/`music` profiles so
+the `lrintf`/soft-float share is attributed before editing.
 
 **Hard rules.**
 
@@ -84,12 +146,39 @@ current `lrintf`/soft-float shares before editing.
 
 ```sh
 cd /home/psp/raylib-psp
-make -C src clean && make -C src -j4 && sha256sum src/libraylib.a
-make -C psp-tests/audio_smoke clean && make -C psp-tests/audio_smoke NATIVE=1
-make -C psp-tests/audio_demo clean && make -C psp-tests/audio_demo NATIVE=1
 export PSP_LANE_OWNER=studio-1
+eval "$(./tools/psp-lane.sh --lane a env)"      # or --lane b (street picks street archives)
+export PATH="$PSPDEV/bin:$PATH"
+(cd src && make clean && make PLATFORM=PLATFORM_PSP -j8) > /tmp/p9s10_build.log 2>&1
+sha256sum src/libraylib.a
+./tools/psp-lane.sh --lane a install            # copies libraylib.a + rebuilds pspgu
+cp src/raylib.h src/rlgl.h src/raymath.h src/rcamera.h src/psp_raymath.h "$PSPDEV/psp/include/"
+cp -r src/platforms "$PSPDEV/psp/include/"      # only if PSP headers/API change
+
+# audio_smoke arms (each build overwrites audio_smoke.prx)
+make -C psp-tests/audio_smoke clean && make -C psp-tests/audio_smoke NATIVE=1 MODE=api
+make -C psp-tests/audio_smoke clean && make -C psp-tests/audio_smoke NATIVE=1 MODE=mix COUNT=16
+make -C psp-tests/audio_smoke clean && make -C psp-tests/audio_smoke NATIVE=1 MODE=update
+for arm in update callback processor; do
+  make -C psp-tests/audio_smoke clean
+  make -C psp-tests/audio_smoke NATIVE=1 MODE=stream STREAM_ARM=$arm
+done
+make -C psp-tests/audio_smoke clean && make -C psp-tests/audio_smoke NATIVE=1 MODE=music
+make -C psp-tests/audio_demo clean && make -C psp-tests/audio_demo NATIVE=1
+# audio_demo logs to host0:/audio_demo.log (=$HOSTFS/audio_demo.log); default country.mp3
+# is 93.56 s (2 loops ~187 s) - use DEMO_MUSIC=/tone.mp3 for a quick 2-loop arm.
+
+# profile (needs PSP_PROFILE_SELF=1 PRX + ELF; locks the lane itself)
+make -C psp-tests/audio_smoke clean
+make -C psp-tests/audio_smoke NATIVE=1 MODE=mix PSP_PROFILE_SELF=1
+cp psp-tests/audio_smoke/audio_smoke.prx "$HOSTFS/p9s10_prof_mix.prx"
+tools/psp-profile.sh --lane a --prx "$HOSTFS/p9s10_prof_mix.prx" \
+  --elf psp-tests/audio_smoke/audio_smoke.elf --module audio_smoke \
+  --seconds 5 --rate 1000 --warmup 2 --out /home/psp/evidence/p9s10/prof-mix
+
 ./tools/psp-lane.sh --lane a lock --purpose "P9-S10 audio adapter hot paths"
-./tools/psp-lane.sh --lane a status
+./tools/psp-lane.sh --lane a up
+./tools/psp-lane.sh --lane a run <prx> 24       # api ~16 s; mix/stream/music 22-30 s
 ./tools/psp-lane.sh --lane a unlock
 mkdocs build --strict
 ```
@@ -129,15 +218,16 @@ audio design, UI/rendering work.
 
 ## 4. Preconditions
 
-- [ ] Lane A/B free; both lane archives and current `libraylib.a` hashes recorded.
-- [ ] Host/adapter builds clean; `audio_smoke` and `audio_demo` PRXs staged
+- [x] Lane A/B free; both lane archives and current `libraylib.a` hashes recorded
+      (`94b79eaf…` both lanes; libmeaudio p1000/street archive hashes in the audit).
+- [x] Host/adapter builds clean; `audio_smoke` and `audio_demo` PRXs staged
       with existing fixtures (`tone.mp3`, `tone.qoa`, OGG/WAV fixtures, etc.).
-- [ ] Baseline audio matrix (api/mix/stream/update/music/callback/processor)
+- [x] Baseline audio matrix (api/mix/stream/update/music/callback/processor)
       reports and captures archived; no underruns/clips.
-- [ ] Current `libmeaudio` commit recorded (`595b84f` or later); S16e result if
-      already closed.
-- [ ] Converter parity reference (`wav_decode.c` algorithm and unit-test
-      expectations) available for host comparison.
+- [x] Current `libmeaudio` commit recorded (`595b84f`; ABI 1.13/API 58/host 61/61;
+      S16e/S16f docs written, not closed).
+- [x] Converter parity reference (`wav_decode.c` algorithm and unit-test
+      expectations) available for host comparison (`build/host-release/tests/wav_decode` PASS).
 
 ## 5. Tasks
 
@@ -153,6 +243,7 @@ audio design, UI/rendering work.
 ### Task log (append-only)
 
 - 2026-12-20 — sprint written; all tasks `todo`.
+- 2026-12-24 — readiness review on `6f4f19066` + libmeaudio `595b84f` + driver `b64`: call-site audit pinned with line numbers, converter rule/unit-test/NaN-risk and GPL-copy warning pinned, `me_asset_upload_desc` synchronous copy confirmed for T4, thread wake/destroy constraints pinned for T5, fixtures + `tools/psp-profile.sh` verified, baseline matrix measured on Lane A (plus Lane B api/mix/stream-callback/profile mix) with 0 underruns/clips; doc commands corrected (`PLATFORM=PLATFORM_PSP`, lane env/PATH, `MODE=stream STREAM_ARM=...`, `audio_demo` hostfs log/93.56 s); evidence `/home/psp/evidence/p9s10/readiness-summary.md`. Status → ready for implementation.
 
 ## 6. Budgets
 
