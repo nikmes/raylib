@@ -53,7 +53,7 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
 - [ ] **05 — 137 (P15-S1)** — Cooker foundation, textures and meshes — [sprint](../sprints/137-phase15-asset-cooker-foundation.md)
   - Closed 2026-12-24: six PSM formats + mesh cookers/loaders, driver b64, host tests, probe PASS both lanes, gates 0 diff.
 - [ ] **06 — 138 (P15-S2)** — Transparent cooked asset resolution — [sprint](../sprints/138-phase15-transparent-asset-resolution.md)
-  - Implemented 2026-12-24 (sibling resolution, recursive cooker, probe, gates, Lane A, docs); default `PSP_COOKED_ASSETS=0`. 137 T5/T6 close still pending.
+  - Implemented 2026-12-24 (sibling resolution, recursive cooker, probe, gates, Lane A, docs); default `PSP_COOKED_ASSETS=0`.
 - [ ] **07 — 139 (P15-S3)** — Audio and font cookers — [sprint](../sprints/139-phase15-audio-font-cookers.md)
   - Needs 138; unblocks 150 T3 and 154 T3.
 - [ ] **08 — 142 (P15-S4)** — Cooked tilemaps, model materials and glTF — [sprint](../sprints/142-phase15-materials-and-glTF.md)

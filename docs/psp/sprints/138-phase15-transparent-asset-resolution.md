@@ -4,10 +4,10 @@
 |---|---|
 | Roadmap phase | [Phase 15 — Asset pipeline](../phases/15-asset-pipeline/index.md) |
 | Sprint | P15-S2 (follows P15-S1 / Sprint 137) |
-| Branch / base commit | `master` @ `2ff109e1b` (137 partial — T5/T6 still open); driver pspgu `b64` `4903f2d0…`; Lane B library hashes: `=0` `0ff19aa6…`, `=1` `96ee1140…` (archives embed `__DATE__`, so hashes vary per build) |
-| Started / closed | 2026-12-17 (written) / 2026-12-24 (implemented; 137 close still pending) |
+| Branch / base commit | `master` @ `2ff109e1b` (137 closed 2026-12-24 at `5d38ed712`); driver pspgu `b64` `4903f2d0…`; Lane B library hashes: `=0` `0ff19aa6…`, `=1` `96ee1140…` (archives embed `__DATE__`, so hashes vary per build) |
+| Started / closed | 2026-12-17 (written) / 2026-12-24 (closed) |
 | Build number(s) | library rebuilt for `PSP_COOKED_ASSETS=0` (control) and `=1` (candidate); driver `b64` installed on both lanes |
-| Tasks | 6/6 done (T0–T5; see caveat on 137 close) |
+| Tasks | 6/6 done (T0–T5) |
 
 ## 0. Handover
 
@@ -131,7 +131,7 @@ changes beyond bug fixes proven by gates; changing `PSP_LoadTextureCooked`/`PSP_
 
 ## 4. Preconditions
 
-- [ ] Sprint 137 closed: **still open** — driver `b64`, `cooked_asset_probe` PASS, PSPA1 loaders and host tests are in place, but 137 T5/T6 verification/docs remain; 138 proceeded on the working 137 surface.
+- [x] Sprint 137 closed (2026-12-24, `5d38ed712`): driver `b64`, `cooked_asset_probe` all arms PASS, PSPA1 loaders and host tests complete; 138 had proceeded on the working 137 surface and its outputs are compatible with the closed sprint.
 - [x] Lane B free/locked; Lane A free; baseline gates (`basic_shapes`, `batch_check`, `cooked_probe`,
       `cooked_asset_probe`, `psp_showcase`, `scene_3d`) archived with hashes and library sha.
 - [x] Existing sample candidates identified: model arm supplied by the probe (`cube.obj`); sample smoke `psp_2d_bunnymark` (`wabbit_alpha.png`, POT, deterministic); `sprite_button` rejected for NPOT `button.png` (224×318).
@@ -153,7 +153,7 @@ changes beyond bug fixes proven by gates; changing `PSP_LoadTextureCooked`/`PSP_
 
 - 2026-12-17 — sprint written after Sprint 137 plan; all tasks `todo`.
 - 2026-12-23 — readiness review: **blocked on Sprint 137 close** (137 currently `2ff109e1b`: host cooker + driver b64 + PSPA1 texture/mesh loaders + cooked_asset_probe PASS, but six-format/reload/existing-gate/Lane A loaders verification and T6 docs still open). Base recorded, `LoadTexture` line reference updated, PSP build/header staging commands fixed; do not start 138 until 137 T5/T6 close.
-- 2026-12-24 — implemented on user instruction despite 137 T5/T6 still open. T0–T5 complete: sibling resolver `PSP_TryLoadCookedTexture`/`PSP_TryLoadCookedMesh` + hooks (`PSP_COOKED_ASSETS ?= 0`), recursive `psp-cook cook` with rules/cache/verify/strict-budget, `cooked_loader_probe` arms A–G, gates both arms, Lane A both arms, bunnymark cooked-only smoke, docs/recipe/spec/memory-map/environment/nav. Default kept `0` (host0 `FileExists` ~0.26 ms/0.57 ms per 1,000 > 0.05 ms budget). NPOT caveat: cooked textures pad to POT and report padded size (`sprite_button` differs; sample choice is bunnymark). 137 close gaps remain to be closed separately.
+- 2026-12-24 — implemented on user instruction while 137 T5/T6 were still open. T0–T5 complete: sibling resolver `PSP_TryLoadCookedTexture`/`PSP_TryLoadCookedMesh` + hooks (`PSP_COOKED_ASSETS ?= 0`), recursive `psp-cook cook` with rules/cache/verify/strict-budget, `cooked_loader_probe` arms A–G, gates both arms, Lane A both arms, bunnymark cooked-only smoke, docs/recipe/spec/memory-map/environment/nav. Default kept `0` (host0 `FileExists` ~0.26 ms/0.57 ms per 1,000 > 0.05 ms budget). NPOT caveat: cooked textures pad to POT and report padded size (`sprite_button` differs; sample choice is bunnymark). 137 closed its T5/T6 gaps separately on 2026-12-24 (`5d38ed712`); no 138 work items remain open.
 
 ## 6. Budgets
 
@@ -208,7 +208,7 @@ Implemented 2026-12-24. `PSP_COOKED_ASSETS=1` resolves `<path>.pspa` inside `Loa
 - **Gates** both arms identical: `basic_shapes` `16e3726d…`, `batch_check` `b69830b8…`, `cooked_probe`,
   `cooked_asset_probe` PASS, `scene_3d`, `psp_showcase` `c548ce27/2e7b0b17/ba894810`; sample
   `psp_2d_bunnymark` cooked-only capture `e7884cda…` equals raw. Lane A 32 MB PASS both arms.
-- **Caveat/deferred**: 137 T5/T6 close is still pending; cooked textures pad NPOT sources to POT and report
+- **Notes**: 137 T5/T6 closed 2026-12-24 (`5d38ed712`); cooked textures pad NPOT sources to POT and report
   the padded size (documented in the recipe; `sprite_button` 224×318 differs, so bunnymark is the smoke).
   Evidence: `/home/psp/evidence/p15s2/`.
 

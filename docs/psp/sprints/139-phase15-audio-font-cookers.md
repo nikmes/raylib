@@ -4,7 +4,7 @@
 |---|---|
 | Roadmap phase | [Phase 15 — Asset pipeline](../phases/15-asset-pipeline/index.md) |
 | Sprint | P15-S3 (follows P15-S2 / Sprint 138) |
-| Branch / base commit | `master` @ `79d9d154f` (Sprint 138 implemented; 137 T5/T6 still open); driver pspgu **b64** `4903f2d0…` on both lanes; record `libraylib.a` sha256 at start |
+| Branch / base commit | `master` @ `5d38ed712` (Sprint 137 closed, 138 implemented); driver pspgu **b64** `4903f2d0…` on both lanes; record `libraylib.a` sha256 at start |
 | Started / closed | 2026-12-17 (written) / — |
 | Build number(s) | library rebuild with `PSP_COOKED_ASSETS` as adopted in Sprint 138; record control/candidate hashes |
 | Tasks | 0/7 done |
@@ -172,7 +172,7 @@ dynamic atlas changes; sample-wide migration; container version bump (new kinds 
 
 - [x] Sprint 138 implemented (`79d9d154f`): transparent resolver/hooks and `PSP_COOKED_ASSETS` switch committed
       (default `0`), gate evidence archived, `psp-cook` recursive/rules/cache tests green, sibling failure/fallback
-      semantics fixed. Caveat: Sprint 137 T5/T6 close remains open.
+      semantics fixed. Sprint 137 T5/T6 also closed 2026-12-24 (`5d38ed712`).
 - [x] Driver `b64` installed and verified on both lanes (content hash `4903f2d0…`); 138 gate baselines archived at `/home/psp/evidence/p15s2/`.
 - [x] Lane B and Lane A free; `PSP_LARGE_MEMORY=0`, `PSP_RAYMATH_CORE=0`.
 - [x] Fixtures present: `sound.wav` (mono, 32-bit PCM int, 44.1 kHz, 24,367 frames), `coin.wav` (mono, 8-bit
@@ -200,7 +200,7 @@ dynamic atlas changes; sample-wide migration; container version bump (new kinds 
 
 - 2026-12-17 — sprint written after Sprint 138 plan; all tasks `todo`.
 - 2026-12-24 — readiness review (base `79d9d154f`): **ready to implement with the clarifications below**. Nothing
-  blocks T1–T6; 137 T5/T6 close is still open but its PSPA1 texture/mesh loaders are working and gated.
+  blocks T1–T6. 137 closed its T5/T6 gaps on 2026-12-24 (`5d38ed712`), so the P15 chain is clear to proceed.
   - Audio contract confirmed: `LoadWave` (raudio.c:879) is the single hook; `LoadSound` (:1022) calls
     `LoadWave` → `LoadSoundFromWave` → `UnloadWave`; PSP default backend is `PSP_AUDIO_MEAUDIO=1`
     (Makefile:603), where `LoadSoundFromWave` calls `raudioMeLoadStaticFromWave` (raudio.c:1053;
