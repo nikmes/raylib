@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Snapshot | 2026-12-24 |
-| Baseline | `master` @ `a054a2256`; driver pspgu `b64` content hash `4903f2d0…` |
+| Baseline | `master` @ `b2b638f41` (pre-151); driver pspgu `b64` content hash `4903f2d0…` |
 | Open sprints | **16** — 0 in progress, 16 written not started |
 | Source of truth | Each sprint doc under `docs/psp/sprints/` and its phase page; this page records the agreed **order** and progress checklist |
 
