@@ -13,6 +13,7 @@ A cooked file is the original path plus `.pspa`:
 | `LoadModel("a/b/cube.obj")` | `a/b/cube.obj.pspa` |
 | `LoadWave("sfx/blip.wav")` / `LoadSound(...)` | `sfx/blip.wav.pspa` |
 | `LoadFontEx("ui/font.ttf", 32, ...)` | `ui/font.ttf.pspa` |
+| `LoadModel("models/hero.glb")` | `models/hero.glb.pspa` (v2 kind 6) |
 | `LoadTexture("host0:/x.png")` | `host0:/x.png.pspa` |
 
 The suffix makes `tree.png` and `tree.obj` distinct, and a path that already
@@ -70,6 +71,30 @@ tools/psp-asset/psp-cook cook assets --out assets-cooked \
 
 First matching rule wins. A pattern without `/` also matches basenames; `**`
 spans directories. `kind` must match the extension (PNG texture, OBJ mesh).
+
+### Tilemaps and models
+
+```sh
+psp-cook tilemap map.tmj map.tmj.pspa           # Tiled orthogonal JSON -> v1 kind 4
+psp-cook model hero.glb hero.glb.pspa           # static glTF/GLB -> v2 kind 6
+```
+
+- Tilemap: flat orthogonal Tiled JSON arrays only (base64/compressed layers, flipped gids, infinite/chunked
+  maps and multiple tilesets are rejected); 1..8 layers, map 1..256, tile 8..64 px, tileset columns 1..256.
+  The tileset image is not embedded: load it as a texture and call
+  `PSP_DrawCookedTileMap(map, tileset, originX, originY)` (layer order, visible-tile culling via the existing
+  `rlpspDrawTextureQuadsEx` sprite batch); `PSP_UnloadCookedTileMap(map)` frees tile IDs. Recursive rules:
+  `kind: "tilemap"` for `.tmj`/`.json`.
+- Model: static glTF 2.0/GLB with TRIANGLES/STRIP/FAN, node transforms baked, multiple primitives/materials,
+  embedded/external PNG/JPEG textures (default 8888; `--texture-format` or `textureFormat` rule). Rejects
+  skins/animations, Draco/KTX2/Basis, >32 meshes/16 materials/16 textures/65,535 vertices. `LoadModel`
+  resolves `.gltf/.glb` siblings to kind 6 and `.obj` siblings to kind 2 when `PSP_COOKED_ASSETS=1`.
+  **Unload cooked models with `PSP_UnloadCookedModel(model)`**: it unloads the unique embedded textures then
+  calls `UnloadModel`; `UnloadModel` alone does not release material textures (raylib convention) and would
+  leak them. Recursive rules: `kind: "model"`, optional `textureFormat`.
+- Measured (`cooked_tilemap_probe`, `cooked_model_probe`): tilemap load 853 µs / 96 B, reference vs cooked
+  capture `571d11c5`; model runtime glTF 3.36 ms vs cooked 2.13 ms, capture `a484146f`, 50-cycle heap delta 0;
+  Lane A 32 MB both probes PASS both switch arms.
 
 ### Audio and fonts
 
@@ -140,6 +165,11 @@ target deploy medium, or use a cook index (follow-up P15-S5).
   PSP_COOKED_ASSETS=1`): audio/font source fallback, cooked-only, invalid siblings,
   explicit loaders, size/coverage fallback, 50-cycle leaks, load times; capture
   `4adc3220…` stable across two runs (`PSP_COOKED_ASSETS=0` skips cooked arms).
+- Tilemap probe: `psp-tests/cooked_tilemap_probe` (`make fixtures` then `make NATIVE=1`);
+  reference vs cooked capture `571d11c5`, invalid blobs, 50-cycle leak, load time.
+- Model probe: `psp-tests/cooked_model_probe` (`make fixtures` then `make NATIVE=1
+  PSP_COOKED_ASSETS=1`); runtime glTF vs cooked capture `a484146f`, explicit loader,
+  invalid sibling, 50-cycle leak, load time (`PSP_COOKED_ASSETS=0` skips hooked arms).
 - Gates with both switch arms: `basic_shapes` `16e3726d…`, `batch_check`
   `b69830b8…`, `cooked_probe`, `cooked_asset_probe` PASS, `scene_3d`,
   `psp_showcase` `c548ce27/2e7b0b17/ba894810`; Lane A 32 MB probe PASS both arms.

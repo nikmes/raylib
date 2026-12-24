@@ -56,8 +56,8 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
   - Implemented 2026-12-24 (sibling resolution, recursive cooker, probe, gates, Lane A, docs); default `PSP_COOKED_ASSETS=0`.
 - [x] **07 — 139 (P15-S3)** — Audio and font cookers — [sprint](../sprints/139-phase15-audio-font-cookers.md)
   - Closed 2026-12-24: PSPA1 kinds 3/5, audio/font cookers + loaders, probe PASS both lanes, gates 0 diff; unblocks 150 T3 and 154 T3.
-- [ ] **08 — 142 (P15-S4)** — Cooked tilemaps, model materials and glTF — [sprint](../sprints/142-phase15-materials-and-glTF.md)
-  - Needs 139; completes the P15 spec/cooker chain for 152.
+- [x] **08 — 142 (P15-S4)** — Cooked tilemaps, model materials and glTF — [sprint](../sprints/142-phase15-materials-and-glTF.md)
+  - Closed 2026-12-24: v1 kind 4 tilemaps + v2 kind 6 glTF models, cookers/loaders, probes PASS both lanes/arms, gates identical, Lane A 32 MB.
 - [ ] **09 — 152 (P15-S5)** — PSP cooked-only build profile and load budget — [sprint](../sprints/152-phase15-cooked-only-profile.md)
   - Needs P15-S1..S4 (137/138/139/142); scheduled immediately after the chain so the profile/load
     hooks are ready for 153. Independent of the audio sprints.

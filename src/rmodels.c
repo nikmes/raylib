@@ -1137,7 +1137,8 @@ Model LoadModel(const char *fileName)
 
 #if defined(PLATFORM_PSP) && defined(PSP_COOKED_ASSETS) && (PSP_COOKED_ASSETS == 1)
     {
-        int r = PSP_TryLoadCookedMesh(fileName, &model);
+        int r = PSP_IsCookedModelV2Path(fileName)? PSP_TryLoadCookedModel(fileName, &model)
+                                                : PSP_TryLoadCookedMesh(fileName, &model);
         if (r != 0) return model;
     }
 #endif

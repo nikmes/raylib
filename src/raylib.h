@@ -1111,6 +1111,23 @@ RLAPI Mesh PSP_LoadCookedMesh(const char *path); // Load a PSPA1 cooked mesh (PS
 RLAPI void PSP_UnloadCookedMesh(Mesh mesh); // Unload a cooked mesh (PSP only)
 RLAPI Wave PSP_LoadCookedWave(const char *path); // Load a PSPA1 cooked wave (PSP only)
 RLAPI Font PSP_LoadCookedFont(const char *path); // Load a PSPA1 cooked bitmap font (PSP only)
+
+typedef struct PspTileMap {
+    int mapWidth;              // Width in tiles
+    int mapHeight;             // Height in tiles
+    int tileWidth;             // Tile width in pixels
+    int tileHeight;            // Tile height in pixels
+    int layerCount;            // Number of tile layers
+    int tilesetColumns;        // Columns in tileset atlas
+    int tilesetFirstGid;       // Tiled firstgid for tile IDs
+    char tilesetName[17];      // Tileset name (NUL terminated)
+    unsigned short *tiles;     // layerCount * mapWidth * mapHeight (0 = empty), RL_MALLOC'd
+} PspTileMap;
+RLAPI PspTileMap PSP_LoadCookedTileMap(const char *path); // Load a PSPA1 v1 kind 4 tilemap (PSP only)
+RLAPI void PSP_UnloadCookedTileMap(PspTileMap map); // Free a cooked tilemap (PSP only)
+RLAPI void PSP_DrawCookedTileMap(PspTileMap map, Texture2D tileset, int originX, int originY); // Draw layers via existing 2D batch (PSP only)
+RLAPI Model PSP_LoadCookedModel(const char *path); // Load a PSPA1 v2 kind 6 model (PSP only)
+RLAPI void PSP_UnloadCookedModel(Model model); // Unload a cooked model and its embedded textures (PSP only)
 RLAPI void PSP_GetResidencyStats(int *resident, int *evictions, int *reloads, int *failed); // VRAM residency counters (PSP only)
 RLAPI int  PSP_GetTextureFormat(void);                  // Active upload format
 RLAPI unsigned int PSP_FramebufferHash(void) __attribute__((weak)); // Deterministic hash of the frame just drawn (pspgu only)

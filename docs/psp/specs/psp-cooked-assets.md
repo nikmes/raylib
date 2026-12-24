@@ -1,11 +1,11 @@
-# PSPA1 — cooked asset container (v1)
+# PSPA1 — cooked asset container (v1 and v2 model extension)
 
 | | |
 |---|---|
-| Status | **implemented** for texture (1), mesh (2), audio (3) and font (5) kinds — P15-S1/137, P15-S2/138 sibling resolution + recursive cooking, P15-S3/139 audio + font; kind 4 tilemap and v2 model/material are P15-S4/142 |
+| Status | **implemented** for v1 kinds texture (1), mesh (2), audio (3), tilemap (4), font (5) and the v2 multi-material model (6) — P15-S1/137, P15-S2/138, P15-S3/139, P15-S4/142 |
 | Owner | Phase 15 — [Asset pipeline](../phases/15-asset-pipeline/index.md) |
 | Producer | `tools/psp-asset/psp-cook` (host, Python 3.11+ and Pillow) |
-| Consumer | `PSP_LoadTextureCooked` (texture), `PSP_LoadCookedMesh` (mesh), `PSP_LoadCookedWave` (audio), `PSP_LoadCookedFont` (font) plus the transparent `LoadTexture`/`LoadModel`/`LoadWave`/`LoadFontEx` hooks in `src/platforms/rlpsp_asset.c` |
+| Consumer | `PSP_LoadTextureCooked` (texture), `PSP_LoadCookedMesh` (mesh), `PSP_LoadCookedWave` (audio), `PSP_LoadCookedFont` (font), `PSP_LoadCookedTileMap` (tilemap), `PSP_LoadCookedModel` (model) plus the transparent `LoadTexture`/`LoadModel`/`LoadWave`/`LoadFontEx` hooks in `src/platforms/rlpsp_asset.c` |
 | Replaces | nothing: the existing `PSPTCK1` CLUT texture blob and `PSP_LoadTextureCooked` stay supported; `psp-cook --legacy-psptck1` still emits it |
 
 This is the binary contract between the host-side asset cooker and the PSP runtime loaders. No PNG, JPEG,
@@ -19,15 +19,15 @@ because the GE reads vertex and texture memory through DMA.
 | offset | size | field | v1 rule |
 |---|---|---|---|
 | 0 | 8 | `magic` | `"PSPA1\0\0\0"` (`50 53 50 41 31 00 00 00`) |
-| 8 | 2 | `version` | `1` |
-| 10 | 1 | `kind` | `1` texture, `2` mesh; `3` audio and `5` font specified by P15-S3 (Sprint 139); `4` tilemap reserved for P15-S4 |
-| 11 | 1 | `flags` | `0` in v1; unknown bits rejected |
+| 8 | 2 | `version` | `1` for kinds 1..5; `2` for kind 6 (model); other versions rejected |
+| 10 | 1 | `kind` | v1: `1` texture, `2` mesh, `3` audio, `4` tilemap, `5` font; v2: `6` model only; any other version/kind pair rejected |
+| 11 | 1 | `flags` | `0`; unknown bits rejected |
 | 12 | 4 | `payloadBytes` | bytes after the 32-byte header; multiple of 16; must match the file length |
 | 16 | 16 | `reserved` | all zero; a non-zero reserved byte is rejected |
 
-Validation order in both loaders: magic → version → kind → flags → file length / `payloadBytes` → kind payload.
-Any failure returns a zero-initialised `Texture2D`/`Mesh`, logs one `TRACELOG(LOG_WARNING, ...)` line and
-allocates nothing.
+Validation order in every loader: magic → version → kind → flags → file length / `payloadBytes` → kind payload.
+Any failure returns a zero-initialised result object, logs one `TRACELOG(LOG_WARNING, ...)` line and
+allocates nothing. Existing v1 files remain valid; v2 is used only for kind 6.
 
 ## 2. Texture payload (`kind = 1`)
 
@@ -135,7 +135,42 @@ the padded end offset. The loader derives array offsets from the counts; there a
   defaults; the runtime can draw more, the warning is advisory).
 - Deterministic output: same input and flags produce the same SHA-256.
 
-## 4. Audio payload (`kind = 3`)
+## 4. Tilemap payload (`version 1, kind = 4`)
+
+Sub-header, 32 bytes at payload offset 0:
+
+| offset | size | field | rule |
+|---|---|---|---|
+| 0 | 2 | `mapWidth` | 1..256 |
+| 2 | 2 | `mapHeight` | 1..256 |
+| 4 | 2 | `tileWidth` | 8..64 pixels |
+| 6 | 2 | `tileHeight` | 8..64 pixels |
+| 8 | 2 | `layerCount` | 1..8 |
+| 10 | 2 | `tilesetColumns` | 1..256 |
+| 12 | 2 | `tilesetFirstGid` | 1..65535 (Tiled `firstgid`) |
+| 14 | 2 | `flags` | 0 |
+| 16 | 16 | `tilesetName` | UTF-8 basename, NUL padded; bytes after the first NUL must be zero |
+
+At payload offset 32: `layerCount` layers in order, each `mapWidth * mapHeight` little-endian `u16` tile IDs,
+row-major (`y * mapWidth + x`), 0 = empty; nonzero IDs are the Tiled gid (>= `tilesetFirstGid`). The payload
+is padded with zero bytes to a 16-byte boundary; `payloadBytes == align16(32 + layerCount*mapWidth*mapHeight*2)`.
+Validation rejects bad dimensions/tile size/layer count/columns/firstgid, non-zero flags or padding, bad name
+padding, wrong payload size, and gids below `firstgid`.
+
+### Cooker rules (`psp-cook tilemap <map.json|tmj> <out.pspa>`)
+
+- Orthogonal Tiled JSON only; `infinite`/chunked maps, base64/zlib-compressed layer data, flip/rotate gid bits
+  (`0xE0000000`), multiple tilesets, object-only maps, and non-integer/short/long layer arrays are rejected
+  with clear errors. Non-tile layers are ignored with a warning.
+- Tile layers are stored in map order; >4 layers is an advisory warning, >8 an error; payload >256 KiB is an
+  advisory warning (`--strict-budget` turns budget warnings into errors).
+- The tileset image is not embedded: `PspTileMap` stores geometry + columns/firstgid/name and
+  `PSP_DrawCookedTileMap(map, tileset, originX, originY)` takes a caller-supplied tileset `Texture2D` (cooked
+  or standard). Tile index = `id - tilesetFirstGid`; source rect = `(index % columns)*tileW,
+  (index / columns)*tileH`; layer order is preserved and off-screen tiles are culled against the current
+  screen size. Output is deterministic.
+
+## 5. Audio payload (`kind = 3`)
 
 Sub-header, 16 bytes at payload offset 0:
 
@@ -166,7 +201,7 @@ or kind/header error, returning a zeroed `Wave`.
 - Deterministic output: same input and flags produce the same SHA-256.
 - Recursive `cook` treats `.wav`/compressed extensions as audio; rules accept `kind: "audio"` and `stereo`.
 
-## 5. Font payload (`kind = 5`)
+## 6. Font payload (`kind = 5`)
 
 Sub-header, 32 bytes at payload offset 0:
 
@@ -212,7 +247,65 @@ defaults to `8888` (rules/config override); atlas pixels are white RGB with glyp
   pixel-for-pixel with the TTF path.
 - Recursive `cook` treats `.ttf/.otf` as font; rules accept `kind: "font"` with size/padding/charset/format.
 
-## 6. Runtime ingestion
+## 7. Model payload (`version 2, kind = 6`)
+
+Static multi-material model with embedded textures. Legacy v1 `kind=2` meshes remain supported unchanged;
+`.obj` uses kind 2 and `.gltf/.glb` uses kind 6 under transparent sibling resolution.
+
+Sub-header, 64 bytes at payload offset 0:
+
+| offset | size | field | rule |
+|---|---|---|---|
+| 0 | 4 | `flags` | 0 |
+| 4 | 2 | `meshCount` | 1..32 |
+| 6 | 2 | `materialCount` | 1..16 |
+| 8 | 2 | `textureCount` | 0..16 |
+| 10 | 2 | `reserved` | 0 |
+| 12 | 4 | `meshTableOffset` | 64 |
+| 16 | 4 | `materialTableOffset` | `64 + meshCount*32` |
+| 20 | 4 | `textureTableOffset` | `materialTableOffset + materialCount*32` |
+| 24 | 4 | `dataOffset` | `align16(textureTableOffset + textureCount*16)`; gap bytes zero |
+| 28 | 4 | `reserved2` | 0 |
+| 32 | 32 | `reserved` | all zero |
+
+Mesh descriptors (`meshCount` × 32 bytes at `meshTableOffset`):
+
+| offset | size | field | rule |
+|---|---|---|---|
+| 0 | 4 | `vertexCount` | 1..65535 |
+| 4 | 4 | `indexCount` | > 0, multiple of 3, ≤ 196605 |
+| 8 | 2 | `flags` | 7 (indexed + normals + UVs) |
+| 10 | 2 | `materialIndex` | < `materialCount` |
+| 12 | 4 | `reserved` | 0 (two u16) |
+| 16 | 16 | `reserved` | 0 |
+
+Material descriptors (`materialCount` × 32 bytes at `materialTableOffset`): RGBA bytes (4), `textureIndex`
+i32 (`-1` = none, else < `textureCount`), `alphaMode` u32 (0 opaque, 1 mask, 2 blend), reserved u32 0,
+`alphaCutoff` f32 in 0..1 (finite), 12 reserved zero bytes.
+
+Texture descriptors (`textureCount` × 16 bytes at `textureTableOffset`): `offset` u32, `bytes` u32, two
+reserved u32 zeros. Entries are contiguous in table order starting at `dataOffset`; each `bytes` is a complete
+§2 texture payload (multiple of 16, >= 64) validated with the §2 rules; texture 0 is at `dataOffset`.
+
+At `dataOffset + sum(texture bytes)`, mesh data follows in mesh order, each mesh containing positions
+(`vertexCount*3` f32), normals (`vertexCount*3` f32), UVs (`vertexCount*2` f32), indices (`indexCount` u16),
+each array zero-padded to 16 bytes. Every index must be < `vertexCount`; the final padded offset must equal
+`payloadBytes`.
+
+### Cooker rules (`psp-cook model <in.gltf|glb> <out.pspa> [--texture-format 8888]`)
+
+- glTF 2.0 JSON or GLB; buffers may be GLB BIN, external URIs or base64 data URIs; images may be bufferView,
+  data URI or external file (PNG/JPEG via Pillow). TRIANGLES, TRIANGLE_STRIP and TRIANGLE_FAN are converted
+  to indexed triangles; node TRS/matrix transforms and hierarchy are baked into world-space positions and
+  normals; missing normals are computed flat, missing UVs become `(0,0)`; exact-tuple vertex dedupe into
+  16-bit indices; multiple primitives become meshes; materials map baseColorFactor/alphaMode/baseColorTexture
+  to diffuse RGBA/alphaMode/embedded texture (default 8888, `--texture-format` or rules override).
+- Rejects skins/animated models, Draco/KTX2/Basis/WebP compressed extensions, non-triangle primitive modes,
+  >32 meshes / >16 materials / >16 textures / >65,535 vertices / >196,605 indices, malformed accessors/
+  buffers/images and non-2.0 assets. >3,000 triangles or >256 KiB payload is an advisory warning
+  (`--strict-budget` errors). Deterministic output for the same input/options/Pillow version.
+
+## 8. Runtime ingestion
 
 - **Texture:** `Texture2D PSP_LoadTextureCooked(const char *path)` accepts both `PSPTCK1` (unchanged path) and
   `PSPA1` kind 1. `PSPA1` textures are uploaded by a new driver entry in `tools/pspgu/gl_texture.c` that
@@ -238,6 +331,21 @@ defaults to `8888` (rules/config override); atlas pixels are white RGB with glyp
   table covers the requested codepoints (NULL codepoints mean ASCII 32.. for `max(count,95)` entries; NULL/0
   means ASCII 32..126); size/coverage mismatch falls through to the standard TTF/OTF loader, while a
   malformed or wrong-kind sibling fails with a warning and a zeroed `Font`.
+- **Tilemap (P15-S4):** `PspTileMap PSP_LoadCookedTileMap(const char *path)` validates a v1 kind 4 blob and
+  copies the tile IDs into `RL_MALLOC` storage; `PSP_UnloadCookedTileMap` frees them.
+  `PSP_DrawCookedTileMap(map, tileset, originX, originY)` emits visible tiles per layer in order through the
+  existing 2D batch (`rlpspDrawTextureQuadsEx` when `PSP_BATCH=1`, `DrawTextureRec` fallback); the caller owns
+  the tileset `Texture2D`. Invalid blobs return a zero tilemap + one warning.
+- **Model (P15-S4):** `Model PSP_LoadCookedModel(const char *path)` validates a v2 kind 6 blob, uploads each
+  embedded §2 texture through the existing cooked-texture path (temporary kind-1 header; driver stays `b64`),
+  builds `Mesh` arrays and `UploadMesh`es them through the existing `pspGePack` path, and creates a standard
+  raylib `Model`/`Material` array (diffuse color/texture; no-texture maps use texture id 0). With
+  `PSP_COOKED_ASSETS=1`, `LoadModel` routes `.gltf`/`.glb` (and their `.pspa` paths) siblings to kind 6 and
+  `.obj` to kind 2; absent siblings fall through to the standard loader, malformed/wrong-kind siblings fail
+  with a warning and a zeroed model. **Ownership:** `UnloadModel` does not unload material textures (raylib
+  convention), so cooked models with embedded textures must be released with `PSP_UnloadCookedModel(model)`,
+  which unloads each unique cooked texture then calls `UnloadModel`. Calling `UnloadModel` alone leaks the
+  embedded textures.
 - **Naming:** public declarations live in `src/raylib.h` inside the existing `#if defined(PLATFORM_PSP)`
   extension block. Implementation lives in `src/platforms/rlpsp_asset.c`/`.h`, compiled only for PSP GL11.
 - **Sibling resolution (P15-S2):** a cooked file is deployed beside the original path with `.pspa`
@@ -252,8 +360,7 @@ defaults to `8888` (rules/config override); atlas pixels are white RGB with glyp
   the transparent `LoadModel` returns `LoadMaterialDefault()` and the caller binds the texture.
   See the [cooked-assets recipe](../recipes/cooked-assets.md).
 
-## 7. Later kinds and future work
+## 9. Later kinds and future work
 
-- `kind = 4` tilemap and v2 model/material descriptors: P15-S4 (Sprint 142).
 - Non-CLUT mipmaps, compressed textures, multiple mesh materials/primitives, material descriptors, glTF
   sources and a container CRC32 are follow-ups; they require a `version` or `flags` bump and a loader update.
