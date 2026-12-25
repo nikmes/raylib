@@ -4,7 +4,8 @@
 *
 *   Ported from examples/models/models_first_person_maze.c.
 *   Screen adapted to 480x272; controls use the shared PSP input map (D-pad moves,
-*   nub looks around). Resources are staged under host0:/resources/.
+*   nub looks around). The pad schedule drives the scripted walk. Refreshed for
+*   P13-S15 (2026-12-25): host0 paths, fixed camera inputs, no DrawFPS.
 *
 ********************************************************************************************/
 
@@ -38,13 +39,13 @@ int main(void)
     camera.fovy = 45.0f;                                // Camera field-of-view Y
     camera.projection = CAMERA_PERSPECTIVE;             // Camera projection type
 
-    Image imCubicmap = LoadImage("resources/cubicmap.png"); // Load cubicmap image (RAM)
+    Image imCubicmap = LoadImage("host0:/resources/cubicmap.png"); // Load cubicmap image (RAM)
     Texture2D texCubicmap = LoadTextureFromImage(imCubicmap); // Convert image to texture to display (VRAM)
     Mesh mesh = GenMeshCubicmap(imCubicmap, (Vector3){ 1.0f, 1.0f, 1.0f });
     Model model = LoadModelFromMesh(mesh);
 
     // NOTE: By default each cube is mapped to one part of texture atlas
-    Texture2D texAtlas = LoadTexture("resources/cubicmap_atlas.png");    // Load map texture
+    Texture2D texAtlas = LoadTexture("host0:/resources/cubicmap_atlas.png");    // Load map texture
     model.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = texAtlas;    // Set map diffuse texture
 
     // Get map image data to be used for collision detection
@@ -52,6 +53,7 @@ int main(void)
     UnloadImage(imCubicmap);             // Unload image from RAM
 
     Vector3 mapPosition = { -16.0f, 0.0f, -8.0f };  // Set model position
+    TraceLog(LOG_INFO, "MODEL first_person_maze mesh=%i atlas=%ix%i", model.meshCount, texAtlas.width, texAtlas.height);
 
     DisableCursor();                // Limit cursor to relative movement inside the window
 
@@ -125,23 +127,14 @@ int main(void)
             // Draw player position radar
             DrawRectangle(mapX + playerCellX*4, mapY + playerCellY*4, 4, 4, RED);
 
-            DrawFPS(10, 10);
-
         EndDrawing();
 
         if (((frame + 1)%60) == 0) TraceLog(LOG_INFO, "FRAME %i fps %i", frame + 1, GetFPS());
         //----------------------------------------------------------------------------------
     }
 
-    // De-Initialization
-    //--------------------------------------------------------------------------------------
-    // Leave the final frame on screen and sleep, matching the other ported samples.
     TraceLog(LOG_INFO, "DONE frames %i", 600);
-    for (;;)
-    {
-        scePowerTick(PSP_POWER_TICK_ALL);
-        sceKernelDelayThread(500000);
-    }
+    sceKernelSleepThread();
 
     return 0;
 }

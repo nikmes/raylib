@@ -3,13 +3,15 @@
 *   raylib [models] example - cubicmap rendering (PSP port)
 *
 *   Ported from examples/models/models_cubicmap_rendering.c.
-*   Screen adapted to 480x272 and the HUD placed in the top-right corner; the camera keeps
-*   the upstream CAMERA_ORBITAL auto-orbit. Resources are staged under host0:/resources/.
+*   Screen adapted to 480x272 and the HUD placed in the top-right corner; the upstream
+*   CAMERA_ORBITAL auto-orbit is replaced by a fixed 1/60 orbit (orbit pauses on Square).
+*   Resources are staged under host0:/resources/. Refreshed for P13-S15 (2026-12-25).
 *
 ********************************************************************************************/
 
 #include <pspkernel.h>
 #include "raylib.h"
+#include "model_helpers.h"
 
 PSP_MODULE_INFO("cubicmap_rendering", 0, 1, 1);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
@@ -34,17 +36,20 @@ int main(void)
     camera.fovy = 45.0f;                                    // Camera field-of-view Y
     camera.projection = CAMERA_PERSPECTIVE;                 // Camera projection type
 
-    Image imCubicmap = LoadImage("resources/cubicmap.png"); // Load cubicmap image (RAM)
+    Image imCubicmap = LoadImage("host0:/resources/cubicmap.png"); // Load cubicmap image (RAM)
     Texture2D texCubicmap = LoadTextureFromImage(imCubicmap); // Convert image to texture to display (VRAM)
 
     Mesh mesh = GenMeshCubicmap(imCubicmap, (Vector3){ 1.0f, 1.0f, 1.0f });
     Model model = LoadModelFromMesh(mesh);
 
     // NOTE: By default each cube is mapped to one part of texture atlas
-    Texture2D texAtlas = LoadTexture("resources/cubicmap_atlas.png");    // Load map texture
+    Texture2D texAtlas = LoadTexture("host0:/resources/cubicmap_atlas.png");    // Load map texture
     model.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = texAtlas;    // Set map diffuse texture
 
     Vector3 mapPosition = { -16.0f, 0.0f, -8.0f };          // Set model position
+    Vector3 camInit = camera.position;
+    float orbitT = 0.0f;
+    TraceLog(LOG_INFO, "MODEL cubicmap_rendering mesh=%i atlas=%ix%i", model.meshCount, texAtlas.width, texAtlas.height);
 
     UnloadImage(imCubicmap);     // Unload cubicmap image from RAM, already uploaded to VRAM
 
@@ -60,7 +65,8 @@ int main(void)
         //----------------------------------------------------------------------------------
         if (IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_FACE_LEFT)) pause = !pause;
 
-        if (!pause) UpdateCamera(&camera, CAMERA_ORBITAL);
+        if (!pause) orbitT += 1.0f/60.0f;
+        PspOrbitCamera(&camera, camInit, orbitT);
         //----------------------------------------------------------------------------------
 
         // Draw
@@ -84,18 +90,12 @@ int main(void)
             DrawText("cubicmap image used to", mapX + 6, mapY + texCubicmap.height*4 + 8, 10, GRAY);
             DrawText("generate map 3d model", mapX + 6, mapY + texCubicmap.height*4 + 22, 10, GRAY);
 
-            DrawFPS(10, 10);
-
         EndDrawing();
 
         if (((frames + 1)%60) == 0) TraceLog(LOG_INFO, "FRAME %i fps %i", frames + 1, GetFPS());
         //----------------------------------------------------------------------------------
     }
 
-    // De-Initialization
-    //--------------------------------------------------------------------------------------
-    // Leave the final frame on screen and sleep, matching the other ported samples; the
-    // host decides when to reset for the next run.
     TraceLog(LOG_INFO, "DONE frames %i", 600);
     sceKernelSleepThread();
 

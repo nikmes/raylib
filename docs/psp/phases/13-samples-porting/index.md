@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| State | **in progress** — scope is the whole upstream corpus (227 samples, 8 categories); ledger totals **149/227 ported** (core 30, shapes 44, textures 32, shaders 19, audio 10, text 12, others 2, models 0), **0 possible**, **39 blocked**, **39 drop**; **no blocked gates** — P13-S7 T1b closed as superseded 2026-12-04 (`batch_check` 613 on pspgu and pspGL). P13-S10 (033) **closed** 2026-12-25: the 5 texture render-target rows ported with two identical captures each (`fog_of_war`, `framebuffer_rendering`, `magnifying_glass`, `mouse_painting`, `portal_window`) — `G4` fully closed; `mouse_painting` save implemented via sample-local `glReadPixels` + `ExportImage` (host0 PNG, `G7` API path unchanged); P13-S9 (032) **closed** 2026-12-25: 11 core/shapes render-target rows resolved — 9 ported with two identical captures each, 2 dropped (`core_vr_simulator` G9 shader + over-size target, `shapes_top_down_lights` blend/alpha/RT count), RTT VRAM limits and target traps published; P13-S16 (158) **closed** 2026-12-25: 36 `shaders` rows resolved — 19 rewritten, 17 dropped, `G9` policy below (`audio_spectrum_visualizer` possible → 034); P13-S17 (159) **closed** 2026-12-25 (others: 2 ported, 2 drop); P13-S8 (031) **closed** 2026-12-25 (G3 texture rows: 4 ported, `explosion.png` prepped for 034; text `G3` rows remain with 156); P13-S11 (034) **closed** 2026-12-25: 6 feature rows + 12 drops resolved — `textures_sprite_button` re-verified, `textures_sprite_explosion` ported (`2bf3067f…`), `textures_to_image` ported via sample-local readback (`0544df11…`), `audio_spectrum_visualizer` G9 rewrite ported (`e3dd977b…`), both clipboard rows dropped (PSP has no system clipboard; `G6` closed by verdict), 12 drop reasons recorded; `G7` resolved for its sample (raylib API still blank); P13-S14 (156) **closed** 2026-12-25: all 17 text rows resolved — 12 ported with two identical captures each (`text_animations` `7fcdcc90…`, `text_codepoints_loading` `1db9a549…`, `text_font_filters` G3 atlas rewrite `58ff424d…`, `text_format_text` `2217412b…`, `text_inline_styling` `5e1ad25e…`, `text_input_box` `c6568bd8…`, `text_rectangle_bounds` `cd987c86…`, `text_sprite_fonts` `b206b5f5…`, `text_strings_management` `becb85ba…`, `text_words_alignment` `81339b88…`, `text_writing_anim` `690b4501…`, `text_3d_drawing` G9 rewrite `b9568fe3…`), 1 blocked (`text_font_loading` G3 — measured both atlases 512×512, 1,048,576 B at 4444 > 916,992), 4 drop (`text_font_sdf` G9; `text_font_spritefont`, `text_unicode_emojis`, `text_unicode_ranges` G3); ledger 149/0/39/39; evidence `/home/psp/evidence/p13s14/`); P13-S15 (157) **readiness reviewed 2026-12-25** (all 32 models rows audited + Lane B probe: 26 port, 2 blocked `loading`/`loading_m3d` G8, 4 drop `animation_blend_custom`/`loading_vox`/`point_rendering`/`skybox_rendering`; expected ledger 175/0/9/43; evidence `/home/psp/evidence/p13s15/`); remaining P13-S18 (160) is written, not started |
+| State | **in progress** — scope is the whole upstream corpus (227 samples, 8 categories); ledger totals **176/227 ported** (core 30, shapes 44, textures 32, shaders 19, audio 10, text 12, others 2, models 27), **0 possible**, **8 blocked**, **43 drop**; **no blocked gates** — P13-S7 T1b closed as superseded 2026-12-04 (`batch_check` 613 on pspgu and pspGL). P13-S10 (033) **closed** 2026-12-25: the 5 texture render-target rows ported with two identical captures each (`fog_of_war`, `framebuffer_rendering`, `magnifying_glass`, `mouse_painting`, `portal_window`) — `G4` fully closed; `mouse_painting` save implemented via sample-local `glReadPixels` + `ExportImage` (host0 PNG, `G7` API path unchanged); P13-S9 (032) **closed** 2026-12-25: 11 core/shapes render-target rows resolved — 9 ported with two identical captures each, 2 dropped (`core_vr_simulator` G9 shader + over-size target, `shapes_top_down_lights` blend/alpha/RT count), RTT VRAM limits and target traps published; P13-S16 (158) **closed** 2026-12-25: 36 `shaders` rows resolved — 19 rewritten, 17 dropped, `G9` policy below (`audio_spectrum_visualizer` possible → 034); P13-S17 (159) **closed** 2026-12-25 (others: 2 ported, 2 drop); P13-S8 (031) **closed** 2026-12-25 (G3 texture rows: 4 ported, `explosion.png` prepped for 034; text `G3` rows remain with 156); P13-S11 (034) **closed** 2026-12-25: 6 feature rows + 12 drops resolved — `textures_sprite_button` re-verified, `textures_sprite_explosion` ported (`2bf3067f…`), `textures_to_image` ported via sample-local readback (`0544df11…`), `audio_spectrum_visualizer` G9 rewrite ported (`e3dd977b…`), both clipboard rows dropped (PSP has no system clipboard; `G6` closed by verdict), 12 drop reasons recorded; `G7` resolved for its sample (raylib API still blank); P13-S14 (156) **closed** 2026-12-25: all 17 text rows resolved — 12 ported with two identical captures each (`text_animations` `7fcdcc90…`, `text_codepoints_loading` `1db9a549…`, `text_font_filters` G3 atlas rewrite `58ff424d…`, `text_format_text` `2217412b…`, `text_inline_styling` `5e1ad25e…`, `text_input_box` `c6568bd8…`, `text_rectangle_bounds` `cd987c86…`, `text_sprite_fonts` `b206b5f5…`, `text_strings_management` `becb85ba…`, `text_words_alignment` `81339b88…`, `text_writing_anim` `690b4501…`, `text_3d_drawing` G9 rewrite `b9568fe3…`), 1 blocked (`text_font_loading` G3 — measured both atlases 512×512, 1,048,576 B at 4444 > 916,992), 4 drop (`text_font_sdf` G9; `text_font_spritefont`, `text_unicode_emojis`, `text_unicode_ranges` G3); ledger 149/0/39/39; evidence `/home/psp/evidence/p13s14/`); P13-S15 (157) **closed** 2026-12-25: all 32 models rows resolved — 27 ported with two identical captures each (4 old ports refreshed, 10 rewrites: CPU-skinning `UpdateMeshBuffer` workaround, local analytic meshes, world-space draw helpers; `loading`/`yaw_pitch_roll` rely on the automatic heap — no `PSP_HEAP_SIZE_KB` override), 1 blocked (`loading_m3d` G8 M3D loader unaligned fault), 4 drop (`animation_blend_custom` G9, `loading_vox` G9 + VOX loader fault, `point_rendering` missing rl point mode, `skybox_rendering` G9 + cubemap/HDR); ledger 176/0/8/43; evidence `/home/psp/evidence/p13s15/`; remaining P13-S18 (160) is written, not started |
 | Depends on | nothing for wave 0; later waves consume Phase 6 (texture budget), Phase 7 (oversize assets), Phase 8 (input), Phase 9 (audio), Phase 10 (3D/models) |
 | Exit criterion | every sample in every upstream category — `core`, `shapes`, `textures`, `text`, `models`, `shaders`, `audio`, `others` — is either ported with a build marker and two identical captures, or marked `dropped`/deferred with a reason; the per-category tables match the device runs |
 
@@ -31,15 +31,14 @@ Scope: `examples/core` (49), `shapes` (45), `textures` (33), `text` (17), `model
 | `textures` | 33 | audited 2026-11-21 | P13-S2, S7–S10 |
 | `audio` | 11 | audited 2026-11-22 | P13-S12–S13 |
 | `text` | 17 | audited 2026-12-25 | P13-S14 (`G1`) — 12 port, 1 blocked, 4 drop (readiness) |
-| `models` | 32 | audited 2026-12-25 | P13-S15 (`G8`) — 26 port, 2 blocked, 4 drop (readiness) |
+| `models` | 32 | audited 2026-12-25 | P13-S15 (`G8`) — 27 ported, 1 blocked, 4 drop |
 | `shaders` | 36 | audited 2026-12-25 | P13-S16 — 19 rewrites, 17 drops (`G9` closed) |
 | `others` | 4 | audited 2026-12-25 | P13-S17 |
 | **total** | **227** | 8 of 8 categories | |
 
 The eight audited categories include the 36-row shaders audit (P13-S16), the 17-row text corpus
-(P13-S14, 2026-12-25: 12 ported, 1 blocked, 4 drop) and the 32-row models audit
-(P13-S15 readiness, 2026-12-25: 26 port, 2 blocked, 4 drop; ledger rows are updated in the
-implementation sprint). No category remains unaudited.
+(P13-S14, 2026-12-25: 12 ported, 1 blocked, 4 drop) and the 32-row models corpus
+(P13-S15, 2026-12-25: 27 ported, 1 blocked, 4 drop). No category remains unaudited.
 
 Per-sample state is kept in one place: the [sample ledger](ledger.md) lists all **227** rows by raylib category
 with `ported`/`pending` status and a `possible`/`blocked`/`drop` verdict. Every porting sprint updates it.
@@ -81,12 +80,12 @@ ported (Tier B 60, ported 5) without changing the audit's total.
 | **total** | **49** | **45** | **33** | **127** |
 
 Audio adds **11 samples** outside these tiers (9 ported, 1 possible, 1 blocked). The two late-added
-categories contribute **49** rows: `text` 17 (audited 2026-12-25) and `models` 32 (audited in P13-S15
-readiness, 2026-12-25: 26 port, 2 blocked, 4 drop); `shaders` (36) was audited and resolved in P13-S16
+categories contribute **49** rows: `text` 17 (audited 2026-12-25) and `models` 32 (resolved in P13-S15,
+2026-12-25: 27 ported, 1 blocked, 4 drop); `shaders` (36) was audited and resolved in P13-S16
 (19 rewritten, 17 dropped); `others` (4) was audited in P13-S17 (2 ported, 2 drop). The whole corpus is
 **227 samples**.
 
-Progress: **149/227 ported** — 4 bring-up + `core_input_gamepad` (P8-S1) + 13 Tier A + 8 Tier B textures
+Progress: **176/227 ported** — 4 bring-up + `core_input_gamepad` (P8-S1) + 13 Tier A + 8 Tier B textures
 (P13-S2) + 7 Tier C `G2` samples (P13-S7) + 24 Tier B core/shapes (S3/S5) + 11 Tier B core cameras/UI (S4) +
 **10 audio** (P13-S12/S13 + `audio_spectrum_visualizer`) + **textures_sprite_button** and
 **embedded_files_loading** (2026-12-17) + **17 shapes** (2026-12-18) + **rlgl_standalone** (P13-S17, 2026-12-25) +
@@ -94,8 +93,8 @@ Progress: **149/227 ported** — 4 bring-up + `core_input_gamepad` (P8-S1) + 13 
 **19 shader rewrites** (P13-S16, 2026-12-25) + **9 core/shapes render-target ports** (P13-S9, 2026-12-25) +
 **5 texture render-target ports** (P13-S10, 2026-12-25) + **textures_sprite_explosion**, **textures_to_image**
 and **audio_spectrum_visualizer** (P13-S11, 2026-12-25; `textures_sprite_button` re-verified) + **12 text
-ports** (P13-S14, 2026-12-25). Remaining per the [sample ledger](ledger.md): **0 possible**,
-**39 blocked**, **39 drop**.
+ports** (P13-S14, 2026-12-25) + **27 model ports** (P13-S15, 2026-12-25). Remaining per the
+[sample ledger](ledger.md): **0 possible**, **8 blocked**, **43 drop**.
 
 ### What the driver supports today
 
@@ -129,13 +128,14 @@ Read from the code, with the path that decides it:
   LINEAR). Result: **12 ported** (two via rewrites: `text_font_filters` 32 px atlas drawn 3×; `text_3d_drawing`
   world-space quads without the shader), **1 blocked** (`text_font_loading`: measured both atlases 512×512,
   1,048,576 B at 4444), **4 drop** (`text_font_sdf`, `text_font_spritefont`, `text_unicode_emojis`,
-  `text_unicode_ranges`). The 32 `models` samples were audited for P13-S15 (readiness 2026-12-25) after
-  Phase 10 closed: GLTF/IQM/OBJ loaders verified on device, VOX/M3D loaders hard-fault (unaligned MIPS
-  access), CPU-skinned animation renders only with the sample-local `UpdateMeshBuffer` workaround, and
-  par_shapes/`DrawCube*` traps still apply. Result: **26 port** (4 existing old ports refreshed, 10
-  rewrites), **2 blocked** (`models_loading`: castle.obj tinyobj heap; `models_loading_m3d`: M3D loader
-  fault), **4 drop** (`animation_blend_custom` G9; `loading_vox` G9+VOX fault; `point_rendering` rl point
-  mode missing; `skybox_rendering` G9+cubemap/HDR).
+  `text_unicode_ranges`). The 32 `models` samples were ported in P13-S15 (2026-12-25) after Phase 10
+  closed: GLTF/IQM/OBJ loaders verified on device, VOX/M3D loaders hard-fault (unaligned MIPS access),
+  CPU-skinned animation renders with the sample-local `UpdateMeshBuffer` workaround, `PSP_HEAP_SIZE_KB(n)`
+  caps the heap (auto heap is nearly all user RAM: the 12,919-line `castle.obj` loads without a heap
+  override), and par_shapes/`DrawCube*` traps are rewritten. Result: **27 ported** (4 existing old ports
+  refreshed, 10 rewrites), **1 blocked** (`models_loading_m3d`: M3D loader fault), **4 drop**
+  (`animation_blend_custom` G9; `loading_vox` G9 + VOX fault; `point_rendering` rl point mode missing;
+  `skybox_rendering` G9 + cubemap/HDR).
 
 ### The texture limits are two numbers, not one
 
@@ -372,12 +372,11 @@ prove the frame, not the sound.
 | `G5` | `sceAudio` output | Phase 9 | **closed 2026-11-22** — the texture samples' audio blocker is cleared; 10 audio samples ported (9 in P13-S12/S13, `audio_spectrum_visualizer` in P13-S11) |
 | `G6` | clipboard | Phase 8 / platform | **closed by verdict (P13-S11, 2026-12-25)** — the PSP has no system clipboard (stubs return NULL/empty); both clipboard samples dropped |
 | `G7` | texture readback (`glGetTexImage` equivalent) | Phase 6 | **resolved for its only sample (P13-S11, 2026-12-25)** — `textures_to_image` ported via sample-local framebuffer readback; the raylib API path is a Phase 6 follow-up |
-| `G8` | 3D mesh and model path (`DrawMesh`, model load, lighting) | Phase 10 | **re-audited in P13-S15 readiness (2026-12-25)**: 26 model samples port (4 existing refresh, 10 rewrites), 2 blocked (`models_loading` — OBJ tinyobj `Command` array ≈13.8 MB for castle.obj, fails at 16 MB heap; `models_loading_m3d` — M3D loader unaligned-load fault), 4 drop (`animation_blend_custom` G9; `loading_vox` G9 + VOX loader unaligned chunk fault; `point_rendering` rl point-mode symbols missing / no GE points; `skybox_rendering` G9 + cubemap unimplemented + HDR 2048×1536); Skinned glTF/IQM animation uses the sample-local `UpdateMeshBuffer` workaround (probe-confirmed) |
+| `G8` | 3D mesh and model path (`DrawMesh`, model load, lighting) | Phase 10 | **closed by P13-S15 (2026-12-25)**: 27 model samples ported (4 old ports refreshed, 10 rewrites), 1 blocked (`models_loading_m3d` — M3D loader unaligned-load fault), 4 drop (`animation_blend_custom` G9; `loading_vox` G9 + VOX loader unaligned chunk fault; `point_rendering` rl point-mode symbols missing / no GE points; `skybox_rendering` G9 + cubemap unimplemented + HDR 2048×1536); skinned glTF/IQM animation uses the sample-local `UpdateMeshBuffer` workaround; OBJ loads on the automatic heap (no `PSP_HEAP_SIZE_KB` override) |
 | `G9` | shader policy: CPU effect rewrite or explicit drop | **closed by P13-S16 (2026-12-25)** — no programmable shaders; verdict per sample | 36 shader samples: 19 rewritten, 17 dropped |
 
 `G2` is closed by P13-S7, `G4` by P13-S9/S10 (RTT verified on b64; all 16 render-target rows resolved),
-`G5` by Phase 9 and `G9` by P13-S16 (policy below). `G8` was re-audited in the P13-S15 readiness
-(2026-12-25; 2 model rows remain blocked on loader gaps). `G2` and
+`G5` by Phase 9 and `G9` by P13-S16 (policy below). `G8` closed by P13-S15 (2026-12-25; one model row remains blocked on a loader gap). `G2` and
 `G3` are separate on purpose: a 1 MiB padded texture fits the 1024 buffer and still does not fit the 8888 VRAM
 budget, while a 11468-tall sheet fits neither.
 
@@ -428,7 +427,7 @@ remains blocked on `G4` with P13-S9 (032).
 | W4 — remaining features | `G1`, `G3`, `G6`, `G7` | 6 (+12 drop rows) | **done** — P13-S11 (2026-12-25): `sprite_button` re-verified, `sprite_explosion` and `to_image` ported, `audio_spectrum_visualizer` rewritten, both clipboard rows dropped, 12 drop reasons recorded; `G6` closed |
 | W5 — audio | `G5` (closed) | 11 | **done** — 10 render and are audible (9 in P13-S12/S13 + `audio_spectrum_visualizer` in P13-S11, a rewrite); `audio_sound_positioning` deferred on its 3D scene |
 | W6 — text | `G1` | 17 | **done in P13-S14 (2026-12-25)** — 12 ported with two identical captures each (`text_font_filters` G3 rewrite, `text_3d_drawing` G9 rewrite), 1 blocked (`text_font_loading` G3, measured 512×512 atlases), 4 drop (`text_font_sdf` G9; `text_font_spritefont`, `text_unicode_emojis`, `text_unicode_ranges` G3) |
-| W7 — models | `G8` | 32 | **ready for implementation** (readiness 2026-12-25) — 26 port (4 existing old ports refreshed, 10 rewrites), 2 blocked (`loading` G8 OBJ tinyobj heap, `loading_m3d` G8 M3D loader fault), 4 drop (`animation_blend_custom` G9, `loading_vox` G9+VOX fault, `point_rendering` rl point mode missing, `skybox_rendering` G9+cubemap/HDR) |
+| W7 — models | `G8` | 32 | **done in P13-S15 (2026-12-25)** — 27 ported with two identical captures each (4 old ports refreshed, 10 rewrites), 1 blocked (`loading_m3d` G8 M3D loader fault), 4 drop (`animation_blend_custom` G9, `loading_vox` G9+VOX fault, `point_rendering` rl point mode missing, `skybox_rendering` G9+cubemap/HDR) |
 | W8 — shaders | `G9` | 36 | **done in P13-S16** — 19 rewritten with a CPU/fixed-function effect (two identical captures each), 17 dropped with reasons |
 | W9 — others | per sample | 4 | 2 ported (`embedded_files_loading`, `rlgl_standalone`), 2 drop (`gl_scissor_shapes` stencil absent, `raylib_opengl_interop` desktop GL) |
 | W10 — all-corpus close | — | — | exit table over 227; every sample ported or dropped |
@@ -508,11 +507,11 @@ remains blocked on `G4` with P13-S9 (032).
 - **Shaders are closed by policy (P13-S16).** 19 rewritten with existing CPU/fixed-function mechanisms, 17
   dropped with reasons; no shader backend is promised. Device traps (16-bit `UpdateTexture` R/B swap, 4 MB
   heap, par_shapes FPU IUV, 2D quad winding) are recorded in the G9 policy and the sprint evidence.
-- **Models are audited (P13-S15 readiness, 2026-12-25).** Four old ports live in
-  `psp-tests/samples/models/` from `29b4d3fb9` (`cubicmap_rendering`, `first_person_maze`,
-  `mesh_picking`, `yaw_pitch_roll`); refresh them to the harness before counting. CPU-skinned
-  animation needs the sample-local `UpdateMeshBuffer` workaround; VOX/M3D loaders hard-fault;
-  `models_loading` (castle.obj tinyobj heap) and `models_loading_m3d` remain blocked; 4 rows drop.
+- **Models closed in P13-S15 (2026-12-25).** 27 ported (4 old ports from `29b4d3fb9` refreshed),
+  1 blocked (`loading_m3d`: M3D loader unaligned fault), 4 drop. CPU-skinned animation needs the
+  sample-local `UpdateMeshBuffer` workaround; VOX/M3D loaders hard-fault; OBJ uses the automatic
+  heap (`PSP_HEAP_SIZE_KB` caps it — do not declare a small heap for big OBJ files). The
+  `waving_cubes` grid is 8³ (512 cubes) instead of 15³ for the PSP frame budget.
 - **`text` may hide input and asset work.** The 17 samples are mostly font atlases, but they must be audited
   before a sprint count is promised.
 - Does `G1` remap the nub to a mouse, to gamepad axes, or both? Feeding both is ambiguous; the decision belongs in
@@ -606,13 +605,12 @@ remains blocked on `G4` with P13-S9 (032).
 
 Remaining waves:
 
-- [P13-S15 — 157 — Models corpus](../../sprints/157-phase13-models-corpus.md) — **ready for implementation**
-  (readiness 2026-12-25); gate `G8`; 32 models rows classified: 26 port (4 existing old ports refreshed
-  — `cubicmap_rendering`, `first_person_maze`, `mesh_picking`, `yaw_pitch_roll` — plus 22 new, 10 with
-  rewrites), 2 blocked (`loading` G8 OBJ tinyobj heap; `loading_m3d` G8 M3D loader unaligned fault),
-  4 drop (`animation_blend_custom` G9; `loading_vox` G9 + VOX loader fault; `point_rendering` rl point
-  mode missing; `skybox_rendering` G9 + cubemap/HDR); expected ledger 175/0/9/43; evidence
-  `/home/psp/evidence/p13s15/readiness-summary.md`
+- [P13-S15 — 157 — Models corpus](../../sprints/157-phase13-models-corpus.md) — **closed 2026-12-25**;
+  gate `G8`; 32 models rows resolved: 27 ported (4 old ports refreshed, 10 rewrites; two identical
+  captures each), 1 blocked (`loading_m3d` G8 M3D loader unaligned fault), 4 drop
+  (`animation_blend_custom` G9; `loading_vox` G9 + VOX loader fault; `point_rendering` rl point mode
+  missing; `skybox_rendering` G9 + cubemap/HDR); ledger 176/0/8/43; evidence
+  `/home/psp/evidence/p13s15/final-summary.md`
 - [P13-S18 — 160 — All-corpus exit audit and close](../../sprints/160-phase13-all-corpus-close.md) —
   **written, not started**; the 227-sample exit audit
 

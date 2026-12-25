@@ -5,7 +5,8 @@
 *   Ported from examples/models/models_mesh_picking.c.
 *   Screen adapted to 480x272. The nub moves the virtual mouse/cursor picking ray; Circle
 *   (virtual right click) toggles camera controls (nub looks, D-pad moves). The turret
-*   diffuse texture is staged offline at 256x256 to fit PSP VRAM.
+*   diffuse texture is staged offline at 256x256 to fit PSP VRAM. Refreshed for
+*   P13-S15 (2026-12-25): world-space sphere/cube helpers, no DrawFPS, MODEL marker.
 *
 ********************************************************************************************/
 
@@ -13,6 +14,7 @@
 #include <psppower.h>
 #include "raylib.h"
 #include "raymath.h"
+#include "model_helpers.h"
 #define PSP_INPUT_SCREEN_WIDTH 480
 #define PSP_INPUT_SCREEN_HEIGHT 272
 #include "psp_input.h"
@@ -48,6 +50,8 @@ int main(void)
     Model tower = LoadModel("host0:/resources/models/obj/turret.obj");                 // Load OBJ model
     Texture2D texture = LoadTexture("host0:/resources/models/obj/turret_diffuse.png"); // Load model texture
     tower.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = texture;                   // Set model diffuse texture
+    TraceLog(LOG_INFO, "MODEL mesh_picking mesh=%i verts=%i tex=%ix%i", tower.meshCount,
+             tower.meshCount > 0 ? tower.meshes[0].vertexCount : -1, texture.width, texture.height);
 
     Vector3 towerPos = { 0.0f, 0.0f, 0.0f };                        // Set model position
     BoundingBox towerBBox = GetMeshBoundingBox(tower.meshes[0]);    // Get mesh bounding box
@@ -185,7 +189,7 @@ int main(void)
                 DrawLine3D(tc, ta, PURPLE);
 
                 // Draw the test sphere
-                DrawSphereWires(sp, sr, 8, 8, PURPLE);
+                PspDrawSphereWireAt(sp, sr, 8, 8, PURPLE);
 
                 // Draw the mesh bbox if we hit it
                 if (boxHitInfo.hit) DrawBoundingBox(towerBBox, LIME);
@@ -193,8 +197,8 @@ int main(void)
                 // If we hit something, draw the cursor at the hit point
                 if (collision.hit)
                 {
-                    DrawCube(collision.point, 0.3f, 0.3f, 0.3f, cursorColor);
-                    DrawCubeWires(collision.point, 0.3f, 0.3f, 0.3f, RED);
+                    PspDrawCubeAt(collision.point, 0.3f, 0.3f, 0.3f, cursorColor);
+                    PspDrawCubeWireAt(collision.point, 0.3f, 0.3f, 0.3f, RED);
 
                     Vector3 normalEnd;
                     normalEnd.x = collision.point.x + collision.normal.x;
@@ -237,8 +241,6 @@ int main(void)
 
             const char *credit = "(c) Turret 3D model by Alberto Cano";
             DrawText(credit, screenWidth - MeasureText(credit, 10) - 6, screenHeight - 16, 10, GRAY);
-
-            DrawFPS(10, 10);
 
         EndDrawing();
 

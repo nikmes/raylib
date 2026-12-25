@@ -11,7 +11,7 @@ sample's state and portability are recorded; every porting sprint updates its ro
   - `drop` — no PSP equivalent (touch-only, desktop-only).
   - `—` — already ported.
 
-**Totals: 227 samples — 149 ported, 0 possible, 39 blocked, 39 drop.**
+**Totals: 227 samples — 176 ported, 0 possible, 8 blocked, 43 drop.**
 
 | Category | Samples | Ported | Possible | Blocked | Drop |
 |---|---:|---:|---:|---:|---:|
@@ -19,11 +19,11 @@ sample's state and portability are recorded; every porting sprint updates its ro
 | `shapes` | 45 | 44 | 0 | 0 | 1 |
 | `textures` | 33 | 32 | 0 | 0 | 1 |
 | `text` | 17 | 12 | 0 | 1 | 4 |
-| `models` | 32 | 0 | 0 | 32 | 0 |
+| `models` | 32 | 27 | 0 | 1 | 4 |
 | `shaders` | 36 | 19 | 0 | 0 | 17 |
 | `audio` | 11 | 10 | 0 | 1 | 0 |
 | `others` | 4 | 2 | 0 | 0 | 2 |
-| **total** | **227** | **149** | **0** | **39** | **39** |
+| **total** | **227** | **176** | **0** | **8** | **43** |
 
 A `possible` row that says `G1` needs the Phase 8 input remap before it is interactive; the renderer and assets
 are already sufficient. A blocked row names the gate that has to close first (`G3` assets, `G4` render targets,
@@ -197,38 +197,38 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 
 | Sample | Status | Portability | Note |
 |---|---|---|---|
-| `models_animation_blend_custom` | pending | blocked | G8 3D mesh (Phase 10) |
-| `models_animation_blending` | pending | blocked | G8 3D mesh (Phase 10) |
-| `models_animation_gpu_skinning` | pending | blocked | G8 3D mesh (Phase 10) |
-| `models_animation_timing` | pending | blocked | G8 3D mesh (Phase 10) |
-| `models_basic_voxel` | pending | blocked | G8 3D mesh (Phase 10) |
-| `models_billboard_rendering` | pending | blocked | G8 3D mesh (Phase 10) |
-| `models_bone_socket` | pending | blocked | G8 3D mesh (Phase 10) |
-| `models_box_collisions` | pending | blocked | G8 3D mesh (Phase 10) |
-| `models_cubicmap_rendering` | pending | blocked | G8 3D mesh (Phase 10) |
-| `models_decals` | pending | blocked | G8 3D mesh (Phase 10) |
-| `models_directional_billboard` | pending | blocked | G8 3D mesh (Phase 10) |
-| `models_first_person_maze` | pending | blocked | G8 3D mesh (Phase 10) |
-| `models_geometric_shapes` | pending | blocked | G8 3D mesh (Phase 10) |
-| `models_heightmap_rendering` | pending | blocked | G8 3D mesh (Phase 10) |
-| `models_loading` | pending | blocked | G8 3D mesh (Phase 10) |
-| `models_loading_gltf` | pending | blocked | G8 3D mesh (Phase 10) |
-| `models_loading_iqm` | pending | blocked | G8 3D mesh (Phase 10) |
-| `models_loading_m3d` | pending | blocked | G8 3D mesh (Phase 10) |
-| `models_loading_vox` | pending | blocked | G8 3D mesh (Phase 10) |
-| `models_mesh_generation` | pending | blocked | G8 3D mesh (Phase 10) |
-| `models_mesh_picking` | pending | blocked | G8 3D mesh (Phase 10) |
-| `models_mesh_uv_painting` | pending | blocked | G8 3D mesh (Phase 10) |
-| `models_orthographic_projection` | pending | blocked | G8 3D mesh (Phase 10) |
-| `models_point_rendering` | pending | blocked | G8 3D mesh (Phase 10) |
-| `models_procedural_decals` | pending | blocked | G8 3D mesh (Phase 10) |
-| `models_rlgl_solar_system` | pending | blocked | G8 3D mesh (Phase 10) |
-| `models_rotating_cube` | pending | blocked | G8 3D mesh (Phase 10) |
-| `models_skybox_rendering` | pending | blocked | G8 3D mesh (Phase 10) |
-| `models_tesseract_view` | pending | blocked | G8 3D mesh (Phase 10) |
-| `models_textured_cube` | pending | blocked | G8 3D mesh (Phase 10) |
-| `models_waving_cubes` | pending | blocked | G8 3D mesh (Phase 10) |
-| `models_yaw_pitch_roll` | pending | blocked | G8 3D mesh (Phase 10) |
+| `models_animation_blend_custom` | pending | drop | G9: unconditional skinning shader + custom bone-matrix blend (the sample is the shader effect); `rlUpdateVertexBuffer` is a no-op on native |
+| `models_animation_blending` | ported | — | 2026-12-25 P13-S15 (robot.glb; `SUPPORT_GPU_SKINNING` undefined in sample builds → CPU path; sample-local `UpdateMeshBuffer` workaround; raygui; fixed 1/60 orbit; SPACE/P schedule; capture `233f1a06…` ×2) |
+| `models_animation_gpu_skinning` | ported | — | 2026-12-25 P13-S15 (greenman.glb body repacked 512→256, 262,144 B; shader block compiled out → CPU path; `UpdateMeshBuffer` workaround; LEFT/RIGHT; capture `a40f8f1f…` ×2) |
+| `models_animation_timing` | ported | — | 2026-12-25 P13-S15 (robot.glb; raygui; P pause schedule; fixed 1/60 orbit; capture `2192e43a…` ×2) |
+| `models_basic_voxel` | ported | — | 2026-12-25 P13-S15 (rewrite `DrawCubeWires` → lines; GenMeshCube; FIRST_PERSON pad schedule; click removes a voxel; capture `eefe0d09…` ×2) |
+| `models_billboard_rendering` | ported | — | 2026-12-25 P13-S15 (billboard.png 128×256 at 8888 131,072 B; DrawBillboard/Pro; fixed 1/60 orbit; capture `e4871ae4…` ×2) |
+| `models_bone_socket` | ported | — | 2026-12-25 P13-S15 (4 GLBs repacked: body 256², gear 128² = 327,680 B at 8888; `UpdateMeshBuffer` workaround; scripted T/G/F/H/1/2/3; capture `37330acf…` ×2) |
+| `models_box_collisions` | ported | — | 2026-12-25 P13-S15 (rewrite cube/sphere/wire helpers; arrow-key schedule; capture `2cb6cf90…` ×2) |
+| `models_cubicmap_rendering` | ported | — | 2026-12-25 P13-S15 (refreshed old port: host0 paths, fixed 1/60 orbit, no DrawFPS; cubicmap + 256² atlas; capture `3901fc49…` ×2) |
+| `models_decals` | ported | — | 2026-12-25 P13-S15 (character_diffuse 1024→256²; raylib_logo 64²; sample-local GenMeshDecal; fixed camera; click places a decal; capture `cbb097fc…` ×2) |
+| `models_directional_billboard` | ported | — | 2026-12-25 P13-S15 (skillbot.png 96×192 pads 128×256 at 8888 131,072 B; GetFrameTime → 1/60; fixed orbit; capture `4d28a659…` ×2) |
+| `models_first_person_maze` | ported | — | 2026-12-25 P13-S15 (refreshed old port: host0 paths, pad-driven FIRST_PERSON schedule, no DrawFPS; capture `af873106…` ×2) |
+| `models_geometric_shapes` | ported | — | 2026-12-25 P13-S15 (rewrite cubes/spheres → local meshes + wire lines; cylinders → DrawCylinderEx/WiresEx; capsule absolute; capture `357f3e18…` ×2) |
+| `models_heightmap_rendering` | ported | — | 2026-12-25 P13-S15 (heightmap.png 128² 65,536 B; GenMeshHeightmap; fixed 1/60 orbit; capture `89a08017…` ×2) |
+| `models_loading` | ported | — | 2026-12-25 P13-S15 (castle.obj 12,919 lines parses with the automatic heap; no `PSP_HEAP_SIZE_KB` override — a declared 8/16 MB heap OOMs; castle_diffuse 1024→256²; wire bounds helper; click selects; capture `9ac51d5b…` ×2) |
+| `models_loading_gltf` | ported | — | 2026-12-25 P13-S15 (robot.glb has no TEXCOORD_0 so it does not bake and animates through the generic path; LEFT/RIGHT; capture `960a32bb…` ×2) |
+| `models_loading_iqm` | ported | — | 2026-12-25 P13-S15 (guy.iqm + guyanim.iqm 61 keys; `UpdateMeshBuffer` workaround; guytex 1024→256²; LEFT/RIGHT/UP/DOWN; capture `84a95792…` ×2) |
+| `models_loading_m3d` | pending | blocked | G8: `m3d_load` hard-faults on PSP (raw unaligned casts over chunk data; cesium_man/seagull/suzanne all fault on device); needs a memcpy-safe parser |
+| `models_loading_vox` | pending | drop | G9: voxel_lighting shader is the visual; VOX loader also hard-faults on MIPS unaligned chunk advance (nTRN/LAYR sizes not 4-multiple); fez.vox 1.1 MB |
+| `models_mesh_generation` | ported | — | 2026-12-25 P13-S15 (rewrite GenMeshPlane/Sphere/HemiSphere/Cylinder/Torus/Knot with local analytic meshes; GenMeshCube/Poly/custom kept; fixed 1/60 orbit; mouse/arrow cycle; capture `05963351…` ×2) |
+| `models_mesh_picking` | ported | — | 2026-12-25 P13-S15 (refreshed old port: world-space sphere/cube helpers, no DrawFPS; turret 256² staged; capture `fd413bdb…` ×2) |
+| `models_mesh_uv_painting` | ported | — | 2026-12-25 P13-S15 (local sphere/cylinder/torus; 512² canvas at 5650 524,288 B; UpdateTexture RGBA8→5650; raygui panel relaid out for 480×272; click paints; capture `be577d72…` ×2) |
+| `models_orthographic_projection` | ported | — | 2026-12-25 P13-S15 (rewrite shapes; SPACE toggles projection; capture `56919ca4…` ×2) |
+| `models_point_rendering` | pending | drop | G9/G8: `rlEnablePointMode`/`rlDisablePointMode` are not exported by libraylib.a (link failure); the GE has no point primitive |
+| `models_procedural_decals` | ported | — | 2026-12-25 P13-S15 (local torus; 512² generated checker at 5650 524,288 B; raygui; camera x=0.01 avoids the 1/0 FPU trap in `GetRayCollisionBox`; click places a decal; capture `a5e57e80…` ×2) |
+| `models_rlgl_solar_system` | ported | — | 2026-12-25 P13-S15 (rewrite rl matrix stack → CPU matrices + local sphere DrawMesh; orbit circle DrawLine3D; `rlCheckRenderBatchLimit` dropped; capture `e4433dd7…` ×2) |
+| `models_rotating_cube` | ported | — | 2026-12-25 P13-S15 (GenMeshCube + cubicmap_atlas crop; static camera; capture `54ac9a2d…` ×2) |
+| `models_skybox_rendering` | pending | drop | G9: skybox/cubemap shaders; `rlLoadTextureCubemap` unimplemented; HDR 2048×1536 over GE limits; `rlDisableDepthMask` missing |
+| `models_tesseract_view` | ported | — | 2026-12-25 P13-S15 (local sphere mesh; GetTime → frame/60; capture `67f6576e…` ×2) |
+| `models_textured_cube` | ported | — | 2026-12-25 P13-S15 (custom world-space rl immediate quads work on the native batch; cubicmap_atlas 256²; capture `04f7b324…` ×2) |
+| `models_waving_cubes` | ported | — | 2026-12-25 P13-S15 (GenMeshCube + DrawMesh per cube; grid 8³ = 512 cubes instead of 15³ (3375 = 5 fps) at 20 fps; GetTime → frame/60; capture `f1e8fabc…` ×2) |
+| `models_yaw_pitch_roll` | ported | — | 2026-12-25 P13-S15 (refreshed old port; plane.obj 10,858 lines parses on the automatic heap; plane 1024→256²; capture `bef738fd…` ×2) |
 
 ## shaders (36)
 

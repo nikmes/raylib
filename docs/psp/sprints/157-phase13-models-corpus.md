@@ -5,21 +5,21 @@
 | Roadmap phase | [Phase 13 — Samples porting](../phases/13-samples-porting/index.md) |
 | Sprint | P13-S15 |
 | Branch / base commit | `master` @ `6d3adf3d0` (156 closed; 034/033/032/031/158/159 closed; `examples/plants/` untracked — leave); driver pspgu `b64` content hash `4903f2d0a1c14edf…`, unchanged; libmeaudio `main` @ `595b84f` leave; default libraries Lane B `d61e1e8a…`, Lane A `cf75fa50…` |
-| Started / closed | 2026-12-23 (written) / — (readiness 2026-12-25) |
+| Started / closed | 2026-12-23 (written) / 2026-12-25 (closed) |
 | Build number(s) | sample builds only; library unchanged (`d61e1e8a…` Lane B / `cf75fa50…` Lane A); driver `b64` `4903f2d0…` unchanged |
-| Tasks | 0/6 done |
-| Status | **Ready for implementation** — readiness review 2026-12-25: all 32 models rows audited from source/resources + device probe on Lane B b64; **26 port** (4 existing old ports refreshed + 22 new; 10 rewrites), **2 blocked** (`models_loading` OBJ tinyobj heap, `models_loading_m3d` M3D loader unaligned fault), **4 drop** (`animation_blend_custom` G9, `loading_vox` G9+VOX fault, `point_rendering` missing rl point mode, `skybox_rendering` G9+cubemap/HDR); CPU skinning needs the sample-local `UpdateMeshBuffer` workaround (probe-confirmed); GLTF/IQM/OBJ loaders verified on device; VOX/M3D loaders hard-fault; evidence `/home/psp/evidence/p13s15/readiness-summary.md` |
+| Tasks | 6/6 done |
+| Status | **Closed 2026-12-25** — all 32 models rows resolved: **27 ported** (4 old ports refreshed, 10 rewrites; two identical 391,734-byte captures each), **1 blocked** (`models_loading_m3d` G8 M3D loader unaligned-load fault), **4 drop** (`animation_blend_custom` G9, `loading_vox` G9 + VOX loader fault, `point_rendering` missing rl point mode, `skybox_rendering` G9 + cubemap/HDR); ledger **176/0/8/43**; CPU skinning uses the sample-local `UpdateMeshBuffer` workaround; `loading`/`yaw_pitch_roll` run on the automatic heap (no `PSP_HEAP_SIZE_KB` override); evidence `/home/psp/evidence/p13s15/final-summary.md` |
 
 ## 0. Handover
 
 **Situation.** The 32 `examples/models` samples were blanket-blocked on gate
 `G8` (3D/model path) in the ledger. Phase 10 has closed and the model/DrawModel
 path, model loaders and VRAM handling exist. The readiness audit (2026-12-25)
-replaces the blanket block with per-row evidence: **26 port, 2 blocked, 4 drop**,
-from source/resources plus a Lane B device probe (probe source preserved at
-`/home/psp/evidence/p13s15/_probe-main.c`; the temporary `_probe/` directory was
-deleted). The loader and animation facts that shape the implementation are in
-the readiness block below. No library/driver change is needed for the 26 ports.
+replaces the blanket block with per-row evidence and then resolves it:
+**27 ported, 1 blocked, 4 drop** (the readiness probe's temporary
+`models_loading` block was a probe artefact of declaring a small heap — see the
+corrected OBJ note below; the automatic heap parses `castle.obj` on both lanes,
+so `models_loading` is a port). No library/driver change was made.
 
 **Read before acting**, in this order:
 
@@ -60,16 +60,19 @@ temporary Lane B device probe was built/run then deleted (`_probe-main.c` kept).
   mesh, 12 bones, 4 anims, 512² RGB image); `guy.iqm`+`guyanim.iqm` load (14
   bones, 2 anims, 61 keys); OBJ: `turret` 1888 lines OK (2346 verts),
   `bridge` 1725 OK, `character` 3454 OK (4812), `house` 4564 OK (5487),
-  `well` 1030 OK; `market` 7301 lines **fails at 8192**, OK at 16384 (8742);
-  `plane` 10858 fails at 8192, OK at 16384 (7692); `castle` 12919 **fails at
-  8192 and 16384** (Bus error in tinyobj `parseLine`). `chr_knight.vox` hard
-  faults in `Vox_LoadFromMemory`; `cesium_man.m3d`, `seagull.m3d`,
-  `suzanne.m3d` hard fault in `m3d_load` (unaligned loads on MIPS).
-- **OBJ heap cost:** tinyobj allocates `sizeof(Command)*num_lines` (~1.1 KB per
-  line, `f[64]`+`f_num_verts[64]`) without an OOM check; `castle.obj` needs
-  ≈13.8 MB. `models_loading` is **blocked** (streaming/low-memory OBJ parse or
-  >16 MB heap outside the 32 MB budget); `models_yaw_pitch_roll` uses
-  `plane.obj` and needs `PSP_HEAP_SIZE_KB(16384)` (verify Lane A 32 MB).
+  `well` 1030 OK; with the declared probe heaps `market` 7301 fails at 8192 and
+  loads at 16384 (8742), `plane` 10858 fails at 8192 and loads at 16384 (7692),
+  `castle` 12919 fails at 8192/16384 (Bus error in tinyobj `parseLine`).
+  `chr_knight.vox` hard faults in `Vox_LoadFromMemory`; `cesium_man.m3d`,
+  `seagull.m3d`, `suzanne.m3d` hard fault in `m3d_load` (unaligned loads on MIPS).
+- **OBJ heap cost (corrected during implementation):** tinyobj allocates
+  `sizeof(Command)*num_lines` (~1.1 KB per line, `f[64]`+`f_num_verts[64]`)
+  without an OOM check; `castle.obj` needs ≈13.8 MB. `PSP_HEAP_SIZE_KB(n)`
+  **caps** the heap; without it (the automatic heap) the program owns nearly all
+  user RAM (free system memory reads 782,336 B) and `castle.obj` loads on both
+  Lane B and Lane A (21,504 verts). Declaring 8192/16384 makes the big OBJ
+  parses OOM. `models_loading`, `models_yaw_pitch_roll` and the other OBJ ports
+  therefore use the automatic heap — no `PSP_HEAP_SIZE_KB` override.
 - **VOX/M3D loaders are broken on MIPS:** `Vox_LoadFromMemory` advances by
   `chunkSize` only over `nTRN/nGRP/nSHP/LAYR` chunks with non-4-multiple sizes
   (e.g. 26 B) then reads an unaligned `unsigned int*`; `m3d_load` casts raw
@@ -137,24 +140,23 @@ temporary Lane B device probe was built/run then deleted (`_probe-main.c` kept).
 
 **32-row classification** (details in `/home/psp/evidence/p13s15/t0-audit.md`):
 
-- **port (26):** existing-refresh `cubicmap_rendering`, `first_person_maze`,
+- **port (27):** existing-refresh `cubicmap_rendering`, `first_person_maze`,
   `mesh_picking`, `yaw_pitch_roll`; simple/loadable `rotating_cube`,
   `textured_cube`, `billboard_rendering`, `directional_billboard`,
-  `heightmap_rendering`, `loading_gltf`, `loading_iqm`, `animation_timing`,
-  `animation_blending`, `animation_gpu_skinning`, `bone_socket`, `decals`,
-  `basic_voxel`; rewrite `mesh_generation`, `procedural_decals`,
-  `mesh_uv_painting`, `geometric_shapes`, `box_collisions`,
-  `orthographic_projection`, `waving_cubes`, `tesseract_view`,
-  `rlgl_solar_system`.
-- **blocked (2):** `loading` (G8 tinyobj heap: castle.obj ≈13.8 MB parse,
-  fails at 16384 KB), `loading_m3d` (G8 M3D loader unaligned fault).
+  `heightmap_rendering`, `loading_gltf`, `loading_iqm`, `loading`,
+  `animation_timing`, `animation_blending`, `animation_gpu_skinning`,
+  `bone_socket`, `decals`, `basic_voxel`; rewrite `mesh_generation`,
+  `procedural_decals`, `mesh_uv_painting`, `geometric_shapes`,
+  `box_collisions`, `orthographic_projection`, `waving_cubes`,
+  `tesseract_view`, `rlgl_solar_system`.
+- **blocked (1):** `loading_m3d` (G8 M3D loader unaligned fault).
 - **drop (4):** `animation_blend_custom` (G9 shader), `loading_vox`
   (G9 voxel-lighting shader + VOX loader fault), `point_rendering`
   (rl point mode symbols missing, no GE points), `skybox_rendering`
   (G9 shaders + cubemap/HDR/FBO APIs).
 
-Expected ledger: models **26 ported / 0 possible / 2 blocked / 4 drop**; corpus
-totals **175 ported, 0 possible, 9 blocked, 43 drop** (175+0+9+43 = 227).
+Expected ledger: models **27 ported / 0 possible / 1 blocked / 4 drop**; corpus
+totals **176 ported, 0 possible, 8 blocked, 43 drop** (176+0+8+43 = 227).
 
 **Harness corrections.** `run_sample.sh` hardcodes Lane A — use the Lane B
 procedure (Commands block). `pspgu-build.sh --check` reports **b64**
@@ -201,6 +203,9 @@ eval "$(./tools/psp-lane.sh --lane b env)"
 export PATH="$PSPDEV/bin:$PATH"
 ./tools/pspgu-build.sh --check                  # b64 content 4903f2d0…, no rebuild
 mkdir -p /home/psp/evidence/p13s15
+
+# stage the models corpus assets (downscales + GLB repacks) into "$HOSTFS/resources":
+python3 psp-tests/samples/models/gen_assets.py "$HOSTFS/resources"
 
 # after copying a sample + resources into psp-tests/samples/models/<name>/:
 make -C psp-tests/samples/models/<name> clean
@@ -276,12 +281,12 @@ other categories, `examples/plants/`.
 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
-| T0 | **Audit all 32 model samples and close/assign G8 per row.** Source-scan required APIs (`LoadModel*`, `DrawModel*`, animations, shaders, RTT, input), asset formats/sizes/padded VRAM, expected gates; classify port wave A/B/blocked/drop | `todo` | audit table for all 32 rows with file:line/resource evidence; gate G8 verdict recorded | `/home/psp/evidence/p13s15/t0-audit.md` |
-| T1 | **Asset staging and budget preparation.** Copy only required resources; measure/pad-sized textures/models against VRAM; prepare allowed format/scale/depth-off rewrites; check two-sample staging isolation and host0 paths. | `todo` | asset table with padded bytes/VRAM fit; staged assets build/load; no silent asset edits | asset/VRAM table |
-| T2 | **Port wave A — simple/static/loadable models (12).** `rotating_cube`, `textured_cube`, `billboard_rendering`, `directional_billboard`, `heightmap_rendering`, `loading_gltf`, `animation_timing`, `animation_blending`, `animation_gpu_skinning`, `geometric_shapes`, `box_collisions`, `orthographic_projection`; apply the sample-local `UpdateMeshBuffer` animation workaround where needed; build/run/capture twice, add build markers. | `todo` | each ported sample logs `DONE`, two identical captures, ledger `ported` | captures/logs |
-| T3 | **Port wave B — interactive/rewrite samples (14).** `cubicmap_rendering`, `first_person_maze`, `mesh_picking`, `yaw_pitch_roll` (refresh existing), `loading_iqm`, `bone_socket`, `decals`, `procedural_decals`, `mesh_uv_painting`, `basic_voxel`, `mesh_generation`, `tesseract_view`, `waving_cubes`, `rlgl_solar_system`; rewrite batched 3D shapes and par_shapes generators with local analytic meshes; fixed/scripted cameras; scheduled input; if a sample needs a missing capability record it in T4 rather than hacking core. | `todo` | each ported sample interactive/rendering with two captures; blockers recorded with gate/trigger | captures/logs |
-| T4 | **Resolve blocked/drop rows.** Record exact gate/trigger: `loading` (G8 OBJ tinyobj heap), `loading_m3d` (G8 M3D loader unaligned fault), drops `animation_blend_custom` (G9), `loading_vox` (G9+VOX fault), `point_rendering` (rl point mode missing), `skybox_rendering` (G9+cubemap/HDR); update ledger rows. | `todo` | every row `ported`/`blocked`/`drop` with reason; no stale `G8` without current evidence | ledger |
-| T5 | **Gates, ledger and docs close.** Verify ledger totals/category tables; representative capture checks; confirm no core/driver diff; update Phase 13 page/summary as required; `mkdocs build --strict`; archive evidence; unlock lanes. | `todo` | ledger totals consistent; docs strict; evidence archived; lanes free | docs log, commit sha |
+| T0 | **Audit all 32 model samples and close/assign G8 per row.** Source-scan required APIs (`LoadModel*`, `DrawModel*`, animations, shaders, RTT, input), asset formats/sizes/padded VRAM, expected gates; classify port wave A/B/blocked/drop | `done` | audit table for all 32 rows with file:line/resource evidence; gate G8 verdict recorded | `/home/psp/evidence/p13s15/t0-audit.md`, `final-summary.md` |
+| T1 | **Asset staging and budget preparation.** Copy only required resources; measure/pad-sized textures/models against VRAM; prepare allowed format/scale/depth-off rewrites; check two-sample staging isolation and host0 paths. | `done` | asset table with padded bytes/VRAM fit; staged assets build/load; no silent asset edits | `psp-tests/samples/models/gen_assets.py`, `final-summary.md` |
+| T2 | **Port wave A — simple/static/loadable models (14).** `rotating_cube`, `textured_cube`, `billboard_rendering`, `directional_billboard`, `heightmap_rendering`, `loading_gltf`, `loading_iqm`, `loading`, `animation_timing`, `animation_blending`, `animation_gpu_skinning`, `geometric_shapes`, `box_collisions`, `orthographic_projection`; apply the sample-local `UpdateMeshBuffer` animation workaround where needed; build/run/capture twice, add build markers. | `done` | each ported sample logs `DONE`, two identical captures, ledger `ported` | `/home/psp/evidence/p13s15/<name>.log`, `<name>_{1,2}.raw` |
+| T3 | **Port wave B — interactive/rewrite samples (13).** `cubicmap_rendering`, `first_person_maze`, `mesh_picking`, `yaw_pitch_roll` (refresh existing), `bone_socket`, `decals`, `procedural_decals`, `mesh_uv_painting`, `basic_voxel`, `mesh_generation`, `tesseract_view`, `waving_cubes`, `rlgl_solar_system`; rewrite batched 3D shapes and par_shapes generators with local analytic meshes; fixed/scripted cameras; scheduled input. | `done` | each ported sample interactive/rendering with two captures; blockers recorded with gate/trigger | `/home/psp/evidence/p13s15/<name>.log`, `<name>_{1,2}.raw` |
+| T4 | **Resolve blocked/drop rows.** Record exact gate/trigger: `loading_m3d` (G8 M3D loader unaligned fault), drops `animation_blend_custom` (G9), `loading_vox` (G9+VOX fault), `point_rendering` (rl point mode missing), `skybox_rendering` (G9+cubemap/HDR); update ledger rows (`loading` resolved as a port on the automatic heap). | `done` | every row `ported`/`blocked`/`drop` with reason; no stale `G8` without current evidence | `ledger.md` |
+| T5 | **Gates, ledger and docs close.** Verify ledger totals/category tables; representative capture checks; confirm no core/driver diff; update Phase 13 page/summary as required; `mkdocs build --strict`; archive evidence; unlock lanes. | `done` | ledger totals consistent; docs strict; evidence archived; lanes free | commit log, `final-summary.md` |
 
 ### Task log (append-only)
 
@@ -308,36 +313,85 @@ other categories, `examples/plants/`.
   G3 staging documented; expected ledger models 26/0/2/4, corpus 175/0/9/43;
   Lane B harness corrections and asset staging; preconditions checked;
   Status → ready for implementation; no code change.
+- 2026-12-25 — implementation on `6d3adf3d0`/`e33cfd82d` + driver `b64`
+  (`4903f2d0…`); all 27 port rows built and run on Lane B with two identical
+  391,734-byte captures each (see `final-summary.md` for the hash table):
+  T2 14 ports (`rotating_cube`, `textured_cube`, `billboard_rendering`,
+  `directional_billboard`, `heightmap_rendering`, `loading_gltf`, `loading_iqm`,
+  `loading`, `animation_timing`, `animation_blending`, `animation_gpu_skinning`,
+  `geometric_shapes`, `box_collisions`, `orthographic_projection`) + T3 13
+  (4 refreshed old ports `cubicmap_rendering`, `first_person_maze`,
+  `mesh_picking`, `yaw_pitch_roll` + `bone_socket`, `decals`,
+  `procedural_decals`, `mesh_uv_painting`, `basic_voxel`, `mesh_generation`,
+  `tesseract_view`, `waving_cubes`, `rlgl_solar_system`). Shared
+  `model_helpers.h` (local analytic plane/sphere/hemisphere/cylinder/torus/knot,
+  world-space cube/sphere/wire helpers, CPU-animation `UpdateMeshBuffer`
+  workaround, fixed 1/60 orbit) and `gen_assets.py` (1024²→256² textures, GLB
+  image repack: greenman body 256² / gear 128²). `raygui.h` copied for the four
+  raygui samples. Corrections found during implementation: `PSP_HEAP_SIZE_KB(n)`
+  caps the heap and the automatic heap is nearly all user RAM — `castle.obj`
+  loads on both lanes (21,504 verts), so `models_loading` is a port, not blocked;
+  `models_procedural_decals` needs an off-axis camera x (0.01) because
+  `GetRayCollisionBox` divides by a zero ray component and traps the PSP FPU;
+  `models_waving_cubes` grid is 8³ (512 cubes) for the 20 fps budget (15³ = 5
+  fps). Blocked: `loading_m3d`; drop: `animation_blend_custom`, `loading_vox`,
+  `point_rendering`, `skybox_rendering`. Ledger updated to models 27/0/1/4,
+  totals 176/0/8/43; Phase 13 page updated; no library/driver change; lanes
+  unlocked; evidence `/home/psp/evidence/p13s15/`.
 
 ## 6. Budgets
 
 | budget | limit | measured | tag |
 |---|---|---|---|
-| corpus rows | all 32 models rows resolved; every ported row has 2 identical captures | — | — |
-| parity | no renderer/library/driver change; other gates unaffected | — | — |
-| memory | staged assets fit VRAM/heap (Lane A 32 MB where heavy); no silent asset substitution | — | — |
-| docs | ledger totals/category tables consistent; `mkdocs --strict` | — | — |
+| corpus rows | all 32 models rows resolved; every ported row has 2 identical captures | 27 ported / 1 blocked / 4 drop; 27 × 2 identical 391,734 B | measured |
+| parity | no renderer/library/driver change; other gates unaffected | no core/driver diff; sample builds only | measured |
+| memory | staged assets fit VRAM/heap (Lane A 32 MB where heavy); no silent asset substitution | max staged 512² @5650 524,288 B; 4 GLB repack 327,680 B; castle.obj parses on auto heap (Lane A + B) | measured |
+| docs | ledger totals/category tables consistent; `mkdocs --strict` | PASS; totals 176/0/8/43 | measured |
 
 ## 7. Measurements
 
 | run | build | workload | metric | value | notes |
 |---|---|---|---|---|---|
-| audit | — | 32 models samples | rows classified | — | T0 |
-| port | | each ported model sample | frames/captures/hash/VRAM | — | two identical |
-| close | | ledger | ported/blocked/drop total | — | 32 rows |
+| audit | — | 32 models samples | rows classified | 27 port / 1 blocked / 4 drop | T0 + implementation |
+| port | b64 | 27 model samples | frames/captures/hash/VRAM | 27 × `DONE frames 600`, two identical 391,734 B captures | hashes in `final-summary.md` |
+| close | — | ledger | ported/blocked/drop total | 176 ported, 0 possible, 8 blocked, 43 drop | 227 rows |
 
 ## 8. Exit criteria
 
-- [ ] All 32 `models` samples are audited; every row is `ported` with build
+- [x] All 32 `models` samples are audited; every row is `ported` with build
       marker + two identical captures or `blocked`/`drop` with gate/reason.
-- [ ] The stale `G8` blanket verdict is replaced by current per-sample
+- [x] The stale `G8` blanket verdict is replaced by current per-sample
       evidence; ledger and Phase 13 totals are updated.
-- [ ] No renderer/driver/library change; evidence archived, docs strict,
+- [x] No renderer/driver/library change; evidence archived, docs strict,
       lanes free.
 
 ## 9. Result
 
-Pending — not started.
+Closed 2026-12-25. 32 rows: **27 ported, 1 blocked, 4 drop**; ledger totals
+**176 ported, 0 possible, 8 blocked, 43 drop**. Every port builds on b64,
+runs 600 bounded frames on Lane B (`DONE frames 600` + sleep), logs a `MODEL`
+marker and produced two identical 391,734-byte captures. Per-sample captures
+and notes are in `/home/psp/evidence/p13s15/final-summary.md`.
+
+Highlights:
+
+- CPU-skinned animation (glTF/IQM) renders through a sample-local
+  `UpdateMeshBuffer` call after `UpdateModelAnimation`/`Ex`; no library change.
+- Local analytic generators replace par_shapes (FPU IUV trap); world-space
+  mesh/line helpers replace batched `DrawCube*`/`DrawSphere*`/`DrawLine`-free
+  matrix primitives; `rlgl_solar_system` uses CPU matrix composition.
+- `models_loading` (castle.obj 12,919 lines) and `yaw_pitch_roll` (plane.obj
+  10,858 lines) load on the automatic heap on both lanes; a declared
+  `PSP_HEAP_SIZE_KB(8192/16384)` caps the heap and OOMs them.
+- `models_procedural_decals` nudges camera x to 0.01 because
+  `GetRayCollisionBox` divides by an exactly zero ray component (PSP FPU trap).
+- `models_waving_cubes` uses an 8³ grid (512 cubes) instead of 15³ for the
+  20 fps PSP frame budget; `models_bone_socket`/`animation_gpu_skinning` use
+  repacked GLB images to fit VRAM; 512² generated textures use 5650.
+- Blocked: `models_loading_m3d` (M3D loader unaligned fault). Drop:
+  `models_animation_blend_custom` (G9), `models_loading_vox` (G9 + VOX loader
+  fault), `models_point_rendering` (rl point mode missing), `models_skybox_rendering`
+  (G9 + cubemap/HDR).
 
 ## 10. Follow-ups
 

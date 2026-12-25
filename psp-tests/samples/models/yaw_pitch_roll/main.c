@@ -5,7 +5,8 @@
 *   Ported from examples/models/models_yaw_pitch_roll.c.
 *   Screen adapted to 480x272. Controls: D-pad Up/Down pitch, D-pad Left/Right roll,
 *   Square/Circle yaw. The plane diffuse texture is staged offline at 256x256 (the
-*   upstream 1024x1024 image does not fit PSP VRAM).
+*   upstream 1024x1024 image does not fit PSP VRAM). plane.obj (10,858 lines) relies on
+*   the automatic heap; refreshed for P13-S15 (2026-12-25).
 *
 ********************************************************************************************/
 
@@ -45,6 +46,8 @@ int main(void)
     SetTextureWrap(texture, TEXTURE_WRAP_REPEAT);       // Force Repeat to avoid issue on Web version
 
     model.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = texture;            // Set map diffuse texture
+    TraceLog(LOG_INFO, "MODEL yaw_pitch_roll mesh=%i verts=%i tex=%ix%i", model.meshCount,
+             model.meshCount > 0 ? model.meshes[0].vertexCount : -1, texture.width, texture.height);
 
     float pitch = 0.0f;
     float roll = 0.0f;
@@ -122,15 +125,8 @@ int main(void)
         //----------------------------------------------------------------------------------
     }
 
-    // De-Initialization
-    //--------------------------------------------------------------------------------------
-    // Leave the final frame on screen and keep the display idle timer fed.
     TraceLog(LOG_INFO, "DONE frames %i", 600);
-    for (;;)
-    {
-        scePowerTick(PSP_POWER_TICK_ALL);
-        sceKernelDelayThread(500000);
-    }
+    sceKernelSleepThread();
 
     return 0;
 }
