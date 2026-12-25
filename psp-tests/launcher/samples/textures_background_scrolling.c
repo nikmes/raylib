@@ -54,9 +54,9 @@ void sample_textures_background_scrolling(void)
             scrollingMidground -= 0.5f;
             scrollingForeground -= 1.0f;
 
-            if (scrollingBackground <= -texBackground.width) scrollingBackground = 0;
-            if (scrollingMidground <= -texMidground.width) scrollingMidground = 0;
-            if (scrollingForeground <= -texForeground.width) scrollingForeground = 0;
+            if (scrollingBackground <= -texBackground.width*2.4f) scrollingBackground = 0;
+            if (scrollingMidground <= -texMidground.width*2.4f) scrollingMidground = 0;
+            if (scrollingForeground <= -texForeground.width*2.4f) scrollingForeground = 0;
         }
         //----------------------------------------------------------------------------------
 
@@ -66,18 +66,26 @@ void sample_textures_background_scrolling(void)
 
             ClearBackground(GetColor(0x052c46ff));
 
+            // The PSP assets are half-size sources (256x96 bg/mid, 352x96
+            // foreground from the 512x192/704x192 originals). Scale 2.4 draws
+            // them at 480x272 composition size (230 px tall), matching the
+            // upstream 2x on 800x450 scaled to the PSP screen.
+            const float kLayerScale = 2.4f;
+            const float bgW = (float)texBackground.width * kLayerScale;
+            const float midW = (float)texMidground.width * kLayerScale;
+            const float fgW = (float)texForeground.width * kLayerScale;
+
             // Draw background image twice
-            // NOTE: Texture is scaled twice its size
-            DrawTextureEx(texBackground, (Vector2){ scrollingBackground, 20 }, 0.0f, 1.0f, WHITE);
-            DrawTextureEx(texBackground, (Vector2){ texBackground.width + scrollingBackground, 20 }, 0.0f, 1.0f, WHITE);
+            DrawTextureEx(texBackground, (Vector2){ scrollingBackground, 12 }, 0.0f, kLayerScale, WHITE);
+            DrawTextureEx(texBackground, (Vector2){ bgW + scrollingBackground, 12 }, 0.0f, kLayerScale, WHITE);
 
             // Draw midground image twice
-            DrawTextureEx(texMidground, (Vector2){ scrollingMidground, 20 }, 0.0f, 1.0f, WHITE);
-            DrawTextureEx(texMidground, (Vector2){ texMidground.width + scrollingMidground, 20 }, 0.0f, 1.0f, WHITE);
+            DrawTextureEx(texMidground, (Vector2){ scrollingMidground, 12 }, 0.0f, kLayerScale, WHITE);
+            DrawTextureEx(texMidground, (Vector2){ midW + scrollingMidground, 12 }, 0.0f, kLayerScale, WHITE);
 
             // Draw foreground image twice
-            DrawTextureEx(texForeground, (Vector2){ scrollingForeground, 70 }, 0.0f, 1.0f, WHITE);
-            DrawTextureEx(texForeground, (Vector2){ texForeground.width + scrollingForeground, 70 }, 0.0f, 1.0f, WHITE);
+            DrawTextureEx(texForeground, (Vector2){ scrollingForeground, 42 }, 0.0f, kLayerScale, WHITE);
+            DrawTextureEx(texForeground, (Vector2){ fgW + scrollingForeground, 42 }, 0.0f, kLayerScale, WHITE);
 
             DrawText("BACKGROUND SCROLLING & PARALLAX", 10, 10, 20, RED);
             DrawText("(c) Cyberpunk Street Environment by Luis Zuno (@ansimuz)", screenWidth - 330, screenHeight - 20, 10, RAYWHITE);

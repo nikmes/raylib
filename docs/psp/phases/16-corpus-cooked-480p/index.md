@@ -60,7 +60,7 @@ explicitly recorded and re-gated.
 
 - Launcher `psp-tests/launcher`: **183 entries** (core 35, shapes 43, textures 30,
   text 13, models 28, shaders 19, audio 11, others 2, benchmarks 2) in a 9-tab
-  480×272 menu; standard PRX 3,446,810 B / EBOOT 3,447,174 B; cooked-linked
+  480×272 menu; standard PRX 3,446,818 B / EBOOT 3,447,182 B; cooked-linked
   variant 3,469,634 B / 3,469,998 B. 109 missing wrappers generated from the
   ported sample mains; leaks/unloads, idle loops, CWD restore and menu layout
   fixed.

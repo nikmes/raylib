@@ -200,7 +200,7 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
 
 - [x] **28 — 163 (P16-S1)** — Revisit all 181 ported samples: cooked assets and 480×272 launcher — [sprint](../sprints/163-phase16-corpus-cooked-480p.md)
   - **Closed 2026-12-25**: 109 wrappers generated merging every ported row into the single launcher
-    (183 entries incl. 2 benchmarks, 9-tab 480×272 menu; PRX 3,446,810 B / EBOOT 3,447,174 B);
+    (183 entries incl. 2 benchmarks, 9-tab 480×272 menu; PRX 3,446,818 B / EBOOT 3,447,182 B);
     183/183 entries launch/return in raw and cooked (`PSP_COOKED_ASSETS=1`) range sweeps (41 cooked
     asset load lines); 72 PSPA1 outputs verified / 69 deployed, 14 non-cookable classes, 2 skinned glTF;
     layout 105 native / 56 virtual800 via 0.6 camera / 20 dynamic; leak, CWD and embedded cleanup fixes;
