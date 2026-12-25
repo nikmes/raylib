@@ -5,10 +5,10 @@
 | Roadmap phase | [Phase 7 — 2D specialisation](../phases/07-2d-specialisation/index.md) (integration gate consuming the post-close wave) |
 | Sprint | P7-S14 |
 | Branch / base commit | `master` @ `9b4a05363` (145 closed; 146–154 closed); `examples/plants/` untracked — leave; driver pspgu `b64` content hash `4903f2d0…` unchanged; libmeaudio `main` @ `595b84f` leave; final baseline libs Lane B `d61e1e8a…`, Lane A `cf75fa50…` (text 1,792,088 / data 103,522 / bss 4,909,444 B); defaults `RLPSP_NATIVE=1`, `PSP_BATCH=1`, `PSP_LIGHT2D_BATCH=1`, `PSP_LIGHT2D_SKIP=1`, `PSP_LIGHT2D_PINNED_COMPOSITE=1`, `PSP_BATCH_SOLID_RECT=1`, `PSP_MERGE_GE=1`, `PSP_MERGE_DRAWS=1`, `PSP_MERGE_DIRECT=1`, `PSP_CULL_FAST=1`, `PSP_VFPU_HELPERS=1`, `PSP_VFPU_SINCOS=1`, `PSP_RAYMATH_CORE=1`, `PSP_RAYMATH_VFPU=1` (header), `PSP_STATE_CACHE=0`, `PSP_2D_DIRECT=0`, `PSP_ALLOC=0`, `PSP_LOAD_IO=1`, `PSP_COOKED_ASSETS=0`, `PSP_COOKED_ONLY=0`, `PSP_AUDIO_BACKEND=meaudio`, `PSP_MUSIC_BACKEND=auto`, `PSP_AUDIO_EVENT_WAKE=0`, sample `TRIG_VFPU=0`, `USE_PSP_RAYMATH=0` |
-| Started / closed | 2026-12-23 (written) / — |
-| Build number(s) | baseline Lane B `d61e1e8a…`, Lane A `cf75fa50…` (text 1,792,088 / data 103,522 / bss 4,909,444 B); rebuild per profile/fallback arm and record `libraylib.a` sha256 per lane |
-| Tasks | 0/5 done |
-| Status | **Ready for implementation** — readiness review 2026-12-25 on 145-close base; prerequisites closed, default switch table and current gate/sample baselines archived, `clip_probe` native link fix applied, remaining full matrix/fallback/profile work scoped to T0–T4 |
+| Started / closed | 2026-12-23 (written) / 2026-12-25 (closed) |
+| Build number(s) | Lane B `d61e1e8a…`, Lane A `cf75fa50…` (text 1,792,088 / data 103,522 / bss 4,909,444 B); fallback arms rebuilt and default reinstalled after each; final `libraylib.a` sha256 `d61e1e8a…` on Lane B |
+| Tasks | 5/5 done |
+| Status | **Closed** — combined default verified byte-identical on the full gate matrix and fallbacks; CPU-headroom, memory/load and upstream-diff reports published; docs strict; lanes free |
 
 ## 0. Handover
 
@@ -175,56 +175,96 @@ cookers, public raylib API changes, unrelated sample work, `examples/plants/`.
 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
-| T0 | **Combined baseline and workload matrix.** Build the combined control (best per-sprint switches or current defaults), record library sha256/`.text`/anchors; run the full 2D/audio/load/3D smoke gate set and `psp-profile.sh` on `psp_2d_showcase`, `psp_2d_bunnymark` MODE=1/6, `psp_2d_lights`, storm, `text_stress`, `load_path`, `audio_smoke`; record work/avg/fps, user share/top symbols, heap/VRAM, PRX/BSS, load/boot. | `todo` | baseline matrix and captures archived; no new feature code | `/home/psp/evidence/p7s14/t0-*` |
-| T1 | **Combined switch adoption and interaction fixes.** Review each sprint's default decision; enable adopted defaults consistently; fix cross-seam interactions (batch flush/order with state cache/lighting, text emitter with batch/state, cooked profile with allocator/loaders, audio slots with heap/profile); document every switch default and rationale in the switch table. | `todo` | combined build compiles for all fallback controls; no conflicting defaults; documented switch table matches build outputs | build logs, switch table |
-| T2 | **Full gate matrix and fallback controls.** Run the complete default gate matrix (list in hard rules) plus affected samples/probes; verify byte-identical covers/hashes (or accepted recorded deltas), `light2d_probe`/`blend_gate`/audio/cooked probes; run fallback builds (`RLPSP_NATIVE=0`, `PSP_BATCH=0`, `PSP_AUDIO_BACKEND=cpu`, `PSP_LOAD_IO=0`, non-cooked/standard profile) and at least their smoke gates. | `todo` | all default gates exact; fallback builds/smokes pass; no unresolved regression; control → change → control same lane/clocks | evidence |
-| T3 | **CPU headroom, memory and load report.** From T0/T2 profiles, report per-workload frame work/avg/fps, user CPU share and saved ms, remaining top symbols, heap/VRAM/PRX/BSS and load/boot; derive the 2D 60 fps headroom (`16.7 ms − work`, and user CPU/headroom) and state the next residual follow-ups. | `todo` | headroom/memory/load table filled with build hashes; numbers consistent across control/change runs; residuals named | report, profiles |
-| T4 | **Maintainability/upstream-sync and Lane A checks.** Audit new core-file diff vs upstream (should be small/PSP-guarded; bulk in platforms/), verify switch documentation in `memory-map.md` §15, `environment.md` and phase pages, run Lane A 32 MB boot/probe/showcase, leak/cycle checks, audio soak smoke; update docs, `mkdocs build --strict`, archive evidence, unlock lanes. | `todo` | upstream diff bounded/documented; docs strict; Lane A PASS; leaks 0; evidence archived; lanes free | docs log, evidence, commit sha |
+| T0 | **Combined baseline and workload matrix.** Build the combined control (best per-sprint switches or current defaults), record library sha256/`.text`/anchors; run the full 2D/audio/load/3D smoke gate set and `psp-profile.sh` on `psp_2d_showcase`, `psp_2d_bunnymark` MODE=1/6, `psp_2d_lights`, storm, `text_stress`, `load_path`, `audio_smoke`; record work/avg/fps, user share/top symbols, heap/VRAM, PRX/BSS, load/boot. | `done` | profiles for showcase, bunnymark M1/M6, lights, storm, text (1000 Hz, 5 s, warmup 2 s); `load_path` 0 % attribution and `audio_smoke` 60-frame API ended early → plain logs used; ELF layout recorded per workload | `/home/psp/evidence/p7s14/t0-prof-*.log`, `final-summary.md` |
+| T1 | **Combined switch adoption and interaction fixes.** Review each sprint's default decision; enable adopted defaults consistently; fix cross-seam interactions (batch flush/order with state cache/lighting, text emitter with batch/state, cooked profile with allocator/loaders, audio slots with heap/profile); document every switch default and rationale in the switch table. | `done` | audit: all adopted defaults from 145–154 already coherent in the tree; no default changed in 155; rejected/opt-in arms stay at recorded values; no cross-seam conflict, combined gates exact | `final-summary.md` §T1, `readiness-summary.md` |
+| T2 | **Full gate matrix and fallback controls.** Run the complete default gate matrix (list in hard rules) plus affected samples/probes; verify byte-identical covers/hashes (or accepted recorded deltas), `light2d_probe`/`blend_gate`/audio/cooked probes; run fallback builds (`RLPSP_NATIVE=0`, `PSP_BATCH=0`, `PSP_AUDIO_BACKEND=cpu`, `PSP_LOAD_IO=0`, non-cooked/standard profile) and at least their smoke gates. | `done` | default matrix exact (basic/batch/blend/light2d/lights/storm/showcase 2D+3D 400/700/800/scene_3d 9/9/clip 4/4/scene_2d/classifier/drawbatch/text/load/bunnymark/audio matrix + 18000-frame soak/cooked probes); fallbacks `RLPSP_NATIVE=0`, `PSP_BATCH=0`, `PSP_AUDIO_BACKEND=cpu`, `PSP_LOAD_IO=0`, standard probe PASS; default lib restored `d61e1e8a…` | `/home/psp/evidence/p7s14/gate-*.log`, `fallback-*.log`, `t4-soak_musicmix.log` |
+| T3 | **CPU headroom, memory and load report.** From T0/T2 profiles, report per-workload frame work/avg/fps, user CPU share and saved ms, remaining top symbols, heap/VRAM/PRX/BSS and load/boot; derive the 2D 60 fps headroom (`16.7 ms − work`, and user CPU/headroom) and state the next residual follow-ups. | `done` | headroom/memory/load table in §7 and `final-summary.md` §T3; residuals named (2D showcase libm trig, bunnymark `DrawTexturePro`, storm `DrawRectanglePro`, text vertex/format, lights GE fill, load font atlas/PNG) | §7, `final-summary.md` |
+| T4 | **Maintainability/upstream-sync and Lane A checks.** Audit new core-file diff vs upstream (should be small/PSP-guarded; bulk in platforms/), verify switch documentation in `memory-map.md` §15, `environment.md` and phase pages, run Lane A 32 MB boot/probe/showcase, leak/cycle checks, audio soak smoke; update docs, `mkdocs build --strict`, archive evidence, unlock lanes. | `done` | upstream diff: 36 files, 19,168+/231−; 26 platform files 15,801+; 10 core files 3,367+/231− all PSP-guarded; Lane A 32 MB heap/showcase PASS (RAM free 782,336, capture `a78a2451…`); audio 18000-frame soak 0/0, cycles 0; docs strict; lanes free | `final-summary.md` §T4, `t4-lanea-*.log`, `t4-heap_b.log`, docs log |
 
 ### Task log (append-only)
 
 - 2026-12-23 — sprint written; all tasks `todo`.
 - 2026-12-25 — readiness review on `9b4a05363` + driver `b64` + libmeaudio `595b84f`: 146–154 and 145 closed; default switch table pinned (`PSP_RAYMATH_CORE=1` from 145, `PSP_ALLOC=0`, `PSP_COOKED_ASSETS=0`, etc.); current baseline re-measured on Lane B (`basic_shapes` `16e3726d…`, `batch_check` `b69830b8…`, `blend PASS`, `light2d_probe` PASS `74229c0f…`, lights 16.675 ms/59.97 fps `4fcf7049…`, storm 9.148 ms `4c091358…`, 2D showcase `674d6721…`, 3D showcase `c548ce27`/`ece770ac…` 9.347 ms, classifier `CLASSHASH a4b76078`, drawbatch 17/17, clip150 nonblack 1681, text_stress 0.931 ms, load_path, bunnymark M1 13.378/M6 0.417 ms, audio api 0/0); fixed stale `clip_probe` Makefile (`NATIVE=1` native libs; build/run verified); corrected hard-rule 3D FBHASH labelling, driver/base, commands/SLIPs and remaining T0/T2 matrix/fallback/profile scope; evidence `/home/psp/evidence/p7s14/readiness-summary.md`. Status → ready for implementation.
+- 2026-12-25 — T0: profiles (1000 Hz, 5 s, warmup 2 s) for `psp_2d_showcase` (4902 samples, user 1693/34.5 %, top `__ieee754_rem_pio2f` 32.5 %), bunnymark M1 (4998/4189, `DrawTexturePro` 60.3 %) and M6 (4869/95, user 1.95 %), `psp_2d_lights` (4896/168, `DrawRectanglePro` 26.8 %), storm (4866/2317, `DrawRectanglePro` 49.5 %), `text_stress` (4890/207, `DrawTextEx` 47.8 %); `load_path` profile 0 % attribution and `audio_smoke` API ended before sampler → plain logs used; profile ELF layouts recorded (`t0-prof-*.log`).
+- 2026-12-25 — T1: switch audit found all adopted defaults coherent (`PSP_RAYMATH_CORE=1`, `PSP_ALLOC=0`, `PSP_COOKED_*` off, light batch/skip/pinned on, solid-rect on, state cache/2D direct/scissor/5650 off, meaudio); no default changed and no cross-seam fix needed.
+- 2026-12-25 — T2: default gate matrix exact on `d61e1e8a…` (basic `16e3726d…`, batch `b69830b8…`, blend PASS, light2d PASS `74229c0f…`, lights 16.675 ms `4fcf7049…`, storm 9.148 ms `4c091358…`, 2D showcase `674d6721…` + opt-in TRIG 5.085 ms, 3D showcase 400/700/800 `c548ce27…`/`2d3f1de2…`/`d4aab169…` work 11.415/17.432/18.246, classifier `a4b76078`, drawbatch 17/17, clip 4/4 diff 0 nonblack 1681/233/189/80, scene_3d 9/9 diff 0 (`tex5650` = `SCENE=both TEX5650=1`), scene_2d text/font `1124a11b…`/`4298c836…`, text 0.931 ms, load_path 118318/1930/3502/50445, bunnymark 13.378/0.417 ms); audio matrix all 0 underruns/clips + 18000-frame `musicmix` soak (blocks=26221, p95=0.037 ms, slots peak=8); cooked probes PASS (assets1 `ccd8638f`/`0935e146`, cooked-only scene `5dc6e80c`, heap delta 7312); fallbacks `PSP_LOAD_IO=0` (124215/3501/7513), `PSP_AUDIO_BACKEND=cpu` PASS, `PSP_BATCH=0` PASS, `RLPSP_NATIVE=0` PASS; default library restored and verified.
+- 2026-12-25 — T3: headroom/memory/load table published (§7, `final-summary.md` §T3): show2d work 6.478 → 10.19 ms headroom; bunnymark M1 13.378 → 3.29; M6 0.417 → 16.25; storm 9.148 → 7.52; text 0.931 → 15.74; 3D merged 9.347 → 7.32. Memory: libs text 1,792,088/data 103,522/bss 4,909,444; Lane B heap window 782,336/524,288 mainFree 257,696, VRAM assets used 1,180,160 free 916,992, REGRESS df 152.3 alloc 0 io 0; Lane A heap window 782,336/524,288 mainFree 257,696, REGRESS df 66.2, showcase work 9.955/34.2 fps RAM free 782,336; residuals named.
+- 2026-12-25 — T4: upstream diff audit (`upstream/master` merge-base `1bae02e46…`): 36 files, 19,168+/231−; 26 platform files 15,801+; 10 core files 3,367+/231− PSP-guarded (rcore 18, rtext 65, rtextures 15, rshapes 11, rlgl 83, rmodels 52, raudio 72). Lane A 32 MB heap/showcase PASS, audio soak 0/0, cycles 0; docs updated (sprint 155, phase 7, execution plan, memory-map), `mkdocs build --strict` PASS; lanes unlocked. Sprint closed.
 
 ## 6. Budgets
 
 | budget | limit | measured | tag |
 |---|---|---|---|
-| gates | every existing default gate capture/hash byte-identical or accepted delta matches sprint record | — | — |
-| combined CPU | combined adopted work ≤ each sprint's control; no regression on any measured workload; headroom reported | — | — |
-| frame time | 60 fps panel budget maintained for showcase/bunnymark/storm/light demo | — | — |
-| memory/load | heap/VRAM/PRX/BSS/load/boot recorded; no leak; Lane A 32 MB free baseline or better | — | — |
-| fallbacks | all fallback/control builds compile and pass smoke gates | — | — |
-| docs | `mkdocs build --strict`; switch table matches build defaults | — | — |
+| gates | every existing default gate capture/hash byte-identical or accepted delta matches sprint record | all exact: `16e3726d…`/`b69830b8…`/blend PASS/`74229c0f…`/`4fcf7049…`/`4c091358…`/`674d6721…`/400-800 `c548ce27…`/`2d3f1de2…`/`d4aab169…`/`a4b76078`/17/17/clip 4/4/scene 9/9/scene_2d `1124a11b…`+`4298c836…` | `[measured: Lane B, P7-S14]` |
+| combined CPU | combined adopted work ≤ each sprint's control; no regression on any measured workload; headroom reported | same workload values as each sprint's adopted state (no default changed); headroom 10.19/3.29/16.25/7.52/15.74/7.32 ms | `[measured: Lane B, P7-S14]` |
+| frame time | 60 fps panel budget maintained for showcase/bunnymark/storm/light demo | lights 59.97 fps, 3D showcase 59.6 fps, bunnymark M1 13.378 ms (74 fps), storm 54.6 fps at VSYNC=1 (work 9.148 ms) | `[measured: Lane B, P7-S14]` |
+| memory/load | heap/VRAM/PRX/BSS/load/boot recorded; no leak; Lane A 32 MB free baseline or better | libs text 1,792,088/data 103,522/bss 4,909,444; Lane B heap 782,336/524,288, VRAM used 1,180,160 free 916,992, REGRESS alloc 0 io 0; Lane A RAM free 782,336 (baseline), cycles 0 | `[measured: Lane A/B, P7-S14]` |
+| fallbacks | all fallback/control builds compile and pass smoke gates | `RLPSP_NATIVE=0`, `PSP_BATCH=0`, `PSP_AUDIO_BACKEND=cpu`, `PSP_LOAD_IO=0` build/run PASS; standard/cooked probes PASS | `[measured: Lane B, P7-S14]` |
+| docs | `mkdocs build --strict`; switch table matches build defaults | PASS; memory-map §15.1 snapshot matches readiness defaults | `[measured: P7-S14]` |
 
 ## 7. Measurements
 
 | run | build | workload | metric | value | notes |
 |---|---|---|---|---|---|
 | readiness baseline | `d61e1e8a…` (Lane B) | current default gate matrix | captures/hashes/work | `16e3726d…`, `b69830b8…`, blend PASS, `74229c0f…`, `4fcf7049…`, `4c091358…`, `674d6721…`, `c548ce27`/`ece770ac…`, `a4b76078`, drawbatch 17/17; 3D work 9.347 ms; lights 16.675; storm 9.148; text 0.931 | readiness 2026-12-25; details `readiness-summary.md` |
-| control | | combined gate matrix | work/avg/fps, user share, memory, gates | | per-sprint switches |
-| combined | | combined gate matrix | work/avg/fps, user share, memory, gates | | all adopted defaults |
-| control again | | combined gate matrix | work/avg/fps, user share, memory, gates | | |
-| headroom | | 2D showcase/bunnymark/storm | free ms at 60 fps, top symbols | | report |
+| combined | `d61e1e8a…` (Lane B) | combined gate matrix | gates work/avg/fps | exact (T2 list); show2d work 6.478/avg 19.674/50.8 fps; storm 9.148/18.320/54.6; bunnymark M1 13.378/13.455; M6 0.417/0.489; text 0.931; 3D 400/700/800 11.415/17.432/18.246 (VSYNC=0); 3D merged 9.347/16.788/59.6 | all adopted defaults; `gate-*.log` |
+| profiles | `d61e1e8a…` (Lane B) | 6 workloads + load/audio | samples/user/top | show2d 4902/1693 (34.5 %) `rem_pio2f` 32.5 %; M1 4998/4189 (83.8 %) `DrawTexturePro` 60.3 %; M6 4869/95 `memset` 11.6 %; lights 4896/168 (3.4 %) `DrawRectanglePro` 26.8 %; storm 4866/2317 (47.6 %) `DrawRectanglePro` 49.5 %; text 4890/207 (4.2 %) `DrawTextEx` 47.8 % | `t0-prof-*.log` |
+| load/memory | `d61e1e8a…` (Lane B) | `load_path`, `heap_probe`, Lane A | µs/B | main_stall 118,318 / read_png 1,930 / read_ttf 3,502 / font_atlas 50,445; heap window 782,336/524,288 mainFree 257,696; VRAM used 1,180,160 free 916,992; REGRESS df 152.3 alloc 0 io 0; Lane A heap 782,336/524,288 df 66.2, showcase 29.281 ms/34.2 fps/RAM free 782,336 | `t4-heap_b.log`, `t4-lanea-*.log` |
+| audio | `d61e1e8a…` (Lane B) | audio matrix + 18000-frame soak | underruns/clips | all 0/0; soak blocks 26,221, p95 0.037 ms, slots peak 8, routes me_music=1 | `gate-audio_*.log`, `t4-soak_musicmix.log` |
+| headroom | `d61e1e8a…` | 2D showcase/bunnymark/storm/text/3D | free ms at 60 fps | 10.19 / 3.29 / 16.25 / 7.52 / 15.74 / 7.32 ms | report §T3 |
 
 ## 8. Exit criteria
 
-- [ ] Combined default builds and passes the full gate matrix and fallback
+- [x] Combined default builds and passes the full gate matrix and fallback
       control smoke gates; every switch default is documented and matches the
       measured decision.
-- [ ] Cross-sprint interactions are resolved; no measured regression is
+- [x] Cross-sprint interactions are resolved; no measured regression is
       unrecorded; rejected/residual arms remain opt-in or off with evidence.
-- [ ] CPU-headroom, memory/load and Lane A 32 MB reports are filled with
+- [x] CPU-headroom, memory/load and Lane A 32 MB reports are filled with
       build hashes; upstream-core diff audit only shows small PSP-guarded
       hooks.
-- [ ] Docs strict, evidence archived, lanes free.
+- [x] Docs strict, evidence archived, lanes free.
 
 ## 9. Result
 
-Pending — not started.
+**Closed — one coherent default verified end to end and the 2D headroom
+budget published.**
+
+- **T1:** all adopted defaults from 145–154 are already coherent in the
+  combined build (`PSP_RAYMATH_CORE=1`, `PSP_ALLOC=0`, cooked off, light
+  batch/skip/pinned on, solid-rect on, state cache/2D direct/scissor/5650
+  off, meaudio); no default changed in 155, no cross-seam conflict.
+- **T2:** the complete default gate matrix is byte-identical on `d61e1e8a…`
+  (see §7 and `final-summary.md` §T2), including 3D showcase 400/700/800
+  hashes, `scene_3d` 9/9, `clip_probe` 4/4 (nonblack 1681/233/189/80),
+  `scene_2d` text/font, classifier `a4b76078`, drawbatch 17/17, audio matrix
+  and 18000-frame soak (0/0), and cooked probes (scene `5dc6e80c`,
+  decoders absent, cycle 0). Fallback builds `RLPSP_NATIVE=0`,
+  `PSP_BATCH=0`, `PSP_AUDIO_BACKEND=cpu`, `PSP_LOAD_IO=0` and the standard
+  non-cooked probe all build/run PASS; default library restored.
+- **T3:** 60 fps headroom (16.667 − work): 2D showcase 10.19 ms (opt-in
+  TRIG 11.58), bunnymark M1 3.29 ms, M6 16.25 ms, storm 7.52 ms, text
+  15.74 ms, 3D merged 7.32 ms. Profiles name the next residuals: 2D showcase
+  libm trig (62 % of user), bunnymark `DrawTexturePro`+`main` (91 %), storm
+  `DrawRectanglePro` (49.5 %), text `DrawTextEx` (47.8 %), lights GE fill.
+  Memory: libs text 1,792,088/data 103,522/bss 4,909,444; Lane B heap window
+  782,336/524,288, VRAM used 1,180,160 free 916,992, 0 alloc/io per frame;
+  Lane A 32 MB RAM free 782,336; load main_stall 118,318 µs / read_png 1,930
+  / read_ttf 3,502 / font_atlas 50,445. Saved-ms ledger from 146/147/150/151/145/153/154
+  in `final-summary.md` §T3.
+- **T4:** upstream diff bounded (`upstream/master` merge-base `1bae02e46…`):
+  36 files, 19,168+/231−, 26 platform files 15,801+, 10 core files
+  3,367+/231− PSP-guarded; Lane A 32 MB heap/showcase PASS; audio soak
+  clean; docs updated and `mkdocs build --strict` PASS; lanes unlocked.
 
 ## 10. Follow-ups
 
-- Remaining top symbols and memory/load residuals become new sprints in the
-  owning phases.
+- Remaining top symbols become new sprints in the owning phases: 2D showcase
+  libm trig by default (`rem_pio2f`/cosf/sinf 62 % of user; app opt-in
+  `TRIG=1` is −1.39 ms), bunnymark `DrawTexturePro` generic path (60 % of
+  user), storm `DrawRectanglePro` (49.5 % of user), text `DrawTextEx`
+  vertex/format residual (`_svfprintf_r`/`memset` 16 %).
 - Release-gate/reporting (Phase 12) consumes the headroom/memory/load tables.
+- Baked/5650 light2d arms and `PSP_ALLOC=1` remain opt-in with recorded
+  evidence; `load_path` font atlas/PNG decode is covered by the 152 cooked
+  profile for release assets.

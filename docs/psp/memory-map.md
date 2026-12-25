@@ -17,7 +17,7 @@ comes next.
 6. Use the templates in §13 for every sprint, feature and recipe. The method is not paperwork — it is what
    makes a change attributable and a measurement repeatable.
 
-Last verified: 2026-12-18 against `master` @ `edc6d2975` plus uncommitted Phase 13/15 docs and audio/sample WIP; installed driver `b63` (`0fc304b3…`). Branch `psp-6.2` (tag `6.2`, `02566453`) is the historical baseline.
+Last verified: 2026-12-25 against `master` @ `9b4a05363` (145 closed; 146–154 closed) with current default build `d61e1e8a…` (Lane B) / `cf75fa50…` (Lane A); installed driver `b64` (`4903f2d0…`). Branch `psp-6.2` (tag `6.2`, `02566453`) is the historical baseline.
 
 ---
 
@@ -26,12 +26,12 @@ Last verified: 2026-12-18 against `master` @ `edc6d2975` plus uncommitted Phase 
 | item | state |
 |---|---|
 | Base | upstream raylib history; PSP port started from 6.2 tag `02566453`, kept as branch `psp-6.2` for provenance; active tree is `master` (6.5.0-dev lineage with upstream merges) |
-| `master` | `edc6d2975` (2026-12-17) + working-tree WIP; native PSPGU backend is the default (`RLPSP_NATIVE=1`), driver installed: pspgu `b63` (`0fc304b3…`) |
+| `master` | `9b4a05363` (2026-12-25; 145 closed, 146–154 closed, Phase 7 done); native PSPGU backend is the default (`RLPSP_NATIVE=1`), driver installed: pspgu `b64` (`4903f2d0…`) |
 | Remotes | `origin` = `nikmes/raylib` (fork), `upstream` = `raysan5/raylib`, `consoles` = `mcidclan/raylib4Consoles` |
 | PSP platform code | `src/platforms/` (rcore/raudio, batcher, native backend, mesh/cull, bulk 2D, lightmap, math/VFPU raymath) + driver `tools/pspgu/`; new capability follows the Ring 0–3 rules in [Phase 15](phases/15-asset-pipeline/index.md) |
 | Build on PSP | `make PLATFORM=PLATFORM_PSP` (native default, `-O3`, `PSP_BATCH=1`, queue submission); stage archive **and headers** incl. `psp_raymath.h` and `platforms/`; driver built/installed with `tools/pspgu-build.sh` |
 | Device validation | both lanes in use: Lane A PSP-1000 32 MB (`/home/psp/pspdev`, port 11000, 222/111 MHz) and Lane B PSP Street E1000 64 MB (`/home/psp/pspdev-street`, port 10000, 333/166 MHz) |
-| Current gates | `basic_shapes` 284 colours, `batch_check` 613 / capture `b69830b8…`, `blend_gate` PASS, `light2d_probe` `LIGHT2D_GATE PASS`; showcase default `PSP_MERGE_GE=1` FBHASH 400 `c548ce27 / 2e7b0b17 / ba894810` (700 `2d3f1de2 / 4e498809 / e46549f6`, 800 `d4aab169 / baf36316 / 7c095832`); `PSP_MERGE_GE=0` merged control 400 `86b1e3c2 / c4b13eb4 / 670d502c`; `PSP_LARGE_MEMORY=0` |
+| Current gates | `basic_shapes` 284 colours (`16e3726d…`), `batch_check` 613 / capture `b69830b8…`, `blend_gate` PASS, `light2d_probe` `LIGHT2D_GATE PASS` (`74229c0f…`), `psp_2d_lights` L4 `4fcf7049…`, storm `4c091358…`, `psp_2d_showcase` `674d6721…`, 3D showcase `PSP_MERGE_GE=1` FBHASH 400 `c548ce27 / 2e7b0b17 / ba894810` (700 `2d3f1de2 / 4e498809 / e46549f6`, 800 `d4aab169 / baf36316 / 7c095832`), classifier `CLASSHASH a4b76078`, drawbatch 17/17, scene_3d 9/9, clip 4/4, scene_2d text/font `1124a11b…`/`4298c836…`, cooked probes scene `5dc6e80c`; `PSP_MERGE_GE=0` merged control 400 `86b1e3c2 / c4b13eb4 / 670d502c`; `PSP_LARGE_MEMORY=0` |
 | Hardware | PSP-1000 (32 MB, Lane A) and PSP Street E1000 (64 MB, Lane B), firmware 6.60 with ARK CFW — see [Environment](environment.md) |
 | Build / deploy | library `src/Makefile`, driver `tools/pspgu-build.sh`, lane-pinned runs via `tools/psp-lane.sh` / `psp-bench.sh` — procedures in [Environment](environment.md) |
 | Toolchain | pspdev v20261101 (`/home/psp/pspdev`), `psp-gcc 15.2.0`, PSPSDK at `~/pspdev/psp/sdk`; Lane B uses `/home/psp/pspdev-street` |
@@ -53,7 +53,7 @@ layer and the GU driver. Line numbers drift; use the file roles and symbol names
 | 2D light effects | `src/platforms/rlpsp_light2d.c/.h` | opt-in 2D lightmap/glow module (P7-S7) |
 | Math / VFPU | `src/platforms/rlpsp_math.c/.h`, `src/psp_raymath.h`, `platforms/psp_raymath_abi.c` | `PSP_SinCos`, VFPU helpers, opt-in VFPU raymath |
 | Core raylib | `src/rcore.c`, `rlgl.h`, `rshapes.c`, `rtext.c`, `rtextures.c`, `rmodels.c`, `raudio.c`, `raylib.h`, `config.h` | upstream code with small guarded PSP call sites; new capability uses the Ring 0–3 rules in Phase 15 (platform extension in `platforms/rlpsp_*`, host tools under `tools/`, probes in `psp-tests/`) |
-| Driver | `tools/pspgu/` (`egl.c`, `gl_state.c`, `gl_draw.c`, `gl_texture.c`, `gl_fbo.c`, `gl_immediate.c`, `gl_matrix.c`, `gl_query.c`) | GE driver implementing the GL 1.1 subset and the native `pspguNative*` symbols; installed over `$PSPDEV/psp/lib/libGL.a` and `libpspgu_native.a`; current build tag `b63` |
+| Driver | `tools/pspgu/` (`egl.c`, `gl_state.c`, `gl_draw.c`, `gl_texture.c`, `gl_fbo.c`, `gl_immediate.c`, `gl_matrix.c`, `gl_query.c`) | GE driver implementing the GL 1.1 subset and the native `pspguNative*` symbols; installed over `$PSPDEV/psp/lib/libGL.a` and `libpspgu_native.a`; current build tag `b64` (`4903f2d0…`) |
 | Build | `src/Makefile` (`PLATFORM=PLATFORM_PSP` block), `tools/pspgu/Makefile`, `tools/pspgu-build.sh` | library/archive flags, driver build and verification |
 
 Facts that shape the code:
@@ -328,13 +328,26 @@ QB_ARM=1` **10680–10700** sprites (10680 median 16.685 p95 16.969 avg 17.465 w
 p95 32.207; 12288 capacity not the limiter). Historical 2026-12-14 readings: ~1500 cubes, ~8,150
 MODE=1, ~9,500 MODE=6.
 
-### Current state (2026-12-17/18)
+### Current state (2026-12-25)
 
 - **Default build:** native PSPGU (`RLPSP_NATIVE=1`, `-O3`, `PSP_BATCH=1`, queued submission), driver
-  `b63`, `PSP_MERGE_GE=1`; gates green at last check: `basic_shapes` 284, `batch_check` 613/capture
-  `b69830b8…`, `blend_gate` PASS, `light2d_probe` `LIGHT2D_GATE PASS`, showcase FBHASH 400
-  `c548ce27/2e7b0b17/ba894810` (700 `2d3f1de2/4e498809/e46549f6`, 800 `d4aab169/baf36316/7c095832`),
-  merged control `PSP_MERGE_GE=0` 400 `86b1e3c2/c4b13eb4/670d502c`.
+  `b64` (`4903f2d0…`), `PSP_MERGE_GE=1`, `PSP_RAYMATH_CORE=1`, libraries `d61e1e8a…` (Lane B) /
+  `cf75fa50…` (Lane A), text 1,792,088 / data 103,522 / bss 4,909,444 B; combined default verified
+  exact in Sprint 155 (P7-S14) on the full gate/fallback matrix; gates green at last check:
+  `basic_shapes` 284 (`16e3726d…`), `batch_check` 613/capture `b69830b8…`, `blend_gate` PASS,
+  `light2d_probe` `LIGHT2D_GATE PASS` (`74229c0f…`), `psp_2d_lights` L4 `4fcf7049…`, storm
+  `4c091358…`, 2D showcase `674d6721…`, showcase FBHASH 400 `c548ce27/2e7b0b17/ba894810`
+  (700 `2d3f1de2/4e498809/e46549f6`, 800 `d4aab169/baf36316/7c095832`), classifier
+  `CLASSHASH a4b76078`, drawbatch 17/17, scene_3d 9/9, clip 4/4, scene_2d `1124a11b…`/
+  `4298c836…`, cooked scene `5dc6e80c`, audio matrix + 18000-frame soak 0/0; merged control
+  `PSP_MERGE_GE=0` 400 `86b1e3c2/c4b13eb4/670d502c`.
+- **2D headroom (P7-S14 / Sprint 155, 60 fps = 16.667 ms):** work/headroom — 2D showcase 6.478 /
+  10.19 ms (opt-in TRIG 5.085 / 11.58), bunnymark M1 13.378 / 3.29 ms, M6 0.417 / 16.25 ms,
+  storm 9.148 / 7.52 ms, text_stress 0.931 / 15.74 ms, 3D merged 9.347 / 7.32 ms. Residuals:
+  2D showcase libm trig 62 % of user, bunnymark `DrawTexturePro`+`main` 91 %, storm
+  `DrawRectanglePro` 49.5 %, text `DrawTextEx` 47.8 %; memory/load and saved-ms ledger in
+  [Sprint 155](sprints/155-phase7-hotpath-integration-and-headroom.md) §7/§9 and
+  `/home/psp/evidence/p7s14/final-summary.md`.
 - **Standard 3D path GE-transform batch (P10-S58 / Sprint 140, default `PSP_MERGE_GE=1`, 2026-12-18):**
   eligible `DrawMesh`/`DrawModel` merge runs flush through `pspguDrawBakedBatch`; 400-cube work
   22.34 → 15.15 ms (−32 %), VSYNC=1 30.0 → 59.7 fps; 700 33.67 → 23.31 ms (30.0 fps), 800
@@ -376,9 +389,10 @@ MODE=1, ~9,500 MODE=6.
 - **Storm-street demo (P7-S8 / Sprint 134):** hotpath work **15.36 → 8.45 ms (−45.0 %)** at 600f
   VSYNC=0 (VSYNC=1 16.789 ms / 59.6 fps), `TRIG_VFPU=1` 7.97 ms; remaining profile `DrawRectanglePro`
   53 % of user. 3D companion demos `psp_3d_storm_street` / `_ortho` hold ~59.9 fps.
-- **Raymath (P11-S13/S14, Sprints 135–136):** opt-in `psp_raymath.h` implemented (146/146 parity,
-  17 VFPU trig functions 1.14–1.91×); `PSP_RAYMATH_CORE=1` measured slower and default stays **0**.
-  Details in §10.1.
+- **Raymath (P11-S13/S14/S15, Sprints 135–136/145):** opt-in `psp_raymath.h` implemented (146/146
+  parity, 17 VFPU trig functions 1.14–1.91×); P11-S15 (145) adopted `PSP_RAYMATH_CORE=1` as the
+  default (3D showcase work 14.52→9.33 ms, FBHASH/capture `ece770ac…` exact); `PSP_RAYMATH_CORE=0`
+  is the scalar-core control. Details in §10.1.
 
 ---
 
@@ -597,7 +611,8 @@ frame CPU, VFPU, heap/stacks, load path and the startup/close. They are blocked 
 **Outcome:** closed 2026-12-06 (052–054, 056–059 done; 055 6/7 with integer clock parked; 071/072 deferred,
 073 dropped, 074 delivered). Follow-ons P11-S13 (Sprint 135) added opt-in `psp_raymath.h` (Street parity
 146/146; 17 VFPU trig functions 1.14–1.91×) and P11-S14 (Sprint 136) kept `PSP_RAYMATH_CORE=0` after core
-adoption measured slower; existing `PSP_VFPU_HELPERS=1` and `-lpspmath` link updates landed with P7-S8.
+adoption measured slower; P11-S15 (145) later adopted `PSP_RAYMATH_CORE=1` as the default after
+range-reduction fixes (3D showcase 14.52→9.33 ms exact); existing `PSP_VFPU_HELPERS=1` and `-lpspmath` link updates landed with P7-S8.
 See [Phase 11](phases/11-general-optimisation.md).
 
 ### Phase 12 — Release gate — **not started**
@@ -815,6 +830,7 @@ the techniques clean-room if they are to enter this tree. `3D-PSP-Tutorials` has
 | 2026-12-25 | **P9-S11 (Sprint 154) closes: fixed 96-slot AudioBuffer pool + alias ownership, ME-only Music verified, single-alloc cooked-wave loader** | Lane A/B b64 (`4903f2d0…`), libmeaudio `595b84f` untouched; final Lane A `1eb89936…`, Lane B `7bf17d24…` text 1,768,876/data 102,802/bss 4,909,388 (+3,232/+39,312 vs 143; 96-slot pool); T1 `me_slot_alloc/free` pool + per-load heap removed (`audio_ledger` stream_load d_heap 416→0; loadcycle 50× 100 alloc/100 free peak 1 delta 0; mix peak 11; lifecycle 10 cycles pass), `meOwnsAsset` alias ownership transfer (`API alias after source unload valid=1 playing=1`, unload-while-playing), slots/voice stats at close; T2 primary Music ME-only (routes default `me_music=2 cpu_stream=2 busy=2`, `trackchange` 2/1/1), route/fallback counters, direct 16-bit stereo stream write (stream_update user 541→502 −7.2 %, memcpy 64→43; stream_proc 738→707 −4.2 %; music 221→196), `me_offload` rejects busy (`me_music=2 cpu_stream=0`), `cpu_stream` forced=4 p95 0.019; T3 `PSP_LoadCookedWave` single-alloc direct `sceIo` read, `cooked_media_probe` A–G PASS (fnv `ccd8638f`, invalid rejected, F 50-cycle delta 0), PROBE G wave 5561→3235 µs (−41.8 %), sound 9175→5813 µs (−36.6 %), switch=0 PASS; T4 Lane A+B audio matrix all DONE 0 underruns/clips, peaks 2948/1474, music p95 0.029/0.059 ms, 300 s `musicmix` soak blocks=26220 p95 0.032 0/0 slots peak=8, gates `blend_gate PASS`, `16e3726d…`, `b69830b8…`, showcase `674d6721…` (run 2 exact to P7-S9 raw; run 1 30 HUD bytes), CPU fallback builds, link audit 0 `ma_*` both lanes; docs strict; no public API/ABI change | Sprint 154 §6/§7/§9; `/home/psp/evidence/p9s11/final-summary.md` |
 | 2026-12-25 | **P11-S16 (Sprint 153) closes: PSP RL_* wrappers, default-off slab allocator, scoped arenas and open+lseek aligned asset I/O** | Lane A/B b64 (`4903f2d0…`), libmeaudio `595b84f` untouched; final libs Lane A `9f955484…`, Lane B `77e1a643…` (text 1,776,836/1,776,828, data 103,522, bss 4,909,444; +7,952/+720/+56 vs 154); `src/platforms/rlpsp_mem.{c,h}` + `raylib.h` PSP `RL_*` mapping; `PSP_ALLOC=0` default (newlib control, stats/aligned alloc), `PSP_ALLOC=1` opt-in 16-byte slab (10k alloc/free 13,489→7,469 µs; `PSP_ALLOC_GUARD=1` 8-byte canary), interrupt-suspended critical section; `RlpspArena` + load scope (`load_path ARENA=1` used/peak 39,120 B, 0 overflows, reset 0, arena_frees=2 both lanes), 1000-cycle and 50× cooked cycles delta 0; `pspLoadFileDataIo`/`PSP_LoadCookedWave` open+lseek+64-byte aligned buffers (Lane A main_stall 185,171→176,095, read_png 12,690→1,729, read_ttf 4,104→3,731; Lane B hostfs noisy read_ttf 3,088→1,897–3,514, read_png 972–1,459; cooked wave 3,235→3,259 µs / sound 5,813→6,016 µs neutral; FNV `ccd8638f`/`0935e146` exact), `load_path:197` mixed-free fixed; mem_probe host/device PASS (slab/control/guard/threads), heap_probe unchanged (`786432/782336`, alloc 0/frame); Lane A+B audio matrix 0 underruns/clips (peaks 2948/2948 & 1474/1474, music p95 0.034/0.049, loadcycle delta 0, lifecycle pass, trackchange DONE, ledger same), 300 s `musicmix` soak 18,000 frames / 26,232 blocks p95 0.031 ms 0/0 slots peak=8; gates `blend_gate PASS`, `16e3726d…`, `b69830b8…`, 2D showcase `674d6721…` exact, texture_stress 16.703/16.702 ms; CPU, cooked-only and `PSP_LOAD_IO=0` builds/fallbacks pass; link audit 0 `ma_*`; docs strict | Sprint 153 §6/§7/§9; `/home/psp/evidence/p11s16/final-summary.md` |
 | 2026-12-25 | **P11-S15 (Sprint 145) closes: 3-term VFPU range reduction, worker VFPU probe, core raymath default adopted** | Lane A/B b64 (`4903f2d0…`), libmeaudio `595b84f` untouched; final Lane B `d61e1e8a…`, Lane A `cf75fa50…` text 1,792,088/data 103,522/bss 4,909,444; `psp_raymath.h`/`PSP_SinCos` 3-term Cody-Waite + libm fallback for |x|>1e5/nonfinite, zero/nonfinite `atan2f` guard; max abs err ≤5.36e-7 to ±1000π and ≤1.26e-6 to ±1e7 (previous PSP_SinCos 2.18e-4 at ±1000π/7.01e-3 at ±1e5), scalar arm 5.96e-8, atan2 grid 4.77e-7, mutation FAILs=7; worker VFPU math/attr contract PASS; `PSP_SinCos` split into `rlpsp_sincos.o` so default layout/gates stay exact; opt-in 2D showcase 6.478→5.085 ms (scene 0 px, 10 HUD fps px), 3D instanced 3.444→2.905 ms FBHASH `c548ce27` exact 0 px, storm 9.132 vs 9.156 ms 0 px; `PSP_RAYMATH_CORE=1` adopted default: 3D showcase 14.52→9.33 ms avg 16.93→16.79, FBHASH/capture `ece770ac…` identical, matrix camera ops flat/slightly slower; gates `blend PASS`, `16e3726d…`, `b69830b8…`, 2D showcase `674d6721…` exact, default 3D showcase `c548ce27`/`ece770ac…` exact; Lane A 32 MB RAM free 782,336 PASS; recipe/docs strict | [VFPU math recipe](recipes/vfpu-math.md); Sprint 145 §7/§9; `/home/psp/evidence/p11s15/` |
+| 2026-12-25 | **P7-S14 (Sprint 155) closes: combined default verified exact; 2D headroom/memory/load budget published; Phase 7 done** | Lane A/B b64 (`4903f2d0…`), libmeaudio `595b84f` untouched; final libs `cf75fa50…`/`d61e1e8a…` (text 1,792,088/data 103,522/bss 4,909,444), no default changed (145–154 defaults coherent); full default matrix exact (`16e3726d…`, `b69830b8…`, blend/light2d PASS `74229c0f…`, lights `4fcf7049…`, storm `4c091358…`, 2D showcase `674d6721…`, 3D 400/700/800 `c548ce27…`/`2d3f1de2…`/`d4aab169…`, classifier `a4b76078`, drawbatch 17/17, scene_3d 9/9, clip 4/4, scene_2d `1124a11b…`/`4298c836…`, cooked `5dc6e80c`); audio matrix + 18000-frame soak 0/0 (blocks 26,221, p95 0.037, slots peak 8); fallbacks `RLPSP_NATIVE=0`/`PSP_BATCH=0`/`PSP_AUDIO_BACKEND=cpu`/`PSP_LOAD_IO=0` PASS; headroom (16.667−work) show2d 10.19 (opt-in TRIG 11.58), bunnymark M1 3.29, M6 16.25, storm 7.52, text 15.74, 3D merged 7.32 ms; residuals: 2D showcase libm trig 62 % user, bunnymark `DrawTexturePro`+`main` 91 %, storm `DrawRectanglePro` 49.5 %, text `DrawTextEx` 47.8 %; memory Lane B heap 782,336/524,288 mainFree 257,696, VRAM used 1,180,160 free 916,992, alloc/io 0 per frame; Lane A 32 MB RAM free 782,336 PASS; load main_stall 118,318 / read_png 1,930 / read_ttf 3,502 / font_atlas 50,445 µs; upstream diff 36 files 19,168+/231− (26 platform files 15,801+; 10 core files 3,367+/231− PSP-guarded); docs strict; 11 open sprints remain | Sprint 155 §7/§9; `/home/psp/evidence/p7s14/final-summary.md` |
 
 ## 9. Traps that will bite here
 
@@ -1042,8 +1058,9 @@ the default apps keep their layout and `674d6721…` capture. Measured max abs e
 `PSP_RAYMATH_CORE=1` is now the default (3D showcase work 14.52→9.33 ms, FBHASH/capture
 identical); `PSP_RAYMATH_CORE=0` is the scalar-core control. Recipe:
 [VFPU math](recipes/vfpu-math.md); evidence `/home/psp/evidence/p11s15/`.
-`PSP_RAYMATH_CORE=1` compiled core callers against the header but measured slower on Street and is not the
-default; `PSP_RAYMATH_CORE=0` keeps the scalar library. An inline `vmmul.q` `MatrixMultiply` candidate was
+(Historical P11-S14 note: before P11-S15's VFPU range-reduction fixes, `PSP_RAYMATH_CORE=1`
+compiled core callers against the header but measured slower on Street; P11-S15 fixed trig and
+adopted it — see the paragraph above.) An inline `vmmul.q` `MatrixMultiply` candidate was
 measured and rejected (`matrix_probe` 1.071→1.072 µs inline; wrapper probe 1.418→1.527 µs; parity OK), so
 algebraic functions remain scalar. Probe parity is 16 input rows per function with edge/contract tests and a
 mutation check (`+0.01f` in trig reduction → `PARITY FAIL fails=10`). Full results in Sprint 135 §9 /
@@ -1493,11 +1510,29 @@ call order for each feature. `doublelist` is directly relevant to phase 5's list
 
 ## 15. Build and runtime parameter reference
 
-Defaults reflect the tree at `master` @ `edc6d2975` (2026-12-17) plus the current working tree;
-driver **b63** (driver `b64` is planned in Sprint 137/P15-S1, not yet in the tree). Build
-parameters are compile-time unless marked runtime; Make variables are overridden on the
-command line, and presence flags marked "if defined" are active even when given `=0`.
-The `where` column names the file that owns the default.
+Defaults reflect the combined default configuration verified in Sprint 155
+(P7-S14) on `master` @ `9b4a05363`; driver **b64** (`4903f2d0…`), libraries
+`d61e1e8a…` (Lane B) / `cf75fa50…` (Lane A), text 1,792,088 / data 103,522 /
+bss 4,909,444 B. Build parameters are compile-time unless marked runtime; Make
+variables are overridden on the command line, and presence flags marked
+"if defined" are active even when given `=0`. The `where` column names the
+file that owns the default.
+
+**Combined default snapshot (P7-S14, 2026-12-25):** `RLPSP_NATIVE=1`,
+`PSP_BATCH=1`, `PSP_BATCH_CAP=4096`, `PSP_CULL=1`, `PSP_TRI_FAST=1`,
+`PSP_BATCH_SOLID_RECT=1`, `PSP_LIGHT2D_TARGET_5650=0`,
+`PSP_LIGHT2D_PINNED_COMPOSITE=1`, `PSP_LIGHT2D_BATCH=1`, `PSP_LIGHT2D_SKIP=1`,
+`PSP_LIGHT2D_SCISSOR=0`, `PSP_2D_DIRECT=0`, `PSP_STATE_CACHE=0`,
+`PSP_MERGE_DIRECT=1`, `PSP_MERGE_DRAWS=1`, `PSP_MERGE_GE=1`, `PSP_THIN_DRAW=1`,
+`PSP_CULL_FAST=1`, `PSP_CULL_WORDCMP=1`, `PSP_MERGE_HINT=1`,
+`PSP_VFPU_HELPERS=1`, `PSP_VFPU_SINCOS=1`, `PSP_RAYMATH_CORE=1`,
+`PSP_RAYMATH_VFPU=1` (header), `PSP_ALLOC=0`, `PSP_ALLOC_GUARD=0`,
+`PSP_LOAD_IO=1`, `PSP_COOKED_ASSETS=0`, `PSP_COOKED_ONLY=0`,
+`PSP_AUDIO_BACKEND=meaudio`, `PSP_MUSIC_BACKEND=auto`,
+`PSP_AUDIO_EVENT_WAKE=0`, `PSP_OPT=-O3`; samples `TRIG_VFPU=0`,
+`USE_PSP_RAYMATH=0`. Gates: `16e3726d…`/`b69830b8…`/blend PASS/`74229c0f…`/
+`4fcf7049…`/`4c091358…`/`674d6721…`/3D `c548ce27…`/`a4b76078`/17/17/9-of-9/
+4-of-4/`1124a11b…`+`4298c836…`/cooked `5dc6e80c`.
 
 ### 15.1 Library (`src/Makefile` and `src/platforms/`)
 

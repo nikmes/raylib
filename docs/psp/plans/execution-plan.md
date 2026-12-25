@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | Snapshot | 2026-12-25 |
-| Baseline | `master` @ `4696fec8b` (pre-154); driver pspgu `b64` content hash `4903f2d0…` |
-| Open sprints | **12** — 0 in progress, 12 written not started |
+| Baseline | `master` @ `9b4a05363` (145 closed); driver pspgu `b64` content hash `4903f2d0…` |
+| Open sprints | **11** — 0 in progress, 11 written not started |
 | Source of truth | Each sprint doc under `docs/psp/sprints/` and its phase page; this page records the agreed **order** and progress checklist |
 
 This page is the working order of the remaining work. It complements the sprint docs, the
@@ -16,14 +16,14 @@ if the order changes, record the reason in the update log at the bottom.
 
 | Phase | Open sprints | Count |
 |---|---|---:|
-| [7 — 2D specialisation](../phases/07-2d-specialisation/index.md) | 155 | 1 |
+| [7 — 2D specialisation](../phases/07-2d-specialisation/index.md) | — | 0 |
 | [9 — Audio](../phases/09-audio/index.md) | — | 0 |
 | [10 — 3D and advanced](../phases/10-3d-advanced/index.md) | — | 0 |
 | [11 — General optimisation](../phases/11-general-optimisation.md) | — | 0 |
 | [13 — Samples porting](../phases/13-samples-porting/index.md) | 031, 032, 033, 034, 156, 157, 158, 159, 160 | 9 |
 | [15 — Asset pipeline](../phases/15-asset-pipeline/index.md) | — | 0 |
 | [12 — Release gate](../phases/12-release-gate/index.md) | 161, 162 | 2 |
-| **Total** | | **12** |
+| **Total** | | **11** |
 
 ## Ordered execution plan
 
@@ -100,8 +100,15 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
 
 ### Stage 4 — Combined hotpath integration
 
-- [ ] **16 — 155 (P7-S14)** — 2D hotpath integration, CPU headroom and combined adoption — [sprint](../sprints/155-phase7-hotpath-integration-and-headroom.md)
-  - Needs 148–154 and 145; folds in 146/147; sets the combined default switch configuration.
+- [x] **16 — 155 (P7-S14)** — 2D hotpath integration, CPU headroom and combined adoption — [sprint](../sprints/155-phase7-hotpath-integration-and-headroom.md)
+  - **Closed 2026-12-25**: combined defaults verified byte-identical on the full
+    gate/fallback matrix (showcase 400/700/800, scene_3d 9/9, clip 4/4, scene_2d,
+    classifier `a4b76078`, drawbatch 17/17, audio matrix + 18000-frame soak 0/0,
+    cooked probes `5dc6e80c`); headroom 16.667−work: show2d 10.19, bunnymark M1
+    3.29, storm 7.52, text 15.74, 3D merged 7.32 ms; Lane B heap 782,336/524,288,
+    VRAM used 1,180,160 free 916,992, Lane A 32 MB PASS; upstream diff 36 files
+    19,168+/231− PSP-guarded; libs `cf75fa50…`/`d61e1e8a…`; docs strict;
+    next is step 17 (159 P13-S17).
 
 ### Stage 5 — Phase 13 corpus waves (mostly independent; can interleave earlier)
 
@@ -175,3 +182,4 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
 - 2026-12-25 — **154 (P9-S11) closed**: step 13 checked; fixed 96-slot pool + alias ownership (stream_load heap 416→0, loadcycle delta 0), ME-only Music verified + counters + direct stream write (stream_update −7.2 %), cooked loader −41.8 %/−36.6 % (probe PASS), 300 s soak 0 underruns/clips, gates exact, libs `1eb89936…`/`7bf17d24…` (text 1,768,876); 14 open sprints remain; next is step 14 (153 P11-S16).
 - 2026-12-25 — **153 (P11-S16) closed**: step 14 checked; default-off PSP allocator wrappers/slab + arenas (load arena 39,120 B), open+lseek aligned I/O (Lane A main_stall −4.9 %, read_png 12.7→1.7 ms; Lane B hostfs-noise residual; cooked wave neutral), host/device probes PASS, Lane A+B audio 0/0 (300 s soak blocks=26232 p95 0.031 0/0), gates exact, Lane A 32 MB clean, libs `9f955484…`/`77e1a643…` (text 1,776,836/1,776,828, bss 4,909,444); 13 open sprints remain; next is step 15 (145 P11-S15).
 - 2026-12-25 — **145 (P11-S15) closed**: step 15 checked; 3-term Cody-Waite reduction + libm/NaN/zero guards (max err ≤5.36e-7 to ±1000π, ≤1.26e-6 to ±1e7; `PSP_SinCos` separate `rlpsp_sincos.o` preserves default layout/gates), worker VFPU math/attr probe PASS, mutation FAILs=7; 2D opt 6.478→5.085 ms (scene 0 px, 10 HUD fps px), 3D inst 3.444→2.905 ms FBHASH/capture exact, storm neutral 0 px; `PSP_RAYMATH_CORE=1` adopted default (3D showcase 14.52→9.33 ms exact hash/capture); gates `16e3726d…`/`b69830b8…`/`674d6721…`/blend PASS; Lane A 32 MB free 782,336 PASS; libs `cf75fa50…`/`d61e1e8a…` (text 1,792,088, bss 4,909,444); 12 open sprints remain; next is step 16 (155 P7-S14).
+- 2026-12-25 — **155 (P7-S14) closed / Phase 7 done**: step 16 checked; combined defaults across 145–154 verified byte-identical on the full gate/fallback matrix (basic/batch/blend/light2d/lights/storm/show2d/3D 400-800/scene_3d 9/9/clip 4/4/scene_2d/classifier/drawbatch 17/17/text/load/bunnymark/audio matrix + 18000-frame soak 0/0/cooked probes `5dc6e80c`); fallbacks `RLPSP_NATIVE=0`/`PSP_BATCH=0`/`PSP_AUDIO_BACKEND=cpu`/`PSP_LOAD_IO=0` PASS; headroom report (show2d 10.19, bunnymark M1 3.29, storm 7.52, text 15.74, 3D merged 7.32 ms), memory/load (libs text 1,792,088/data 103,522/bss 4,909,444; Lane B heap 782,336/524,288, VRAM used 1,180,160 free 916,992; Lane A 32 MB PASS); upstream diff 36 files 19,168+/231− PSP-guarded; docs strict; libs `cf75fa50…`/`d61e1e8a…`; 11 open sprints remain; next is step 17 (159 P13-S17).
