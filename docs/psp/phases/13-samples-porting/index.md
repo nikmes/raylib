@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| State | **in progress** — scope is the whole upstream corpus (227 samples, 8 categories); ledger totals **129/227 ported** (core 30, shapes 44, textures 25, shaders 19, audio 9, others 2, text 0, models 0), **11 possible** (10 text + `audio_spectrum_visualizer`), **54 blocked**, **33 drop**; **no blocked gates** — P13-S7 T1b closed as superseded 2026-12-04 (`batch_check` 613 on pspgu and pspGL). P13-S9 (032) **closed** 2026-12-25: 11 core/shapes render-target rows resolved — 9 ported with two identical captures each, 2 dropped (`core_vr_simulator` G9 shader + over-size target, `shapes_top_down_lights` blend/alpha/RT count), `G4` closed for these categories, RTT VRAM limits and target traps published; P13-S16 (158) **closed** 2026-12-25: 36 `shaders` rows resolved — 19 rewritten, 17 dropped, `G9` policy below (`audio_spectrum_visualizer` possible → 034); P13-S17 (159) **closed** 2026-12-25 (others: 2 ported, 2 drop); P13-S8 (031) **closed** 2026-12-25 (G3 texture rows: 4 ported, `explosion.png` prepped for 034; text `G3` rows remain with 156); remaining waves P13-S10/S11 (033–034) and P13-S14/S15/S18 (156, 157, 160) are written, not started |
+| State | **in progress** — scope is the whole upstream corpus (227 samples, 8 categories); ledger totals **129/227 ported** (core 30, shapes 44, textures 25, shaders 19, audio 9, others 2, text 0, models 0), **11 possible** (10 text + `audio_spectrum_visualizer`), **54 blocked**, **33 drop**; **no blocked gates** — P13-S7 T1b closed as superseded 2026-12-04 (`batch_check` 613 on pspgu and pspGL). P13-S9 (032) **closed** 2026-12-25: 11 core/shapes render-target rows resolved — 9 ported with two identical captures each, 2 dropped (`core_vr_simulator` G9 shader + over-size target, `shapes_top_down_lights` blend/alpha/RT count), `G4` closed for these categories, RTT VRAM limits and target traps published; P13-S16 (158) **closed** 2026-12-25: 36 `shaders` rows resolved — 19 rewritten, 17 dropped, `G9` policy below (`audio_spectrum_visualizer` possible → 034); P13-S17 (159) **closed** 2026-12-25 (others: 2 ported, 2 drop); P13-S8 (031) **closed** 2026-12-25 (G3 texture rows: 4 ported, `explosion.png` prepped for 034; text `G3` rows remain with 156); P13-S10 (033) **readiness reviewed 2026-12-25** (5 texture `G4` rows classified: 5 port, 0 drop — `fog_of_war`/`magnifying_glass` as CPU-image rewrites, others with 5650 targets/`DrawMesh`/oblique projection; `mouse_painting` save conditional on G7; Lane B harness corrections; evidence `/home/psp/evidence/p13s10/`); remaining waves P13-S10/S11 (033–034) and P13-S14/S15/S18 (156, 157, 160) are written, P13-S11/S14/S15/S18 still not started |
 | Depends on | nothing for wave 0; later waves consume Phase 6 (texture budget), Phase 7 (oversize assets), Phase 8 (input), Phase 9 (audio), Phase 10 (3D/models) |
 | Exit criterion | every sample in every upstream category — `core`, `shapes`, `textures`, `text`, `models`, `shaders`, `audio`, `others` — is either ported with a build marker and two identical captures, or marked `dropped`/deferred with a reason; the per-category tables match the device runs |
 
@@ -332,7 +332,7 @@ prove the frame, not the sound.
 | `G1` | nub→`Mouse`, pad→`Keyboard`, gamepad name | Phase 8 | 17 remaining Tier B core/shapes (35 ported with the sample-local pad/nub layer), 5 input testbeds |
 | `G2` | depth-off build and/or `PSP_GU_TEXFMT=auto`, larger heap | Phase 6, Phase 11 | 7 texture samples + 45° `image_rotate` — **done in P13-S7** |
 | `G3` | downscale or slice assets beyond 1024 or over budget | Phase 7 (windows already done in sprint 020) | **texture rows resolved in P13-S8** (4 ported + `explosion.png` prepped); `G3` remains named by four `text_*` rows owned by P13-S14 (156) |
-| `G4` | render targets / FBO on the native backend | Phase 10 (with Phase 5) | **core/shapes rows resolved in P13-S9** (9 ported, 2 drop); 5 texture rows remain for P13-S10 (033) |
+| `G4` | render targets / FBO on the native backend | Phase 10 (with Phase 5) | **core/shapes rows resolved in P13-S9** (9 ported, 2 drop); 5 texture rows classified for P13-S10 (033, readiness 2026-12-25: 5 port planned; implementation pending) |
 | `G5` | `sceAudio` output | Phase 9 | **closed 2026-11-22** — the 2 texture samples' audio blocker is cleared (`G1`/`G3` remain); 9 audio samples in P13-S12/S13 |
 | `G6` | clipboard | Phase 8 / platform | 2 clipboard samples |
 | `G7` | texture readback (`glGetTexImage` equivalent) | Phase 6 | 1 readback sample |
@@ -520,7 +520,11 @@ on `G4` with P13-S9 (032).
   (`core_vr_simulator` G9 shader + over-size target, `shapes_top_down_lights` blend/alpha/RT count);
   evidence `/home/psp/evidence/p13s9/`; next is P13-S10 (033)
 - [P13-S10 — 033 — Render targets: textures](../../sprints/033-phase13-render-targets-textures.md) —
-  **written, not started**; gate `G4` (+ `G1`/`G7` for mouse painting); 5 samples
+  **ready for implementation** (readiness review 2026-12-25); gate `G4` (+ `G1`/`G7` for mouse painting);
+  5 samples: 5 port planned (0 drop; `fog_of_war`/`magnifying_glass` CPU-image rewrites, `framebuffer_rendering`
+  2×180×204 5650, `portal_window` 240×320 5650 + oblique, `mouse_painting` 320×180 5650 canvas with save
+  conditional on G7); expected ledger 5 ported → textures 30/3 blocked, corpus 134/49; evidence
+  `/home/psp/evidence/p13s10/readiness-summary.md`
 - [P13-S11 — 034 — Remaining features and drop list](../../sprints/034-phase13-remaining-features.md) —
   **written, not started**; gates `G1`/`G3`/`G6`/`G7`; 5 samples + 12 drops
 - [P13-S12 — Audio: Sound and Music batch](../../sprints/063-phase13-audio-sound-and-music.md) — **done**;
