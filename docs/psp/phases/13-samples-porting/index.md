@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| State | **in progress** — scope is the whole upstream corpus (227 samples, 8 categories); ledger totals **101/227 ported** (core 24, shapes 41, textures 25, audio 9, others 2, text 0, models 0, shaders 0), **10 possible** (all text), 102 blocked, 14 drop; **no blocked gates** — P13-S7 T1b closed as superseded 2026-12-04 (`batch_check` 613 on pspgu and pspGL). Waves P13-S9..S11 (032–034, replacing the old placeholders) and P13-S14..S16/S18 (156–158, 160) are written, not started; P13-S17 (159) **closed** 2026-12-25 (others: 2 ported, 2 drop); P13-S8 (031) **closed** 2026-12-25 (G3 texture rows: 4 ported, `explosion.png` prepped for 034; text `G3` rows remain with 156); P13-S16 (158) readiness reviewed 2026-12-25 — no-shader capability code-verified, fixed-function/VRAM/heap traps and preliminary 36-row rewrite/drop classification pinned (`audio_spectrum_visualizer` G9 row flagged) |
+| State | **in progress** — scope is the whole upstream corpus (227 samples, 8 categories); ledger totals **120/227 ported** (core 24, shapes 41, textures 25, shaders 19, audio 9, others 2, text 0, models 0), **11 possible** (10 text + `audio_spectrum_visualizer`), **65 blocked**, **31 drop**; **no blocked gates** — P13-S7 T1b closed as superseded 2026-12-04 (`batch_check` 613 on pspgu and pspGL). P13-S16 (158) **closed** 2026-12-25: 36 `shaders` rows resolved — 19 rewritten with two identical captures, 17 dropped with reasons, `G9` shader policy published below (`audio_spectrum_visualizer` possible → 034); P13-S17 (159) **closed** 2026-12-25 (others: 2 ported, 2 drop); P13-S8 (031) **closed** 2026-12-25 (G3 texture rows: 4 ported, `explosion.png` prepped for 034; text `G3` rows remain with 156); remaining waves P13-S9..S11 (032–034, replacing the old placeholders) and P13-S14/S15/S18 (156, 157, 160) are written, not started |
 | Depends on | nothing for wave 0; later waves consume Phase 6 (texture budget), Phase 7 (oversize assets), Phase 8 (input), Phase 9 (audio), Phase 10 (3D/models) |
 | Exit criterion | every sample in every upstream category — `core`, `shapes`, `textures`, `text`, `models`, `shaders`, `audio`, `others` — is either ported with a build marker and two identical captures, or marked `dropped`/deferred with a reason; the per-category tables match the device runs |
 
@@ -32,13 +32,12 @@ Scope: `examples/core` (49), `shapes` (45), `textures` (33), `text` (17), `model
 | `audio` | 11 | audited 2026-11-22 | P13-S12–S13 |
 | `text` | 17 | not audited | P13-S14 (`G1`) |
 | `models` | 32 | not audited | P13-S15, after Phase 10 (`G8`) |
-| `shaders` | 36 | not audited | P13-S16, rewrite/drop (`G9`) |
+| `shaders` | 36 | audited 2026-12-25 | P13-S16 — 19 rewrites, 17 drops (`G9` closed) |
 | `others` | 4 | audited 2026-12-25 | P13-S17 |
-| **total** | **227** | 5 of 8 categories | |
+| **total** | **227** | 6 of 8 categories | |
 
-The five audited categories are tabulated below (others is a four-row audit recorded in the
-[sample ledger](ledger.md)). The remaining 85 samples are counted as not ported until their
-category is audited; they are not silently folded into a tier.
+The six audited categories include the 36-row shaders audit (P13-S16). The remaining 49 text/models
+samples are counted as not ported until their category is audited; they are not silently folded into a tier.
 
 Per-sample state is kept in one place: the [sample ledger](ledger.md) lists all **227** rows by raylib category
 with `ported`/`pending` status and a `possible`/`blocked`/`drop` verdict. Every porting sprint updates it.
@@ -79,16 +78,18 @@ ported (Tier B 60, ported 5) without changing the audit's total.
 | C — blocked or not meaningful | 25 | 4 | 20 | **49** |
 | **total** | **49** | **45** | **33** | **127** |
 
-Audio adds **11 samples** outside these tiers (9 ported, 2 deferred). The three remaining unaudited categories
-add **85** more: `text` 17, `models` 32, `shaders` 36; `others` (4) was audited in P13-S17 (2 ported, 2 drop).
-The whole corpus is **227 samples**.
+Audio adds **11 samples** outside these tiers (9 ported, 1 possible, 1 blocked). The two remaining unaudited
+categories add **49** more: `text` 17, `models` 32; `shaders` (36) was audited and resolved in P13-S16
+(19 rewritten, 17 dropped); `others` (4) was audited in P13-S17 (2 ported, 2 drop). The whole corpus is
+**227 samples**.
 
-Progress: **101/227 ported** — 4 bring-up + `core_input_gamepad` (P8-S1) + 13 Tier A + 8 Tier B textures
+Progress: **120/227 ported** — 4 bring-up + `core_input_gamepad` (P8-S1) + 13 Tier A + 8 Tier B textures
 (P13-S2) + 7 Tier C `G2` samples (P13-S7) + 24 Tier B core/shapes (S3/S5) + 11 Tier B core cameras/UI (S4) +
 **9 audio** (P13-S12/S13) + **textures_sprite_button** and **embedded_files_loading** (2026-12-17) +
 **17 shapes** (2026-12-18) + **rlgl_standalone** (P13-S17, 2026-12-25) + **image_channel**,
-**image_drawing**, **image_generation** and **sprite_stacking** (P13-S8, 2026-12-25). Remaining per the
-[sample ledger](ledger.md): **10 possible** (all text), **102 blocked**, **14 drop**.
+**image_drawing**, **image_generation** and **sprite_stacking** (P13-S8, 2026-12-25) + **19 shader rewrites**
+(P13-S16, 2026-12-25). Remaining per the [sample ledger](ledger.md): **11 possible** (10 text +
+`audio_spectrum_visualizer`), **65 blocked**, **31 drop**.
 
 ### What the driver supports today
 
@@ -290,7 +291,7 @@ nine are ported in P13-S12/S13 and two are deferred with a reason and a trigger.
 | `audio_amp_envelope` | envelope + `IsAudioStreamProcessed` | ported (S13) |
 | `audio_stream_effects` | `AttachAudioStreamProcessor` LPF + delay | ported (S13) |
 | `audio_sound_positioning` | `SetSoundVolume` + `SetSoundPan` | deferred — Phase 10 |
-| `audio_spectrum_visualizer` | `LoadWave` + FFT + `BeginShaderMode` | deferred — rewrite or drop |
+| `audio_spectrum_visualizer` | `LoadWave` + FFT + `BeginShaderMode` | possible — CPU FFT + `DrawRectangle` bars, assigned to P13-S11 (034) |
 
 **Costs closed by P9-S8.** MP3 and XM now decode on the feeder; `audio_stream_effects` went 50 → 58 fps,
 and the remaining 2 fps is sample-side (drawing/effects). `audio_module_playing` stays 30 fps because its 64
@@ -312,8 +313,9 @@ it. One row per upstream key:
 
 **Deferred.** `audio_sound_positioning` is a 3D scene (`BeginMode3D`, `DrawSphere`, `DrawGrid`); its audio path
 already works, so it reopens with Phase 10. `audio_spectrum_visualizer` loads `fft.fs` and draws through
-`BeginShaderMode`; the GU backend has no programmable shaders, so it is a CPU-FFT/2D rewrite or an explicit drop
-at the P13-S16 shader policy. No audio sample needs capture/recording.
+`BeginShaderMode`; the GU backend has no programmable shaders, so under the P13-S16 policy it is `possible` — the
+sample already does the CPU FFT and the 512 bars are `DrawRectangle` shapes — and is assigned to P13-S11 (034).
+No audio sample needs capture/recording.
 
 Acceptance is stricter than a screenshot: each sample needs the backend's `callbacks=… errors=0` line, a non-zero
 `GetMusicTimePlayed` where it exists, and a listening note naming what was heard. Two identical captures still
@@ -332,11 +334,44 @@ prove the frame, not the sound.
 | `G6` | clipboard | Phase 8 / platform | 2 clipboard samples |
 | `G7` | texture readback (`glGetTexImage` equivalent) | Phase 6 | 1 readback sample |
 | `G8` | 3D mesh and model path (`DrawMesh`, model load, lighting) | Phase 10 | 32 model samples + the 3D Tier B core/shapes |
-| `G9` | shader policy: CPU effect rewrite or explicit drop | none — the GU backend has no programmable shaders | 36 shader samples |
+| `G9` | shader policy: CPU effect rewrite or explicit drop | **closed by P13-S16 (2026-12-25)** — no programmable shaders; verdict per sample | 36 shader samples: 19 rewritten, 17 dropped |
 
-`G2` is closed by P13-S7 and `G5` by Phase 9. `G8` follows Phase 10; `G9` has no owner on purpose — the policy
-is decided in the shader sprint, sample by sample. `G2` and `G3` are separate on purpose: a 1 MiB padded texture
-fits the 1024 buffer and still does not fit the 8888 VRAM budget, while a 11468-tall sheet fits neither.
+`G2` is closed by P13-S7, `G5` by Phase 9 and `G9` by P13-S16 (policy below). `G8` follows Phase 10. `G2` and
+`G3` are separate on purpose: a 1 MiB padded texture fits the 1024 buffer and still does not fit the 8888 VRAM
+budget, while a 11468-tall sheet fits neither.
+
+## G9 shader policy — closed by P13-S16 (2026-12-25)
+
+The GU backend has no programmable shaders (0 driver shader symbols; `LoadShader`/`BeginShaderMode` are stubs).
+`G9` is therefore closed by **verdict**, not by shader support: every one of the 36 `examples/shaders` samples
+is either **rewritten** with an existing PSP mechanism or **dropped** with a recorded reason. The 36-row audit
+is recorded in the P13-S16 evidence (`t0-audit.md`, `/home/psp/evidence/p13s16/`).
+
+**Allowed rewrite mechanisms (existing capabilities only):** CPU image composition uploaded once
+(`LoadTextureFromImage`); packed 16-bit CPU images (`R5G6B5`/`R4G4B4A4`, packed in the GE's R-low order)
+updated with `UpdateTexture`; fixed-function shapes (`DrawRectangleRounded`/`LinesEx`); fixed-function
+lighting/fog (`rlpspEnableLighting`/`Light`/`LightAmbient`/`Material`/`EnableFog`/`Fog`) on `GenMesh*` or local
+meshes through `DrawMesh`/`DrawModel`/`DrawMeshInstanced`; mesh texcoord scaling + `TEXTURE_WRAP_REPEAT`;
+textured `rlBegin(RL_QUADS)` vertex grids; local `Mesh` builders (`psp-tests/samples/shaders/mesh_local.h`)
+where a `GenMesh*` path is unsafe on PSP.
+
+**Fidelity and recording rules.** A rewrite reproduces the sample's visual effect closely enough to be
+recognisable and documents every difference (resolution, cell size, linear vs exponential fog, no gamma,
+instance count, downscaled asset). Per-pixel CPU work must stay interactive and deterministic: fixed 1/60
+steps or frame schedules, seeded RNG, no `DrawFPS`, two identical 391,734 B captures after `DONE frames 600`.
+Device traps found during P13-S16 and required by later sample work: the 16-bit `UpdateTexture` fast path swaps
+R/B unless the source is already packed (`R5G6B5`/`R4G4B4A4`); the 4 MB newlib heap cannot hold two 384×512
+copies plus the texture shadow (stage downscaled assets or keep wide buffers in static BSS); par_shapes
+`GenMeshTorus`/`GenMeshSphere` trap with FPU IUV (uninitialised normals normalised while welding; use
+`mesh_local.h`); 2D `rlBegin(RL_QUADS)` must use raylib's TL,BL,BR,TR winding because 2D culling is on.
+
+**Drop vs blocked.** `drop` = the effect needs a programmable-pipeline capability the GE cannot express
+(fragment/vertex shaders, multi-texture COMBINE, MRT/deferred, depth-texture read, fragment-depth write,
+shadow-map FBO, compute shaders, shader hot reload). No shader row is left `blocked`: none has a remaining
+capability with an owner. Result: **19 rewritten, 17 dropped**. `audio_spectrum_visualizer` (audio) is no longer
+blocked on G9: it is `possible` (the sample already does the CPU FFT; 512 bars via `DrawRectangle`), assigned to
+P13-S11 (034). `text_3d_drawing`/`text_font_sdf` remain with P13-S14 (156); `core_vr_simulator` remains blocked
+on `G4` with P13-S9 (032).
 
 ## Wave plan
 
@@ -351,7 +386,7 @@ fits the 1024 buffer and still does not fit the 8888 VRAM budget, while a 11468-
 | W5 — audio | `G5` (closed) | 11 | 9 render and are audible; 2 deferred with a reason and a trigger |
 | W6 — text | `G1` | 17 | audit, then port; font/atlas paths already exist |
 | W7 — models | `G8` | 32 | audit and port after Phase 10's 3D path |
-| W8 — shaders | `G9` | 36 | each is rewritten with a CPU effect or dropped with a reason |
+| W8 — shaders | `G9` | 36 | **done in P13-S16** — 19 rewritten with a CPU/fixed-function effect (two identical captures each), 17 dropped with reasons |
 | W9 — others | per sample | 4 | 2 ported (`embedded_files_loading`, `rlgl_standalone`), 2 drop (`gl_scissor_shapes` stencil absent, `raylib_opengl_interop` desktop GL) |
 | W10 — all-corpus close | — | — | exit table over 227; every sample ported or dropped |
 | dropped | — | 12 | each carries a one-line reason in this page; 4 touch-only, 8 desktop-only |
@@ -427,8 +462,9 @@ fits the 1024 buffer and still does not fit the 8888 VRAM budget, while a 11468-
 
 - **The denominator is 227, not 138.** Quote a fraction with the categories it covers: 33/227 is the whole corpus;
   a smaller denominator silently excludes the unaudited categories.
-- **Shaders are the largest block with no backend.** 36 samples need a policy — CPU rewrite for a few, explicit
-  drop for the rest — before that wave can be estimated.
+- **Shaders are closed by policy (P13-S16).** 19 rewritten with existing CPU/fixed-function mechanisms, 17
+  dropped with reasons; no shader backend is promised. Device traps (16-bit `UpdateTexture` R/B swap, 4 MB
+  heap, par_shapes FPU IUV, 2D quad winding) are recorded in the G9 policy and the sprint evidence.
 - **Models wait on Phase 10's `DrawMesh` fix.** `models/cubicmap`'s early port lives in the external sample tree,
   not `psp-tests/samples/`; re-home it before it is counted.
 - **`text` may hide input and asset work.** The 17 samples are mostly font atlases, but they must be audited
@@ -488,6 +524,16 @@ fits the 1024 buffer and still does not fit the 8888 VRAM budget, while a 11468-
   `rlgl_standalone` PSP rewrite ported (`5bcb283a…` ×2), `gl_scissor_shapes` drop (stencil absent
   from GE/driver), `raylib_opengl_interop` drop (desktop GL interop); evidence
   `/home/psp/evidence/p13s17/`; next is P13-S18
+- [P13-S16 — 158 — Shader policy, rewrites and drops](../../sprints/158-phase13-shader-policy.md) — **done**
+  2026-12-25; 36 samples; gate `G9` closed: policy in this page, 19 rewrites (`palette_switch` `da60727a…`,
+  `rounded_rectangle` `376fb17c…`, `shapes_textures` `0cfeb59e…`, `texture_outline` `bb2f3123…`,
+  `multi_sample2d` `512d1100…`, `eratosthenes_sieve` `69779c56…`, `texture_tiling` `c4af58ea…`,
+  `color_correction` `d248d6b4…`, `texture_rendering` `0b7cfea3…`, `mandelbrot_set` `107b50d3…`,
+  `julia_set` `9f8f23ae…`, `game_of_life` `73bb4c27…`, `ascii_rendering` `6df943d1…`,
+  `simple_mask` `3468c53d…`, `texture_waves` `c3c0c3dd…`, `spotlight_rendering` `fa7ba26b…`,
+  `basic_lighting` `1c4442dc…`, `fog_rendering` `e40deec4…`, `mesh_instancing` `cee4a886…` — all ×2),
+  17 drops; `audio_spectrum_visualizer` possible → 034; evidence `/home/psp/evidence/p13s16/`;
+  next is P13-S9 (032)
 
 Remaining waves (written, not started):
 
@@ -495,11 +541,6 @@ Remaining waves (written, not started):
   17 samples; gate `G1`
 - [P13-S15 — 157 — Models corpus](../../sprints/157-phase13-models-corpus.md) — **written, not started**;
   32 samples; gate `G8` re-audited with Phase 10 closed
-- [P13-S16 — 158 — Shader policy, rewrites and drops](../../sprints/158-phase13-shader-policy.md) —
-  **ready for implementation** (readiness 2026-12-25); 36 samples; gate `G9`; no-shader capability verified
-  (0 driver shader symbols, native stubs, `LoadShader`→id 0); fixed-function blend/texenv/wrap/RTT/`rlpsp*`
-  lighting-fog levers pinned; ~19 candidate rewrites and ~16 likely drops classified; `audio_spectrum_visualizer`
-  flagged as an extra G9 row
 - [P13-S18 — 160 — All-corpus exit audit and close](../../sprints/160-phase13-all-corpus-close.md) —
   **written, not started**; the 227-sample exit audit
 

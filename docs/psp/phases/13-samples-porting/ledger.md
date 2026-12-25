@@ -11,7 +11,7 @@ sample's state and portability are recorded; every porting sprint updates its ro
   - `drop` — no PSP equivalent (touch-only, desktop-only).
   - `—` — already ported.
 
-**Totals: 227 samples — 101 ported, 10 possible, 102 blocked, 14 drop.**
+**Totals: 227 samples — 120 ported, 11 possible, 65 blocked, 31 drop.**
 
 | Category | Samples | Ported | Possible | Blocked | Drop |
 |---|---:|---:|---:|---:|---:|
@@ -20,10 +20,10 @@ sample's state and portability are recorded; every porting sprint updates its ro
 | `textures` | 33 | 25 | 0 | 8 | 0 |
 | `text` | 17 | 0 | 10 | 7 | 0 |
 | `models` | 32 | 0 | 0 | 32 | 0 |
-| `shaders` | 36 | 0 | 0 | 36 | 0 |
-| `audio` | 11 | 9 | 0 | 2 | 0 |
+| `shaders` | 36 | 19 | 0 | 0 | 17 |
+| `audio` | 11 | 9 | 1 | 1 | 0 |
 | `others` | 4 | 2 | 0 | 0 | 2 |
-| **total** | **227** | **101** | **10** | **102** | **14** |
+| **total** | **227** | **120** | **11** | **65** | **31** |
 
 A `possible` row that says `G1` needs the Phase 8 input remap before it is interactive; the renderer and assets
 are already sufficient. A blocked row names the gate that has to close first (`G3` assets, `G4` render targets,
@@ -175,12 +175,12 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 
 | Sample | Status | Portability | Note |
 |---|---|---|---|
-| `text_3d_drawing` | pending | blocked | G9 shader policy |
+| `text_3d_drawing` | pending | blocked | G9 policy (P13-S16): 3D glyphs need a shader/3D font path — P13-S14 (156) decides drop or 2D fallback |
 | `text_animations` | pending | possible | pad remap |
 | `text_codepoints_loading` | pending | blocked | font atlas size unmeasured |
 | `text_font_filters` | pending | possible | G1 pointer |
 | `text_font_loading` | pending | blocked | G3 512x512 atlas/VRAM |
-| `text_font_sdf` | pending | blocked | G9 shader policy |
+| `text_font_sdf` | pending | blocked | G9 policy (P13-S16): SDF glyphs need a fragment shader — P13-S14 (156) decides drop or bitmap fallback |
 | `text_font_spritefont` | pending | blocked | G3 three 512-wide atlases |
 | `text_format_text` | pending | possible | no input |
 | `text_inline_styling` | pending | possible | no input |
@@ -234,42 +234,42 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 
 | Sample | Status | Portability | Note |
 |---|---|---|---|
-| `shaders_ascii_rendering` | pending | blocked | G9 shader policy |
-| `shaders_basic_lighting` | pending | blocked | G9 shader policy |
-| `shaders_basic_pbr` | pending | blocked | G9 shader policy |
-| `shaders_cel_shading` | pending | blocked | G9 shader policy |
-| `shaders_color_correction` | pending | blocked | G9 shader policy |
-| `shaders_custom_uniform` | pending | blocked | G9 shader policy |
-| `shaders_deferred_rendering` | pending | blocked | G9 shader policy |
-| `shaders_depth_rendering` | pending | blocked | G9 shader policy |
-| `shaders_depth_writing` | pending | blocked | G9 shader policy |
-| `shaders_eratosthenes_sieve` | pending | blocked | G9 shader policy |
-| `shaders_fog_rendering` | pending | blocked | G9 shader policy |
-| `shaders_game_of_life` | pending | blocked | G9 shader policy |
-| `shaders_hot_reloading` | pending | blocked | G9 shader policy |
-| `shaders_hybrid_rendering` | pending | blocked | G9 shader policy |
-| `shaders_julia_set` | pending | blocked | G9 shader policy |
-| `shaders_lightmap_rendering` | pending | blocked | G9 shader policy |
-| `shaders_lights_bloom` | pending | blocked | G9 shader policy |
-| `shaders_mandelbrot_set` | pending | blocked | G9 shader policy |
-| `shaders_mesh_instancing` | pending | blocked | G9 shader policy |
-| `shaders_model_shader` | pending | blocked | G9 shader policy |
-| `shaders_multi_sample2d` | pending | blocked | G9 shader policy |
-| `shaders_normalmap_rendering` | pending | blocked | G9 shader policy |
-| `shaders_palette_switch` | pending | blocked | G9 shader policy |
-| `shaders_postprocessing` | pending | blocked | G9 shader policy |
-| `shaders_raymarching_rendering` | pending | blocked | G9 shader policy |
-| `shaders_rlgl_compute` | pending | blocked | G9 shader policy |
-| `shaders_rounded_rectangle` | pending | blocked | G9 shader policy |
-| `shaders_shadowmap_rendering` | pending | blocked | G9 shader policy |
-| `shaders_shapes_textures` | pending | blocked | G9 shader policy |
-| `shaders_simple_mask` | pending | blocked | G9 shader policy |
-| `shaders_spotlight_rendering` | pending | blocked | G9 shader policy |
-| `shaders_texture_outline` | pending | blocked | G9 shader policy |
-| `shaders_texture_rendering` | pending | blocked | G9 shader policy |
-| `shaders_texture_tiling` | pending | blocked | G9 shader policy |
-| `shaders_texture_waves` | pending | blocked | G9 shader policy |
-| `shaders_vertex_displacement` | pending | blocked | G9 shader policy |
+| `shaders_ascii_rendering` | ported | — | 2026-12-25 P13-S16 (CPU 7-px cells, packed 5650 524,288 B, 30 fps; capture `6df943d1…` ×2) |
+| `shaders_basic_lighting` | ported | — | 2026-12-25 P13-S16 (fixed-function 4 point lights + ambient on GenMeshPlane/Cube, toggled off/on; capture `1c4442dc…` ×2) |
+| `shaders_basic_pbr` | pending | drop | requires PBR/IBL shaders + glTF models; 1024² textures over budget |
+| `shaders_cel_shading` | pending | drop | requires toon fragment shader + glTF model |
+| `shaders_color_correction` | ported | — | 2026-12-25 P13-S16 (CPU contrast/brightness/saturation on 320×240 packed 5650 262,144 B, one picture at a time; capture `d248d6b4…` ×2) |
+| `shaders_custom_uniform` | pending | drop | requires fragment UV-swirl shader on a model |
+| `shaders_deferred_rendering` | pending | drop | MRT G-buffer/deferred shaders; rlActiveDrawBuffers/rlBlitFramebuffer missing |
+| `shaders_depth_rendering` | pending | drop | requires depth-texture sampling + shader |
+| `shaders_depth_writing` | pending | drop | requires fragment-depth write (gl_FragDepthEXT) |
+| `shaders_eratosthenes_sieve` | ported | — | 2026-12-25 P13-S16 (CPU 1000×1000 factor grid once, 5650 524,288 B; capture `69779c56…` ×2) |
+| `shaders_fog_rendering` | ported | — | 2026-12-25 P13-S16 (fixed-function lighting + linear GE fog, texel_checker 256² 4444 131,072 B, local torus/sphere; capture `e40deec4…` ×2) |
+| `shaders_game_of_life` | ported | — | 2026-12-25 P13-S16 (CPU 320×180 world, step/4 frames, 4 presets, packed 5650 262,144 B; capture `73bb4c27…` ×2) |
+| `shaders_hot_reloading` | pending | drop | requires GLSL shader pipeline/hot reload |
+| `shaders_hybrid_rendering` | pending | drop | requires frag-depth + raymarch shaders + FBO |
+| `shaders_julia_set` | ported | — | 2026-12-25 P13-S16 (CPU 240×136 8888 262,144 B scaled 2×, 141–333 ms on parameter change; capture `9f8f23ae…` ×2) |
+| `shaders_lightmap_rendering` | pending | drop | two-UV/two-texture shader; no COMBINE or texcoord2 path |
+| `shaders_lights_bloom` | pending | drop | multi-light shader + bloom post-process passes |
+| `shaders_mandelbrot_set` | ported | — | 2026-12-25 P13-S16 (CPU 240×136 8888 262,144 B scaled 2×, 94–860 ms compute on input, iter 43 default; capture `107b50d3…` ×2) |
+| `shaders_mesh_instancing` | ported | — | 2026-12-25 P13-S16 (fixed-function directional light + DrawMeshInstanced, 1500 cubes ×3 scale, 54 fps; capture `cee4a886…` ×2) |
+| `shaders_model_shader` | pending | drop | fragment grayscale on OBJ; raw model loader is P13-S15, no shader pipeline |
+| `shaders_multi_sample2d` | ported | — | 2026-12-25 P13-S16 (CPU packed 5650 524,288 B, divider 0.5→0.75 sweep; capture `512d1100…` ×2) |
+| `shaders_normalmap_rendering` | pending | drop | requires tangent-space normal-map shader + glTF |
+| `shaders_palette_switch` | ported | — | 2026-12-25 P13-S16 (8 DrawRectangle bars, 3 palettes cycled; capture `da60727a…` ×2) |
+| `shaders_postprocessing` | pending | drop | requires 13-filter post-process shader pipeline |
+| `shaders_raymarching_rendering` | pending | drop | requires full-screen fragment raymarcher |
+| `shaders_rlgl_compute` | pending | drop | compute shaders (GL 4.3); rlComputeShaderDispatch etc. missing |
+| `shaders_rounded_rectangle` | ported | — | 2026-12-25 P13-S16 (DrawRectangleRounded/LinesEx, offset 0.95 shadow; capture `376fb17c…` ×2) |
+| `shaders_shadowmap_rendering` | pending | drop | requires shadow-map FBO + depth-compare shader + glTF |
+| `shaders_shapes_textures` | ported | — | 2026-12-25 P13-S16 (CPU NTSC grayscale fudesumi 4444 524,288 B + GrayColor shapes/text; capture `0cfeb59e…` ×2) |
+| `shaders_simple_mask` | ported | — | 2026-12-25 P13-S16 (CPU 128×128 packed 4444 32,768 B/frame, plasma_256 + mask, local meshes, alpha blend, 55–60 fps; capture `3468c53d…` ×2) |
+| `shaders_spotlight_rendering` | ported | — | 2026-12-25 P13-S16 (CPU 120×68 8888 65,536 B overlay scaled 4×, seeded stars/spots, 60 fps; capture `fa7ba26b…` ×2) |
+| `shaders_texture_outline` | ported | — | 2026-12-25 P13-S16 (CPU 384×512 packed 4444 524,288 B, rebuilt at wheel; capture `bb2f3123…` ×2) |
+| `shaders_texture_rendering` | ported | — | 2026-12-25 P13-S16 (CPU 240×136 packed 4444 131,072 B/frame scaled 2×, 60 fps; capture `0b7cfea3…` ×2) |
+| `shaders_texture_tiling` | ported | — | 2026-12-25 P13-S16 (mesh texcoords ×3 + REPEAT, cubicmap_atlas 4444 131,072 B; capture `c4af58ea…` ×2) |
+| `shaders_texture_waves` | ported | — | 2026-12-25 P13-S16 (2×16×12 rlBegin quads grid, space 320×240 5650 262,144 B; capture `c3c0c3dd…` ×2) |
+| `shaders_vertex_displacement` | pending | drop | requires vertex-shader displacement + perlin sampler |
 
 ## audio (11)
 
@@ -283,7 +283,7 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 | `audio_sound_loading` | ported | — | S12 |
 | `audio_sound_multi` | ported | — | S12 |
 | `audio_sound_positioning` | pending | blocked | G8 3D (Phase 10) |
-| `audio_spectrum_visualizer` | pending | blocked | G9 shader policy |
+| `audio_spectrum_visualizer` | pending | possible | G9 closed in P13-S16: CPU FFT already in sample, 512 bars via `DrawRectangle`; assigned to P13-S11 (034) |
 | `audio_stream_callback` | ported | — | S13 |
 | `audio_stream_effects` | ported | — | S13 |
 

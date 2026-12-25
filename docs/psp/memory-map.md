@@ -625,15 +625,18 @@ appear in the frame profile.
 ### Phase 13 — Samples porting — **in progress** (continuous)
 The whole upstream example corpus is the regression suite: **227 samples in eight categories** — core 49,
 shapes 45, textures 33, text 17, models 32, shaders 36, audio 11, others 4. The ledger currently records
-**101/227 ported** (core 24, shapes 41, textures 25, audio 9, others 2; text, models and shaders 0), **10
-possible** (all text), **102 blocked**, **14 drop**. Latest updates (2026-12-25): P13-S8 (031) closed the
+**120/227 ported** (core 24, shapes 41, textures 25, shaders 19, audio 9, others 2; text and models 0), **11
+possible** (10 text + `audio_spectrum_visualizer`), **65 blocked**, **31 drop**. Latest updates (2026-12-25):
+P13-S16 (158) closed the shader corpus and `G9` — 19 rewrites with two identical captures (the 19 are listed
+in the phase page), 17 drops with reasons, `audio_spectrum_visualizer` marked `possible` for P13-S11 (034);
+P13-S8 (031) closed the
 `G3` texture rows — `textures_image_channel` (`3036cadf…` ×2), `textures_image_drawing` (`62a5c1ec…` ×2),
 `textures_sprite_stacking` (`37771a0a…` ×2) and `textures_image_generation` (`6a56cd6a…` ×2) ported, with
-`explosion.png` (256×256) prepared for P13-S11; P13-S17 (159) closed `others` —
+`explosion.png` (256×256) prepared for P13-S11; earlier P13-S17 (159) closed `others` —
 `embedded_files_loading` re-verified (`877460d7…` ×2), `rlgl_standalone` PSP rewrite ported
 (`5bcb283a…` ×2), `gl_scissor_shapes` and `raylib_opengl_interop` dropped; earlier: `textures_sprite_button`
 and `embedded_files_loading` ported; the remaining 17 shapes ported (P13-S5 17/17; P13-S6 shapes 16/16). Remaining capability gates include `G1` input mapping, `G4` render targets, `G6`
-clipboard, `G7` readback, `G8` 3D/models and `G9` shader policy. A 768-wide sheet (scarfy) fits through two
+clipboard, `G7` readback and `G8` 3D/models; `G9` is closed by P13-S16's per-sample policy. A 768-wide sheet (scarfy) fits through two
 512 windows; a GIF is frame-sized image data, not a stacked texture. The phase is capability-gated and runs
 alongside phases 6–11; it never blocks them. Per-sample state and the full corpus map:
 [sample ledger](phases/13-samples-porting/ledger.md), [Phase 13](phases/13-samples-porting/index.md).

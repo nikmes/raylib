@@ -5,10 +5,10 @@
 | Roadmap phase | [Phase 13 — Samples porting](../phases/13-samples-porting/index.md) |
 | Sprint | P13-S16 |
 | Branch / base commit | `master` @ `8d0f3c0bd` (031 closed; 159/155/145/153/154 closed; `examples/plants/` untracked — leave); driver pspgu `b64` content hash `4903f2d0…`, unchanged; libmeaudio `main` @ `595b84f` leave; default libraries Lane B `d61e1e8a…`, Lane A `cf75fa50…` (text 1,792,088 / data 103,522 / bss 4,909,444 B) |
-| Started / closed | 2026-12-23 (written) / — |
-| Build number(s) | rewrite sample builds only; library/driver unchanged (`d61e1e8a…` Lane B / `cf75fa50…` Lane A); harness build probe PASS; runtime format/heap rules as in P13-S8 |
-| Tasks | 0/5 done |
-| Status | **Ready for implementation** — readiness review 2026-12-25 on `8d0f3c0bd`/b64: 36 sources/resources present; no-shader capability code-verified (0 driver shader symbols, native stubs, `LoadShader`→id 0); fixed-function levers pinned (blend, texenv no COMBINE, wrap, no texture matrix, RTT, `rlpspEnableLighting/Fog` with mesh-path normals, no batch normals); VRAM/heap traps and preliminary 36-row candidate/drop classification recorded (`audio_spectrum_visualizer` G9 row flagged) |
+| Started / closed | 2026-12-23 (written) / 2026-12-25 |
+| Build number(s) | rewrite sample builds only; library/driver unchanged (`d61e1e8a…` Lane B / `cf75fa50…` Lane A); driver pspgu `b64` `4903f2d0…` unchanged; 19 rewrite PRXs built (`NATIVE=1`), all run 600 frames on Lane B |
+| Tasks | 5/5 done |
+| Status | **Done** — 2026-12-25. `G9` closed by policy: 36 `shaders` rows resolved (19 rewritten with two identical 391,734 B captures each, 17 dropped with reasons); `audio_spectrum_visualizer` marked `possible` for P13-S11 (034); ledger 120/227 ported, 11 possible, 65 blocked, 31 drop; evidence `/home/psp/evidence/p13s16/` |
 
 ## 0. Handover
 
@@ -267,48 +267,76 @@ edits to `examples/`, other categories, asset-cooker changes, `examples/plants/`
 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
-| T0 | **Audit all 36 shader samples.** Table per sample: effect, inputs, resources, candidate mechanism (fixed blend/texenv, texture matrix/wrap, CLUT palette, CPU image/vertex, light2d, existing RTT pass, shader-only/drop) and candidate verdict. Check asset sizes/VRAM and whether inputs need remap. | `todo` | audit table for all 36 rows with source/resource evidence; no code change | `/home/psp/evidence/p13s16/t0-audit.md` |
-| T1 | **Define and publish `G9` policy.** Document allowed rewrite mechanisms, fidelity/recording rules, and what qualifies as `drop` vs `blocked`; record in Phase 13 page (and a recipe if appropriate); confirm gate `G9` is closed by verdict assignment, not by shader support. | `todo` | policy text is concrete and executable; category table uses it; no shader feature promised beyond available capabilities | docs |
-| T2 | **Implement feasible rewrites.** For T0-selected feasible effects (e.g. palette switch via CLUT, CPU pixel effects like Julia/Mandelbrot/game-of-life, texture tiling/waves via UV/vertex work, fixed-function colour/fog/mask effects), write original samples under `psp-tests/samples/shaders/`, build/run, capture twice; record fidelity notes. | `todo` | each rewrite builds/runs with two identical captures; effect documented; no library/driver change | captures/notes |
-| T3 | **Resolve remaining rows.** Mark non-feasible samples `drop` (with reason/trigger: requires vertex/fragment shader, shadow map, compute, post-processing pipeline, etc.) or `blocked` only with a specific missing feature owner; update every ledger row and totals. | `todo` | all 36 rows have verdict/reason; no `G9` placeholder remains; totals consistent | ledger |
-| T4 | **Gates, ledger and docs close.** Verify representative rewrite captures/gates, ledger totals, Phase 13 page/table consistency; confirm no renderer/driver diff; `mkdocs build --strict`; archive evidence; unlock lanes. | `todo` | docs strict; ledger consistent; evidence archived; lanes free | docs log, commit sha |
+| T0 | **Audit all 36 shader samples.** Table per sample: effect, inputs, resources, candidate mechanism (fixed blend/texenv, texture matrix/wrap, CLUT palette, CPU image/vertex, light2d, existing RTT pass, shader-only/drop) and candidate verdict. Check asset sizes/VRAM and whether inputs need remap. | `done` | audit table for all 36 rows with source/resource evidence; no code change | `/home/psp/evidence/p13s16/t0-audit.md` (36 rows, 19 rewrite / 17 drop; G9-dependent rows; device findings) |
+| T1 | **Define and publish `G9` policy.** Document allowed rewrite mechanisms, fidelity/recording rules, and what qualifies as `drop` vs `blocked`; record in Phase 13 page (and a recipe if appropriate); confirm gate `G9` is closed by verdict assignment, not by shader support. | `done` | policy text is concrete and executable; category table uses it; no shader feature promised beyond available capabilities | Phase 13 page: "G9 shader policy — closed by P13-S16" (mechanisms, fidelity rules, device traps, drop vs blocked); gate table/`W8` updated |
+| T2 | **Implement feasible rewrites.** For T0-selected feasible effects (e.g. palette switch via CLUT, CPU pixel effects like Julia/Mandelbrot/game-of-life, texture tiling/waves via UV/vertex work, fixed-function colour/fog/mask effects), write original samples under `psp-tests/samples/shaders/`, build/run, capture twice; record fidelity notes. | `done` | each rewrite builds/runs with two identical captures; effect documented; no library/driver change | 19 rewrites under `psp-tests/samples/shaders/` + `mesh_local.h`; two identical 391,734 B captures each (`/home/psp/evidence/p13s16/<name>_{1,2}.raw`); logs `<name>.log`; fidelity notes in `final-summary.md` and ledger |
+| T3 | **Resolve remaining rows.** Mark non-feasible samples `drop` (with reason/trigger: requires vertex/fragment shader, shadow map, compute, post-processing pipeline, etc.) or `blocked` only with a specific missing feature owner; update every ledger row and totals. | `done` | all 36 rows have verdict/reason; no `G9` placeholder remains; totals consistent | ledger: 19 ported + 17 drop; `audio_spectrum_visualizer` → possible (034); totals 120/11/65/31 |
+| T4 | **Gates, ledger and docs close.** Verify representative rewrite captures/gates, ledger totals, Phase 13 page/table consistency; confirm no renderer/driver diff; `mkdocs build --strict`; archive evidence; unlock lanes. | `done` | docs strict; ledger consistent; evidence archived; lanes free | `mkdocs build --strict` PASS; ledger totals match the category table; no library/driver diff; lanes A/B free; `/home/psp/evidence/p13s16/final-summary.md` |
 
 ### Task log (append-only)
 
 - 2026-12-23 — sprint written; all tasks `todo`.
 - 2026-12-25 — readiness review on `8d0f3c0bd` + driver `b64` + libmeaudio `595b84f`: lanes free; libs `d61e1e8a…`/`cf75fa50…`; harness probe builds. Capability audit: `libpspgu_native.a` 0 shader/program/uniform symbols; `rl_native.c:688-700` shader stubs; `LoadShader` (`rcore.c:1331-1380`) → `rlLoadShaderProgram` returns 0 with `locs` -1; missing rl* symbols pinned (`rlLoadShaderProgramCompute`/`rlComputeShaderDispatch`/`rlBindShaderBuffer`/`rlUpdateShaderBuffer`/`rlUnloadShaderBuffer`/`rlUnloadShader`/`rlActiveDrawBuffers`/`rlBlitFramebuffer`/`rlLoadDrawQuad`/`rlLoadShader`). Fixed-function levers: blend ALPHA/ADDITIVE/ADD_COLORS/PREMULTIPLY; texenv MODULATE/REPLACE/DECAL/ADD/BLEND (no COMBINE); wrap REPEAT/CLAMP; no texture matrix; CLUT cooked only; native RTT/`BeginTextureMode` exists (`LoadImageFromTexture` blank); `rlpspEnableLighting/Light/LightSpot/LightAmbient/Material/EnableFog/Fog/TexEnv` exist with batch `rlNormal3f` no-op (use `GenMesh*`+DrawMesh/Model); raw OBJ/glTF `LoadModel` is P13-S15. Resource measurements in `resource-measurements.txt` (512²=1,048,576 8888/524,288 16-bit; space 1024×512 over; 1024² assets over; game_of_life tiny). Preliminary classification: ~19 candidate rewrites (palette_switch, rounded_rectangle, shapes_textures, multi_sample2d, eratosthenes_sieve, game_of_life, mandelbrot_set, julia_set, color_correction, ascii_rendering, texture_outline, texture_rendering, texture_waves, texture_tiling, spotlight_rendering, simple_mask, basic_lighting, fog_rendering, mesh_instancing/model_shader conditional) and ~16 likely drops (basic_pbr, cel_shading, custom_uniform, deferred_rendering, depth_rendering, depth_writing, hybrid_rendering, hot_reloading, lightmap_rendering, lights_bloom, normalmap_rendering, postprocessing, raymarching_rendering, rlgl_compute, shadowmap_rendering, vertex_displacement); `audio_spectrum_visualizer` flagged as an extra G9 row (CPU bar rewrite feasible); text G9 rows with 156 and core_vr_simulator with 032. Corrected sprint commands to the verified Lane B procedure (`run_sample.sh` hardcodes Lane A paths; lock not piped); added heap/format/determinism/lighting-normals traps. Evidence `/home/psp/evidence/p13s16/readiness-summary.md`. Status → ready for implementation.
+- 2026-12-25 — **implementation**: 19 rewrites written under `psp-tests/samples/shaders/` (palette_switch, rounded_rectangle, shapes_textures, texture_outline, multi_sample2d, eratosthenes_sieve, texture_tiling, color_correction, texture_rendering, mandelbrot_set, julia_set, game_of_life, ascii_rendering, simple_mask, texture_waves, spotlight_rendering, basic_lighting, fog_rendering, mesh_instancing) plus `mesh_local.h`; transformed assets `texture_waves/resources/space_320x240.png`, `fog_rendering/resources/texel_checker_256.png`, `simple_mask/resources/plasma_256.png`. Device findings fixed in sample code (no library/driver change): 16-bit `UpdateTexture` fast path swaps R/B → pack 5650/4444 in GE order (R5G6B5/R4G4B4A4); 4 MB newlib heap cannot hold two 384×512 copies + shadow → static BSS buffers, one image at a time, plasma 256²; par_shapes `GenMeshTorus`/`GenMeshSphere` trap with FPU IUV (uninitialised normals normalised while welding) → local torus/sphere meshes; 2D `rlBegin(RL_QUADS)` needs TL,BL,BR,TR winding; `texture_rendering` reduced to 240×136 scaled 2× (12→60 fps), `ascii_rendering` cell-based 7-px cells (99.5 ms→8 ms CPU, 30 fps), `spotlight_rendering` overlay 120×68 scaled 4× (15→60 fps). All 19: 600 frames, two identical 391,734 B captures; `G9` closed; docs + ledger updated; `mkdocs build --strict` PASS; lanes A/B free.
 
 ## 6. Budgets
 
 | budget | limit | measured | tag |
 |---|---|---|---|
-| corpus rows | all 36 shader rows resolved (rewrite or drop/blocked with reason) | — | — |
-| parity | no shader/driver/library change; other gates unaffected | — | — |
-| resources | rewrite assets fit VRAM/heap; fidelity differences documented | — | — |
-| docs | `G9` policy in site; ledger totals consistent; `mkdocs --strict` | — | — |
+| corpus rows | all 36 shader rows resolved (rewrite or drop/blocked with reason) | 36/36 (19 rewritten, 17 drop, 0 blocked) | T3 |
+| parity | no shader/driver/library change; other gates unaffected | 0 library/driver diffs; libs `d61e1e8a…`/`cf75fa50…` | T4 |
+| resources | rewrite assets fit VRAM/heap; fidelity differences documented | VRAM max 1,704,448 used / 392,704 free (shapes_textures, 524,288 B); heap traps fixed in sample code; fidelity notes in `final-summary.md` | T2/T4 |
+| docs | `G9` policy in site; ledger totals consistent; `mkdocs --strict` | policy in Phase 13; ledger 120/11/65/31; `mkdocs --strict` PASS | T4 |
 
 ## 7. Measurements
 
 | run | build | workload | metric | value | notes |
 |---|---|---|---|---|---|
-| audit | — | 36 shader samples | rows classified | — | T0 |
-| rewrite | | each rewritten sample | frames/captures/hash | — | two identical |
-| close | | ledger | rewritten/blocked/drop total | — | 36 rows |
+| audit | — | 36 shader samples | rows classified | 36 (19 rewrite / 17 drop) | T0 `t0-audit.md` |
+| rewrite | Lane B `d61e1e8a…` | each rewritten sample | frames/captures/hash | 600 frames, 2×391,734 B identical | 19 samples, hashes in ledger/final summary |
+| rewrite | Lane B | CPU effects | frame rate | texture_rendering 60 (was 12 @480×272), ascii_rendering 30 (CPU 8.1 ms, was 99.5 ms), spotlight 60 (was 15 @240×136), simple_mask 55–60, mesh_instancing 54, remainder 60 | per-sample logs |
+| rewrite | Lane B | VRAM | used/free | max 1,704,448 / 392,704 (shapes_textures); most ≤1,442,304 used | `VRAM [assets]` lines |
+| close | — | ledger | rewritten/blocked/drop total | 19 / 0 / 17 (shaders); corpus 120 ported, 11 possible, 65 blocked, 31 drop | T3/T4 |
 
 ## 8. Exit criteria
 
-- [ ] `G9` policy is written in the site and applied to all 36 rows.
-- [ ] Feasible effects are rewritten and captured twice; remaining samples
+- [x] `G9` policy is written in the site and applied to all 36 rows.
+- [x] Feasible effects are rewritten and captured twice; remaining samples
       have explicit `drop`/`blocked` verdicts with reasons and triggers.
-- [ ] No renderer/driver/shader implementation changes; ledger and Phase 13
+- [x] No renderer/driver/shader implementation changes; ledger and Phase 13
       totals are consistent; evidence archived; docs strict; lanes free.
 
 ## 9. Result
 
-Pending — not started.
+Closed 2026-12-25. `G9` shader policy is published in the Phase 13 page and
+all 36 `examples/shaders` rows are resolved: **19 rewrites** (palette_switch
+`da60727a…`, rounded_rectangle `376fb17c…`, shapes_textures `0cfeb59e…`,
+texture_outline `bb2f3123…`, multi_sample2d `512d1100…`, eratosthenes_sieve
+`69779c56…`, texture_tiling `c4af58ea…`, color_correction `d248d6b4…`,
+texture_rendering `0b7cfea3…`, mandelbrot_set `107b50d3…`, julia_set
+`9f8f23ae…`, game_of_life `73bb4c27…`, ascii_rendering `6df943d1…`,
+simple_mask `3468c53d…`, texture_waves `c3c0c3dd…`, spotlight_rendering
+`fa7ba26b…`, basic_lighting `1c4442dc…`, fog_rendering `e40deec4…`,
+mesh_instancing `cee4a886…`; each 600 frames, two identical 391,734 B
+captures) and **17 drops** with reasons (PBR, cel, custom_uniform,
+deferred, depth_rendering/writing, hybrid, hot_reloading, lightmap,
+lights_bloom, model_shader, normalmap, postprocessing, raymarching,
+rlgl_compute, shadowmap, vertex_displacement). `audio_spectrum_visualizer`
+is `possible` (CPU FFT + `DrawRectangle` bars) and assigned to P13-S11 (034);
+text G9 rows stay with P13-S14 (156) and `core_vr_simulator` with P13-S9
+(032). Ledger: `shaders` 19 ported / 17 drop; corpus 120 ported, 11 possible,
+65 blocked, 31 drop. Evidence `/home/psp/evidence/p13s16/` (`t0-audit.md`,
+`final-summary.md`, logs, capture pairs). No library or driver change.
 
 ## 10. Follow-ups
 
 - Any genuinely required rendering feature is a Phase 10/7 follow-up with a
   named owner and driver number; it is not silently promised here.
+- Sample-code workarounds recorded for later sample sprints: packed 16-bit
+  buffers for `UpdateTexture` (driver R/B swap in the RGBA8→16-bit fast path),
+  static BSS for wide CPU buffers on the 4 MB newlib heap, `mesh_local.h` for
+  torus/sphere (par_shapes FPU IUV), and TL,BL,BR,TR winding for 2D
+  `rlBegin(RL_QUADS)`.
+- Audio spectrum bars are assigned to P13-S11 (034); text G9 rows to 156;
+  `core_vr_simulator` to 032.
 - All-corpus audit/close is P13-S18 (160).
