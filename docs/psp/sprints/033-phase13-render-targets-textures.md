@@ -4,11 +4,11 @@
 |---|---|
 | Roadmap phase | [Phase 13 — Samples porting](../phases/13-samples-porting/index.md) |
 | Sprint | P13-S10 |
-| Branch / base commit | `master` @ `56a794246` (032 closed; 158/031/159/155/153/154/145 closed; `examples/plants/` untracked — leave); driver pspgu `b64` content hash `4903f2d0a1c14edf…`, unchanged; libmeaudio `main` @ `595b84f` leave; default libraries Lane B `d61e1e8a…`, Lane A `cf75fa50…` |
-| Started / closed | 2026-12-23 (written) / — (readiness 2026-12-25) |
-| Build number(s) | sample builds only; library unchanged (`d61e1e8a…` Lane B / `cf75fa50…` Lane A); driver `b64` `4903f2d0…` unchanged; harness/probe builds |
-| Tasks | 0/5 done |
-| Status | **Ready for implementation** — readiness review 2026-12-25: 5 texture rows classified (5 port, 0 drop; two CPU-image rewrites because target alpha/custom blend and `BLEND_MULTIPLIED` are unsupported); RT limits/traps pinned from P13-S9; `run_sample.sh` replaced with the Lane B procedure; evidence `/home/psp/evidence/p13s10/readiness-summary.md` |
+| Branch / base commit | `master` @ `113c5e115` (readiness; 032 closed; 158/031/159/155/153/154/145 closed; `examples/plants/` untracked — leave); driver pspgu `b64` content hash `4903f2d0a1c14edf…`, unchanged; libmeaudio `main` @ `595b84f` leave; default libraries Lane B `d61e1e8a…`, Lane A `cf75fa50…` |
+| Started / closed | 2026-12-23 (written) / 2026-12-25 (closed) |
+| Build number(s) | sample builds only; library unchanged (`d61e1e8a…` Lane B / `cf75fa50…` Lane A); driver `b64` `4903f2d0…` unchanged; 5 port PRXs built (`NATIVE=1`) and run 600 frames on Lane B |
+| Tasks | 5/5 done |
+| Status | **Closed** — 2026-12-25. 5/5 texture `G4` rows ported with two identical 391,734 B captures each: `textures_fog_of_war` (`60a2c5f2…`), `textures_framebuffer_rendering` (`97737be3…`), `textures_magnifying_glass` (`e3f83bfd…`), `textures_mouse_painting` (`69fe51c4…`), `textures_portal_window` (`9789e9d3…`); `G4` fully closed; ledger 134/227 ported, 11 possible, 49 blocked, 33 drop (textures 30/0/3/0); no library/driver change; evidence `/home/psp/evidence/p13s10/` |
 
 ## 0. Handover
 
@@ -81,9 +81,13 @@ from the P13-S9 readiness audit (device-verified on b64) — keep them pinned:
   `GenMeshTorus` trap with FPU IUV → local analytic mesh
   (`psp-tests/samples/shaders/mesh_local.h`). Oblique projection primitives
   exist in `src/platforms/rl_native.c:514-679`.
-- **Determinism/camera:** `UpdateCamera` `CAMERA_FREE` reads empty core input
-  (frozen); `CAMERA_ORBITAL` uses wall-clock `GetFrameTime` (non-deterministic
-  → manual fixed 1/60 orbit); replace `GetTime()` with `frame/60`.
+- **Determinism/camera (corrected during implementation 2026-12-25):**
+  `UpdateCamera` `CAMERA_FREE` is **not** frozen on PSP — the core mouse delta
+  is non-zero (nub/first poll) and rotates the camera target away from the
+  scene (observed: observer target drifted from (0,0,0) to (9.98,-7.32,10));
+  samples keep 3D cameras fixed. `CAMERA_ORBITAL` uses wall-clock
+  `GetFrameTime` (non-deterministic → manual fixed 1/60 orbit); replace
+  `GetTime()` with `frame/60`.
 - **Readback/save:** `LoadImageFromTexture` blank (G7 not closed); low-level
   `glReadPixels` while a target is bound works (`rtt_probe` MODE=readback
   PASS) via `#include "platforms/rlpsp_native_gl.h"` + `-DRLPSP_NATIVE=1
@@ -221,10 +225,10 @@ readback features, other categories, `examples/plants/`.
 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
-| T0 | **Audit the 5 samples and verify dependencies.** For each sample record RTT usage, 3D/blend/input/readback needs, resource sizes/VRAM, and classify port vs blocked/drop; verify `G1`/`G7` current capability against P13-S9/Phase 10 facts. | `todo` | all 5 rows classified with evidence; no code change | `/home/psp/evidence/p13s10/t0-audit.md` |
-| T1 | **Port target-only texture samples.** Start with `textures_fog_of_war`, then `textures_framebuffer_rendering`, `textures_magnifying_glass`, `textures_portal_window` as feasible; verify target sampling/flip/blend/sync, build, run to `DONE`, capture twice. | `todo` | each ported sample non-blank/target-correct, two identical captures, ledger `ported` | captures/logs |
-| T2 | **Resolve `textures_mouse_painting`.** Port the render path and input painting via sample-local pad/nub or mark the interaction blocked with `G1`; implement save path only if `G7` readback is supported, otherwise mark save `blocked` with trigger/owner (or drop with reason). | `todo` | explicit render/input/save verdict with captures where ported; ledger accurate | notes/captures |
-| T3 | **Gates, ledger and docs close.** Verify ledger totals/category tables; record representative captures; confirm no renderer/driver diff; update Phase 13 page if needed; `mkdocs build --strict`; archive evidence; unlock lanes. | `todo` | totals consistent; docs strict; evidence archived; lanes free | docs log, commit sha |
+| T0 | **Audit the 5 samples and verify dependencies.** For each sample record RTT usage, 3D/blend/input/readback needs, resource sizes/VRAM, and classify port vs blocked/drop; verify `G1`/`G7` current capability against P13-S9/Phase 10 facts. | `done` | all 5 rows classified (5 port, 0 drop); no code change | `/home/psp/evidence/p13s10/t0-audit.md` |
+| T1 | **Port target-only texture samples.** Start with `textures_fog_of_war`, then `textures_framebuffer_rendering`, `textures_magnifying_glass`, `textures_portal_window` as feasible; verify target sampling/flip/blend/sync, build, run to `DONE`, capture twice. | `done` | 4 ported at 60 fps, each `DONE frames 600`, two identical 391,734 B captures, ledger `ported`: `fog_of_war` `60a2c5f2…`, `framebuffer_rendering` `97737be3…`, `magnifying_glass` `e3f83bfd…`, `portal_window` `9789e9d3…` | `psp-tests/samples/textures/{fog_of_war,framebuffer_rendering,magnifying_glass,portal_window}/main.c`; `/home/psp/evidence/p13s10/{name}.log`, `{name}_1.raw`, `{name}_2.raw` |
+| T2 | **Resolve `textures_mouse_painting`.** Port the render path and input painting via sample-local pad/nub or mark the interaction blocked with `G1`; implement save path only if `G7` readback is supported, otherwise mark save `blocked` with trigger/owner (or drop with reason). | `done` | ported: 320×180 5650 canvas + deterministic paint/clear/colour/erase schedule; save implemented with sample-local `glReadPixels` on the bound target + `ExportImage` → `host0:/my_amazing_texture_painting.png` (`SAVE ... OK`, 3,114 B PNG, 320×180 RGBA); two identical captures `69fe51c4…`; `G7` API path unchanged | `psp-tests/samples/textures/mouse_painting/main.c`; `/home/psp/evidence/p13s10/mouse_painting.log`, `my_amazing_texture_painting.png`, captures |
+| T3 | **Gates, ledger and docs close.** Verify ledger totals/category tables; record representative captures; confirm no renderer/driver diff; update Phase 13 page if needed; `mkdocs build --strict`; archive evidence; unlock lanes. | `done` | ledger 134+11+49+33 = 227 (textures 30/0/3/0); Phase 13 page updated; `mkdocs build --strict` PASS; no library/driver diff; lanes A/B free; evidence `/home/psp/evidence/p13s10/` | docs log, commit sha |
 
 ### Task log (append-only)
 
@@ -240,38 +244,114 @@ readback features, other categories, `examples/plants/`.
   above; preconditions checked; Status → ready for implementation; no code
   change.
 
+- 2026-12-25 — implementation on `113c5e115` + driver `b64` (`4903f2d0…`)
+  + libmeaudio `595b84f`; 5 port directories created under
+  `psp-tests/samples/textures/` (`fog_of_war`, `framebuffer_rendering`,
+  `magnifying_glass`, `mouse_painting`, `portal_window`), all built `NATIVE=1`
+  with zero warnings and run 600 frames on Lane B (60 fps each); two identical
+  391,734 B captures per sample:
+  - `textures_fog_of_war` — CPU 25×15 RGBA fog image + `UpdateTexture` 8888;
+    two-pass tile draw (fills, then borders) avoids the GE primitive-class
+    alternation that dropped the first version to 30 fps; capture
+    `60a2c5f260793254…` ×2.
+  - `textures_framebuffer_rendering` — two 180×204 5650+depth targets
+    (540,672 B, free 376,320), `GenMeshCube`+`DrawMesh` and world-space line
+    edges; **finding:** `UpdateCamera(CAMERA_FREE)` is not frozen on PSP (the
+    core mouse delta rotates the target), so the observer stays fixed at its
+    idle pose; subject orbit manual 1/60; capture `97737be3ed44f2e2…` ×2.
+  - `textures_magnifying_glass` — parrots 512×384 uploaded 5650 (524,288 B),
+    bunny 4444 (2,048 B), CPU 256×256 magnified RGBA image (circle mask baked,
+    bunnies multiplied) uploaded with `UpdateTexture` every 2nd frame (8888
+    262,144 B; VRAM free 128,512); capture `e3f83bfd85d464c5…` ×2.
+  - `textures_mouse_painting` — 320×180 5650 canvas (peak 802,816 B), palette
+    and button in the 800×450 virtual frame; schedule paints, clears, selects
+    swatch 9 (DARKGREEN), erases with right button, saves at frame 350; save
+    via `glReadPixels` while bound + `ImageFlipVertical` + `ExportImage` to
+    `host0:/my_amazing_texture_painting.png` (OK, 3,114 B PNG); capture
+    `69fe51c4a55cf943…` ×2.
+  - `textures_portal_window` — 240×320 5650 target (524,288 B, free 392,704),
+    analytic sphere mesh + `GenMeshCube`+`DrawMesh`, wire helpers, portal quad
+    raw `RL_QUADS` with v swapped; **finding:** `rlSetMatrixProjection` on the
+    native backend passes `RL_PROJECTION` (0x1701) to `sceGumMatrixMode`
+    (expects GU values 0/2) and leaves GUM's matrix pointer NULL →
+    `sceGumLoadMatrix` bus error; the sample builds the same asymmetric
+    frustum with `rlLoadIdentity` + `rlFrustum` (supported path), no platform
+    change; capture `9789e9d3ddb2739f…` ×2.
+  Ledger and Phase 13 page updated (134/49); evidence
+  `/home/psp/evidence/p13s10/final-summary.md`; lanes unlocked; Status →
+  closed.
+
 ## 6. Budgets
 
 | budget | limit | measured | tag |
 |---|---|---|---|
-| corpus rows | all 5 texture RTT rows resolved with evidence | — | — |
-| parity | no renderer/driver/library change; other gates unaffected | — | — |
-| resources | target/texture assets fit VRAM/heap; no silent asset substitution | — | — |
-| docs | ledger/totals consistent; `mkdocs --strict` | — | — |
+| corpus rows | all 5 texture RTT rows resolved with evidence | 5/5 ported (0 drop, 0 blocked) | T1/T2 |
+| parity | no renderer/driver/library change; other gates unaffected | no platform/driver/library diff; only sample dirs + docs | T3 |
+| resources | target/texture assets fit VRAM/heap; no silent asset substitution | `fog_of_war` no RT; `framebuffer_rendering` 540,672 B (free 376,320); `magnifying_glass` parrots 5650 524,288 B + bunny 4,096 B + mag 8888 262,144 B (free 128,512); `mouse_painting` 320×180 5650 peak 802,816 B (free 376,320); `portal_window` 240×320 5650 524,288 B (free 392,704); assets unchanged (parrots/raybunny copied) | T1/T2 |
+| docs | ledger/totals consistent; `mkdocs --strict` | 134+11+49+33 = 227; `mkdocs build --strict` PASS | T3 |
 
 ## 7. Measurements
 
 | run | build | workload | metric | value | notes |
 |---|---|---|---|---|---|
-| audit | — | 5 texture RTT samples | rows classified | — | T0 |
-| port | | each ported sample | captures/hash | — | two identical |
-| close | | ledger | resolved rows | — | 5 rows |
+| audit | — | 5 texture RTT samples | rows classified | 5 port / 0 drop | T0 `t0-audit.md` |
+| port | `NATIVE=1`, b64 | `fog_of_war` | capture/hash, fps | 391,734 B ×2, `60a2c5f2…`, 60 fps | T1 |
+| port | `NATIVE=1`, b64 | `framebuffer_rendering` | capture/hash, fps | 391,734 B ×2, `97737be3…`, 60 fps | T1 |
+| port | `NATIVE=1`, b64 | `magnifying_glass` | capture/hash, fps | 391,734 B ×2, `e3f83bfd…`, 60 fps | T1 |
+| port | `NATIVE=1`, b64 | `portal_window` | capture/hash, fps | 391,734 B ×2, `9789e9d3…`, 60 fps | T1 |
+| port | `NATIVE=1`, b64 | `mouse_painting` | capture/hash, fps, save | 391,734 B ×2, `69fe51c4…`, 60 fps; `SAVE ... OK` (3,114 B PNG) | T2 |
+| close | `NATIVE=1`, b64 | ledger | resolved rows | 5 ported → 134/11/49/33 | T3 |
 
 ## 8. Exit criteria
 
-- [ ] All five texture `G4` rows are `ported` (build marker + two identical
+- [x] All five texture `G4` rows are `ported` (build marker + two identical
       captures) or `drop`/`blocked` with a named gate/feature and trigger.
-- [ ] `textures_mouse_painting` has explicit render/input/save verdicts;
+- [x] `textures_mouse_painting` has explicit render/input/save verdicts;
       no renderer/driver/library change.
-- [ ] Ledger and Phase 13 totals consistent; evidence archived; docs strict;
+- [x] Ledger and Phase 13 totals consistent; evidence archived; docs strict;
       lanes free.
 
 ## 9. Result
 
-Pending — not started.
+**5/5 ported, 0 drop, 0 blocked.** `textures` 30 ported / 3 blocked / 0
+possible / 0 drop; corpus **134 ported, 11 possible, 49 blocked, 33 drop**
+(134+11+49+33 = 227). `G4` is fully closed (16/16 rows resolved: 11 in P13-S9,
+5 here). Each ported sample builds clean `NATIVE=1`, runs 600 frames at 60 fps
+on Lane B and ends with `DONE frames 600`; two identical 391,734 B captures
+per sample are archived in `/home/psp/evidence/p13s10/`.
+
+Findings kept for the platform/sample record (no platform change):
+- `UpdateCamera(CAMERA_FREE)` is not frozen on PSP — the core mouse delta is
+  non-zero and moves the camera target; samples keep 3D cameras fixed.
+- `rlSetMatrixProjection`/`rlSetMatrixModelview` on the native backend pass
+  `RL_PROJECTION`/`RL_MODELVIEW` (0x1701/0x1700) to `sceGumMatrixMode`, which
+  expects GU values (0/2), leaving GUM's matrix pointer NULL so
+  `sceGumLoadMatrix` faults; `portal_window` builds its oblique frustum with
+  the supported `rlLoadIdentity` + `rlFrustum` path.
+- GE primitive-class alternation matters: the interleaved fill/border tile
+  loop ran at 30 fps; two passes (fills, borders) run at 60 fps.
+- A 256×256 8888 `UpdateTexture` per frame is the dominant cost in
+  `magnifying_glass`; uploading on even frames keeps the loop at 60 fps.
+
+Evidence: `/home/psp/evidence/p13s10/` (`t0-audit.md`, `readiness-summary.md`,
+`final-summary.md`, per-sample logs and two raw captures,
+`my_amazing_texture_painting.png`).
 
 ## 10. Follow-ups
 
 - Missing readback/clipboard/target features go to their owning phases with
-  a named trigger; P13-S11 (034) handles the remaining feature rows.
+  a named trigger; P13-S11 (034) handles the remaining feature rows
+  (`textures_clipboard_image` G6, `textures_sprite_explosion` G1,
+  `textures_to_image` G7 — `G7` API `LoadImageFromTexture` still blank; the
+  sample-local `glReadPixels` path used by `mouse_painting` is not a library
+  implementation).
+- Platform bug candidate (not fixed here): `rlSetMatrixProjection`/
+  `rlSetMatrixModelview` pass RL matrix-mode constants to `sceGumMatrixMode`
+  in `rlpspNativeSetMatrix` (`src/platforms/rl_native_math.c:191-204`); with
+  GU values expected, the call leaves GUM's current-matrix pointer NULL and
+  the following `sceGumLoadMatrix` faults. Owner: Phase 10 / platform; fix is
+  a small constant translation (and cache update) with a probe regression.
+- Sample-facing note: `UpdateCamera(CAMERA_FREE)` is non-deterministic on PSP
+  (non-zero core mouse delta); keep interactive 3D camera ports fixed or
+  schedule the camera.
 - All-corpus audit/close is P13-S18 (160).

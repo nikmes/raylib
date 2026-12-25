@@ -11,19 +11,19 @@ sample's state and portability are recorded; every porting sprint updates its ro
   - `drop` — no PSP equivalent (touch-only, desktop-only).
   - `—` — already ported.
 
-**Totals: 227 samples — 129 ported, 11 possible, 54 blocked, 33 drop.**
+**Totals: 227 samples — 134 ported, 11 possible, 49 blocked, 33 drop.**
 
 | Category | Samples | Ported | Possible | Blocked | Drop |
 |---|---:|---:|---:|---:|---:|
 | `core` | 49 | 30 | 0 | 6 | 13 |
 | `shapes` | 45 | 44 | 0 | 0 | 1 |
-| `textures` | 33 | 25 | 0 | 8 | 0 |
+| `textures` | 33 | 30 | 0 | 3 | 0 |
 | `text` | 17 | 0 | 10 | 7 | 0 |
 | `models` | 32 | 0 | 0 | 32 | 0 |
 | `shaders` | 36 | 19 | 0 | 0 | 17 |
 | `audio` | 11 | 9 | 1 | 1 | 0 |
 | `others` | 4 | 2 | 0 | 0 | 2 |
-| **total** | **227** | **129** | **11** | **54** | **33** |
+| **total** | **227** | **134** | **11** | **49** | **33** |
 
 A `possible` row that says `G1` needs the Phase 8 input remap before it is interactive; the renderer and assets
 are already sufficient. A blocked row names the gate that has to close first (`G3` assets, `G4` render targets,
@@ -142,8 +142,8 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 | `textures_bunnymark` | ported | — | bring-up |
 | `textures_cellular_automata` | ported | — | S2 |
 | `textures_clipboard_image` | pending | blocked | G6 clipboard |
-| `textures_fog_of_war` | pending | blocked | G4 render target |
-| `textures_framebuffer_rendering` | pending | blocked | G4 render target |
+| `textures_fog_of_war` | ported | — | 2026-12-25 P13-S10 (CPU 25×15 fog image + UpdateTexture 8888, bilinear/clamp, two-pass tile draw at 60 fps; capture `60a2c5f2…` ×2) |
+| `textures_framebuffer_rendering` | ported | — | 2026-12-25 P13-S10 (two 180×204 5650+depth targets 540,672 B, GenMeshCube+DrawMesh, manual 1/60 orbit; capture `97737be3…` ×2) |
 | `textures_gif_player` | ported | — | S2 |
 | `textures_image_channel` | ported | — | 2026-12-25 P13-S8 (fudesumi 0.5× 192×256 staged, channels GRAY_ALPHA→RGBA, 4444/5650, 786,432 B; captures `3036cadf…` ×2) |
 | `textures_image_drawing` | ported | — | 2026-12-25 P13-S8 (font atlas 4444 then unloaded, parrots 5650, peak 524,288 B; capture `62a5c1ec…` ×2) |
@@ -154,12 +154,12 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 | `textures_image_rotate` | ported | — | S2 |
 | `textures_image_text` | ported | — | S7 |
 | `textures_logo_raylib` | ported | — | S2 |
-| `textures_magnifying_glass` | pending | blocked | G4 render target |
-| `textures_mouse_painting` | pending | blocked | G4 render target |
+| `textures_magnifying_glass` | ported | — | 2026-12-25 P13-S10 (CPU 256×256 magnified image 8888 + UpdateTexture every 2nd frame; parrots 5650 524,288 B, bunny 4444 2,048 B; capture `e3f83bfd…` ×2) |
+| `textures_mouse_painting` | ported | — | 2026-12-25 P13-S10 (320×180 5650 canvas, paint/clear/colour/erase schedule; save via glReadPixels + ExportImage, host0 PNG OK; capture `69fe51c4…` ×2) |
 | `textures_npatch_drawing` | ported | — | S2 |
 | `textures_particles_blending` | ported | — | S2 |
 | `textures_polygon_drawing` | ported | — | S7 |
-| `textures_portal_window` | pending | blocked | G4 render target |
+| `textures_portal_window` | ported | — | 2026-12-25 P13-S10 (240×320 5650 target 524,288 B, oblique frustum via rlFrustum, DrawMesh + analytic sphere, v-swapped portal quad; capture `9789e9d3…` ×2) |
 | `textures_raw_data` | ported | — | S7 |
 | `textures_screen_buffer` | ported | — | S2 |
 | `textures_sprite_animation` | ported | — | S2 |
