@@ -6,9 +6,9 @@
 | Sprint | P9-S11 |
 | Branch / base commit | `master` @ `4696fec8b` (143 closed; `examples/plants/` untracked — leave); driver pspgu `b64` content hash `4903f2d0…` unchanged; libmeaudio `main` @ `595b84f` (ABI 1.13, API 58, host 61/61; working tree uncommitted S16e/S16f docs + metracker edit — leave); defaults `PSP_AUDIO_BACKEND=meaudio`, `RLPSP_NATIVE=1`, `PSP_MUSIC_BACKEND=auto` |
 | Started / closed | 2026-12-23 (written) / — |
-| Build number(s) | baseline Lane A `39a659dc…`, Lane B `f6dc44f4…` (text 1,765,644 / data 102,802 / bss 4,870,076 B); rebuild per arm and record `libraylib.a` sha256 per lane |
-| Tasks | 0/6 done |
-| Status | **Ready for implementation** — readiness review 2026-12-25; Lane B baseline (ledger/probe/demo/profiles/routes) archived, voice/slot and routing model audited, P15-S3 cooked audio confirmed available |
+| Build number(s) | baseline Lane A `39a659dc…`, Lane B `f6dc44f4…`; final Lane A `1eb89936…`, Lane B `7bf17d24…` (text 1,768,876 / data 102,802 / bss 4,909,388 B; +3,232 text / +39,312 bss vs 143); soak build `41aa3c15…` (differs by cleanup only) |
+| Tasks | 6/6 done |
+| Status | **Closed 2026-12-25** — fixed 96-slot AudioBuffer pool + alias asset-ownership transfer adopted, route/fallback counters, direct 16-bit stereo stream write, single-allocation cooked-wave loader (cooked load −42 %/ −37 %); all Lane A+B audio gates, 300 s soak, regression captures and link audit clean |
 
 ## 0. Handover
 
@@ -233,52 +233,89 @@ break, `examples/plants/`.
 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
-| T0 | **Baseline, route/heap audit and profile.** On Lane B at `d1a211ca9` verify driver `b63`, build default library; run `audio_smoke` modes, `audio_demo` loops, `audio_ledger`, `audio_probe`; record per-format route (`me_music`/`me_seq`/voice/cpu), buffer/voice/heap facts, underruns/clips, CPU/user shares (decoder/mix/update), library sha256/`.text`/anchors; archive. | `todo` | baseline tables/logs/profiles archived; no code change | `/home/psp/evidence/p9s11/t0-*` |
-| T1 | **Fixed voice and stream slot layer.** Preallocate voice/stream slots at `InitAudioDevice`; map `LoadSound`/`PlaySound`/`StopSound`/`Pause/Resume`/`SetSound*`/`UnloadSound`/aliases to slots with no per-play heap/tracking refcount churn; define slot lifetime/recycling and alias/unload-during-play rules; preserve exact PCM/volume/pan/pitch/loop behaviour and close/reopen lifecycle. Add stats/counters for slots/reuse. | `todo` | audio_smoke api/mix/mixed/update and audio_demo outputs unchanged; no per-play allocation; 50× load/play/unload and close/reopen cycles clean; slots bounded | probe/logs |
-| T2 | **ME-only music and stream path.** Route supported compressed streams through `me_music`/`me_seq`/feeder instead of CPU `stb_vorbis` decode where ME-capable; increase chunk/refill watermark/backpressure so `UpdateMusicStream`/`UpdateAudioStream` do bounded work with no per-frame allocation/locks; preserve seeking/looping/track change and explicit `PSP_AUDIO_BACKEND=cpu` fallback; document unsupported-format fallbacks. | `todo` | music/stream modes output identical/peak parity; `stb_vorbis`/decoder user share eliminated or reduced; update p95/underruns unchanged/better; no deadlock on stop/seek/close | profiles/logs |
-| T3 | **Cooked PCM audio integration.** Consume PSPA1 `kind=3` PCM s16 44.1 kHz audio (P15-S3 loader/sibling hook) for SFX/music where applicable; avoid decode/copy/reshape when layout matches; keep standard loaders; invalid/missing asset rejection with one warning; measure load time/RAM/heap. | `todo` | cooked vs runtime sound output/build PCM identical; load/RAM reduced; invalid rejected; 50-cycle leak 0; standard path unchanged | probe logs |
-| T4 | **Gates, soak and memory.** Run full audio matrix on Lane A/B (`api/mix/stream/update/music/mixed/callback`, OGG/WAV/MP3/QOA/module smoke, `audio_demo` loops), 300 s soak (or gate soak), close/reopen 10 cycles, 0 underruns/clips, heap/leak checks; confirm `basic_shapes`/`batch_check`/showcase captures unaffected; Lane A 32 MB boot; `.text`/anchors; control → change → control. | `todo` | all audio gates/soak clean; captures 0 diff; Lane A PASS; controls recorded | evidence |
-| T5 | **Adoption, docs and close.** Decide default/opt-in switches from evidence; update Phase 9 page, `memory-map.md` §10/§15 switch/route table, `COMPATIBILITY.md`/recipes if needed, `environment.md` if switches change, task log/Result; `mkdocs build --strict`; archive evidence; unlock lanes; leave unrelated files untouched. | `todo` | docs strict; evidence archived; decisions recorded; lanes free | docs log, commit sha |
+| T0 | **Baseline, route/heap audit and profile.** On Lane B at `d1a211ca9` verify driver `b63`, build default library; run `audio_smoke` modes, `audio_demo` loops, `audio_ledger`, `audio_probe`; record per-format route (`me_music`/`me_seq`/voice/cpu), buffer/voice/heap facts, underruns/clips, CPU/user shares (decoder/mix/update), library sha256/`.text`/anchors; archive. | `done` | baseline tables/logs/profiles archived; no code change | `readiness-summary.md`, `readiness-b-*`: Lane B baseline lib `f6dc44f4…` — audio_ledger (music_load 5,200 `path=me_music codec=tremor`, stream_load 416, after_600 0), audio_probe DONE, audio_demo loops=2, profiles music 221 (no `stb_vorbis`) / stream_proc 738 / stream_update 541 / mix 152; `$HOSTFS/audio/target.ogg` staged |
+| T1 | **Fixed voice and stream slot layer.** Preallocate voice/stream slots at `InitAudioDevice`; map `LoadSound`/`PlaySound`/`StopSound`/`Pause/Resume`/`SetSound*`/`UnloadSound`/aliases to slots with no per-play heap/tracking refcount churn; define slot lifetime/recycling and alias/unload-during-play rules; preserve exact PCM/volume/pan/pitch/loop behaviour and close/reopen lifecycle. Add stats/counters for slots/reuse. | `done` | audio_smoke api/mix/mixed/update and audio_demo outputs unchanged; no per-play allocation; 50× load/play/unload and close/reopen cycles clean; slots bounded | 96-entry static `AudioBuffer` pool (`me_slot_alloc/free`, reset on init, leftovers unloaded on close) replaces per-load heap in `LoadAudioBuffer`/`raudioMeLoadStaticFromWave`/`LoadSoundAlias`; `meOwnsAsset` alias transfer + unload-while-playing; api `alias after source unload valid=1 playing=1`, slots peak 2/4 alloc/4 free; loadcycle 50× (100 alloc/100 free, peak 1, delta 0); mix peak 11; lifecycle 10 cycles pass; `audio_ledger` stream_load d_heap 416→0 (`impl/{a,b}-api`, `b-loadcycle`, `b-ledger`, `a-ledger`) |
+| T2 | **ME-only music and stream path.** Route supported compressed streams through `me_music`/`me_seq`/feeder instead of CPU `stb_vorbis` decode where ME-capable; increase chunk/refill watermark/backpressure so `UpdateMusicStream`/`UpdateAudioStream` do bounded work with no per-frame allocation/locks; preserve seeking/looping/track change and explicit `PSP_AUDIO_BACKEND=cpu` fallback; document unsupported-format fallbacks. | `done` | music/stream modes output identical/peak parity; `stb_vorbis`/decoder user share eliminated or reduced; update p95/underruns unchanged/better; no deadlock on stop/seek/close | primary Music ME-only verified (routes `me_music=2 cpu_stream=2 busy=2` default; `trackchange` 2/1/1); direct 16-bit stereo stream write in `me_stream_write_locked`; profiles Lane B stream_update user 541→502 (−7.2 %, memcpy 64→43), stream_proc 738→707 (−4.2 %), music 221→196; p95 music 0.029 ms B / 0.059 ms A, 0 underruns/clips; `PSP_MUSIC_BACKEND=me_offload` routes `me_music=2 cpu_stream=0` (unsupported `busy`), `cpu_stream` routes `forced=4`, p95 0.019; single-slot busy fallback documented |
+| T3 | **Cooked PCM audio integration.** Consume PSPA1 `kind=3` PCM s16 44.1 kHz audio (P15-S3 loader/sibling hook) for SFX/music where applicable; avoid decode/copy/reshape when layout matches; keep standard loaders; invalid/missing asset rejection with one warning; measure load time/RAM/heap. | `done` | cooked vs runtime sound output/build PCM identical; load/RAM reduced; invalid rejected; 50-cycle leak 0; standard path unchanged | `PSP_LoadCookedWave` single-allocation direct `sceIo` read (header+stat validation, one PCM alloc); `cooked_media_probe` A–G PASS on Lane B (cooked wave fnv `ccd8638f` = source, invalid sibling rejected, 50-cycle waveDelta 0 fontDelta 0), switch=0 probe PASS; PROBE G cooked wave 5561→3235 µs (−41.8 %), sound 9175→5813 µs (−36.6 %); standard path unchanged |
+| T4 | **Gates, soak and memory.** Run full audio matrix on Lane A/B (`api/mix/stream/update/music/mixed/callback`, OGG/WAV/MP3/QOA/module smoke, `audio_demo` loops), 300 s soak (or gate soak), close/reopen 10 cycles, 0 underruns/clips, heap/leak checks; confirm `basic_shapes`/`batch_check`/showcase captures unaffected; Lane A 32 MB boot; `.text`/anchors; control → change → control. | `done` | all audio gates/soak clean; captures 0 diff; Lane A PASS; controls recorded | Lane A+B matrix all DONE 0 underruns/clips (peaks 2948/2948 & 1474/1474, music p95 0.029/0.059, lifecycle pass, trackchange DONE, demo loops=2, loadcycle delta 0, ledger stream_load 0); 300 s `musicmix` soak measured=18000 p95=0.032 max=6.579 spikes=50 (6 s loop restarts) blocks=26220 0 underruns/clips slots peak=8; gates `blend_gate PASS`, `16e3726d…`, `b69830b8…`, showcase `674d6721…` (run 2 exact to P7-S9 raw; run 1 30 FPS-HUD bytes); CPU fallback build rc=0; link audit 0 `ma_*` both lanes; libs `1eb89936…`/`7bf17d24…`, text 1,768,876/bss 4,909,388, anchors recorded |
+| T5 | **Adoption, docs and close.** Decide default/opt-in switches from evidence; update Phase 9 page, `memory-map.md` §10/§15 switch/route table, `COMPATIBILITY.md`/recipes if needed, `environment.md` if switches change, task log/Result; `mkdocs build --strict`; archive evidence; unlock lanes; leave unrelated files untouched. | `done` | docs strict; evidence archived; decisions recorded; lanes free | docs updated (Phase 9 page, memory-map, execution plan, this sprint); no new build switch; `COMPATIBILITY.md` no edit needed (`meOwnsAsset` refcount now enforces its stated adapter refcount; no public API change); evidence `final-summary.md`; lanes unlocked |
 
 ### Task log (append-only)
 
 - 2026-12-23 — sprint written; all tasks `todo`.
 - 2026-12-25 — readiness review on `4696fec8b` + libmeaudio `595b84f` + driver `b64`: Lane B baseline (`audio_ledger` init/music 5,200/stream 416/warmup 65,552/after_600 0 delta, music OGG `me_music`; `audio_probe` DONE; `audio_demo` loops=2; profiles music user 221 no `stb_vorbis`, stream_proc 738, mix 152); pinned voice/slot allocation inventory and alias-lifetime gap (T1), current ME-only primary Music routing + CPU fallback reasons (`busy`/forced) and 1-slot limit (T2), P15-S3 cooked audio hooks/probe available (T3), corrected build/fixture/command facts (`PLATFORM=PLATFORM_PSP`, `audio_probe` pure pspsdk, `STREAM_ARM=`, `audio/target.ogg` staging, `tools/psp-profile.sh`); evidence `/home/psp/evidence/p9s11/readiness-summary.md`. Status → ready for implementation.
+- 2026-12-25 — implemented T0–T5 on Lane B (primary) + Lane A (32 MB), driver `b64` unchanged. T1: 96-slot static AudioBuffer pool + `meOwnsAsset` alias lifetime transfer (source unload keeps alias playing; unload alias while playing), slot/voice stats at close; `audio_ledger` stream_load d_heap 416→0, loadcycle 50× 100 alloc/100 free peak 1 delta 0. T2: route/fallback counters (me_music/me_seq/cpu_stream/forced/busy/other), direct 16-bit stereo stream write (stream_update user 541→502, memcpy 64→43); primary Music ME-only verified, me_offload/cpu_stream fallbacks verified. T3: `PSP_LoadCookedWave` single-alloc direct `sceIo` read; probe A–G PASS, cooked wave 5561→3235 µs (−41.8 %), sound 9175→5813 µs (−36.6 %), switch=0 PASS. T4: full Lane A+B audio matrix 0 underruns/clips, 300 s musicmix soak 26220 blocks p95 0.032 0 underruns/clips, gates blend PASS/`16e3726d…`/`b69830b8…`/showcase `674d6721…` (run 2 exact), CPU fallback build rc=0, link audit 0 `ma_*`, final libs `1eb89936…`/`7bf17d24…` text 1,768,876/bss 4,909,388; docs strict; evidence `/home/psp/evidence/p9s11/final-summary.md`. Status → Closed.
 
 ## 6. Budgets
 
 | budget | limit | measured | tag |
 |---|---|---|---|
-| audio parity | existing audio gate outputs/peaks/levels unchanged or differences recorded/accepted | — | — |
-| dropouts | 0 underruns/clips over gate/soak; clean close/reopen | — | — |
-| CPU | music/stream decoder/mix/update user share reduced; update work bounded | — | — |
-| memory | no per-play/per-frame heap; slots/streams bounded; 50-cycle leak 0; Lane A 32 MB PASS | — | — |
-| layout | `.text`/anchors recorded per arm; no unexplained hot shift | — | — |
+| audio parity | existing audio gate outputs/peaks/levels unchanged or differences recorded/accepted | peaks 2948/2948 & 1474/1474 unchanged; all gates 0 underruns/clips; cooked PCM fnv identical (`ccd8638f`); showcase `674d6721…` exact (run 2) | final |
+| dropouts | 0 underruns/clips over gate/soak; clean close/reopen | 300 s soak blocks=26220 underruns=0 clips=0; lifecycle 10 cycles pass; all modes 0/0 | final |
+| CPU | music/stream decoder/mix/update user share reduced; update work bounded | stream_update user 541→502 (−7.2 %), stream_proc 738→707 (−4.2 %), music 221→196 (−11.3 %); p95 music 0.029 B / 0.059 A; soak p95 0.032 | final |
+| memory | no per-play/per-frame heap; slots/streams bounded; 50-cycle leak 0; Lane A 32 MB PASS | stream_load d_heap 416→0; loadcycle 50× delta 0 (slots 100 alloc/100 free peak 1); ledger after_600 0; pool=96 peak≤11 used=0; bss +39,312; Lane A PASS | final |
+| layout | `.text`/anchors recorded per arm; no unexplained hot shift | text 1,768,876 / data 102,802 / bss 4,909,388 (+3,232/+39,312 vs 143); anchors `LoadAudioBuffer=0x43d20`, `PlayAudioBuffer=0x443a0`, `raudioMeLoadStaticFromWave=0x42890`, `UnloadAudioBuffer=0x441dc`, `PSP_LoadCookedWave=0x2638` | final |
 
 ## 7. Measurements
 
 | run | build | workload | metric | value | notes |
 |---|---|---|---|---|---|
-| control | | audio_smoke modes, audio_demo, ledger | routes, CPU share, underruns, heap | | |
-| change | | audio_smoke modes, audio_demo, ledger | routes, CPU share, underruns, heap | | fixed slots/ME |
-| control again | | audio_smoke modes, audio_demo, ledger | routes, CPU share, underruns, heap | | |
+| control | `f6dc44f4…` | Lane B profiles/ledger | user samples / heap | music 221, stream_update 541 (`memcpy` 64), stream_proc 738, mix 152; ledger stream_load 416, after_600 0 | `readiness-b-*` |
+| change | `7bf17d24…` | Lane B profiles/ledger | user samples / heap | music 196, stream_update 502 (`memcpy` 43), stream_proc 707; ledger stream_load 0, slots peak 1; routes `me_music=2 cpu_stream=2 busy=2` | `impl/prof-*`, `b-ledger.log` |
+| cooked loader | control→change | `cooked_media_probe` PROBE G | µs/load, leak | wave 5561→3235 (−41.8 %), sound 9175→5813 (−36.6 %); F 50 cycles delta 0; all arms PASS both arms | `impl/b-cooked-*.log` |
+| soak | `41aa3c15…` | Lane B `MODE=musicmix COUNT=8 FRAMES=18000` | blocks/underruns/p95 | blocks=26220 underruns=0 clips=0 p95=0.032 ms max=6.579 spikes=50 slots peak=8 | `impl/b-soak300.log` |
+| gates | `1eb89936…`/`7bf17d24…` | Lane A+B matrix, blend/basic/batch/showcase | DONE / peaks / captures | all DONE 0/0; `16e3726d…`, `b69830b8…`, showcase `674d6721…` (run 2), run 1 30 HUD bytes | `impl/{a,b}-*`, `impl/gate-*` |
 
 ## 8. Exit criteria
 
-- [ ] Fixed voice/stream slot layer is bounded, allocation-free in
+- [x] Fixed voice/stream slot layer is bounded, allocation-free in
       play/update, preserves audio behaviour and passes lifecycle/soak gates.
-- [ ] Music/streams route through ME where capable; CPU decoder share is
-      removed/reduced or the residual is documented; fallbacks work.
-- [ ] Cooked PCM integration is verified when P15-S3 is available (or
+      (96-slot pool peak≤11, used=0; stream_load d_heap 416→0; loadcycle/lifecycle/
+      300 s soak clean; alias ownership transfer + unload-while-playing verified.)
+- [x] Music/streams route through ME where capable; CPU decoder share is
+      removed/reduced or the residual is documented; fallbacks work. (Primary
+      Music ME-only; stream_update −7.2 % user; single-slot concurrent-Music CPU
+      fallback documented; me_offload/cpu_stream verified.)
+- [x] Cooked PCM integration is verified when P15-S3 is available (or
       recorded blocked); 300 s soak and close/reopen clean; Lane A 32 MB.
-- [ ] Docs strict, evidence archived, lanes free.
+      (Probe A–G PASS; cooked wave load −41.8 %, sound −36.6 %; switch=0 PASS.)
+- [x] Docs strict, evidence archived, lanes free.
 
 ## 9. Result
 
-Pending — not started.
+Closed 2026-12-25. **T1** replaced per-load `AudioBuffer` heap allocation with a 96-entry static
+slot pool (`me_slot_alloc/free`, reset on `InitAudioDevice`, leftovers unloaded on
+`CloseAudioDevice`) used by static sounds, aliases and streams; per-play was already allocation-free
+and stays so. Alias lifetime is now explicit (`meOwnsAsset`): unloading the source transfers asset
+ownership to a live alias, and `UnloadSoundAlias` shares `UnloadAudioBuffer` (unload-while-playing
+verified in `audio_smoke MODE=api`, alias after source unload valid=1/playing=1). Slot/voice/router
+stats are logged at close (`slots pool=96 used=0 peak=… allocs=… frees=…`); `audio_ledger` stream
+load heap 416→0, loadcycle 50× delta 0 (100 alloc/100 free, peak 1), mix peak 11. **T2** added
+route/fallback counters and a direct 16-bit stereo stream write (no `tmp` copy): stream_update user
+541→502 (−7.2 %), memcpy 64→43; stream_proc 738→707 (−4.2 %); music 221→196, p95 0.029 ms (B) /
+0.059 ms (A). Primary Music remains ME-only (`me_music`/`me_seq`); `me_offload` rejects the second
+concurrent Music (`reason=busy`, no CPU fallback) and `cpu_stream` routes all forced
+(`forced=4`, p95 0.019 ms); the single-slot `busy` CPU fallback is documented as the libmeaudio
+limit. **T3** rewrote `PSP_LoadCookedWave` as a single-allocation direct `sceIo` read (stat + open +
+48-byte header validation + PCM read + close; unchanged warnings/rejection): `cooked_media_probe`
+A–G PASS and PROBE G cooked wave 5561→3235 µs (−41.8 %), sound 9175→5813 µs (−36.6 %), switch=0
+PASS (standard path unchanged). **T4** Lane A and Lane B audio matrices all DONE with 0
+underruns/clips (peaks unchanged), 300 s `musicmix` soak blocks=26220 0/0 p95 0.032 ms, lifecycle
+10 cycles pass, trackchange DONE, demo loops=2, regression `blend_gate PASS`, `16e3726d…`,
+`b69830b8…`, showcase `674d6721…` (run 2 byte-identical to P7-S9 raw; run 1 only 30 FPS-HUD bytes);
+`PSP_AUDIO_BACKEND=cpu` builds; `tools/psp-meaudio-build.sh` audit 0 `ma_*` both lanes; final libs
+Lane A `1eb89936…` / Lane B `7bf17d24…` (text 1,768,876 / data 102,802 / bss 4,909,388, +3,232
+text / +39,312 bss). No public API/ABI change; libmeaudio untouched; `COMPATIBILITY.md` needs no
+edit (its adapter-refcount wording is now enforced). Evidence `/home/psp/evidence/p9s11/final-summary.md`,
+`impl/`.
 
 ## 10. Follow-ups
 
-- Allocator/memory ownership integration is P11-S16 (153).
+- Allocator/memory ownership integration is P11-S16 (153) (the 96-slot pool and per-slot ownership
+  flags are the hook; dynamic slot-count policy/arena can follow there).
 - Cooked-only module/decoder trimming is P15-S5 (152).
 - Combined hotpath adoption/headroom is P7-S14 (155).
+- The single libmeaudio `me_music` slot forces a second concurrent Music onto the CPU decoder
+  (`reason=busy`); a multi-slot/ME stream decode API is a libmeaudio follow-up if needed.
+- `SeekMusicStream` on ME music remains unsupported/warn-once; CPU fallback (and `cpu_stream`) seeks
+  via `me_stream_reset`.

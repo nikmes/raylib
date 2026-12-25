@@ -213,7 +213,13 @@ static void ApiMatrix(void)
     UnloadSoundAlias(alias);
     TraceLog(LOG_INFO, "API source still valid=%d", IsSoundValid(source));
 
+    /* P9-S11 T1: alias outlives the source; ownership transfers to the alias. */
+    Sound alias2 = LoadSoundAlias(source);
     UnloadSound(source);
+    TraceLog(LOG_INFO, "API alias after source unload valid=%d", IsSoundValid(alias2));
+    PlaySound(alias2);
+    TraceLog(LOG_INFO, "API alias playing=%d", IsSoundPlaying(alias2));
+    UnloadSoundAlias(alias2);      /* P9-S11 T1: unload an alias while it is playing */
     FreeWaveData(&wave);
 
     RunFrames(120, "api", "matrix done");

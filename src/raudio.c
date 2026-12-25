@@ -411,6 +411,7 @@ struct rAudioBuffer {
     bool assetReady;
     bool streamReady;
     bool ownsData;                  // false for LoadSoundAlias
+    bool meOwnsAsset;               // P9-S11: this buffer releases the shared ME asset
     unsigned int meStreamBase;      // host-side seek base in source frames
     unsigned int assetGroup;        // shared static-asset group (S16b)
 #endif
@@ -1119,7 +1120,7 @@ Sound LoadSoundAlias(Sound source)
 
         if (!me_upload_static(src)) return sound;
 
-        alias = (AudioBuffer *)RL_CALLOC(1, sizeof(AudioBuffer));
+        alias = me_slot_alloc();
         if (alias == NULL) return sound;
 
         alias->volume = 1.0f;
@@ -1134,6 +1135,7 @@ Sound LoadSoundAlias(Sound source)
         alias->ownsData = false;
         alias->asset = src->asset;
         alias->assetReady = true;
+        alias->meOwnsAsset = false;
         alias->assetGroup = src->assetGroup;
         alias->isSubBufferProcessed[0] = true;
         alias->isSubBufferProcessed[1] = true;
@@ -1206,12 +1208,7 @@ void UnloadSound(Sound sound)
 void UnloadSoundAlias(Sound alias)
 {
 #if defined(PSP_AUDIO_MEAUDIO)
-    if (alias.stream.buffer != NULL)
-    {
-        StopAudioBuffer(alias.stream.buffer);
-        UntrackAudioBuffer(alias.stream.buffer);
-        RL_FREE(alias.stream.buffer);
-    }
+    if (alias.stream.buffer != NULL) UnloadAudioBuffer(alias.stream.buffer);
 #else
     // Untrack and unload the sound buffer, not the sample data, it is shared with the source for the alias
     if (alias.stream.buffer != NULL)

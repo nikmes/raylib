@@ -2,6 +2,7 @@
 #if defined(PLATFORM_PSP) && defined(GRAPHICS_API_OPENGL_11)
 #include <string.h>
 #include <stdlib.h>
+#include <pspiofilemgr.h>
 #include "raylib.h"
 #include "config.h"
 
@@ -148,49 +149,90 @@ static void wr32(unsigned char *p, unsigned int v)
     p[2] = (unsigned char)(v >> 16); p[3] = (unsigned char)(v >> 24);
 }
 
-static int pspParseAudioBlob(const unsigned char *data, int size, Wave *out)
-{
-    if ((data == NULL) || (size < 48)) return 0;
-    if ((memcmp(data, "PSPA1\0\0\0", 8) != 0) || (rd16(data + 8) != 1) ||
-        (data[10] != 3) || (data[11] != 0)) return 0;
-    unsigned int payload = rd32(data + 12);
-    if ((payload % 16) || ((unsigned int)size != 32u + payload)) return 0;
-    for (int i = 16; i < 32; i++) if (data[i]) return 0;
-    const unsigned char *q = data + 32;
-    unsigned int ch = q[0], bits = q[1], rsv = rd16(q + 2);
-    unsigned int rate = rd32(q + 4), frames = rd32(q + 8), dbytes = rd32(q + 12);
-    if ((ch != 1) && (ch != 2)) return 0;
-    if ((bits != 16) || (rsv != 0) || (rate != 44100)) return 0;
-    if ((frames == 0) || (frames % 64) || (dbytes != frames * ch * 2)) return 0;
-    if (payload != 16 + dbytes) return 0;
-    unsigned char *pcm = (unsigned char *)RL_MALLOC(dbytes);
-    if (pcm == NULL) return 0;
-    memcpy(pcm, q + 16, dbytes);
-    out->frameCount = frames;
-    out->sampleRate = 44100;
-    out->sampleSize = 16;
-    out->channels = ch;
-    out->data = pcm;
-    return 1;
-}
-
 Wave PSP_LoadCookedWave(const char *path)
 {
     Wave wave = { 0 };
+    unsigned char hdr[48];
+    SceIoStat stat;
+    SceUID fd;
+    int got = 0;
+
     if (path == NULL) return wave;
-    int size = 0;
-    unsigned char *data = LoadFileData(path, &size);
-    if (data == NULL)
+    if ((sceIoGetstat(path, &stat) < 0) || (stat.st_size <= 0))
     {
         TraceLog(LOG_WARNING, "ASSET: cannot read cooked wave [%s]", path);
         return wave;
     }
-    if (!pspParseAudioBlob(data, size, &wave))
+    fd = sceIoOpen(path, PSP_O_RDONLY, 0777);
+    if (fd < 0)
     {
-        TraceLog(LOG_WARNING, "ASSET: invalid cooked wave [%s]", path);
-        wave = (Wave){ 0 };
+        TraceLog(LOG_WARNING, "ASSET: cannot read cooked wave [%s]", path);
+        return wave;
     }
-    UnloadFileData(data);
+    while (got < (int)sizeof(hdr))
+    {
+        int n = sceIoRead(fd, hdr + got, (unsigned int)((int)sizeof(hdr) - got));
+        if (n <= 0) break;
+        got += n;
+    }
+    if (got != (int)sizeof(hdr))
+    {
+        sceIoClose(fd);
+        TraceLog(LOG_WARNING, "ASSET: invalid cooked wave [%s]", path);
+        return wave;
+    }
+
+    int bad = 0;
+    unsigned int payload = 0;
+    if ((memcmp(hdr, "PSPA1\0\0\0", 8) != 0) || (rd16(hdr + 8) != 1) ||
+        (hdr[10] != 3) || (hdr[11] != 0)) bad = 1;
+    if (!bad)
+    {
+        payload = rd32(hdr + 12);
+        for (int i = 16; i < 32; i++) if (hdr[i]) bad = 1;
+    }
+    unsigned int ch = hdr[32], bits = hdr[33], rsv = rd16(hdr + 34);
+    unsigned int rate = rd32(hdr + 36), frames = rd32(hdr + 40), dbytes = rd32(hdr + 44);
+    if (!bad)
+    {
+        if ((payload % 16u) || ((ch != 1u) && (ch != 2u)) || (bits != 16u) ||
+            (rsv != 0u) || (rate != 44100u) || (frames == 0u) || (frames % 64u) ||
+            (dbytes != frames * ch * 2u) || (payload != 16u + dbytes) ||
+            ((unsigned long)stat.st_size != 32u + payload)) bad = 1;
+    }
+    if (bad)
+    {
+        sceIoClose(fd);
+        TraceLog(LOG_WARNING, "ASSET: invalid cooked wave [%s]", path);
+        return wave;
+    }
+
+    unsigned char *pcm = (unsigned char *)RL_MALLOC(dbytes);
+    if (pcm == NULL)
+    {
+        sceIoClose(fd);
+        return wave;
+    }
+    got = 0;
+    while (got < (int)dbytes)
+    {
+        int n = sceIoRead(fd, pcm + got, dbytes - (unsigned int)got);
+        if (n <= 0) break;
+        got += n;
+    }
+    sceIoClose(fd);
+    if (got != (int)dbytes)
+    {
+        RL_FREE(pcm);
+        TraceLog(LOG_WARNING, "ASSET: invalid cooked wave [%s]", path);
+        return wave;
+    }
+
+    wave.frameCount = (int)frames;
+    wave.sampleRate = 44100;
+    wave.sampleSize = 16;
+    wave.channels = (int)ch;
+    wave.data = pcm;
     return wave;
 }
 

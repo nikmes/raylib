@@ -47,6 +47,7 @@ static void me_wake_stream_feeders(void) { }
 /* Declared later in raudio.c; the adapter is included before them. */
 void TrackAudioBuffer(AudioBuffer *buffer);
 void UntrackAudioBuffer(AudioBuffer *buffer);
+void UnloadAudioBuffer(AudioBuffer *buffer);
 
 static me_audio *g_meAudio = NULL;
 static float g_masterVolume = 1.0f;
@@ -61,6 +62,65 @@ static unsigned int g_assetGroupSeq = 0u;
 #define ME_UPDATE_SCRATCH_MAX_BYTES (512u*1024u)
 static int16_t *g_updateScratch = NULL;
 static size_t g_updateScratchBytes = 0;
+
+/* P9-S11 T1: fixed AudioBuffer slot pool (no per-load heap allocation, bounded slots). */
+#define ME_ADAPTER_BUFFER_SLOTS 96
+static AudioBuffer g_bufferSlots[ME_ADAPTER_BUFFER_SLOTS];
+static unsigned char g_slotLive[ME_ADAPTER_BUFFER_SLOTS];
+static unsigned int g_slotUsed = 0, g_slotPeak = 0, g_slotAllocs = 0, g_slotFrees = 0;
+static unsigned int g_slotExhausted = 0;
+static unsigned int g_voicePlays = 0, g_voiceEvictions = 0;
+static unsigned int g_routeMeMusic = 0, g_routeMeSeq = 0, g_routeCpu = 0;
+static unsigned int g_routeCpuForced = 0, g_routeCpuBusy = 0, g_routeCpuOther = 0;
+
+static AudioBuffer *me_slot_alloc(void)
+{
+    for (int i = 0; i < ME_ADAPTER_BUFFER_SLOTS; i++)
+    {
+        if (g_slotLive[i]) continue;
+        AudioBuffer *b = &g_bufferSlots[i];
+        memset(b, 0, sizeof(*b));
+        g_slotLive[i] = 1;
+        g_slotUsed++;
+        g_slotAllocs++;
+        if (g_slotUsed > g_slotPeak) g_slotPeak = g_slotUsed;
+        return b;
+    }
+    if (g_slotExhausted++ == 0u)
+        TRACELOG(LOG_WARNING, "AUDIO: buffer slot pool exhausted (%u)", (unsigned)ME_ADAPTER_BUFFER_SLOTS);
+    return NULL;
+}
+
+static void me_slot_free(AudioBuffer *b)
+{
+    if (b == NULL) return;
+    uintptr_t lo = (uintptr_t)&g_bufferSlots[0];
+    uintptr_t hi = (uintptr_t)&g_bufferSlots[ME_ADAPTER_BUFFER_SLOTS];
+    uintptr_t p = (uintptr_t)b;
+    if ((p < lo) || (p >= hi))
+    {
+        RL_FREE(b);
+        return;
+    }
+    int idx = (int)(b - &g_bufferSlots[0]);
+    if (g_slotLive[idx])
+    {
+        g_slotLive[idx] = 0;
+        if (g_slotUsed > 0u) g_slotUsed--;
+        g_slotFrees++;
+    }
+    memset(b, 0, sizeof(*b));
+}
+
+static void me_slots_reset(void)
+{
+    memset(g_bufferSlots, 0, sizeof(g_bufferSlots));
+    memset(g_slotLive, 0, sizeof(g_slotLive));
+    g_slotUsed = 0; g_slotPeak = 0; g_slotAllocs = 0; g_slotFrees = 0; g_slotExhausted = 0;
+    g_voicePlays = 0; g_voiceEvictions = 0;
+    g_routeMeMusic = 0; g_routeMeSeq = 0; g_routeCpu = 0;
+    g_routeCpuForced = 0; g_routeCpuBusy = 0; g_routeCpuOther = 0;
+}
 
 void raudioMeSetPoolSize(unsigned int bytes)
 {
@@ -571,6 +631,7 @@ static Music PspMusicModuleLoadBytes(const unsigned char *data, uint32_t dataSiz
     music.stream.sampleSize = 16u;
     music.stream.channels = 2u;
     g_pspModuleMusic = m;
+    g_routeMeSeq++;
     TRACELOG(LOG_INFO, "AUDIO: music fmt=%s path=me_seq",
              (ctxType == MUSIC_MODULE_XM) ? "xm" : "mod");
     return music;
@@ -1348,6 +1409,7 @@ static int psp_me_music_try_load_file(const char *fileName, Music *out)
         return 0;
     }
     psp_me_publish(m, out, ctxType);
+    g_routeMeMusic++;
     TRACELOG(LOG_INFO, "AUDIO: music fmt=%s path=me_music codec=%s",
              psp_fmt_name_for_ctx(ctxType), psp_me_codec_name(format));
     return 1;
@@ -1401,6 +1463,7 @@ static int psp_me_music_try_load_memory(const char *fileType, const unsigned cha
         return 0;
     }
     psp_me_publish(m, out, ctxType);
+    g_routeMeMusic++;
     TRACELOG(LOG_INFO, "AUDIO: music fmt=%s path=me_music codec=%s",
              psp_fmt_name_for_ctx(ctxType), psp_me_codec_name(format));
     return 1;
@@ -1413,6 +1476,14 @@ static void PspMusicLogCpuPath(int ctxType)
 
     g_pspMeFallbackReason = NULL;
     if (fmt == NULL) return;
+    g_routeCpu++;
+    if (reason != NULL)
+    {
+        if (strcmp(reason, "forced") == 0) g_routeCpuForced++;
+        else if (strcmp(reason, "busy") == 0) g_routeCpuBusy++;
+        else g_routeCpuOther++;
+    }
+    else g_routeCpuOther++;
     if (reason != NULL)
     {
         TRACELOG(LOG_INFO, "AUDIO: music fmt=%s path=cpu_stream codec=cpu reason=%s",
@@ -2289,7 +2360,7 @@ AudioBuffer *raudioMeLoadStaticFromWave(Wave wave)
     }
     if (pcm != NULL) RL_FREE(pcm);
 
-    b = (AudioBuffer *)RL_CALLOC(1, sizeof(AudioBuffer));
+    b = me_slot_alloc();
     if (b == NULL) {
         (void)me_asset_release(g_meAudio, asset);
         return NULL;
@@ -2304,6 +2375,7 @@ AudioBuffer *raudioMeLoadStaticFromWave(Wave wave)
     b->meRate = rate;
     b->asset = asset;
     b->assetReady = true;
+    b->meOwnsAsset = true;
     b->assetGroup = me_next_asset_group();
     b->ownsData = true;          /* owns the asset; data is NULL */
     b->data = NULL;
@@ -2383,7 +2455,12 @@ bool raudioMeUpdateStatic(AudioBuffer *b, const void *data, int frameCount)
     ma_mutex_unlock(&AUDIO.System.lock);
     (void)me_fence_wait(g_meAudio, 250000u);
     (void)me_asset_release(g_meAudio, b->asset);
-    b->assetReady = false;
+    for (it = AUDIO.Buffer.first; it != NULL; it = it->next) {
+        if (b->assetGroup != 0u && it->assetGroup != b->assetGroup) continue;
+        if (b->assetGroup == 0u && it != b) continue;
+        it->assetReady = false;
+        it->meOwnsAsset = false;
+    }
 
     memset(&desc, 0, sizeof(desc));
     desc.struct_size = (uint32_t)sizeof(desc);
@@ -2398,6 +2475,7 @@ bool raudioMeUpdateStatic(AudioBuffer *b, const void *data, int frameCount)
             if (b->assetGroup != 0u && it->assetGroup != b->assetGroup) continue;
             if (b->assetGroup == 0u && it != b) continue;
             it->assetReady = false;
+            it->meOwnsAsset = false;
         }
         TRACELOG(LOG_WARNING, "AUDIO: libmeaudio asset upload failed");
         return false;
@@ -2409,6 +2487,7 @@ bool raudioMeUpdateStatic(AudioBuffer *b, const void *data, int frameCount)
         if (b->assetGroup == 0u && it != b) continue;
         it->asset = asset;
         it->assetReady = true;
+        it->meOwnsAsset = (it == b);
         it->meChannels = channels;
     }
     return true;
@@ -2456,6 +2535,8 @@ static bool me_upload_static(AudioBuffer *b)
     RL_FREE(pcm);
     b->asset = asset;
     b->assetReady = true;
+    b->meOwnsAsset = true;
+    if (b->assetGroup == 0u) b->assetGroup = me_next_asset_group();
     return true;
 }
 
@@ -2481,6 +2562,7 @@ static void me_evict_oldest_voice(AudioBuffer *b)
     if (b->voiceCount <= 0) return;
 
     (void)me_voice_stop(g_meAudio, b->voices[0]);
+    g_voiceEvictions++;
     for (int i = 1; i < b->voiceCount; i++) b->voices[i - 1] = b->voices[i];
     b->voiceCount--;
 }
@@ -2493,6 +2575,10 @@ void InitAudioDevice(void)
     me_audio_config cfg;
 
     if (AUDIO.System.isReady) return;
+
+    me_slots_reset();
+    AUDIO.Buffer.first = NULL;
+    AUDIO.Buffer.last = NULL;
 
     memset(&cfg, 0, sizeof(cfg));
     cfg.struct_size = (uint32_t)sizeof(cfg);
@@ -2569,6 +2655,8 @@ void CloseAudioDevice(void)
     for (AudioBuffer *b = AUDIO.Buffer.first; b != NULL; b = b->next)
         StopAudioBufferInLockedState(b);
     ma_mutex_unlock(&AUDIO.System.lock);
+    while (AUDIO.Buffer.first != NULL) UnloadAudioBuffer(AUDIO.Buffer.first);
+    AUDIO.Buffer.last = NULL;
 
     {
         me_audio_stats st;
@@ -2580,6 +2668,12 @@ void CloseAudioDevice(void)
                      (int)src, (int)st.backend, (unsigned)st.blocks,
                      (unsigned)st.underruns, (unsigned)st.clips);
             TRACELOG(LOG_INFO, "AUDIO: stream writes=%u frames=%u", g_streamWrites, g_streamFrames);
+            TRACELOG(LOG_INFO, "AUDIO: slots pool=%u used=%u peak=%u allocs=%u frees=%u exhausted=%u voices=%u evicted=%u",
+                     (unsigned)ME_ADAPTER_BUFFER_SLOTS, g_slotUsed, g_slotPeak, g_slotAllocs,
+                     g_slotFrees, g_slotExhausted, g_voicePlays, g_voiceEvictions);
+            TRACELOG(LOG_INFO, "AUDIO: routes me_music=%u me_seq=%u cpu_stream=%u forced=%u busy=%u other=%u",
+                     g_routeMeMusic, g_routeMeSeq, g_routeCpu, g_routeCpuForced,
+                     g_routeCpuBusy, g_routeCpuOther);
         }
     }
 
@@ -2641,10 +2735,11 @@ float GetMasterVolume(void)
 AudioBuffer *LoadAudioBuffer(ma_format format, ma_uint32 channels, ma_uint32 sampleRate,
                              ma_uint32 sizeInFrames, int usage)
 {
-    AudioBuffer *b = (AudioBuffer *)RL_CALLOC(1, sizeof(AudioBuffer));
+    AudioBuffer *b = me_slot_alloc();
     (void)format;
 
-    if (b == NULL || g_meAudio == NULL) { RL_FREE(b); return NULL; }
+    if (b == NULL) return NULL;
+    if (g_meAudio == NULL) { me_slot_free(b); return NULL; }
 
     b->volume = 1.0f;
     b->pitch = 1.0f;
@@ -2684,7 +2779,7 @@ AudioBuffer *LoadAudioBuffer(ma_format format, ma_uint32 channels, ma_uint32 sam
         if (me_stream_create(g_meAudio, &desc, &b->stream) != ME_AUDIO_OK)
         {
             RL_FREE(b->data);
-            RL_FREE(b);
+            me_slot_free(b);
             TRACELOG(LOG_WARNING, "AUDIO: libmeaudio stream create failed");
             return NULL;
         }
@@ -2717,12 +2812,33 @@ void UnloadAudioBuffer(AudioBuffer *buffer)
         ma_mutex_unlock(&AUDIO.System.lock);
 
         (void)me_fence_wait(g_meAudio, 250000u);
-        if (buffer->ownsData) (void)me_asset_release(g_meAudio, buffer->asset);
+        if (buffer->meOwnsAsset)
+        {
+            AudioBuffer *heir = NULL;
+            for (AudioBuffer *it = AUDIO.Buffer.first; it != NULL; it = it->next)
+            {
+                if (it == buffer) continue;
+                if (!it->assetReady || (it->asset != buffer->asset)) continue;
+                if ((buffer->assetGroup != 0u) && (it->assetGroup != buffer->assetGroup)) continue;
+                heir = it;
+                break;
+            }
+            if (heir != NULL)
+            {
+                heir->meOwnsAsset = true;
+            }
+            else
+            {
+                (void)me_asset_release(g_meAudio, buffer->asset);
+            }
+        }
         buffer->assetReady = false;
+        buffer->meOwnsAsset = false;
     }
 
     if (buffer->ownsData) RL_FREE(buffer->data);
-    RL_FREE(buffer);
+    buffer->data = NULL;
+    me_slot_free(buffer);
 }
 
 bool IsAudioBufferPlayingInLockedState(AudioBuffer *buffer)
@@ -2772,6 +2888,7 @@ static void me_play_static(AudioBuffer *b)
         return;
     }
 
+    g_voicePlays++;
     me_drop_stale_voices(b);
     while (b->voiceCount >= ME_ADAPTER_MAX_VOICES) me_evict_oldest_voice(b);
     b->voices[b->voiceCount++] = voice;
@@ -2917,9 +3034,17 @@ static void me_stream_write_locked(AudioStream stream, const void *data, int fra
         if (chunk > 1024) chunk = 1024;
 
         const unsigned char *src = (const unsigned char *)data + (size_t)i*bpf;
+        const void *writePcm = tmp;
         if (stream.buffer->processor == NULL)
         {
-            me_chunk_to_s16(src, stream.channels, stream.sampleSize, chunk, tmp);
+            if ((stream.channels == 2u) && (stream.sampleSize == 16u))
+            {
+                writePcm = (const void *)src;     /* already interleaved stereo S16 */
+            }
+            else
+            {
+                me_chunk_to_s16(src, stream.channels, stream.sampleSize, chunk, tmp);
+            }
         }
         else
         {
@@ -2930,11 +3055,11 @@ static void me_stream_write_locked(AudioStream stream, const void *data, int fra
             }
             for (int k = 0; k < chunk*2; k++) tmp[k] = me_f32_to_s16(proc[k]);
         }
-        if (stream.channels == 1u)
+        if ((stream.channels == 1u) && (writePcm == (const void *)tmp))
         {
             for (int f = 0; f < chunk; f++) tmp[f] = tmp[f*2];
         }
-        if (me_stream_write(g_meAudio, stream.buffer->stream, tmp, (uint32_t)chunk,
+        if (me_stream_write(g_meAudio, stream.buffer->stream, writePcm, (uint32_t)chunk,
                             &accepted) != ME_AUDIO_OK) break;
         stream.buffer->framesProcessed += accepted;
         g_streamWrites++;
