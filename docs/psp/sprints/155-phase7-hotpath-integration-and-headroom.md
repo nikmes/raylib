@@ -4,11 +4,11 @@
 |---|---|
 | Roadmap phase | [Phase 7 — 2D specialisation](../phases/07-2d-specialisation/index.md) (integration gate consuming the post-close wave) |
 | Sprint | P7-S14 |
-| Branch / base commit | `master` @ `d1a211ca9` plus adopted sprint changes; `examples/plants/` untracked — leave; driver pspgu `b63` content hash `0fc304b3…`, unchanged |
+| Branch / base commit | `master` @ `9b4a05363` (145 closed; 146–154 closed); `examples/plants/` untracked — leave; driver pspgu `b64` content hash `4903f2d0…` unchanged; libmeaudio `main` @ `595b84f` leave; final baseline libs Lane B `d61e1e8a…`, Lane A `cf75fa50…` (text 1,792,088 / data 103,522 / bss 4,909,444 B); defaults `RLPSP_NATIVE=1`, `PSP_BATCH=1`, `PSP_LIGHT2D_BATCH=1`, `PSP_LIGHT2D_SKIP=1`, `PSP_LIGHT2D_PINNED_COMPOSITE=1`, `PSP_BATCH_SOLID_RECT=1`, `PSP_MERGE_GE=1`, `PSP_MERGE_DRAWS=1`, `PSP_MERGE_DIRECT=1`, `PSP_CULL_FAST=1`, `PSP_VFPU_HELPERS=1`, `PSP_VFPU_SINCOS=1`, `PSP_RAYMATH_CORE=1`, `PSP_RAYMATH_VFPU=1` (header), `PSP_STATE_CACHE=0`, `PSP_2D_DIRECT=0`, `PSP_ALLOC=0`, `PSP_LOAD_IO=1`, `PSP_COOKED_ASSETS=0`, `PSP_COOKED_ONLY=0`, `PSP_AUDIO_BACKEND=meaudio`, `PSP_MUSIC_BACKEND=auto`, `PSP_AUDIO_EVENT_WAKE=0`, sample `TRIG_VFPU=0`, `USE_PSP_RAYMATH=0` |
 | Started / closed | 2026-12-23 (written) / — |
-| Build number(s) | combined library rebuild; record `libraylib.a` sha256 per lane and per profile |
+| Build number(s) | baseline Lane B `d61e1e8a…`, Lane A `cf75fa50…` (text 1,792,088 / data 103,522 / bss 4,909,444 B); rebuild per profile/fallback arm and record `libraylib.a` sha256 per lane |
 | Tasks | 0/5 done |
-| Status | **Written — not started** |
+| Status | **Ready for implementation** — readiness review 2026-12-25 on 145-close base; prerequisites closed, default switch table and current gate/sample baselines archived, `clip_probe` native link fix applied, remaining full matrix/fallback/profile work scoped to T0–T4 |
 
 ## 0. Handover
 
@@ -50,6 +50,16 @@ combined library and every probe/sample, record sha256/`.text`/anchors and
 baseline tables (work/avg/fps, user share/top symbols, heap/VRAM, PRX/BSS,
 load/boot) for the gate workload set; then run the combined-arm comparison.
 
+**Readiness audit (2026-12-25).** Verified on `9b4a05363` + driver `b64` (`4903f2d0…`) + libmeaudio `595b84f`; evidence `/home/psp/evidence/p7s14/readiness-summary.md`, `readiness-*.log`, `p7s14_*.raw`. Keep these pinned while implementing:
+
+- **Prerequisites closed.** 146–154 and 145 are closed; 144 (P10-S60) is in the base; all six 148–154 plus 146/147/150–154 defaults are already the current build defaults (`PSP_RAYMATH_CORE=1` added by 145). No incomplete sprint remains.
+- **Baseline library/driver.** Lane B `d61e1e8a…`, Lane A `cf75fa50…`; driver `b64` `4903f2d0…`; both lanes free. Current library includes 153 allocator wrappers (default `PSP_ALLOC=0`), open+lseek aligned `LoadFileData`, 154 audio slot/stream layer, 145 VFPU reduction/core raymath, 150 text/cooked font, 151 light batching/skip, 152 cooked-only profile, 146/147/149 2D paths.
+- **Current gate baseline (Lane B, current default library):** `basic_shapes` `16e3726d…`; `batch_check` `b69830b8…`; `blend_gate PASS`; `light2d_probe PASS` + capture `74229c0f…`; `psp_2d_lights LIGHTS=4 FRAMES=600 VSYNC=1` avg 16.675 ms / 59.97 fps capture `4fcf7049…`; storm `FRAMES=120 VSYNC=1` work 9.148 ms capture `4c091358…`; 2D showcase `FRAMES=300 VSYNC=1` capture `674d6721…` (clean run; opt-in/timing HUD FPS variant `8faf3e97…`, scene identical); 3D showcase merged `FRAMES=120 CHECKSUM=1` FBHASH `c548ce27`, capture `ece770ac…`, work 9.347 ms; `classifier_probe` `CLASSHASH a4b76078 clean=481 dirty=66 cull=3549 ortho2=64/64`; `drawmesh_batch_probe` 17/17 PASS (`batches=52 instances=80 fallbacks=8`); `scene_3d` default DONE; `clip_probe MESH3D EDGE=150` DONE, capture nonblack 1681; `text_stress VSYNC=0` 0.931 ms; `load_path` main_stall 118318 / read_png 1930 / read_ttf 3502 / font_atlas 50445; `psp_2d_bunnymark` MODE=1 work 13.378 ms / MODE=6 0.417 ms (COUNT=7000, FRAMES=120, VSYNC=0); `audio_smoke MODE=api` 0 underruns/clips.
+- **Readiness fix: `clip_probe` Makefile.** It linked GL-control libs while the default library is native; `make -C psp-tests/clip_probe` failed with undefined `pspguNative*`/`sceGumUpdateMatrix`. Added the standard `NATIVE ?= 1` / `=0` LIBS branch; default `MESH3D=1 EDGE=150` builds and runs (1681 nonblack). Keep the 4-edge capture matrix (150/4095/5000/12000; prior nonblack 1681/233/189/80) in T2.
+- **Gate-list corrections.** The FBHASH list in the draft's hard rules labelled `psp_2d_showcase` is the 3D `psp_showcase` reference set (400 `c548ce27/2e7b0b17/ba894810`, 700 `2d3f1de2/4e498809/e46549f6`, 800 `d4aab169/baf36316/7c095832` from 140/141); verify 400/700/800 at `ROWS=20/35/40` under the current core1 default in T2. 2D showcase capture is `674d6721…`; `psp_2d_lights`/storm/light2d captures above replace older draft wording. `scene_3d` 9-arm, `clip_probe` 4-edge, cooked probes, full audio matrix and fallback builds are T0/T2 work.
+- **Interaction traps.** `PSP_RAYMATH_CORE=1` is the current default (3D showcase 14.52→9.33 ms exact; 2D neutral; matrix camera ops flat/slightly slower); `PSP_SinCos` is in `rlpsp_sincos.o` so default apps keep their link addresses; do not pull it into non-TRIG apps. `psp_2d_showcase` HUD FPS text can differ by 10–14 px (`674d6721…` vs `8faf3e97…`) while scene pixels are identical; use the recorded HUD policy. `PSP_BATCH=0`, `RLPSP_NATIVE=0`, `PSP_AUDIO_BACKEND=cpu`, `PSP_LOAD_IO=0`, `PSP_COOKED_ONLY=1`, `PSP_ALLOC=1` are the fallback/control arms to build in T2; `PSP_ALLOC=1` heap/guard mode remains opt-in.
+- **Probe commands/SLIPs.** Build/install under lane env (`(cd src && make clean && make PLATFORM=PLATFORM_PSP -j8)`, `./tools/psp-lane.sh --lane b install`); `light2d_probe` run 10 s then capture; `psp_2d_lights` needs SLIP>=14 after DONE; storm/2D/3D showcase 16 s; `psp_raymath_probe` 75 s; `classifier_probe`/`drawmesh_batch_probe` 10 s; `clip_probe` captures after DONE; `psp-profile.sh --lane b --prx ... --elf ... --module ... --seconds 5 --rate 1000 --warmup 2 --out ...` for profiles. `examples/plants/` untouched.
+
 **Hard rules.**
 
 - **No new functionality.** Changes in this sprint are switch defaults,
@@ -72,7 +82,7 @@ load/boot) for the gate workload set; then run the combined-arm comparison.
 - **Adoption rule.** Flip a switch to default only on the sprint's recorded
   measured gain and byte-identical gates; record every rejected/residual arm
   and keep it opt-in or off. No undocumented switch defaults.
-- **Driver b63 fixed.** No driver changes. `b64` stays P15-S1's.
+- **Driver b64 fixed.** No driver changes. `b64` (`4903f2d0…`) stays P15-S1's.
 - **Scope/lanes.** Check → lock → work → unlock; Lane B primary, Lane A
   32 MB check; evidence `/home/psp/evidence/p7s14/`; leave `examples/plants/`
   untouched.
@@ -85,29 +95,33 @@ cd /home/psp/raylib-psp
 eval "$(./tools/psp-lane.sh --lane b env)"
 export PATH="$PSPDEV/bin:$PATH"
 
-./tools/pspgu-build.sh --check                    # b63 content 0fc304b3…, no rebuild
+./tools/pspgu-build.sh --check                    # b64 content 4903f2d0…, no rebuild
 (cd src && make clean && make PLATFORM=PLATFORM_PSP -j8) > /tmp/p7s14_build.log 2>&1
 sha256sum src/libraylib.a
-cp src/libraylib.a "$PSPDEV/psp/lib/libraylib.a"
+./tools/psp-lane.sh --lane b install
+# headers only if public headers change: cp raylib.h rlgl.h raymath.h psp_raymath.h rcamera.h "$PSPDEV/psp/include/"; cp -r src/platforms "$PSPDEV/psp/include/"
 
 make -C psp-tests/basic_shapes NATIVE=1
 make -C psp-tests/batch_check NATIVE=1
 make -C psp-tests/blend_gate NATIVE=1
 make -C psp-tests/light2d_probe NATIVE=1
 make -C psp-tests/scene_3d NATIVE=1
-make -C psp-tests/clip_probe NATIVE=1
-make -C psp-tests/classifier_probe NATIVE=1
-make -C psp-tests/drawmesh_batch_probe NATIVE=1
-make -C psp-tests/profile/text_stress NATIVE=1
+make -C psp-tests/clip_probe NATIVE=1 MESH3D=1 EDGE=150
+make -C psp-tests/classifier_probe NATIVE=1 PSP_CULL_FAST=1
+make -C psp-tests/drawmesh_batch_probe NATIVE=1 PSP_MERGE_GE=1
+make -C psp-tests/profile/text_stress NATIVE=1 FRAMES=600 VSYNC=0
 make -C psp-tests/load_path NATIVE=1
-make -C psp-tests/audio_smoke NATIVE=1
-# samples: psp_2d_showcase, psp_2d_bunnymark MODE=1/6, psp_2d_lights,
-# psp_2d_storm_street, psp_showcase 400/700/800 as in their Makefiles
-# profile builds: PSP_COOKED_ONLY=1 / allocator-on as adopted
+make -C psp-tests/audio_smoke NATIVE=1 MODE=api
+# samples: psp_2d_showcase FRAMES=300 VSYNC=1, psp_2d_bunnymark MODE=1/6 FRAMES=120 VSYNC=0,
+# psp_2d_lights FRAMES=600 VSYNC=1 LIGHTS=4, psp_2d_storm_street FRAMES=120 VSYNC=1,
+# psp_showcase ROWS=20/35/40 (400/700/800) FRAMES=120 VSYNC=0/1 CHECKSUM=1
+# fallbacks: RLPSP_NATIVE=0, PSP_BATCH=0, PSP_AUDIO_BACKEND=cpu, PSP_LOAD_IO=0,
+# PSP_COOKED_ONLY=1, PSP_ALLOC=1 (profile arms; install only after saving default lib)
 ./tools/psp-lane.sh --lane b lock --purpose "P7-S14 combined hotpath integration"
 ./tools/psp-lane.sh --lane b up
+./tools/psp-lane.sh --lane b run <prx> 10          # 16 for showcase/storm, 20 lights, 75 raymath probe
+# capture after DONE: timeout 15 pspsh -p 10000 -e "scrshot host0:/name.raw"; sha256sum "$HOSTFS/name.raw"
 ./tools/psp-lane.sh --lane b unlock
-./tools/psp-lane.sh --lane b down
 mkdocs build --strict
 ```
 
@@ -148,14 +162,14 @@ cookers, public raylib API changes, unrelated sample work, `examples/plants/`.
 
 ## 4. Preconditions
 
-- [ ] 148–154 have completed or declared their tasks blocked/dropped with
-      evidence; each switch's documented default/opt-in state is recorded.
-- [ ] Lane A/B free; driver `b63` verified; combined baseline build hash,
-      `.text`/anchors and T0 tables/captures archived.
-- [ ] All gate probes/samples used by the workloads build and run on Lane B.
-- [ ] Lane A 32 MB setup available for the final boot/memory check.
-- [ ] If a sprint is incomplete, its switch stays off/opt-in and the sprint
-      records the combination as partial.
+- [x] 148–154 (and 145/144/146/147) have completed; each switch's documented
+      default/opt-in state is recorded in the readiness audit.
+- [x] Lane A/B free; driver `b64` verified; baseline build hashes
+      (`d61e1e8a…`/`cf75fa50…`), `.text`/anchors and baseline captures archived.
+- [x] All gate probes/samples used by the workloads build and run on Lane B
+      (`clip_probe` Makefile native link fixed during readiness).
+- [x] Lane A 32 MB setup available (145 close: RAM free 782,336) for the final check.
+- [x] No prerequisite sprint is incomplete; combination proceeds on the full set.
 
 ## 5. Tasks
 
@@ -170,6 +184,7 @@ cookers, public raylib API changes, unrelated sample work, `examples/plants/`.
 ### Task log (append-only)
 
 - 2026-12-23 — sprint written; all tasks `todo`.
+- 2026-12-25 — readiness review on `9b4a05363` + driver `b64` + libmeaudio `595b84f`: 146–154 and 145 closed; default switch table pinned (`PSP_RAYMATH_CORE=1` from 145, `PSP_ALLOC=0`, `PSP_COOKED_ASSETS=0`, etc.); current baseline re-measured on Lane B (`basic_shapes` `16e3726d…`, `batch_check` `b69830b8…`, `blend PASS`, `light2d_probe` PASS `74229c0f…`, lights 16.675 ms/59.97 fps `4fcf7049…`, storm 9.148 ms `4c091358…`, 2D showcase `674d6721…`, 3D showcase `c548ce27`/`ece770ac…` 9.347 ms, classifier `CLASSHASH a4b76078`, drawbatch 17/17, clip150 nonblack 1681, text_stress 0.931 ms, load_path, bunnymark M1 13.378/M6 0.417 ms, audio api 0/0); fixed stale `clip_probe` Makefile (`NATIVE=1` native libs; build/run verified); corrected hard-rule 3D FBHASH labelling, driver/base, commands/SLIPs and remaining T0/T2 matrix/fallback/profile scope; evidence `/home/psp/evidence/p7s14/readiness-summary.md`. Status → ready for implementation.
 
 ## 6. Budgets
 
@@ -186,6 +201,7 @@ cookers, public raylib API changes, unrelated sample work, `examples/plants/`.
 
 | run | build | workload | metric | value | notes |
 |---|---|---|---|---|---|
+| readiness baseline | `d61e1e8a…` (Lane B) | current default gate matrix | captures/hashes/work | `16e3726d…`, `b69830b8…`, blend PASS, `74229c0f…`, `4fcf7049…`, `4c091358…`, `674d6721…`, `c548ce27`/`ece770ac…`, `a4b76078`, drawbatch 17/17; 3D work 9.347 ms; lights 16.675; storm 9.148; text 0.931 | readiness 2026-12-25; details `readiness-summary.md` |
 | control | | combined gate matrix | work/avg/fps, user share, memory, gates | | per-sprint switches |
 | combined | | combined gate matrix | work/avg/fps, user share, memory, gates | | all adopted defaults |
 | control again | | combined gate matrix | work/avg/fps, user share, memory, gates | | |
