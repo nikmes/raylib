@@ -4,11 +4,11 @@
 |---|---|
 | Roadmap phase | [Phase 9 — Audio](../phases/09-audio/index.md) (follow-up to P9-S9/P9-S10) |
 | Sprint | P9-S11 |
-| Branch / base commit | `master` @ `d1a211ca9` (upstream sync merged; `examples/plants/` untracked — leave); driver pspgu `b63` unchanged; defaults `PSP_AUDIO_BACKEND=meaudio`, `RLPSP_NATIVE=1` |
+| Branch / base commit | `master` @ `4696fec8b` (143 closed; `examples/plants/` untracked — leave); driver pspgu `b64` content hash `4903f2d0…` unchanged; libmeaudio `main` @ `595b84f` (ABI 1.13, API 58, host 61/61; working tree uncommitted S16e/S16f docs + metracker edit — leave); defaults `PSP_AUDIO_BACKEND=meaudio`, `RLPSP_NATIVE=1`, `PSP_MUSIC_BACKEND=auto` |
 | Started / closed | 2026-12-23 (written) / — |
-| Build number(s) | library rebuild per arm; record `libraylib.a` sha256 per lane |
+| Build number(s) | baseline Lane A `39a659dc…`, Lane B `f6dc44f4…` (text 1,765,644 / data 102,802 / bss 4,870,076 B); rebuild per arm and record `libraylib.a` sha256 per lane |
 | Tasks | 0/6 done |
-| Status | **Written — not started** |
+| Status | **Ready for implementation** — readiness review 2026-12-25; Lane B baseline (ledger/probe/demo/profiles/routes) archived, voice/slot and routing model audited, P15-S3 cooked audio confirmed available |
 
 ## 0. Handover
 
@@ -45,12 +45,64 @@ identical.
    `audio_probe`, `psp-tests/audio/*`; `docs/psp/memory-map.md` §10/§15,
    `docs/psp/recipes` audio notes.
 
-**First action.** Run T0 on Lane B at `d1a211ca9`: verify driver `b63`,
-build the default library and record sha256/`.text`/anchors; run
-`audio_smoke` modes (`api/mix/stream/music/mixed/update/callback`),
-`audio_demo` two loops, `audio_ledger`, `audio_probe`; profile music/stream/
-mix CPU/decoder/user shares; record route per format, heap, voice count,
-underruns/clips; archive before editing.
+**Readiness audit (2026-12-25).** Verified on `4696fec8b` + libmeaudio `595b84f` + driver `b64`; evidence `/home/psp/evidence/p9s11/readiness-summary.md` and `readiness-b-*`. Keep these facts pinned while implementing:
+
+- **Baseline (Lane B, final `f6dc44f4…`).** `audio_ledger`: start heap=1,640,120 free=782,336; init
+  d_heap=1,100,928 d_free=−16,384; music_load d_heap=5,200 (`path=me_music codec=tremor`); stream_load
+  416; warmup 65,552 (first stream ring); after_600 d_heap=**0**; refills=432 (43.20/s); unloads return;
+  close frees rest. `audio_probe` (pure pspsdk) DONE; `audio_demo` (`DEMO_MUSIC=/tone.mp3`) loops=2
+  (`mp3 path=me_music codec=libmad`). Fixture gap: Lane B `audio/target.ogg` missing (only
+  `resources/target.ogg`) — staged from `/home/psp/psp-lanes/p1000/audio/target.ogg`; stage it in
+  commands before running `audio_ledger`.
+- **Profiles (Lane B, 5 s @ 1 kHz).** `music` user **221** (`memset` 53, `thread_main` 17, `__muldf3`
+  16; **no `stb_vorbis`**); route log: primary OGG `path=me_music codec=tremor`, API-matrix WAV and
+  memory-OGG `path=cpu_stream reason=busy`. `stream STREAM_ARM=processor` user **738**
+  (`me_stream_write_locked` 152, `me_mixed_output_tap` 130, processors 139). `mix` user **152**.
+- **T1 slot/allocation facts.** Per-play already allocation-free (`PlayAudioBuffer` → `me_play_static`:
+  `me_upload_static` early return, `me_params`, `me_voice_play`, `me_drop_stale_voices` ≤16
+  `me_voice_status` calls, evict at `ME_ADAPTER_MAX_VOICES=16`; `IsAudioBufferPlayingInLockedState`
+  scans voices per call). Per-load allocates: `AudioBuffer` (`raudioMeLoadStaticFromWave`,
+  `LoadSoundAlias`, `LoadAudioBuffer`), `TrackAudioBuffer` list links, `me_stream_create` stream slot
+  (8 max), CPU-fallback Music stream + `PspMusicDecoder` (64 KiB stack, 4 KiB PCM), `PspMeMusic` (~5.2
+  KB incl. 4 KiB stage). libmeaudio limits: 64 assets, 128 voices (oldest recycled), 8 streams, 1
+  music slot, 512-frame blocks. **Alias gap:** `LoadSoundAlias` shares `asset`/`assetGroup` with
+  `ownsData=false`, but `UnloadSound(source)` releases the asset without checking live aliases (no
+  explicit group refcount despite COMPATIBILITY wording) — T1 must define/fix alias and
+  unload-during-play lifetime. T1's measurable lever is per-load/alias/stream AudioBuffer + tracking
+  churn and caps/stats, not per-play heap.
+- **T2 routing facts.** Primary compressed Music is **already ME-only**: `LoadMusicStream`/FromMemory
+  try `psp_me_music_try_load_*` first (MP3/QOA/OGG/WAV cap mask `0xF` via single `me_music` slot;
+  MOD/XM via `me_seq`); CPU fallback only on `reason=busy` (second concurrent Music / slot held),
+  validation/cap failure, forced `PSP_MUSIC_BACKEND=cpu_stream` (mode 2) or `me_offload` (mode 1
+  rejects fallback). `PspMeMusicUpdate` pumps one 4096-byte stage read/write with `pending_len`
+  backpressure (`psp_me_prefill` 4× at play), no per-frame heap. `SeekMusicStream` on ME music is a
+  warn-once stub (`PspMeMusicSeek`); CPU fallback seeks via `me_stream_reset`. AudioStream is a
+  PCM-only host ring (`me_stream_create`, 1024–32768, callback feeder or app `UpdateAudioStream`); no
+  compressed stream decode in raylib. `PSP_AUDIO_EVENT_WAKE=0` (143 negative). T2's remaining work:
+  verify/measure routes, bounded pump/refill/backpressure tuning, fallback documentation; the
+  single-slot concurrent-Music CPU fallback cannot be removed without a libmeaudio change (out of
+  scope).
+- **T3 cooked audio is unblocked (P15-S3 closed).** `PSP_LoadCookedWave` /
+  `PSP_TryLoadCookedWave` in `src/platforms/rlpsp_asset.c:131-212`; `LoadWave` hook
+  `src/raudio.c:888-901` under `PSP_COOKED_ASSETS=1`/`PSP_COOKED_ONLY=1`; sibling `<path>.pspa`;
+  Wave 44.1 kHz s16, channels 1/2, frames multiple of 64; invalid/absent contract defined.
+  `LoadSound` uses the hooked `LoadWave` and 143's direct S16 upload; music/streaming stay standard.
+  `cooked_media_probe` covers arms A–F incl. cooked `LoadSound`+`PlaySound`, invalid sibling and
+  50-cycle leak; fixtures `make -C psp-tests/cooked_media_probe fixtures STAGE="$HOSTFS"`. Current
+  loader reads the whole file (`LoadFileData`) then allocates+copies PCM (`RL_MALLOC`+`memcpy`); a
+  one-allocation direct read is the T3 load/memory lever.
+- **Build/command fixes.** Build `(cd src && make clean && make PLATFORM=PLATFORM_PSP -j8)` under the
+  lane env/PATH then install (`./tools/psp-lane.sh --lane X install`); `src/Makefile` picks the
+  libmeaudio archives from `$(findstring street,$(PSPDEV))`. `audio_probe` is pure pspsdk (no
+  `NATIVE=1`); `audio_smoke` has no `mixed`/`callback` modes — use
+  `MODE=stream STREAM_ARM=processor|callback|update`; `audio_ledger` needs
+  `$HOSTFS/audio/target.ogg`; `tools/psp-profile.sh` needs a `PSP_PROFILE_SELF=1` PRX + ELF. Lanes are
+  free.
+
+**First action.** Run T0 per the readiness audit: confirm driver `b64` and final libs
+(`39a659dc…`/`f6dc44f4…`), rebuild under the lane env, stage `$HOSTFS/audio/target.ogg` on Lane B,
+and re-run/archive the Lane B audio matrix, `audio_ledger`, `audio_probe`, `audio_demo` and
+`music`/`stream`/`mix` profiles before editing.
 
 **Hard rules.**
 
@@ -77,26 +129,52 @@ underruns/clips; archive before editing.
 ```sh
 export PSP_LANE_OWNER=studio-1
 cd /home/psp/raylib-psp
-eval "$(./tools/psp-lane.sh --lane b env)"
+eval "$(./tools/psp-lane.sh --lane b env)"      # Lane A: --lane a
 export PATH="$PSPDEV/bin:$PATH"
 
-./tools/pspgu-build.sh --check                    # b63 content 0fc304b3…, no rebuild
+./tools/pspgu-build.sh --check                    # b64 content 4903f2d0…, no rebuild
 (cd src && make clean && make PLATFORM=PLATFORM_PSP -j8) > /tmp/p9s11_build.log 2>&1
 sha256sum src/libraylib.a
-cp src/libraylib.a "$PSPDEV/psp/lib/libraylib.a"
+./tools/psp-lane.sh --lane b install              # copies libraylib.a + rebuilds pspgu
+cp src/raylib.h src/rlgl.h src/raymath.h src/rcamera.h src/psp_raymath.h "$PSPDEV/psp/include/"
+cp -r src/platforms "$PSPDEV/psp/include/"        # if PSP headers change
+tools/psp-meaudio-build.sh                        # temp-tree ME link audit (0 ma_*)
 
-make -C psp-tests/audio_smoke clean && make -C psp-tests/audio_smoke NATIVE=1
-# build/run the audio_smoke modes used by 143 (api/mix/stream/music/mixed/update/callback)
-make -C psp-tests/audio_demo clean && make -C psp-tests/audio_demo NATIVE=1
+# audio_smoke arms (each build overwrites audio_smoke.prx)
+make -C psp-tests/audio_smoke clean && make -C psp-tests/audio_smoke NATIVE=1 MODE=api
+make -C psp-tests/audio_smoke clean && make -C psp-tests/audio_smoke NATIVE=1 MODE=mix COUNT=16
+make -C psp-tests/audio_smoke clean && make -C psp-tests/audio_smoke NATIVE=1 MODE=update
+for arm in update callback processor; do
+  make -C psp-tests/audio_smoke clean
+  make -C psp-tests/audio_smoke NATIVE=1 MODE=stream STREAM_ARM=$arm
+done
+make -C psp-tests/audio_smoke clean && make -C psp-tests/audio_smoke NATIVE=1 MODE=music
+make -C psp-tests/audio_smoke clean && make -C psp-tests/audio_smoke NATIVE=1 MODE=loadcycle
+make -C psp-tests/audio_smoke clean && make -C psp-tests/audio_smoke NATIVE=1 MODE=lifecycle
+make -C psp-tests/audio_smoke clean && make -C psp-tests/audio_smoke NATIVE=1 MODE=trackchange
+
+# fixtures: audio_ledger wants $HOSTFS/audio/target.ogg; cooked probe fixtures for T3
+cp /home/psp/psp-lanes/p1000/audio/target.ogg "$HOSTFS/audio/target.ogg" 2>/dev/null || true
+make -C psp-tests/cooked_media_probe fixtures STAGE="$HOSTFS"
+
 make -C psp-tests/audio_ledger clean && make -C psp-tests/audio_ledger NATIVE=1
-make -C psp-tests/audio_probe clean && make -C psp-tests/audio_probe NATIVE=1
+make -C psp-tests/audio_probe clean && make -C psp-tests/audio_probe   # pure pspsdk, no NATIVE
+make -C psp-tests/audio_demo clean && make -C psp-tests/audio_demo NATIVE=1 DEMO_MUSIC=/tone.mp3
 make -C psp-tests/basic_shapes NATIVE=1
 make -C psp-tests/batch_check NATIVE=1
 
+# profile (needs PSP_PROFILE_SELF=1 PRX + ELF; locks the lane itself)
+make -C psp-tests/audio_smoke clean
+make -C psp-tests/audio_smoke NATIVE=1 MODE=music PSP_PROFILE_SELF=1
+cp psp-tests/audio_smoke/audio_smoke.prx "$HOSTFS/p9s11_prof_music.prx"
+tools/psp-profile.sh --lane b --prx "$HOSTFS/p9s11_prof_music.prx" \
+  --elf psp-tests/audio_smoke/audio_smoke.elf --module audio_smoke \
+  --seconds 5 --rate 1000 --warmup 2 --out /home/psp/evidence/p9s11/prof-music
+
 ./tools/psp-lane.sh --lane b lock --purpose "P9-S11 fixed voice layer and ME streams"
 ./tools/psp-lane.sh --lane b up
+./tools/psp-lane.sh --lane b run <prx> 24
 ./tools/psp-lane.sh --lane b unlock
-./tools/psp-lane.sh --lane b down
 mkdocs build --strict
 ```
 
@@ -140,13 +218,16 @@ break, `examples/plants/`.
 
 ## 4. Preconditions
 
-- [ ] Lane A/B free; driver `b63` verified; baseline library hash, `.text`/
-      anchors, audio reports/logs/routes and gate captures archived.
-- [ ] `audio_smoke` modes, `audio_demo`, `audio_ledger`, `audio_probe` build/
-      run on Lane B; current route per format and voice/heap facts recorded.
-- [ ] P9-S10 (143) state known; if not landed, record baseline separately and
-      avoid overlapping converter/copy/wakeup changes.
-- [ ] P15-S3 format/loader availability noted; T3 blocked if absent.
+- [x] Lane A/B free; driver `b64` verified; baseline library hashes
+      (`39a659dc…`/`f6dc44f4…`), `.text`/bss, audio reports/logs/routes and gate
+      captures recorded.
+- [x] `audio_smoke` modes, `audio_demo`, `audio_ledger`, `audio_probe` build/
+      run on Lane B; current route per format and voice/heap facts recorded
+      (`$HOSTFS/audio/target.ogg` staged for `audio_ledger`).
+- [x] P9-S10 (143) closed (`4696fec8b`): converter/copy/wakeup work landed;
+      avoid duplicating it.
+- [x] P15-S3 format/loader available (`PSP_LoadCookedWave` + `LoadWave` hook);
+      T3 is unblocked.
 
 ## 5. Tasks
 
@@ -162,6 +243,7 @@ break, `examples/plants/`.
 ### Task log (append-only)
 
 - 2026-12-23 — sprint written; all tasks `todo`.
+- 2026-12-25 — readiness review on `4696fec8b` + libmeaudio `595b84f` + driver `b64`: Lane B baseline (`audio_ledger` init/music 5,200/stream 416/warmup 65,552/after_600 0 delta, music OGG `me_music`; `audio_probe` DONE; `audio_demo` loops=2; profiles music user 221 no `stb_vorbis`, stream_proc 738, mix 152); pinned voice/slot allocation inventory and alias-lifetime gap (T1), current ME-only primary Music routing + CPU fallback reasons (`busy`/forced) and 1-slot limit (T2), P15-S3 cooked audio hooks/probe available (T3), corrected build/fixture/command facts (`PLATFORM=PLATFORM_PSP`, `audio_probe` pure pspsdk, `STREAM_ARM=`, `audio/target.ogg` staging, `tools/psp-profile.sh`); evidence `/home/psp/evidence/p9s11/readiness-summary.md`. Status → ready for implementation.
 
 ## 6. Budgets
 
