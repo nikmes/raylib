@@ -4,11 +4,11 @@
 |---|---|
 | Roadmap phase | [Phase 11 — General optimisation](../phases/11-general-optimisation.md) (follow-up to P11-S13/S14) |
 | Sprint | P11-S15 |
-| Branch / base commit | `master` @ `4452aad3e`; driver `b63`; `PSP_VFPU_HELPERS=1`, `PSP_VFPU_SINCOS=1`, `PSP_RAYMATH_CORE=0`, `TRIG_VFPU` opt-in |
+| Branch / base commit | `master` @ `869e07b0f` (153 closed); driver pspgu `b64` content hash `4903f2d0…`; libmeaudio `main` @ `595b84f` leave; defaults `PSP_VFPU_HELPERS=1`, `PSP_VFPU_SINCOS=1`, `PSP_RAYMATH_CORE=0`, `PSP_RAYMATH_VFPU=1` on PSP, `TRIG_VFPU=0`, `USE_PSP_RAYMATH=0`, `PSP_ALLOC=0`, `PSP_LOAD_IO=1` |
 | Started / closed | 2026-12-20 (written) / — |
-| Build number(s) | library rebuild per arm; record `libraylib.a` sha256 per lane |
+| Build number(s) | baseline Lane A `9f955484…`, Lane B `77e1a643…` (text 1,776,836/1,776,828 / data 103,522 / bss 4,909,444 B); `src/psp_raymath.h` sha `a4aac9a7…`; `psp_raymath_probe.elf` text 1,484,348 / data 104,660 / bss 2,253,796; `matrix_probe.elf` text 1,409,476 / data 103,836 / bss 2,253,360 |
 | Tasks | 0/6 done |
-| Status | **Written — not started** |
+| Status | **Ready for implementation** — readiness review 2026-12-25; parity/probe/range/thread/sample baselines archived, layout anchors and command traps pinned; full-range accuracy and worker-context gaps scoped to T1/T2 |
 
 ## 0. Handover
 
@@ -45,11 +45,21 @@ Default library remains exact libm unless an exact-parity win is proven.
 5. `docs/psp/memory-map.md` §10.1 (VFPU/FPU context, thread attribute),
    §15.1/§15.3 build switches.
 
-**First action.** Run T0 baseline on Lane B: `psp-raymath-parity.py --check`,
-`psp_raymath_probe`, `matrix_probe MODE=api` with `USE_PSP_RAYMATH=0/1`, and
-`psp_showcase`/`psp_2d_showcase` with `TRIG_VFPU=0/1` (fixed frames/hashes,
-captures); confirm current `PSP_VFPU_SINCOS=1` / `PSP_RAYMATH_CORE=0` values and
-record the diff/pixel counts.
+**First action.** T0 baseline is archived in
+`/home/psp/evidence/p11s15/readiness-summary.md` and the logs/captures beside it. Start T1 by
+extending the probe with full-range/edge vectors and improving `PSP_SinCos`/`psp_rm_reduce`
+range reduction, then T2's worker-thread VFPU-kernel + `PSP_SinCos` context test; T3 must
+separate `static inline` linkage from VFPU and re-measure `PSP_RAYMATH_CORE=0/1` on this base.
+
+**Readiness audit (2026-12-25).** Verified on `869e07b0f` + driver `b64` + libmeaudio `595b84f`; evidence `/home/psp/evidence/p11s15/readiness-summary.md` and logs/captures in that directory. Keep these facts pinned while implementing:
+
+- **Parity/probe.** `python3 tools/psp-raymath-parity.py --check src/raymath.h src/psp_raymath.h` reports `functions=146/146 operators=63/63 types=7 macros=6 PARITY PASS`; `psp_raymath_probe` `PSP_RAYMATH_VFPU=1` `COVERAGE 146/146`, `CONTRACT init/fpuvfpu/nan/gum/align PASS`, `PARITY PASS fails=0`, max probe error `5.36e-7`; `=0` scalar `PARITY PASS`, contract skipped. Header sha `a4aac9a7…` is identical in `src/` and both toolchains; `src/rlpsp_math.h` sha `41431cfe…`, `src/platforms/rlpsp_math.c` sha `11cbdbb2…`, upstream `src/raymath.h` sha `f743fb91…`.
+- **Probe coverage gap.** The 16 `jit` rows are only `0.1..1.2` rad; no large/negative angles, multiples of π/2, ±0, Inf/NaN function or worker-kernel test. T1 must extend the parity/accuracy suite; T2 must add actual worker-thread VFPU math. The probe needs ~40 s (`run ... 40`), not 16 s.
+- **Range/accuracy baseline** (`trig_range_probe`, Lane B): `psp_rm_sinf/cosf` (2-term Cody-Waite, `psp_raymath.h:196-204`) max abs error 4.77e-7 / 5.36e-7 at ±2π, 4.17e-7 at ±1000π, 1.31e-6 at ±1e5, **0.495 at ±1e7** (int cast/float precision limit). `PSP_SinCos` (`rlpsp_sincosf`, `vrot.p`, **no range reduction**) is 5.36e-7 at ±2π, **2.40e-5 at ±100π**, **2.18e-4 at ±1000π** (returns 0 vs ref 1.198e-4), 7.01e-3 at ±1e5; ±0 sign, ±π/2, ±π edges recorded. T1's main lever is `PSP_SinCos` range reduction plus the `psp_raymath` large-angle guard; keep the bounded opt-in tolerance if no exact arm exists.
+- **Thread/VFPU context.** `vfpu_attr_probe` shows `pspvfpu_initcontext()` sets attr `0x800000FF→0x800040FF`; `PSP_RaymathInit()` flips the same bits with zero heap. The probe's worker test only checks the attr flip, not VFPU math. `rlpsp_vfpu_init()` owns one process-wide `rlpspVfpuContext` (created once, 528 B via `pspvfpu_initcontext`); `PSP_SinCos()` lazily calls it only when NULL, and `DrawTexturePro` calls `rlpsp_vfpu_init()` on rotated draws. A worker without `THREAD_ATTR_VFPU` calling `PSP_SinCos` after main init would skip init and run VFPU unattr'd; T2 must test/document and fix or require `PSP_RaymathInit()`/thread attr. Library `update_thread` and audio decoder/feeder threads are created with `PSP_THREAD_ATTR_VFPU`; no library worker currently calls `PSP_SinCos`.
+- **Workload baseline (Lane B, current lib `77e1a643…`).** 2D showcase `FRAMES=300 VSYNC=1`: control work **6.462 ms** / avg 19.673 / 50.8 fps; `TRIG_VFPU=1` **3.411 ms** / 19.228 / 52.0 fps; capture diff at frame 300 **18 px** (14 HUD fps digits + 4 scene), max Δ248; frame 60 (`FRAMES=61`) **32 px** (18 HUD + 14 scene), scene pixels near x354–361/y146–153 and x241–242/y144. Diff source is VFPU trig precision moving particle/glow subpixels plus HUD FPS text; 131's older 42 px number is not the current run. 3D instanced (`PSP_INSTANCED=1 FRAMES=120 VSYNC=1 CHECKSUM=1`): control work **4.125 ms**, FBHASH f60 `c548ce27`; `TRIG_VFPU=1` **2.567 ms**, FBHASH `f2709a64`; capture at frame 119 0 px. Default merged 3D `psp_showcase` does **not** reference `PSP_TRIG_VFPU` (guard is inside `PSP_INSTANCED`), so 3D trig arms require `PSP_INSTANCED=1`. Storm `FRAMES=120 VSYNC=1`: 9.282→9.019 ms (−2.8 %), 54.6 fps both, capture **0 px**. `USE_PSP_RAYMATH=1` is wired only in `psp_showcase` and `matrix_probe` Makefiles.
+- **Matrix probe confound.** `MODE=api` control→`USE_PSP_RAYMATH=1`: `Vector3Transform`/`QuaternionTransform` 0.112→0.067 µs, `MatrixMultiply` 1.111→1.072, `GetScreenToWorld2D` 2.384→2.997 (worse), timer 2.643→3.583, other ops flat. `psp_raymath.h` changes `RMAPI` from upstream `inline` to `static inline`, so non-trig gains are inlining/layout effects, not VFPU; T3 must separate linkage from VFPU and use control→change→control. `PSP_RAYMATH_CORE=1` remains `0` default (old negative numbers; retest only under T3 after P10-S60, which is closed and in this base).
+- **Layout/commands.** Current libs Lane A `9f955484…`/Lane B `77e1a643…`; probe ELF anchors `PSP_SinCos=0x116700`, `rlpsp_vfpu_init=0x116668`, `rlpsp_vfpu_shutdown=0x1166c4`; current instanced `psp_showcase.elf` `Vector3Transform=0x87e0`, `MatrixMultiply=0xad1c`, `PSP_SinCos=0x24174`. The parity command needs both header paths; build the library with `(cd src && make clean && make PLATFORM=PLATFORM_PSP -j8)` under the lane env, then `./tools/psp-lane.sh --lane b install`; copy headers if `src/psp_raymath.h` changes. Probe/matrix/showcase run timings: probe SLIP 40, matrix 12, showcase/storm 16; captures require waiting for DONE then `pspsh -p 10000 -e "scrshot host0:/...raw"`. Storm requires `suspense.mod` in the lane root (present).
 
 **Hard rules.**
 
@@ -79,14 +89,31 @@ record the diff/pixel counts.
 
 ```sh
 cd /home/psp/raylib-psp
-python3 tools/psp-raymath-parity.py --check
-make -C psp-tests/psp_raymath_probe clean && make -C psp-tests/psp_raymath_probe NATIVE=1
-make -C psp-tests/matrix_probe clean && make -C psp-tests/matrix_probe USE_PSP_RAYMATH=1
-make -C src clean && make -C src -j4 && sha256sum src/libraylib.a
 export PSP_LANE_OWNER=studio-1
+eval "$(./tools/psp-lane.sh --lane b env)"
+export PATH="$PSPDEV/bin:$PATH"
+
+python3 tools/psp-raymath-parity.py --check src/raymath.h src/psp_raymath.h
+make -C psp-tests/psp_raymath_probe clean && make -C psp-tests/psp_raymath_probe NATIVE=1 PSP_RAYMATH_VFPU=1
+make -C psp-tests/matrix_probe clean && make -C psp-tests/matrix_probe NATIVE=1 MODE=api USE_PSP_RAYMATH=1
+make -C psp-tests/samples/psp/psp_2d_showcase clean && make -C psp-tests/samples/psp/psp_2d_showcase NATIVE=1 FRAMES=300 VSYNC=1 TRIG_VFPU=1
+make -C psp-tests/samples/psp/psp_showcase clean && make -C psp-tests/samples/psp/psp_showcase NATIVE=1 FRAMES=120 VSYNC=1 CHECKSUM=1 PSP_INSTANCED=1 TRIG_VFPU=1
+make -C psp-tests/samples/psp/psp_2d_storm_street clean && make -C psp-tests/samples/psp/psp_2d_storm_street NATIVE=1 FRAMES=120 VSYNC=1 TRIG_VFPU=1
+
 ./tools/psp-lane.sh --lane b lock --purpose "P11-S15 VFPU trig policy"
-./tools/psp-lane.sh --lane b status
+./tools/psp-lane.sh --lane b up
+./tools/psp-lane.sh --lane b run probe_vfpu1.prx 40
+./tools/psp-lane.sh --lane b run matrix_probe.prx 12
+./tools/psp-lane.sh --lane b run psp_2d_showcase.prx 16
+./tools/psp-lane.sh --lane b run psp_showcase.prx 16
+./tools/psp-lane.sh --lane b run psp_2d_storm_street.prx 16
+# capture after DONE: timeout 15 pspsh -p 10000 -e "scrshot host0:/name.raw"
 ./tools/psp-lane.sh --lane b unlock
+
+# library arms: always PLATFORM=PLATFORM_PSP under the lane env
+(cd src && make clean && make PLATFORM=PLATFORM_PSP -j8) > /tmp/p11s15_build.log 2>&1
+./tools/psp-lane.sh --lane b install
+# if a public header changes: copy raylib.h rlgl.h raymath.h psp_raymath.h rcamera.h + src/platforms
 mkdocs build --strict
 ```
 
@@ -125,13 +152,14 @@ T3 proof.
 
 ## 4. Preconditions
 
-- [ ] Lane A/B free; baseline library/driver hashes, parity logs and gate
-      hashes/captures archived.
-- [ ] `psp_raymath.h` sha256 and probe/parity goldens recorded; current
-      `TRIG_VFPU`/`USE_PSP_RAYMATH` opt-in arms build on Lane B.
-- [ ] Thread attribute requirements/current VFPU context code audited.
-- [ ] P10-S60 layout results known if it lands first; otherwise record current
-      `.text` anchors as the control.
+- [x] Lane A/B free; baseline library/driver hashes, parity logs and gate
+      hashes/captures archived (`/home/psp/evidence/p11s15/readiness-summary.md`).
+- [x] `psp_raymath.h` sha256 (`a4aac9a7…`) and probe/parity goldens recorded;
+      current `TRIG_VFPU`/`USE_PSP_RAYMATH` opt-in arms build on Lane B.
+- [x] Thread attribute requirements/current VFPU context code audited (worker
+      kernel + `PSP_SinCos` lazy-context gaps documented for T2).
+- [x] P10-S60 (144) closed and included in base `869e07b0f`; current `.text`
+      anchors recorded as the control.
 
 ## 5. Tasks
 
@@ -147,14 +175,15 @@ T3 proof.
 ### Task log (append-only)
 
 - 2026-12-20 — sprint written; all tasks `todo`.
+- 2026-12-25 — readiness review on `869e07b0f` + driver `b64` + libmeaudio `595b84f`: parity PASS `146/146` + `63/63`, probe VFPU=1 contracts PASS / VFPU=0 scalar PASS, header sha recorded in both toolchains; range probe recorded `psp_rm` 5.36e-7 to 1e5 and 0.495 at 1e7, `PSP_SinCos` 5.36e-7→2.18e-4 at 1000π→7.01e-3 at 1e5 (no reduction); Lane B baseline 2D work 6.462→3.411 ms with 18 px frame-300 diff (14 HUD +4 scene), 3D instanced 4.125→2.567 ms with FBHASH `c548ce27`→`f2709a64` and 0 px frame-119 capture, storm 9.282→9.019 ms 0 px; matrix_probe control→opt-in table recorded (inlining confound flagged); thread/context audit found missing worker VFPU-kernel test and global `PSP_SinCos` context gap; commands corrected (parity args, lane env, `PLATFORM=PLATFORM_PSP`, SLIP 40, `PSP_INSTANCED=1`, capture workflow); evidence `/home/psp/evidence/p11s15/readiness-summary.md`. Status → ready for implementation.
 
 ## 6. Budgets
 
 | budget | limit | measured | tag |
 |---|---|---|---|
-| parity | parity suite 146/146 + edge/contract tests; max error documented ≤ current bound or better | current max 5.36e-7 | — |
+| parity | parity suite 146/146 + edge/contract tests; max error documented ≤ current bound or better | current probe max 5.36e-7 over 16 rows (0.1–1.2 rad); range probe: psp_rm ≤1.31e-6 to 1e5, fails 1e7; PSP_SinCos 2.18e-4 at 1000π | baseline |
 | default gates | `TRIG_VFPU=0`/`PSP_RAYMATH_CORE=0` gates/hashes/captures byte-identical | — | — |
-| opt-in gain | record work/hash/pixel diff for 2D/3D/storm arms; no default change without exact + measured win | 2D 6.368→3.166 ms, 3D 8.694→4.833 ms | measured |
+| opt-in gain | record work/hash/pixel diff for 2D/3D/storm arms; no default change without exact + measured win | 2D 6.462→3.411 ms, 3D inst 4.125→2.567 ms, storm 9.282→9.019 ms; 2D 18 px f300 / 32 px f60, 3D f119 0 px, storm 0 px | baseline |
 | thread safety | main+worker VFPU probes pass; no fault without attribute | — | — |
 | layout | `.text`/anchors recorded for every arm | — | — |
 
@@ -162,11 +191,14 @@ T3 proof.
 
 | arm | build | workload | work ms | fps/hash/pixels | notes |
 |---|---|---|---|---|---|
-| libm default | | 2D showcase | | | control |
-| `TRIG_VFPU=1` | | 2D showcase | | | opt-in |
-| libm default | | 3D showcase | | | control |
-| `TRIG_VFPU=1` | | 3D showcase | | | opt-in |
-| `USE_PSP_RAYMATH=1` | | matrix/showcase | | | opt-in |
+| libm default | `77e1a643…` | 2D showcase `FRAMES=300 VSYNC=1` | 6.462 | avg 19.673 / 50.8 fps | control |
+| `TRIG_VFPU=1` | same lib | 2D showcase `FRAMES=300 VSYNC=1` | 3.411 | avg 19.228 / 52.0 fps; 18 px f300 (14 HUD + 4 scene), 32 px f60 (18+14), max Δ248 | opt-in |
+| libm default | same lib | 3D showcase `PSP_INSTANCED=1 FRAMES=120 VSYNC=1 CHECKSUM=1` | 4.125 | FBHASH f60 `c548ce27`; avg 16.791 / 59.6 fps | control |
+| `TRIG_VFPU=1` | same lib | 3D showcase instanced `FRAMES=120` | 2.567 | FBHASH f60 `f2709a64`; avg 16.784 / 59.6 fps; 0 px f119 capture | opt-in |
+| libm default | same lib | storm `FRAMES=120 VSYNC=1` | 9.282 | avg 18.320 / 54.6 fps | control |
+| `TRIG_VFPU=1` | same lib | storm `FRAMES=120 VSYNC=1` | 9.019 | avg 18.317 / 54.6 fps; 0 px capture | opt-in |
+| `USE_PSP_RAYMATH=1` | `matrix_probe MODE=api` | matrix/vector ops | — | Vector3/QuatTransform 0.112→0.067 µs, MatrixMultiply 1.111→1.072, GetScreenToWorld2D 2.384→2.997; timer 2.643→3.583 | opt-in; static-inline confound |
+| parity/probe | VFPU=1 / =0 | 146 functions + contracts | — | `PARITY PASS`, contracts PASS / scalar PASS; max 5.36e-7 (16 rows) | baseline |
 
 ## 8. Exit criteria
 
