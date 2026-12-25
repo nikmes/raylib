@@ -166,8 +166,10 @@ cp -r src/platforms $PSPDEV/psp/include/     # rlgl.h includes platforms/rlpsp_b
 - Backups of what pspdev shipped, restorable: `/home/psp/libraylib-pspdev-5.5.a.bak`,
   `/home/psp/libraylib-pspdev-5.5-headers/`, and the 6.2-validated archive
   `/home/psp/libraylib-psp62-validated.a.bak`.
-- Staged at the time of writing: the default **native `-O3`** 6.5-dev build — Lane B `sha256 bc08fe61…`
-  (base `98a32fd50`, clean build), Lane A `1d3e63ca…` (P13-S18 follow-up), headers `RAYLIB_VERSION "6.5-dev"`.
+- Staged at the time of writing: the default **native `-O3`** 6.5-dev cooked-default build — Lane B
+  `sha256 55d1ef03…` (3,706,994 B), Lane A `db1e557a…` (3,705,978 B), headers `RAYLIB_VERSION "6.5-dev"`.
+  `PSP_COOKED_ASSETS=1` is the standard default since P17-S1 (Sprint 164); raw-default archives
+  `bc08fe61…` (Lane B) / `1d3e63ca…` (Lane A) are kept in `/home/psp/evidence/p17s1/` as the `=0` control.
 - **pspgu is the installed `libGL.a` / `libpspgu_native.a`.** The in-tree driver (`tools/pspgu`, version **b64**)
   is installed with `tools/pspgu-build.sh`; `PSPGU_VFPU` defaults to `1` (`PSPGU_VFPU=0` restores the scalar
   clip/matrix path), `PSPGU_QUEUE` defaults to `1` (P10-S53: zero-copy merged runs in the per-list arena plus
@@ -196,14 +198,16 @@ cp -r src/platforms $PSPDEV/psp/include/     # rlgl.h includes platforms/rlpsp_b
 - Test app: `psp-tests/basic_shapes` (bounded 600 frames, logs `DONE`, sleeps).
 - **Single launcher / cooked corpus (P16-S1, 2026-12-25):** `psp-tests/launcher`
   builds one 480×272 EBOOT with **183 entries** (181 ported rows + 2 benchmarks):
-  `make -C psp-tests/launcher NATIVE=1` → PRX 3,446,818 B / EBOOT 3,447,182 B
-  (sha256 `e733323e…` / `4e1e53ae…`). `LAUNCHER_SWEEP=1` builds a sweep test
+  `make -C psp-tests/launcher NATIVE=1` → PRX 3,469,866 B / EBOOT 3,470,230 B
+  (sha256 `619c89f6…` / `3eeb5196…`, cooked-default library). `LAUNCHER_SWEEP=1` builds a sweep test
   variant (`SWEEP=1`; `sweep_index.txt` `start end` range or all). Cooked siblings
   are produced by `python3 psp-tests/launcher/cook_assets.py <resource-dir>`
-  (72 outputs verified, 69 deployed); a `PSP_COOKED_ASSETS=1` library
-  (`50448eb9…`) + cooked-linked launcher validated 183/183 entries with 41
-  cooked asset loads. Standard installed library stays `bc08fe61…`
-  (`PSP_COOKED_ASSETS=0`). Evidence `/home/psp/evidence/p16s1/`.
+  (72 outputs verified, 69 deployed); P16-S1 validated 183/183 cooked entries. **P17-S1 (164):**
+  `PSP_COOKED_ASSETS=1` is now the standard default (`=0` explicit opt-out, raw libs in
+  `/home/psp/evidence/p17s1/`); the cooked-default launcher sweep is 183/183 (41 `ASSET: cooked`)
+  and the `=0` arm 183/183 (0); gates exact (`basic_shapes 16e3726d…`, `batch_check b69830b8…`,
+  `blend_gate PASS`), 6/6 cooked probes PASS; Galaga local port runs cooked-by-default from ms0
+  (`25 ASSET: cooked`, 6 raw music, 60 fps, 0 audio underruns). Evidence `/home/psp/evidence/p17s1/`.
 
 ### Build switches for the batched path (sprint 007)
 
@@ -223,7 +227,7 @@ cp -r src/platforms $PSPDEV/psp/include/     # rlgl.h includes platforms/rlpsp_b
 | `PSP_BATCH_NO_SPRITES=1` | forces the two-triangle quad path inside the batch, so the `GL_SPRITES_PSP` primitive can be A/B'd at one optimisation level |
 | `PSP_BATCH_TRACE=1` | logs every `rlPspBatchFlush` (texture, mode, vertex count, sprites emitted) and every deferred texture switch — the only way to see what a wrong frame actually submitted |
 | `PSP_BATCH_LOCK=1` | wraps each batched draw in `glLockArraysEXT`/`glUnlockArraysEXT`. Measured: no effect on pspGL `ae9a668` (sprint 007 T5) |
-| `PSP_COOKED_ASSETS` | library switch, **default `0`**: `1` makes `LoadTexture`/`LoadModel`/`LoadWave`/`LoadFontEx` resolve a `<path>.pspa` sibling beside the original asset (`cooked_*_probe`, `PSP_TryLoadCooked*`; model hook routes `.obj` to v1 kind 2 and `.gltf/.glb` to v2 kind 6). On `host0:` a sibling `FileExists` miss is ~0.26 ms (hit ~0.57 ms), over the 0.05 ms/asset budget. Cook with `tools/psp-asset/psp-cook cook <src> --out <dir>`; see [cooked assets](recipes/cooked-assets.md) |
+| `PSP_COOKED_ASSETS` | library switch, **default `1` since P17-S1 (Sprint 164)**; `0` is the explicit opt-out: `1` makes `LoadTexture`/`LoadModel`/`LoadWave`/`LoadFontEx` resolve a `<path>.pspa` sibling beside the original asset (`cooked_*_probe`, `PSP_TryLoadCooked*`; model hook routes `.obj` to v1 kind 2 and `.gltf/.glb` to v2 kind 6); absent sibling falls back to the raw loader. On `host0:` a sibling `FileExists` miss is ~0.26 ms (hit ~0.57 ms). Cook with `tools/psp-asset/psp-cook cook <src> --out <dir>`; see [cooked assets](recipes/cooked-assets.md) |
 
 ```sh
 make PLATFORM=PLATFORM_PSP                                    # native default, -O3, batched, 2-vertex sprites

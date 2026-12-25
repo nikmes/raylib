@@ -129,29 +129,33 @@ therefore render differently from a raw NPOT upload; keep cooked textures POT
 
 ## Build switch and deploy
 
-`src/Makefile` defines `PSP_COOKED_ASSETS ?= 0` in the PSP block:
+`src/Makefile` defines `PSP_COOKED_ASSETS ?= 1` in the PSP block since P17-S1
+(Sprint 164; the standard build resolves siblings, raw fallback when absent):
 
 ```sh
-(cd src && make clean && make PLATFORM=PLATFORM_PSP PSP_COOKED_ASSETS=1 -j8)
+(cd src && make clean && make PLATFORM=PLATFORM_PSP -j8)                  # standard, cooked default
+(cd src && make clean && make PLATFORM=PLATFORM_PSP PSP_COOKED_ASSETS=0 -j8)  # opt-out control
 ```
 
-`=0` compiles the hooks out (control build). `=1` logs each resolved sibling at
-`LOG_INFO` (`ASSET: cooked texture [...]`, `ASSET: cooked mesh [...]`).
+`=1` logs each resolved sibling at `LOG_INFO` (`ASSET: cooked texture [...]`,
+`ASSET: cooked mesh [...]`); `=0` compiles the hooks out (control build).
 Samples get an optional no-op-by-default target:
 
 ```sh
 make -C psp-tests/samples/textures/sprite_button cook COOK=1 COOK_SRC=../../resources
 ```
 
-### Default decision (2026-12-24)
+### Default decision (updated P17-S1, 2026-12-25)
 
-The default stays **`PSP_COOKED_ASSETS=0`**. Measured on Lane B `host0:`:
-`FileExists` costs ~0.26 ms per miss and ~0.57 ms per hit (per 1,000 calls), so
-probing a sibling on every load exceeds the 0.05 ms/asset budget. Cooked load
-times matched or beat raw for meshes (cube 5.4 → 2.0 ms) and were within noise
-for textures (64²/128²/256²); all existing gates were pixel-identical with the
-switch on (no siblings present). Adopt `=1` per project after measuring the
-target deploy medium, or use a cook index (follow-up P15-S5).
+The standard default is now **`PSP_COOKED_ASSETS=1`** (opt-out `=0`). Lane B
+`FileExists` costs ~0.26 ms per miss and ~0.57 ms per hit (per 1,000 calls).
+P16-S1 validated the cooked corpus 183/183 with a cooked library; P17-S1 flipped
+the standard default and verified all raylib gates exact (`basic_shapes
+16e3726d…`, `batch_check b69830b8…`, `blend_gate PASS`), 6/6 cooked probes PASS,
+and the launcher sweep 183/183 in both default and `=0` arms. Galaga boots from
+ms0 in 1924.4 ms cooked vs 1740.6 ms raw (+183.8 ms, larger .pspa reads) with
+25 cooked loads and 0 raw decodes. `LoadImage`, `LoadMusicStream` and raw CPU
+image paths remain uncooked; keep `PSP_COOKED_ONLY` an explicit profile.
 
 
 ## Cooked-only profile (P15-S5, Sprint 152)

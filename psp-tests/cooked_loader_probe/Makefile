@@ -3,7 +3,7 @@ BUILD_PRX = 1
 TARGET = cooked_loader_probe
 OBJS = main.o
 NATIVE ?= 1
-PSP_COOKED_ASSETS ?= 0
+PSP_COOKED_ASSETS ?= 1
 CFLAGS = -Wall -O2 -I../../src -DPLATFORM_PSP -DGRAPHICS_API_OPENGL_11 -DPSP_BATCH=1 -DPSP_COOKED_ASSETS=$(PSP_COOKED_ASSETS)
 LIBS = -lraylib -lpspmath -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower -lpspaudio -lpthread -latomic
 EXTRA_TARGETS = EBOOT.PBP

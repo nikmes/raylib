@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| State | **open** — P17-S1 (Sprint 164) readiness reviewed 2026-12-25 at `8562ee3d6`; ready for implementation, not started. All builds are native PSPGU (`NATIVE=1`, `RLPSP_NATIVE=1`, `PSP_BATCH=1`, driver `b64`) |
+| State | **done** — P17-S1 (Sprint 164) implemented and verified on Lane B 2026-12-25 (native PSPGU, driver `b64`); Lane A device unreachable (32 MB boot gap recorded) |
 | Depends on | Phase 15 (PSPA1 cookers/loaders and feature switches), Phase 16 (cooked corpus/launcher validation), Phase 14 (Galaga local port), Phase 12 (native PSPGU final configuration) |
-| Exit criterion | The standard raylib-psp library defaults to `PSP_COOKED_ASSETS=1` with raw fallback intact and all gates exact; the local Galaga port builds and runs cooked-by-default (pre-baked atlas, split `title_shine`, cooked font and 17 sounds, documented raw music streams) with raw-vs-cooked capture parity, 60 fps and recorded memory/load numbers |
+| Exit criterion | **met on Lane B with recorded gaps** — standard library defaults to `PSP_COOKED_ASSETS=1` (Lane B `55d1ef03…` / Lane A `db1e557a…`, opt-out `=0`), gates exact, probes PASS, launcher 183/183 both arms; Galaga builds/runs cooked-by-default (25 `ASSET: cooked` loads, 6 music raw) with fixed-frame sprite/glow parity 0 diff, 60 fps, 0 audio underruns, load/RAM/VRAM numbers; Lane A boot unreachable |
 
 ## What this phase is about
 
@@ -31,8 +31,29 @@ layers:
 - [x] Cooked library + launcher sweep validated 183/183 (Phase 16)
 - [x] Galaga local baseline builds and captures on Lane B; raw asset census recorded (27 PNG, 17
       WAV, 1 TTF, 6 music; 0 `.pspa`)
-- [ ] `PSP_COOKED_ASSETS=1` default build measured for load-time and gates on both lanes — P17-S1 T1
-- [ ] Galaga atlas baker, `title_shine` split, font/sound cooks and deploy manifest — P17-S1 T3–T7
+- [x] `PSP_COOKED_ASSETS=1` default build measured for load-time and gates (Lane B; Lane A library
+      built/installed, device unreachable) — P17-S1 T1
+- [x] Galaga atlas baker, `title_shine` split, font/sound cooks and deploy manifest — P17-S1 T3–T7
+
+## Outcome (2026-12-25)
+
+- **Library:** `src/Makefile` `PSP_COOKED_ASSETS ?= 1` is the standard native default (`=0` opt-out);
+  Lane B `55d1ef03…` 3,706,994 B, Lane A `db1e557a…` 3,705,978 B (ME-merged); `basic_shapes
+  16e3726d…`, `batch_check b69830b8…`, `blend_gate PASS`; 6/6 cooked probes PASS; launcher 183/183
+  in both cooked-default (41 `ASSET: cooked`) and `=0` (0) sweeps; final launcher PRX 3,469,866 B /
+  EBOOT 3,470,230 B.
+- **Galaga (local-only):** pre-baked 512×256 atlas + `atlas_table.h`, split `title_shine` (288×36 +
+  252×36), `LoadTexture`-only sprites, 25 cooked outputs (7 textures, 1 font, 17 sounds) verified,
+  28 files deployed to hostfs/ms0/Lane A hostfs; boot 25 `ASSET: cooked`, 0 raw decodes, 6 music
+  streams raw, root `ms0:`; cooked PRX 3,717,258 B / EBOOT 3,717,626 B (raw control 3,694,210 B).
+- **Verification:** fixed-dt stage frame 1200 and glow frame 1186 raw-vs-cooked 0 diff; title 300
+  sprites/stars exact, 3,905 glyph px differ per documented FreeType-vs-stb_truetype; 30 s autoplay
+  60 fps / 0 underruns; boot load 1924.4 ms vs raw 1740.6 ms (+183.8 ms on ms0), heapFree −20,480 B,
+  VRAM unchanged. Glow follow-up fixed the never-rendered `DrawCircleGradient` path with additive
+  falloff texture (`rlpsp_light2d` ramp), verified and user-confirmed.
+- **Gaps:** Lane A PSP-1000 unreachable over PSPLink (32 MB boot not run); cooked boot load slower on
+  ms0; 6 music streams raw; `NOATLAS=1` raw fallback for 22 atlas-class sprites. Evidence
+  `/home/psp/evidence/p17s1/`.
 
 ## Scope
 
@@ -50,7 +71,7 @@ committing Galaga code/assets; upstream examples; re-opening Phase 13 verdicts.
 
 | sprint | scope | state |
 |---|---|---|
-| [P17-S1 — 164 — Cooked assets by default: library default and Galaga cooked adoption](../../sprints/164-phase17-cooked-default.md) | flip `PSP_COOKED_ASSETS` default to 1 + gate/load verification; Galaga cooked-default build, pre-baked atlas, `title_shine` split, font/sound cooks, music policy, deploy manifest, device parity/regression, docs | **open** |
+| [P17-S1 — 164 — Cooked assets by default: library default and Galaga cooked adoption](../../sprints/164-phase17-cooked-default.md) | flip `PSP_COOKED_ASSETS` default to 1 + gate/load verification; Galaga cooked-default build, pre-baked atlas, `title_shine` split, font/sound cooks, music policy, deploy manifest, device parity/regression, glow fix, docs | **done** — `/home/psp/evidence/p17s1/` |
 
 Use the [sprint template](../../templates/sprint.md) for follow-up work.
 

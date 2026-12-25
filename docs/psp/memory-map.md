@@ -17,7 +17,7 @@ comes next.
 6. Use the templates in §13 for every sprint, feature and recipe. The method is not paperwork — it is what
    makes a change attributable and a measurement repeatable.
 
-Last verified: 2026-12-25 against `master` @ `1f26f2a75` (Phase 12 closed + optional cleanup; Phase 16 opened, Sprint 163 written/not started) with current default build `bc08fe61…` (Lane B, clean build of `98a32fd50`) / `1d3e63ca…` (Lane A, P13-S18 follow-up); installed driver `b64` (`4903f2d0…`). Branch `psp-6.2` (tag `6.2`, `02566453`) is the historical baseline.
+Last verified: 2026-12-25 against `master` @ `785b842d0` (Phase 17 closed) with current cooked-default libraries `55d1ef03…` (Lane B, 3,706,994 B) / `db1e557a…` (Lane A, 3,705,978 B), `PSP_COOKED_ASSETS=1` standard; installed driver `b64` (`4903f2d0…`). Branch `psp-6.2` (tag `6.2`, `02566453`) is the historical baseline.
 
 ---
 
@@ -721,18 +721,24 @@ inventory, cooked-asset policy/manifest, full launcher dispatch, 480×272 displa
 [Phase 16](phases/16-corpus-cooked-480p/index.md); sprint:
 [Sprint 163](sprints/163-phase16-corpus-cooked-480p.md).
 
-### Phase 17 — Cooked assets by default — **open** (Sprint 164 written, not started)
-Promote cooked assets from an opt-in variant to the standard path: `src/Makefile` default becomes
-`PSP_COOKED_ASSETS=1` (`=0` stays an explicit opt-out; raw fallback remains for absent siblings) with
-both-lane library rebuilds and gates/load-time re-verification. The local Galaga port
-(`/home/psp/galaga-psp`, outside this repo) becomes cooked-by-default: pre-baked 512×256 sprite atlas
-loaded with `LoadTexture` instead of runtime `LoadImage` blitting, 540×36 `title_shine` split into
-two PSPA1-cookable textures, `PressStart2P.ttf` cooked at size 7 ASCII, 17 sounds cooked through
-`LoadWave`, the 6 libmeaudio streaming WAVs recorded as the explicit non-cookable class, a
-deterministic cook/deploy manifest, and raw-vs-cooked capture parity + 60 fps/audio/Lane A checks.
-Open audit facts: Galaga has 0 `.pspa`, 27 raw PNG loads (22 atlas + 5 standalone), 17 raw WAVE + 1 raw
-FONT + 6 music streams, and `title_shine` 540×36 exceeds PSPA1's 512 cap (cooker downsamples it).
-Full phase: [Phase 17](phases/17-cooked-default/index.md); sprint:
+### Phase 17 — Cooked assets by default — **done** (Sprint 164 implemented on Lane B; Lane A boot gap)
+`PSP_COOKED_ASSETS=1` is the standard native library default (`=0` opt-out): Lane B `55d1ef03…`
+(3,706,994 B) / Lane A `db1e557a…` (3,705,978 B), text 1,794,736 / data 103,522 / bss 4,909,444,
+ME-merged, driver `b64` unchanged. Gates exact (`basic_shapes 16e3726d…`, `batch_check b69830b8…`,
+`blend_gate PASS`), 6/6 cooked probes PASS, launcher 183/183 in both cooked-default (41
+`ASSET: cooked`) and `=0` (0) sweeps; final launcher PRX 3,469,866 B / EBOOT 3,470,230 B. The local
+Galaga port is cooked-by-default: pre-baked 512×256 atlas + `atlas_table.h` (22 rects), split
+`title_shine` (288×36 + 252×36 → 512×64/256×64), `LoadTexture`-only sprites, 25 cooked outputs
+(7 textures + font + 17 sounds) verified and deployed (28 files) to hostfs, ms0 and Lane A hostfs;
+boot 25 `ASSET: cooked` loads / 0 raw decodes / 6 raw music streams, root `ms0:`; cooked PRX
+3,717,258 B / EBOOT 3,717,626 B (raw 3,694,210 B); fixed-dt stage frame 1200 and glow frame 1186
+raw-vs-cooked 0 diff; title 300 sprites/stars exact, 3,905 glyph px differ per FreeType-vs-
+stb_truetype; 30 s autoplay 60 fps / 0 audio underruns; boot load 1924.4 vs 1740.6 ms (+183.8 ms on
+ms0), heapFree −20,480 B, VRAM unchanged. T10 glow follow-up replaced the never-rendered
+`DrawCircleGradient` path with an additive falloff texture (same ramp as `rlpsp_light2d`), verified
+and user-confirmed. Gaps: Lane A device unreachable (32 MB boot not run), cooked boot load slower on
+ms0, 6 music streams raw, `NOATLAS=1` raw fallback for 22 atlas-class sprites. Evidence
+`/home/psp/evidence/p17s1/`. Full phase: [Phase 17](phases/17-cooked-default/index.md); sprint:
 [Sprint 164](sprints/164-phase17-cooked-default.md).
 
 ---
@@ -899,6 +905,7 @@ the techniques clean-room if they are to enter this tree. `3D-PSP-Tutorials` has
 | 2026-12-25 | **Sprint 163 scope trim: 3 direct-GL-only samples removed from corpus/launcher** | Deleted `shapes_rectangle_advanced`, `textures_polygon_drawing`, `textures_textured_curve` sample dirs and launcher sources; removed launcher `LAUNCHER_NATIVE` conditionals/filter; launcher rebuilt native: **74 entries** (72 ledger + 2 benchmarks), PRX 2,749,770 B / EBOOT 2,750,134 B; ledger reclassified the 3 rows `drop` → **181 ported / 0 possible / 0 blocked / 46 drop** (core 35, shapes 43, textures 30, text 13, models 28, shaders 19, audio 11, others 2); Sprint 163 target 181/181 rows, 109 ledger rows missing from launcher; open sprints 1 (163) | Sprint 163; ledger; `/home/psp/raylib-psp/psp-tests/launcher/` |
 | 2026-12-25 | **P16-S1 (Sprint 163) closes: 183-entry single launcher, 183/183 raw+cooked sweep, 69 deployed cooked outputs, 480×272 audit** | Launcher `psp-tests/launcher`: 183 entries (181 ledger + 2 benchmarks), 9-tab 480×272 menu, standard PRX 3,446,818 B / EBOOT 3,447,182 B, cooked-linked PRX 3,469,634 B / EBOOT 3,469,998 B; 109 generated wrappers + leak/unload, idle-loop, CWD-restore, embedded-static fixes; raw range sweep 183/183 PASS and cooked (`PSP_COOKED_ASSETS=1`, lib `50448eb9…`) 183/183 PASS with 41 `ASSET: cooked` load lines; asset manifest 88 rows → 72 cooked verified / 69 deployed / 3 withheld (cooked-model material count mismatch, Phase 15 follow-up) / 14 non-cookable / 2 skinned glTF; layout 105 native 480×272 / 56 virtual 800×450 via PspSceneCamera 0.6 / 20 dynamic; gaps: Lane A 32 MB launcher boot + cooked-vs-raw load-time table unmeasured (PSP-1000 unreachable), per-row captures reuse Phase 13 pairs; open sprints 0 | Sprint 163 §9; `/home/psp/evidence/p16s1/` |
 | 2026-12-25 | **Phase 17 opened; Sprint 164 (P17-S1) written, not started** | Promote `PSP_COOKED_ASSETS=1` to the standard library default (`=0` opt-out) with both-lane rebuilds and gate/load verification; make the local Galaga port cooked-by-default (pre-baked 512×256 atlas, split `title_shine` 540×36, cooked font + 17 sounds, 6 music raw documented, deploy manifest, capture parity/60 fps); tasks T0–T9; evidence `/home/psp/evidence/p17s1/`; 1 open sprint (164) | Phase 17 page; Sprint 164 |
+| 2026-12-25 | **P17-S1 (Sprint 164) closes: cooked assets are the standard default; Galaga cooked-by-default; glow fix** | `PSP_COOKED_ASSETS ?= 1` standard native default; Lane B `55d1ef03…` 3,706,994 B / Lane A `db1e557a…` 3,705,978 B (text 1,794,736/data 103,522/bss 4,909,444; ME-merged), raw archives kept; gates exact (`16e3726d…`, `b69830b8…`, blend PASS), 6/6 cooked probes PASS, launcher 183/183 cooked-default (41 cooked) and 183/183 `=0`; final launcher 3,469,866/3,470,230 B (`619c89f6…`); Galaga atlas bake + `atlas_table.h` (22 rects), split `title_shine` 288×36+252×36, 25 cooked outputs verified/deployed (hostfs+ms0+Lane A hostfs), boot 25 `ASSET: cooked` / 0 raw / 6 music raw from ms0, PRX 3,717,258 B (raw 3,694,210 B), load 1924.4 vs 1740.6 ms, heap −20,480 B, VRAM same; fixed-dt stage 1200 / glow 1186 0 diff, title 3,905 glyph px only; 30 s autoplay 60 fps 0/0; T10 glow fix additive falloff texture verified & user-confirmed; Lane A unreachable gap; open sprints 0 | Sprint 164 §9; `/home/psp/evidence/p17s1/` |
 
 ## 9. Traps that will bite here
 
@@ -1595,7 +1602,7 @@ file that owns the default.
 `PSP_CULL_FAST=1`, `PSP_CULL_WORDCMP=1`, `PSP_MERGE_HINT=1`,
 `PSP_VFPU_HELPERS=1`, `PSP_VFPU_SINCOS=1`, `PSP_RAYMATH_CORE=1`,
 `PSP_RAYMATH_VFPU=1` (header), `PSP_ALLOC=0`, `PSP_ALLOC_GUARD=0`,
-`PSP_LOAD_IO=1`, `PSP_COOKED_ASSETS=0`, `PSP_COOKED_ONLY=0`,
+`PSP_LOAD_IO=1`, `PSP_COOKED_ASSETS=1`, `PSP_COOKED_ONLY=0`,
 `PSP_AUDIO_BACKEND=meaudio`, `PSP_MUSIC_BACKEND=auto`,
 `PSP_AUDIO_EVENT_WAKE=0`, `PSP_OPT=-O3`; samples `TRIG_VFPU=0`,
 `USE_PSP_RAYMATH=0`. Gates: `16e3726d…`/`b69830b8…`/blend PASS/`74229c0f…`/
@@ -1798,7 +1805,7 @@ installed on both lanes (content hash `4903f2d0…`).
 | Texture upload format | `PSP_SetTextureFormat(format)` (`raylib.h`, `rcore_psp.c`) | `PSP_TEXTURE_8888` (`3`) | Format for subsequent uploads: `0`=5650, `1`=5551, `2`=4444, `3`=8888, `4`=AUTO; 8888 preserves pixel parity; 16-bit saves VRAM/bandwidth |
 | Cooked texture | `PSP_LoadTextureCooked(path)` (`raylib.h`, `rcore_psp.c`) | n/a | Loads legacy `PSPTCK1` CLUT blob or PSPA1 kind 1 pre-swizzled texture (all six PSM formats; driver `b64`) |
 | Cooked mesh | `PSP_LoadCookedMesh(path)` / `PSP_UnloadCookedMesh(mesh)` (`raylib.h`, `rlpsp_asset.c`) | n/a | Loads PSPA1 kind 2 indexed mesh; caller uploads via `UploadMesh`/`LoadModelFromMesh` |
-| Transparent cooked siblings | `PSP_COOKED_ASSETS` (`src/Makefile`, PSP block) | `0` standard / `1` in profile | `1` makes `LoadTexture`/`LoadModel`/`LoadWave`/`LoadFontEx` resolve `<path>.pspa` (absent → standard loader; invalid → warning + zeroed handle). Kept `0` in the standard build: host0 `FileExists` ~0.26 ms miss / 0.57 ms hit exceeds the 0.05 ms/asset budget; profile skips the extra probe (single open) |
+| Transparent cooked siblings | `PSP_COOKED_ASSETS` (`src/Makefile`, PSP block) | `1` standard (P17-S1) / `0` opt-out | `1` makes `LoadTexture`/`LoadModel`/`LoadWave`/`LoadFontEx` resolve `<path>.pspa` (absent → standard loader; invalid → warning + zeroed handle). Standard since Sprint 164 after cooked corpus validation; host0 `FileExists` ~0.26 ms miss / 0.57 ms hit; profile skips the extra probe (single open). Raw-default archives kept in `/home/psp/evidence/p17s1/` |
 | Cooked-only profile | `PSP_COOKED_ONLY` (`src/Makefile`, PSP block) | `0` | `1` disables runtime image/font/model/audio decoders, generators, compression/automation/screen capture and uses PSPA1-only loaders + lazy default font + `ImageResizeNN`; `RAYLIB_MODULE_MODELS/AUDIO=FALSE` gives the 2D trim (331,901 B text). P15-S5/152 |
 | Library trig helper | `PSP_SinCos(angle, &sin, &cos)` (`raylib.h`, `platforms/rlpsp_sincos.c`) | VFPU with 3-term reduction + libm fallback (`PSP_VFPU_SINCOS=1`); thread needs `PSP_RaymathInit()`/VFPU attr | Single public helper for sin+cos; P11-S15 accuracy ≤5.36e-7 to ±1000π; sample `TRIG_VFPU=1` opt-in; default gates exact |
 | PSP VFPU math header | `psp_raymath.h` + `PSP_RaymathInit()` | opt-in include; `PSP_RAYMATH_VFPU=1`; `PSP_RAYMATH_CORE=1` default | Drop-in raymath v2.1 with VFPU trig + 3-term reduction (libm fallback above 1e5); call `PSP_RaymathInit()` once per thread before first use (or set `THREAD_ATTR_VFPU`); see [VFPU math](recipes/vfpu-math.md) |

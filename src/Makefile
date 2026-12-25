@@ -731,8 +731,10 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
             CUSTOM_CFLAGS += -DSUPPORT_MODULE_RAUDIO=0
         endif
     endif
-    # P15-S2: transparent cooked sibling resolution in LoadTexture/LoadModel (default off).
-    PSP_COOKED_ASSETS ?= 0
+    # P15-S2 -> P17-S1: transparent cooked sibling resolution in LoadTexture/LoadModel is the
+    # standard default (=1); absent siblings fall back to the raw loader. PSP_COOKED_ASSETS=0
+    # remains the explicit opt-out arm.
+    PSP_COOKED_ASSETS ?= 1
     CUSTOM_CFLAGS += -DPSP_COOKED_ASSETS=$(PSP_COOKED_ASSETS)
 
     # P10-S28: draw the merged run from raylib's own buffer (two slots, one per list)
