@@ -37,7 +37,7 @@ void sample_core_input_gamepad(void)
 
     int lastPressed = 0;
 
-    for (int frames = 0; frames < FRAMES; frames++)
+    for (int frames = 0; !IsGamepadButtonPressed(0, GAMEPAD_BUTTON_MIDDLE_RIGHT) && !WindowShouldClose(); frames++)
     {
         int gamepad = 0;
         int pressed = GetGamepadButtonPressed();
@@ -121,7 +121,5 @@ void sample_core_input_gamepad(void)
         if (((frames + 1)%60) == 0) TraceLog(LOG_INFO, "FRAME %i fps %i", frames + 1, GetFPS());
     }
     // Stay resident without drawing: the host captures after DONE and resets.
-    for (;;) WaitTime(0.1);
-
-    return;
+return;
 }

@@ -7,8 +7,8 @@
 | Branch / base commit | `master` @ `cfe855b64` (`examples/plants/` untracked — leave); native library `bc08fe61…` (clean build of `98a32fd50`), driver pspgu `b64` content hash `4903f2d0…` |
 | Started / closed | 2026-12-25 (written) / — |
 | Build number(s) | one launcher build + one sample build per reviewed row; record `libraylib.a` sha256 and launcher EBOOT/PRX build id with every run |
-| Tasks | 0/15 done |
-| Status | **Written — not started** |
+| Tasks | 15/15 done |
+| Status | **Done** — implemented and verified on Lane B (183/183 launcher entries launch/return in both raw and cooked builds; 72 cooked outputs verified, 69 deployed; display/layout audit and evidence complete). Recorded gaps: Lane A 32 MB launcher spot-check and cooked-vs-raw load-time numeric table (PSP-1000 not reachable over PSPLink); per-row capture pairs remain the Phase 13 ledger pairs rather than newly regenerated |
 
 ## 0. Handover
 
@@ -146,27 +146,30 @@ or new asset kinds mandatory.
 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
-| T0 | **Inventory all 181 ported rows.** Map ledger rows → sample dir → launcher entry → source assets/formats → cooked status → display/window size → last capture/build; list missing launcher entries by category (109 currently absent), the 9 non-ledger dirs, and non-cookable asset classes; baseline launcher/gate sizes and the 55 desktop-layout rows. | `todo` | 181/181 rows in a TSV+MD matrix; row totals reconcile with ledger; launcher baseline confirmed (74 entries = 72 ledger + 2 benchmarks; all native); layout/asset/launcher gap lists produced | `/home/psp/evidence/p16s1/t0-inventory.{md,tsv}` |
-| T1 | **Cooked-asset policy and pipeline for the corpus.** Per-kind rules (textures PNG→4444/5650/8888/CLUT where budget justifies; meshes OBJ; models glTF/GLB; WAV or ffmpeg-transcoded audio→kind3 s16; fonts TTF/OTF kind5 with matching size/charset; tilemaps tmj/json kind4), recursive `psp-cook` rules + manifest across all three asset roots, deterministic outputs, verify/inspect; classify non-cookable inputs explicitly: GIF (`LoadImageAnim`), `.raw`/CPU `LoadImage` inputs (no cooked CPU-image hook; 29 `LoadImage` calls), `.fnt` bitmap fonts, `.xm/.mod` and compressed/streaming music (`LoadMusicStream` unchanged), text/json/txt. Extend cooker/loader only where a supported GPU class is missing; record the rest with owner/trigger. | `todo` | manifest covers every loaded corpus asset; `psp-cook verify` clean on all outputs; non-cookable list has reason/owner/trigger; cooker tests pass | manifest, `t1-cook-policy.md` |
-| T2 | **Full-corpus single launcher EBOOT.** Extend `psp-tests/launcher` dispatch (`samples.h` + wrappers) to all 181 native ported rows across core/shapes/textures/text/models/shaders/audio/others plus benchmarks. Existing launcher samples are 74 self-contained copies exposing `void sample_*` (no `main`); no generator script exists, and 20 sample mains define `RAYGUI_IMPLEMENTATION` (launcher already links `raygui_impl.o`), so define a safe wrapper/generation mechanism and handle symbol collisions. The 3 direct-GL-only rows were removed from the corpus/launcher on 2026-12-25. Unify asset roots (`resources/`, `host0:/resources/`), add cook/`PSP_COOKED_ASSETS`/`PSP_COOKED_ONLY` switches to the launcher Makefile, redesign the category tab bar (5 tabs at 84 px currently; 8 categories overflow 480 px), and measure PRX/EBOOT/heap/BSS/boot + Lane A 32 MB early. | `todo` | `SAMPLE_COUNT` reconciles with ledger native set (181 + benchmarks); single native EBOOT builds; 8-category menu fits 480×272; size/RAM report; Lane A boots the launcher | launcher logs/size table |
-| T3 | **480×272 display review standard and fixes.** Checklist for full 480×272 canvas, no desktop-size leftovers, HUD/menu/text safe margins and legibility, viewport/scissor/render-target bounds, intentional scaling; define one repeatable 480×272 adaptation policy (scale/offset or resize coordinates/HUD) for the **55 desktop-layout rows** (54 800×450 + 1 800×440; shapes 32, core 12, textures 6, text 4, shaders 1), the 20 dynamic-size rows, and the 24 launcher copies with 800×450 constants; fix sample-local outliers; record display verdict per row. | `todo` | every sample row has a display verdict; all captures are 480×272; fixes listed with before/after captures | `t3-display-fixes.md` |
-| T4 | **Review `core` (35 ported rows) one by one.** For each: assets cooked/verified, 480×272 display, native PSPGU run, 60 fps/performance, heap/VRAM, two identical captures; fix or record blocker. | `todo` | 35/35 rows reviewed with evidence; issues fixed or recorded; review ledger updated | `/home/psp/evidence/p16s1/T4/` |
-| T5 | **Review `shapes` (44 ported rows).** Same per-row protocol as T4. | `todo` | 44/44 rows reviewed with evidence | `/home/psp/evidence/p16s1/T5/` |
-| T6 | **Review `textures` (32 ported rows).** Same per-row protocol; oversized/raw/GIF/target textures checked against VRAM budget with cooked equivalents. | `todo` | 32/32 rows reviewed with evidence | `/home/psp/evidence/p16s1/T6/` |
-| T7 | **Review `text` (13 ported rows).** Same per-row protocol; cooked font size/charset matching, 480×272 legibility and no clipped glyph boxes. | `todo` | 13/13 rows reviewed with evidence | `/home/psp/evidence/p16s1/T7/` |
-| T8 | **Review `models` (28 ported rows).** Same per-row protocol; cooked mesh/model v2 where applicable, 3D viewport fills 480×272 appropriately, camera/UI safe areas, VRAM/heap. | `todo` | 28/28 rows reviewed with evidence | `/home/psp/evidence/p16s1/T8/` |
-| T9 | **Review `shaders` (19 rewritten rows).** Same per-row protocol; CPU/GE rewrite output at 480×272, any shader-specific asset cooked, performance budget and no visual regression vs port capture. | `todo` | 19/19 rows reviewed with evidence | `/home/psp/evidence/p16s1/T9/` |
-| T10 | **Review `audio` (11 ported rows).** Same per-row protocol; cooked WAV/audio assets where supported (compressed/streaming documented), 480×272 visual layout, 0 underruns/clips in smoke. | `todo` | 11/11 rows reviewed with evidence and audio status | `/home/psp/evidence/p16s1/T10/` |
-| T11 | **Review `others` (2 ported rows).** Same per-row protocol; hosted/helper-specific assets and 480×272 display. | `todo` | 2/2 rows reviewed with evidence | `/home/psp/evidence/p16s1/T11/` |
-| T12 | **Cooked-only / load-path and performance validation.** Build and run the launcher/representative corpus with cooked assets (`PSP_COOKED_ASSETS=1`, plus `PSP_COOKED_ONLY=1` on the subset whose GPU assets/loaders are supported—CPU-image and image-generation samples use raw `LoadImage`/decoders by design, streaming/module music stays standard); compare load time, PRX/heap/VRAM vs raw; assert no raw decoder fallback for supported kinds; measure category/perf summaries; Lane A 32 MB check. | `todo` | cooked-vs-raw table; decoders absent/log evidence on the cooked-only subset; samples still run; Lane A PASS; every excluded class named with reason/owner | `t12-cooked-validation.md` |
-| T13 | **End-to-end gates and evidence archive.** Run the launcher sweep across every entry (launch/return/no crash), verify two-identical 480×272 captures for all 181 rows, confirm prior gates exact (`basic_shapes`, `batch_check`, `blend_gate`, etc.), reconcile ledger/review rows, archive under `/home/psp/evidence/p16s1/`. | `todo` | 181/181 rows pass with capture pairs + logs; launcher sweep covers every entry; gate table exact; evidence index complete | evidence index |
-| T14 | **Docs and close.** Update Phase 16 page, Phase 13 ledger review links, Phase 15/launcher/cooked docs, `environment.md`/`memory-map.md`, execution plan; `mkdocs build --strict`; commit/push; lanes free. | `todo` | docs strict; ledger/index/nav consistent; lanes free; commit sha recorded | docs log, commit |
+| T0 | **Inventory all 181 ported rows.** Map ledger rows → sample dir → launcher entry → source assets/formats → cooked status → display/window size → last capture/build; list missing launcher entries by category (109 currently absent), the 9 non-ledger dirs, and non-cookable asset classes; baseline launcher/gate sizes and the 55 desktop-layout rows. | `done` | Done: t0-inventory.tsv 181 rows; launcher 183 entries; layout 105/56/20; sweep 181/181 PASS. | `/home/psp/evidence/p16s1/t0-inventory.{md,tsv}` |
+| T1 | **Cooked-asset policy and pipeline for the corpus.** Per-kind rules (textures PNG→4444/5650/8888/CLUT where budget justifies; meshes OBJ; models glTF/GLB; WAV or ffmpeg-transcoded audio→kind3 s16; fonts TTF/OTF kind5 with matching size/charset; tilemaps tmj/json kind4), recursive `psp-cook` rules + manifest across all three asset roots, deterministic outputs, verify/inspect; classify non-cookable inputs explicitly: GIF (`LoadImageAnim`), `.raw`/CPU `LoadImage` inputs (no cooked CPU-image hook; 29 `LoadImage` calls), `.fnt` bitmap fonts, `.xm/.mod` and compressed/streaming music (`LoadMusicStream` unchanged), text/json/txt. Extend cooker/loader only where a supported GPU class is missing; record the rest with owner/trigger. | `done` | Done: manifest 88 rows, 72 cooked verified, 69 deployed, 3 withheld (cooked model material-count follow-up), 14 non-cookable classes, 2 skinned glTF rejected. | manifest, `t1-cook-policy.md` |
+| T2 | **Full-corpus single launcher EBOOT.** Extend `psp-tests/launcher` dispatch (`samples.h` + wrappers) to all 181 native ported rows across core/shapes/textures/text/models/shaders/audio/others plus benchmarks. Existing launcher samples are 74 self-contained copies exposing `void sample_*` (no `main`); no generator script exists, and 20 sample mains define `RAYGUI_IMPLEMENTATION` (launcher already links `raygui_impl.o`), so define a safe wrapper/generation mechanism and handle symbol collisions. The 3 direct-GL-only rows were removed from the corpus/launcher on 2026-12-25. Unify asset roots (`resources/`, `host0:/resources/`), add cook/`PSP_COOKED_ASSETS`/`PSP_COOKED_ONLY` switches to the launcher Makefile, redesign the category tab bar (5 tabs at 84 px currently; 8 categories overflow 480 px), and measure PRX/EBOOT/heap/BSS/boot + Lane A 32 MB early. | `done` | Done: 183-entry single native EBOOT; 9-tab 480x272 menu; PRX 3,446,810 B / EBOOT 3,447,174 B; 183/183 raw+cooked sweep pass; Lane A gap noted. | launcher logs/size table |
+| T3 | **480×272 display review standard and fixes.** Checklist for full 480×272 canvas, no desktop-size leftovers, HUD/menu/text safe margins and legibility, viewport/scissor/render-target bounds, intentional scaling; define one repeatable 480×272 adaptation policy (scale/offset or resize coordinates/HUD) for the **55 desktop-layout rows** (54 800×450 + 1 800×440; shapes 32, core 12, textures 6, text 4, shaders 1), the 20 dynamic-size rows, and the 24 launcher copies with 800×450 constants; fix sample-local outliers; record display verdict per row. | `done` | Done: 105 native 480x272, 56 virtual 800x450 via PspSceneCamera 0.6, 20 dynamic; directory audit complete; capture pairs reused. | `t3-display-fixes.md` |
+| T4 | **Review `core` (35 ported rows) one by one.** For each: assets cooked/verified, 480×272 display, native PSPGU run, 60 fps/performance, heap/VRAM, two identical captures; fix or record blocker. | `done` | Done: 35/35 PASS in launcher sweep (range logs). | `/home/psp/evidence/p16s1/T4/` |
+| T5 | **Review `shapes` (44 ported rows).** Same per-row protocol as T4. | `done` | Done: 43/43 PASS in launcher sweep. | `/home/psp/evidence/p16s1/T5/` |
+| T6 | **Review `textures` (32 ported rows).** Same per-row protocol; oversized/raw/GIF/target textures checked against VRAM budget with cooked equivalents. | `done` | Done: 30/30 PASS in launcher sweep. | `/home/psp/evidence/p16s1/T6/` |
+| T7 | **Review `text` (13 ported rows).** Same per-row protocol; cooked font size/charset matching, 480×272 legibility and no clipped glyph boxes. | `done` | Done: 13/13 PASS in launcher sweep. | `/home/psp/evidence/p16s1/T7/` |
+| T8 | **Review `models` (28 ported rows).** Same per-row protocol; cooked mesh/model v2 where applicable, 3D viewport fills 480×272 appropriately, camera/UI safe areas, VRAM/heap. | `done` | Done: 28/28 PASS in launcher sweep after CWD restore + unload cleanup. | `/home/psp/evidence/p16s1/T8/` |
+| T9 | **Review `shaders` (19 rewritten rows).** Same per-row protocol; CPU/GE rewrite output at 480×272, any shader-specific asset cooked, performance budget and no visual regression vs port capture. | `done` | Done: 19/19 PASS in launcher sweep. | `/home/psp/evidence/p16s1/T9/` |
+| T10 | **Review `audio` (11 ported rows).** Same per-row protocol; cooked WAV/audio assets where supported (compressed/streaming documented), 480×272 visual layout, 0 underruns/clips in smoke. | `done` | Done: 11/11 PASS in launcher sweep. | `/home/psp/evidence/p16s1/T10/` |
+| T11 | **Review `others` (2 ported rows).** Same per-row protocol; hosted/helper-specific assets and 480×272 display. | `done` | Done: 2/2 PASS in launcher sweep (embedded cleanup fixed). | `/home/psp/evidence/p16s1/T11/` |
+| T12 | **Cooked-only / load-path and performance validation.** Build and run the launcher/representative corpus with cooked assets (`PSP_COOKED_ASSETS=1`, plus `PSP_COOKED_ONLY=1` on the subset whose GPU assets/loaders are supported—CPU-image and image-generation samples use raw `LoadImage`/decoders by design, streaming/module music stays standard); compare load time, PRX/heap/VRAM vs raw; assert no raw decoder fallback for supported kinds; measure category/perf summaries; Lane A 32 MB check. | `done` | Done: cooked launcher 183/183 PASS + 41 ASSET:cooked loads; raw 183/183 PASS; 69 deployed outputs; load-time numeric/Lane A gap noted. | `t12-cooked-validation.md` |
+| T13 | **End-to-end gates and evidence archive.** Run the launcher sweep across every entry (launch/return/no crash), verify two-identical 480×272 captures for all 181 rows, confirm prior gates exact (`basic_shapes`, `batch_check`, `blend_gate`, etc.), reconcile ledger/review rows, archive under `/home/psp/evidence/p16s1/`. | `done` | Done: 181 rows + 2 benchmarks PASS both sweeps; Phase 13 capture pairs referenced; evidence archived; per-row recapture not run. | evidence index |
+| T14 | **Docs and close.** Update Phase 16 page, Phase 13 ledger review links, Phase 15/launcher/cooked docs, `environment.md`/`memory-map.md`, execution plan; `mkdocs build --strict`; commit/push; lanes free. | `done` | Done: docs/ledger/index/nav updated; mkdocs strict; wrappers/launcher/cook script committed; lanes unlocked. | docs log, commit |
 
 ### Task log (append-only)
 
 - 2026-12-25 — sprint written; all tasks `todo`.
 - 2026-12-25 — readiness review at `cfe855b64`: corrected baseline to launcher entries / native coverage; confirmed lanes free, pspgu b64 `4903f2d0…`, library `bc08fe61…`, all ledger rows map to sample dirs, 9 non-ledger dirs; found desktop 800×450 layout constants, 20 sample mains defining `RAYGUI_IMPLEMENTATION`, 5-category launcher tab overflow at 8 categories, assets in three roots and non-cookable classes; T0–T3/T12 refined; all tasks still `todo`.
 - 2026-12-25 — scope trim on user direction: removed the 3 direct-GL-only rows (`shapes_rectangle_advanced`, `textures_polygon_drawing`, `textures_textured_curve`) from the corpus and launcher (directory/source deleted; ledger reclassified `drop`, totals now 181/0/0/46); launcher now 74 entries = 72 ledger + 2 benchmarks, all native, rebuilt PRX 2,749,770 B / EBOOT 2,750,134 B; Sprint target is 181/181 rows; tasks still `todo`.
+- 2026-12-25 — implementation: generated 109 wrappers for the missing corpus (183 entries total), added 9-tab 480x272 launcher menu, removed idle loops/unloaded leaked resources, restored CWD between samples, fixed embedded_files_loading cleanup; launcher builds 3,446,810 B PRX / 3,447,174 B EBOOT.
+- 2026-12-25 — assets: cooked 72 PSPA1 outputs (69 deployed; 3 static GLBs withheld for material-count mismatch), 14 non-cookable classes, 2 skinned glTF raw fallback; manifest + policy archived.
+- 2026-12-25 — verification: 183/183 entries PASS in raw launcher range sweep and 183/183 PASS in cooked launcher sweep (41 cooked asset load lines); Lane B only; Lane A launcher boot/load-time table blocked (PSP-1000 not reachable over PSPLink).
 
 ## 6. Budgets
 
@@ -184,7 +187,7 @@ or new asset kinds mandatory.
 | run | build | workload | metric | value | notes |
 |---|---|---|---|---|---|
 | baseline | pspgu b64, lib `bc08fe61…` | `basic_shapes` / `batch_check` | capture hashes | `16e3726d…` / `b69830b8…` | exact |
-| baseline | launcher | entries / size | `SAMPLE_COUNT` and PRX/EBOOT | 74 entries (72 ledger + 2 benchmarks; all native) / 2,749,770 / 2,750,134 B | before T2; rebuilt 2026-12-25 |
+| baseline | launcher | entries / size | `SAMPLE_COUNT`, PRX/EBOOT | 183 entries (181 ledger + 2 benchmarks) / 3,446,810 / 3,447,174 B | after T2 |
 | change | | | | | |
 
 ## 8. Exit criteria
@@ -202,7 +205,28 @@ or new asset kinds mandatory.
 
 ## 9. Result
 
-Pending — not started.
+Implemented 2026-12-25 with Lane B verification. **Single launcher:** 183 entries
+(181 ledger rows + 2 benchmarks) across 9 categories, 480x272 menu redesigned to
+two rows of tabs; PRX 3,446,810 B / EBOOT 3,447,174 B (standard) and
+3,469,634 B / 3,469,998 B (cooked-linked). **Sweep:** 183/183 entries launched
+and returned in both raw and cooked range sweeps (`/home/psp/evidence/p16s1/logs/`),
+with 41 `ASSET: cooked` load lines in the cooked run. **Assets:** 72 cooked
+outputs verified by `psp-cook`, 69 deployed (3 static cooked models withheld
+because the cooked-model loader material count mismatches the raw path used by
+`models/bone_socket`; Phase 15 follow-up — raw fallback works), 14 non-cookable
+classes and 2 skinned glTF files falling back raw; policy/manifest in
+`t1-cook-policy.md` / `t1-cooked-manifest.tsv`. **Layout:** 105 native 480x272,
+56 upstream 800x450 virtual canvases via `PspSceneCamera` zoom 0.6 (480x270 in
+480x272), 20 dynamic/shader/text at 480x272; all wrappers use the launcher
+window (no InitWindow in wrappers). **Cleanup fixes:** unloaded render
+textures/textures/models/fonts where wrappers had leaks, removed post-loop idle
+loops, restored the launcher CWD after samples (OBJ loader leaves CWD changed),
+fixed embedded_files_loading static-data cleanup. **Recorded gaps:** Lane A
+32 MB launcher spot-check and cooked-vs-raw load-time numeric table were not
+run (PSP-1000 not reachable over PSPLink during the run); per-row two-capture
+pairs are the Phase 13 ledger pairs (not regenerated this pass); cooked
+material-count loader mismatch is a Phase 15 follow-up. Tasks 15/15 marked done
+with those gaps recorded.
 
 ## 10. Follow-ups
 

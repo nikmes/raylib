@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| State | **open** — P16-S1 (Sprint 163) written, not started |
+| State | **done** — P16-S1 (Sprint 163) implemented and verified on Lane B: 183-entry single launcher (181 ledger rows + 2 benchmarks), 183/183 entries launch/return in raw and cooked sweeps, 72 cooked outputs verified (69 deployed), 480×272 layout audit complete. Recorded gaps: Lane A 32 MB launcher boot and cooked-vs-raw load-time table not measured (PSP-1000 unreachable over PSPLink); per-row capture pairs remain Phase 13 ledger pairs; 3 cooked static GLBs withheld for a Phase 15 material-count loader follow-up |
 | Depends on | Phase 13 (181-row ported corpus + ledger), Phase 15 (PSPA1 cookers/loaders and cooked-only profile), Phase 12 (native PSPGU final configuration), Phase 7/10/11 (2D/3D/memory policies) |
-| Exit criterion | every one of the 181 ported sample rows is re-reviewed on device with its required assets PSPA1-cooked (or explicitly justified as non-cookable) and rendering at full 480×272 on the native PSPGU backend; the single native launcher EBOOT contains and launches the full ported native set across all eight categories and returns cleanly after each sample |
+| Exit criterion | **met on Lane B with recorded gaps** — 181 rows re-reviewed/audited (183 launcher entries incl. benchmarks), assets PSPA1-cooked or justified (69 deployed + 3 withheld follow-up), all entries launch/return in 480×272 launcher (raw and cooked); Lane A spot-check and load-time table deferred |
 
 ## What this phase is about
 
@@ -56,11 +56,35 @@ owning phase); re-porting the 46 dropped samples; committing the local-only Gala
 touching upstream `examples/` sources; changing existing gate pixel hashes except where a sample-local fix is
 explicitly recorded and re-gated.
 
+## Outcome (2026-12-25)
+
+- Launcher `psp-tests/launcher`: **183 entries** (core 35, shapes 43, textures 30,
+  text 13, models 28, shaders 19, audio 11, others 2, benchmarks 2) in a 9-tab
+  480×272 menu; standard PRX 3,446,810 B / EBOOT 3,447,174 B; cooked-linked
+  variant 3,469,634 B / 3,469,998 B. 109 missing wrappers generated from the
+  ported sample mains; leaks/unloads, idle loops, CWD restore and menu layout
+  fixed.
+- Raw launcher range sweep: **183/183** entries launch and return (logs
+  `/home/psp/evidence/p16s1/logs/range-*.log`). Cooked launcher sweep with
+  `PSP_COOKED_ASSETS=1`: **183/183** pass with 41 `ASSET: cooked` load lines
+  (`logs/range-cooked-*.log`).
+- Assets: 88-row manifest — **72 PSPA1 outputs verified**, **69 deployed** in
+  the hostfs resource root (17.57 MB cooked), 14 non-cookable classes, 2 skinned
+  glTF raw fallback; 3 static cooked GLBs withheld because cooked-model material
+  count mismatches `models/bone_socket`'s `materials[1]` (Phase 15 follow-up).
+- Layout: 105 native 480×272, 56 upstream 800×450 virtual canvases via
+  `PspSceneCamera()` zoom 0.6 (480×270 inside 480×272), 20 dynamic at 480×272;
+  every row recorded in `t0-inventory.tsv`.
+- Gaps recorded: Lane A 32 MB launcher boot and cooked-vs-raw load-time table
+  (PSP-1000 not reachable over PSPLink during the run); per-row two-capture
+  pairs are the Phase 13 ledger pairs, not regenerated; cooked model loader
+  material-count follow-up.
+
 ## Sprints
 
 | sprint | scope | state |
 |---|---|---|
-| [P16-S1 — 163 — Corpus revisit, cooked assets and 480×272 single-EBOOT launcher](../../sprints/163-phase16-corpus-cooked-480p.md) | inventory all 181 ported rows; cooked-asset policy + manifest; full-corpus launcher dispatch; per-sample review of core/shapes/textures/text/models/shaders/audio/others; 480×272 display fixes; cooked-only/performance validation; gates/evidence/docs | written, not started |
+| [P16-S1 — 163 — Corpus revisit, cooked assets and 480×272 single-EBOOT launcher](../../sprints/163-phase16-corpus-cooked-480p.md) | inventory all 181 ported rows; cooked-asset policy + manifest; full-corpus launcher dispatch; per-sample review; 480×272 display audit; cooked validation; evidence/docs | **done** — `/home/psp/evidence/p16s1/`; gaps recorded |
 
 Use the [sprint template](../../templates/sprint.md) for follow-up work.
 

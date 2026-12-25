@@ -1,0 +1,74 @@
+/*******************************************************************************************
+*
+*   raylib [models] example - animation gpu skinning (PSP port, P13-S15)
+*
+*   Ported from examples/models/models_animation_gpu_skinning.c.
+*   SUPPORT_GPU_SKINNING is undefined in sample builds, so the shader block is compiled
+*   out and the CPU skinning path runs; sample-local UpdateMeshBuffer workaround via
+*   model_helpers.h. greenman.glb body image is repacked 512x512 -> 256x256
+*   (gen_assets.py, 262,144 B at 8888). CAMERA_ORBITAL -> fixed 1/60; LEFT/RIGHT.
+*
+********************************************************************************************/
+
+#include <pspkernel.h>
+#include <psppower.h>
+#include "raylib.h"
+#include "raymath.h"
+#include "model_helpers.h"
+
+#define PSP_INPUT_SCREEN_WIDTH 480
+#define PSP_INPUT_SCREEN_HEIGHT 272
+#include "psp_input.h"
+
+void sample_models_animation_gpu_skinning(void)
+{
+    const int screenWidth = 480;
+    const int screenHeight = 272;
+
+Camera camera = { 0 };
+    camera.position = (Vector3){ 5.0f, 5.0f, 5.0f };
+    camera.target = (Vector3){ 0.0f, 1.0f, 0.0f };
+    camera.up = (Vector3){ 0.0f, 1.0f, 0.0f };
+    camera.fovy = 45.0f;
+    camera.projection = CAMERA_PERSPECTIVE;
+    Vector3 camInit = camera.position;
+
+    Model model = LoadModel("resources/models/gltf/greenman.glb");
+    Vector3 position = { 0.0f, 0.0f, 0.0f };
+    int animCount = 0;
+    ModelAnimation *anims = LoadModelAnimations("resources/models/gltf/greenman.glb", &animCount);
+    TraceLog(LOG_INFO, "MODEL animation_gpu_skinning mesh=%i bones=%u anims=%i", model.meshCount, model.skeleton.boneCount, animCount);
+
+    unsigned int animIndex = 1;         // 1_idle
+    unsigned int animCurrentFrame = 0;
+    SetTargetFPS(60);
+
+    for (int frame = 0; !IsGamepadButtonPressed(0, GAMEPAD_BUTTON_MIDDLE_RIGHT) && !WindowShouldClose(); frame++)
+    {
+        pspFrame = frame;
+        scePowerTick(PSP_POWER_TICK_ALL);
+        PspOrbitCamera(&camera, camInit, (float)frame/60.0f);
+
+        if (IsKeyPressed(KEY_RIGHT)) animIndex = (animIndex + 1)%animCount;
+        else if (IsKeyPressed(KEY_LEFT)) animIndex = (animIndex + animCount - 1)%animCount;
+
+        animCurrentFrame = (animCurrentFrame + 1)%anims[animIndex].keyframeCount;
+        PspUpdateAnimation(model, anims[animIndex], (float)animCurrentFrame);
+
+        BeginDrawing();
+            ClearBackground(RAYWHITE);
+            BeginMode3D(camera);
+                DrawModel(model, position, 1.0f, WHITE);
+                DrawGrid(10, 1.0f);
+            EndMode3D();
+            DrawText(TextFormat("Current animation: %s", anims[animIndex].name), 10, 10, 15, MAROON);
+            DrawText("Use the LEFT/RIGHT keys to switch animation", 10, 32, 10, GRAY);
+        EndDrawing();
+
+        if (((frame + 1)%60) == 0) TraceLog(LOG_INFO, "FRAME %i fps %i", frame + 1, GetFPS());
+    }
+    ;
+        UnloadModel(model);
+    if (anims != NULL) UnloadModelAnimations(anims, animCount);
+    return;
+}

@@ -310,6 +310,7 @@ void sample_bench_showcase_2d(void)
 #if SHOWCASE_FRAMES > 0
         if (frames >= SHOWCASE_FRAMES) break;
 #endif
+        if (IsGamepadButtonPressed(0, GAMEPAD_BUTTON_MIDDLE_RIGHT) || WindowShouldClose()) break;
     }
 
     double avg = (frames > 0)? (sum/frames)*1000.0 : 0.0;
@@ -319,5 +320,7 @@ void sample_bench_showcase_2d(void)
     TraceLog(LOG_INFO, "SPLIT n=%d work=%.3f swap=%.3f", frames, avg - swapAvg, swapAvg);
     TraceLog(LOG_INFO, "DONE frames %d sprites %d", frames, SPRITES + STARS + 16);
 
-    return;
+        UnloadTexture(glow);
+    UnloadTexture(ring);
+return;
 }

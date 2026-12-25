@@ -194,6 +194,16 @@ cp -r src/platforms $PSPDEV/psp/include/     # rlgl.h includes platforms/rlpsp_b
   `__pspgl_vidmem_avail()`; the Phase 2 harness uses them for `PSPGLSTATS queue_wait_us= cmd_issues=
   vram_free=` on the GL control arms.
 - Test app: `psp-tests/basic_shapes` (bounded 600 frames, logs `DONE`, sleeps).
+- **Single launcher / cooked corpus (P16-S1, 2026-12-25):** `psp-tests/launcher`
+  builds one 480×272 EBOOT with **183 entries** (181 ported rows + 2 benchmarks):
+  `make -C psp-tests/launcher NATIVE=1` → PRX 3,446,810 B / EBOOT 3,447,174 B
+  (sha256 `689667a7…` / `3d6dabb8…`). `LAUNCHER_SWEEP=1` builds a sweep test
+  variant (`SWEEP=1`; `sweep_index.txt` `start end` range or all). Cooked siblings
+  are produced by `python3 psp-tests/launcher/cook_assets.py <resource-dir>`
+  (72 outputs verified, 69 deployed); a `PSP_COOKED_ASSETS=1` library
+  (`50448eb9…`) + cooked-linked launcher validated 183/183 entries with 41
+  cooked asset loads. Standard installed library stays `bc08fe61…`
+  (`PSP_COOKED_ASSETS=0`). Evidence `/home/psp/evidence/p16s1/`.
 
 ### Build switches for the batched path (sprint 007)
 
