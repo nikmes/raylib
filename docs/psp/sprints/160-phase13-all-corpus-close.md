@@ -5,10 +5,10 @@
 | Roadmap phase | [Phase 13 — Samples porting](../phases/13-samples-porting/index.md) |
 | Sprint | P13-S18 |
 | Branch / base commit | `master` @ `d85c02ebb` (157 closed; 031–034 and 156–159 closed; `examples/plants/` untracked — leave); driver pspgu `b64` content hash `4903f2d0a1c14edf…`, unchanged; libmeaudio `main` @ `595b84f` leave; default libraries Lane B `d61e1e8a…`, Lane A `cf75fa50…` |
-| Started / closed | 2026-12-23 (written) / — (readiness 2026-12-25) |
+| Started / closed | 2026-12-23 (written) / 2026-12-25 (closed) |
 | Build number(s) | sample/probe builds only; library unchanged (`d61e1e8a…` Lane B / `cf75fa50…` Lane A); driver `b64` `4903f2d0…` unchanged |
-| Tasks | 0/5 done |
-| Status | **Ready for implementation** — readiness review 2026-12-25: ledger verified at **227 rows** (176 ported, 0 possible, 8 blocked, 43 drop; names match `examples/` 1:1; headers/totals consistent; 0 empty pending notes); sample tree 174/176 ported rows map to a dir (2 shapes bring-up rows lack dirs); evidence archive 174/176 name-matched + 2 renamed, low-evidence only the 2 bring-up rows; 8 blocked incl. stale `audio_sound_positioning` `G8 3D (Phase 10)` label and 5 `G1 pointer` rows; gates pinned (`basic_shapes` `16e3726d…`, `batch_check` `b69830b8…`, `blend_gate PASS`, `scene_3d` `DONE frames 120 scene=both`); T4 must also reconcile stale `docs/psp/phases/index.md` + `docs/psp/plans/execution-plan.md`; evidence `/home/psp/evidence/p13s18/readiness-summary.md` + `inventory.tsv` |
+| Tasks | 5/5 done |
+| Status | **Closed 2026-12-25** — Phase 13 closed: all 227 rows verified against `examples/`, `psp-tests/samples/` and evidence — 176 ported / 0 possible / 8 blocked / 43 drop; 176/176 ported rows have a sample dir, two identical captures and a `DONE`/`PASS` log (`t1-verify.tsv`); T1 re-homed `shapes_collision_area` (`42c4f13f…`) and `shapes_logo_raylib_anim` (`cf4eb72a…`), re-captured `core_input_gamepad` (`8851bcc4…`); T2 blocked notes carry owner/trigger (`audio_sound_positioning` stale `G8 3D (Phase 10)` → accepted deferral); T3 gates exact (`basic_shapes` `16e3726d…` 284 colours, `batch_check` `b69830b8…` 613, `blend_gate PASS`, `scene_3d` `DONE frames 120 scene=both`), representatives per category exact, Lane A 32 MB `basic_shapes` `16e3726d…`; no library/driver diff; docs strict; evidence `/home/psp/evidence/p13s18/` |
 
 ## 0. Handover
 
@@ -26,7 +26,10 @@ items: 2 bring-up shapes rows without sample dirs, 3 extra sample dirs,
 form for 94 short-note ported rows, and stale docs in `phases/index.md` +
 `plans/execution-plan.md`. This sprint audits the whole ledger against
 evidence, fixes those gaps, runs representative gates and closes the phase; it
-adds no new features.
+adds no new features. All items were resolved in the implementation (see §9 and
+`/home/psp/evidence/p13s18/`): the 2 bring-up shapes rows were re-homed, `core_input_gamepad`
+was re-captured, all 8 blocked notes carry owner/trigger, the gates and representative
+samples pass, and `phases/index.md` + `plans/execution-plan.md` are reconciled.
 
 **Read before acting**, in this order:
 
@@ -230,11 +233,11 @@ wave), new features/driver changes, other phases' sprints, `examples/plants/`.
 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
-| T0 | **Full 227-row audit.** Compare every ledger row to `examples/` (227 sources), `psp-tests/samples/` builds and evidence captures; produce mismatch list: ported-without-evidence, pending-without-reason, stale gate/verdict, missing/duplicate row. Seed from `inventory.tsv`; reconcile the 2 bring-up shapes rows, the 3 extra dirs (`core/input_keys`, `audio/module_pitch`, `audio/module_transport`) and the stale `audio_sound_positioning` label. | `todo` | 227 rows accounted; mismatch table with row/evidence/file paths; no code change | `/home/psp/evidence/p13s18/t0-audit.md` |
-| T1 | **Verify/re-run ported evidence.** Verify the 94 short-note ported rows against their sprint evidence (pair identity/sha256, logs); re-home/port `shapes_collision_area` and `shapes_logo_raylib_anim` (no dirs; only sprint002 PNGs) and capture twice, or reclassify; confirm `core_input_gamepad`/`embedded_files_loading` evidence; fix ledger notes/backfill hashes; confirm no false `ported`. | `todo` | every ported row has build marker/capture pair or is reclassified; verification log | captures/logs, `ledger.md` |
-| T2 | **Resolve remaining pending rows.** Confirm no `possible` rows remain; give each of the 8 blocked rows a current owner/trigger — 5 `G1 pointer` core rows (confirm or record accepted deferral), `text_font_loading` G3, `models_loading_m3d` G8, and `audio_sound_positioning` (replace stale `G8 3D (Phase 10)` label: port or name the real gap); spot-check the 43 drop reasons; reconcile category totals. | `todo` | zero unexplained rows; totals = 227; category table matches ledger | ledger, table |
-| T3 | **Representative gates and regressions.** Run `basic_shapes` (284 colours, `16e3726d…`), `batch_check` (`b69830b8…`), `blend_gate` (`BLENDGATE PASS`), `scene_3d` (`DONE frames 120 scene=both`) and one representative ported sample per category (hashes pinned in the readiness audit); confirm no library/driver diff; archive results. | `todo` | representative sample captures/gates pass; no renderer/driver change | `/home/psp/evidence/p13s18/` logs/captures |
-| T4 | **Phase close and docs.** Update ledger totals/rows, Phase 13 page state → `done`/category tables/exit pointer, reconcile stale `docs/psp/phases/index.md` Phase 13 row (129/227, "text/models unaudited") and `docs/psp/plans/execution-plan.md` (baseline/9-open/steps 21–25), `memory-map.md` Phase 13 status/update log; `mkdocs build --strict`; archive evidence; unlock lanes. | `todo` | docs strict; ledger tables consistent; Phase 13 state `done`; evidence archived; lanes free | docs log, commit sha |
+| T0 | **Full 227-row audit.** Compare every ledger row to `examples/` (227 sources), `psp-tests/samples/` builds and evidence captures; produce mismatch list: ported-without-evidence, pending-without-reason, stale gate/verdict, missing/duplicate row. Seed from `inventory.tsv`; reconcile the 2 bring-up shapes rows, the 3 extra dirs (`core/input_keys`, `audio/module_pitch`, `audio/module_transport`) and the stale `audio_sound_positioning` label. | `done` | 227 rows accounted; mismatch table with row/evidence/file paths; no code change | `/home/psp/evidence/p13s18/t0-audit.md` |
+| T1 | **Verify/re-run ported evidence.** Verify the 94 short-note ported rows against their sprint evidence (pair identity/sha256, logs); re-home/port `shapes_collision_area` and `shapes_logo_raylib_anim` (no dirs; only sprint002 PNGs) and capture twice, or reclassify; confirm `core_input_gamepad`/`embedded_files_loading` evidence; fix ledger notes/backfill hashes; confirm no false `ported`. | `done` | every ported row has build marker/capture pair or is reclassified; verification log | captures/logs, `ledger.md` |
+| T2 | **Resolve remaining pending rows.** Confirm no `possible` rows remain; give each of the 8 blocked rows a current owner/trigger — 5 `G1 pointer` core rows (confirm or record accepted deferral), `text_font_loading` G3, `models_loading_m3d` G8, and `audio_sound_positioning` (replace stale `G8 3D (Phase 10)` label: port or name the real gap); spot-check the 43 drop reasons; reconcile category totals. | `done` | zero unexplained rows; totals = 227; category table matches ledger | ledger, table |
+| T3 | **Representative gates and regressions.** Run `basic_shapes` (284 colours, `16e3726d…`), `batch_check` (`b69830b8…`), `blend_gate` (`BLENDGATE PASS`), `scene_3d` (`DONE frames 120 scene=both`) and one representative ported sample per category (hashes pinned in the readiness audit); confirm no library/driver diff; archive results. | `done` | representative sample captures/gates pass; no renderer/driver change | `/home/psp/evidence/p13s18/` logs/captures |
+| T4 | **Phase close and docs.** Update ledger totals/rows, Phase 13 page state → `done`/category tables/exit pointer, reconcile stale `docs/psp/phases/index.md` Phase 13 row (129/227, "text/models unaudited") and `docs/psp/plans/execution-plan.md` (baseline/9-open/steps 21–25), `memory-map.md` Phase 13 status/update log; `mkdocs build --strict`; archive evidence; unlock lanes. | `done` | docs strict; ledger tables consistent; Phase 13 state `done`; evidence archived; lanes free | docs log, commit sha |
 
 ### Task log (append-only)
 
@@ -256,40 +259,94 @@ wave), new features/driver changes, other phases' sprints, `examples/plants/`.
   staleness in `phases/index.md` + `plans/execution-plan.md` for T4; evidence
   `/home/psp/evidence/p13s18/readiness-summary.md`; preconditions checked;
   Status → ready for implementation; no code change.
+- 2026-12-25 — implementation on `d85c02ebb`/`c03b04b9c` + driver `b64`
+  (`4903f2d0…`): T0 `t0-audit.md` (227 rows verified 1:1 with `examples/`,
+  headers/totals consistent; mismatch list + resolutions); T1 `t1-verify.tsv`
+  — **176/176 ported rows** have sample dir + identical capture pair + log
+  `DONE`/`PASS`; re-homed the 2 bring-up shapes rows as new ports
+  (`psp-tests/samples/shapes/collision_area` `42c4f13f…` ×2,
+  `logo_raylib_anim` `cf4eb72a…` ×2) and re-captured `core_input_gamepad`
+  (`FRAMES=600`, `8851bcc4…` ×2); T2 ledger notes updated for the 5 `G1
+  pointer` rows (accepted deferrals, owner Phase 8/input follow-up),
+  `text_font_loading` (G3 owner/trigger), `models_loading_m3d` (G8 owner/
+  trigger), `audio_sound_positioning` (stale `G8 3D (Phase 10)` → accepted
+  deferral for the 3D spatial-audio rewrite); `core/input_keys` extra dir and
+  the two audio module harnesses documented (not ledger rows); T3 gates exact:
+  `basic_shapes` `16e3726d…` (284 colours), `batch_check` `b69830b8…` (613),
+  `blend_gate` `BLENDGATE PASS`, `scene_3d` `DONE frames 120 scene=both`;
+  representatives core `2d_camera_split_screen` `89c60229…`, shapes
+  `bullet_hell` `9f5ea4a8…`, textures `image_channel` `3036cadf…`, text
+  `format_text` `2217412b…`, models `rotating_cube` `54ac9a2d…`, shaders
+  `palette_switch` `da60727a…`, audio `sound_loading` `dd8c0acc…` (meaudio
+  underruns=0 clips=0) + `audio_smoke MODE=api` 0/0, others `rlgl_standalone`
+  `5bcb283a…`; Lane A 32 MB `basic_shapes` `16e3726d…`; T4 docs reconciled
+  (`phases/13-samples-porting/index.md` state done, `phases/index.md` row,
+  `memory-map.md` Phase 13 done + update log, `plans/execution-plan.md`
+  baseline/open 2/steps 21–25); no library/driver diff; `mkdocs build --strict`
+  PASS; lanes unlocked; evidence `/home/psp/evidence/p13s18/`.
 
 ## 6. Budgets
 
 | budget | limit | measured | tag |
 |---|---|---|---|
-| audit | all 227 rows accounted; every ported row evidenced; every pending row has a reason/gate | — | — |
-| gates | representative sample/gate captures pass; no driver/library change | — | — |
-| docs | ledger, category tables, Phase 13 page and roadmap consistent; `mkdocs --strict` | — | — |
+| audit | all 227 rows accounted; every ported row evidenced; every pending row has a reason/gate | 227/227 rows; 176/176 ported verified with pair + log; 8 blocked notes have owner/trigger; 43 drop reasons | measured |
+| gates | representative sample/gate captures pass; no driver/library change | basic `16e3726d…`, batch `b69830b8…`, blend PASS, scene_3d DONE, reps ×8 exact, Lane A `16e3726d…`; `git diff -- src tools` empty | measured |
+| docs | ledger, category tables, Phase 13 page and roadmap consistent; `mkdocs --strict` | consistent; `mkdocs build --strict` PASS | measured |
 
 ## 7. Measurements
 
 | run | build | workload | metric | value | notes |
 |---|---|---|---|---|---|
-| audit | — | 227 ledger rows | mismatches | 227 rows; 0 names missing/extra; headers/totals match | T0 (readiness snapshot in `inventory.tsv`) |
-| verify | | ported samples | evidence complete/total | 176 ported; 174 dirs/evidence direct + 2 bring-up to re-home | T1 |
-| close | | category totals | ported/blocked/drop/deferred | 176/0/8/43 | 227 |
+| audit | b64 | 227 ledger rows | mismatches | 227 rows; 0 names missing/extra; headers/totals match; 0 open mismatches after T1/T2 | T0 (`t0-audit.md`) |
+| verify | b64 | 176 ported samples | evidence complete/total | **176/176** verified (dir + identical pair + DONE/PASS log) | T1 (`t1-verify.tsv`) |
+| gates | b64 | core gates + 8 representatives + Lane A | hashes/status | basic `16e3726d…`, batch `b69830b8…`, blend PASS, scene_3d DONE; reps exact; Lane A `16e3726d…` | T3 (`t3-gates.md`) |
+| close | — | category totals | ported/blocked/drop/deferred | 176/0/8/43 | 227 rows |
 
 ## 8. Exit criteria
 
-- [ ] All 227 samples have a ledger row with evidence-backed status;
+- [x] All 227 samples have a ledger row with evidence-backed status;
       every ported row has a build marker and two identical captures; every
       remaining row has an explicit `blocked`/`drop`/deferred reason and
       trigger.
-- [ ] Category tables, totals, ledger and Phase 13 page agree; representative
+- [x] Category tables, totals, ledger and Phase 13 page agree; representative
       gates pass; no renderer/driver/library change.
-- [ ] Phase 13 state closed, docs strict, evidence archived, lanes free.
+- [x] Phase 13 state closed, docs strict, evidence archived, lanes free.
 
 ## 9. Result
 
-Pending — not started.
+Closed 2026-12-25. Phase 13 is complete: **227 rows — 176 ported, 0 possible,
+8 blocked, 43 drop**; every ported row verified with a sample dir, two
+identical captures and a `DONE`/`PASS` log (`t1-verify.tsv`); every pending
+row carries a reason and owner/trigger. Evidence: `/home/psp/evidence/p13s18/`
+(`t0-audit.md`, `t1-verify.tsv`, `t3-gates.md`, `inventory.tsv`, logs/captures).
+
+- **T1 re-homes:** `shapes_collision_area` (`42c4f13f…` ×2) and
+  `shapes_logo_raylib_anim` (`cf4eb72a…` ×2) newly ported into
+  `psp-tests/samples/shapes/`; `core_input_gamepad` re-captured at `FRAMES=600`
+  (`8851bcc4…` ×2). The 173 other ported rows verified against existing
+  sprint evidence pairs and logs.
+- **T2 reconciliation:** 5 `G1 pointer` core rows are accepted deferrals
+  (owner Phase 8/input follow-up); `text_font_loading` G3 and
+  `models_loading_m3d` G8 have owner/trigger; `audio_sound_positioning`'s stale
+  `G8 3D (Phase 10)` label was replaced by an accepted deferral (3D
+  spatial-audio rewrite follow-up); the extra `core/input_keys` dir and the two
+  audio module harnesses are documented as non-ledger supporting dirs.
+- **T3 gates:** `basic_shapes` `16e3726d…` (284 colours), `batch_check`
+  `b69830b8…` (613), `blend_gate BLENDGATE PASS`, `scene_3d DONE frames 120
+  scene=both`; representative per category core `89c60229…`, shapes
+  `9f5ea4a8…`, textures `3036cadf…`, text `2217412b…`, models `54ac9a2d…`,
+  shaders `da60727a…`, audio `sound_loading` `dd8c0acc…` (0 underruns/clips) +
+  `audio_smoke MODE=api` 0/0, others `5bcb283a…`; Lane A 32 MB
+  `basic_shapes` `16e3726d…`; no library/driver diff.
+- **T4 docs:** Phase 13 page `done`, `phases/index.md` row, `memory-map.md`
+  Phase 13 `done` + update-log row, `plans/execution-plan.md` (2 open sprints:
+  161, 162; steps 21–25 checked); `mkdocs build --strict` PASS; lanes free.
 
 ## 10. Follow-ups
 
-- Remaining blocked gates/features go to their owning phases with named
-  triggers (G1/G3/G4/G6/G7/G8/G9).
-- Release-gate/reporting work consumes the closed corpus as the regression
-  suite in Phase 12.
+- Remaining blocked rows keep their owners/triggers in the ledger: 5 `G1
+  pointer` input testbeds (accepted deferrals, Phase 8/input follow-up),
+  `text_font_loading` (G3), `models_loading_m3d` (G8 M3D loader), and the
+  deferred `audio_sound_positioning` 3D spatial-audio rewrite (P13 follow-up).
+- Release-gate/reporting work (P12-S1 161, P12-S2 162) consumes the closed
+  corpus as the regression suite in Phase 12.

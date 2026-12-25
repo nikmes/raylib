@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | Snapshot | 2026-12-25 |
-| Baseline | `master` @ `9b4a05363` (145 closed); driver pspgu `b64` content hash `4903f2d0…` |
-| Open sprints | **9** — 0 in progress, 9 written not started |
+| Baseline | `master` @ `c03b04b9c` (160 readiness; 157 and 160 closed on the same day); driver pspgu `b64` content hash `4903f2d0…` |
+| Open sprints | **2** — 0 in progress, 2 written not started (161, 162) |
 | Source of truth | Each sprint doc under `docs/psp/sprints/` and its phase page; this page records the agreed **order** and progress checklist |
 
 This page is the working order of the remaining work. It complements the sprint docs, the
@@ -20,10 +20,10 @@ if the order changes, record the reason in the update log at the bottom.
 | [9 — Audio](../phases/09-audio/index.md) | — | 0 |
 | [10 — 3D and advanced](../phases/10-3d-advanced/index.md) | — | 0 |
 | [11 — General optimisation](../phases/11-general-optimisation.md) | — | 0 |
-| [13 — Samples porting](../phases/13-samples-porting/index.md) | 032, 033, 034, 156, 157, 158, 160 | 7 |
+| [13 — Samples porting](../phases/13-samples-porting/index.md) | — | 0 |
 | [15 — Asset pipeline](../phases/15-asset-pipeline/index.md) | — | 0 |
 | [12 — Release gate](../phases/12-release-gate/index.md) | 161, 162 | 2 |
-| **Total** | | **9** |
+| **Total** | | **2** |
 
 ## Ordered execution plan
 
@@ -142,21 +142,42 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
     2 drops (`core_vr_simulator` G9 shader + over-size target, `shapes_top_down_lights` blend/alpha/RT count);
     ledger 129/227 ported, 11 possible, 54 blocked, 33 drop (core 30/0/6/13, shapes 44/0/0/1); no
     library/driver change; evidence `/home/psp/evidence/p13s9/`; docs strict; next is step 21 (033 P13-S10).
-- [ ] **21 — 033 (P13-S10)** — Render targets: textures — [sprint](../sprints/033-phase13-render-targets-textures.md)
-  - Needs 032's RTT verification.
-- [ ] **22 — 034 (P13-S11)** — Remaining features and drop list — [sprint](../sprints/034-phase13-remaining-features.md)
-  - Needs 031 (closed 2026-12-25: `explosion.png` prepared); include P13-S6's five input testbeds residual here or resolve in 160.
-- [ ] **23 — 156 (P13-S14)** — Text corpus — [sprint](../sprints/156-phase13-text-corpus.md)
-  - After 150 (and after 155's default adoption) so it exercises the final text path.
-- [ ] **24 — 157 (P13-S15)** — Models corpus — [sprint](../sprints/157-phase13-models-corpus.md)
-  - Phase 10 is closed; after 155 keeps the measured default build stable.
-- [ ] **25 — 160 (P13-S18)** — All-corpus exit audit and Phase 13 close — [sprint](../sprints/160-phase13-all-corpus-close.md)
-  - After 032–034 and 156–158 (031 and 159 closed 2026-12-25).
+- [x] **21 — 033 (P13-S10)** — Render targets: textures — [sprint](../sprints/033-phase13-render-targets-textures.md)
+  - **Closed 2026-12-25**: the 5 texture render-target rows ported with two identical captures each
+    (`fog_of_war`, `framebuffer_rendering`, `magnifying_glass`, `mouse_painting`, `portal_window`);
+    `mouse_painting` save via sample-local `glReadPixels` + `ExportImage`; `G4` fully closed; docs
+    strict; evidence `/home/psp/evidence/p13s10/`; next is step 22 (034).
+- [x] **22 — 034 (P13-S11)** — Remaining features and drop list — [sprint](../sprints/034-phase13-remaining-features.md)
+  - **Closed 2026-12-25**: 6 feature rows + 12 drops resolved — `textures_sprite_button` re-verified,
+    `textures_sprite_explosion` ported (`2bf3067f…`), `textures_to_image` ported via sample-local
+    readback (`0544df11…`), `audio_spectrum_visualizer` G9 rewrite ported (`e3dd977b…`), both clipboard
+    rows dropped (`G6` closed by verdict), 12 drop reasons recorded; `G7` resolved for its sample; docs
+    strict; evidence `/home/psp/evidence/p13s11/`; next is step 23 (156).
+- [x] **23 — 156 (P13-S14)** — Text corpus — [sprint](../sprints/156-phase13-text-corpus.md)
+  - **Closed 2026-12-25**: all 17 text rows resolved — 12 ported with two identical captures each
+    (`text_font_filters` G3 atlas rewrite, `text_3d_drawing` G9 rewrite), 1 blocked
+    (`text_font_loading` G3, two 512×512 atlases = 1,048,576 B at 4444), 4 drop (`text_font_sdf` G9;
+    three G3 atlas rows); ledger 149/0/39/39; evidence `/home/psp/evidence/p13s14/`; next is step 24 (157).
+- [x] **24 — 157 (P13-S15)** — Models corpus — [sprint](../sprints/157-phase13-models-corpus.md)
+  - **Closed 2026-12-25**: all 32 models rows resolved — 27 ported with two identical captures each
+    (4 old ports refreshed, 10 rewrites: CPU-skinning `UpdateMeshBuffer` workaround, local analytic
+    meshes, world-space draw helpers; `loading`/`yaw_pitch_roll` on the automatic heap), 1 blocked
+    (`loading_m3d` G8 M3D loader unaligned fault), 4 drop (`animation_blend_custom` G9; `loading_vox`
+    G9+VOX fault; `point_rendering` rl point mode missing; `skybox_rendering` G9+cubemap/HDR); ledger
+    176/0/8/43; evidence `/home/psp/evidence/p13s15/`; next is step 25 (160).
+- [x] **25 — 160 (P13-S18)** — All-corpus exit audit and Phase 13 close — [sprint](../sprints/160-phase13-all-corpus-close.md)
+  - **Closed 2026-12-25 / Phase 13 done**: 227-row audit verified 176/176 ported rows (dir + identical
+    capture pair + `DONE`/`PASS` log); re-homed `shapes_collision_area` (`42c4f13f…`) and
+    `shapes_logo_raylib_anim` (`cf4eb72a…`), re-captured `core_input_gamepad` (`8851bcc4…`); 8 blocked
+    notes carry owner/trigger (`audio_sound_positioning` reclassified from stale `G8 3D (Phase 10)` to
+    accepted deferral); gates exact (`basic_shapes` `16e3726d…`, `batch_check` `b69830b8…`, `blend_gate
+    PASS`, `scene_3d` `DONE frames 120 scene=both`), reps per category exact, Lane A 32 MB
+    `16e3726d…`; docs reconciled; evidence `/home/psp/evidence/p13s18/`; next is step 26 (161).
 
 ### Stage 6 — Release gate
 
 - [ ] **26 — 161 (P12-S1)** — Four-configuration release gate harness and measurements — [sprint](../sprints/161-phase12-release-gate-harness.md)
-  - After 155 and after P13-S18; needs Phase 11 flags and its own configuration inventory.
+  - After 155 and P13-S18 (both closed 2026-12-25); needs Phase 11 flags and its own configuration inventory.
 - [ ] **27 — 162 (P12-S2)** — Release report, gate evaluation and decision — [sprint](../sprints/162-phase12-release-report.md)
   - Needs 161 evidence; closes Phase 12.
 
@@ -175,8 +196,8 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
 
 - **P7-S7 T5** (133) — light-pass cost residual, `blocked`; superseded by **146 (P7-S9)** and
   **151 (P7-S13)**. Close/record when those land.
-- **P13-S6** (029) — shapes done; **5 input testbeds** remain pending/blocked on `G1` pointer.
-  Fold them into **034 (P13-S11)** or resolve them explicitly in **160 (P13-S18)**.
+- **P13-S6** (029) — shapes done; the **5 input testbeds** remain `blocked` on `G1 pointer` as
+  accepted deferrals resolved explicitly in **160 (P13-S18)** (owner Phase 8/input follow-up).
 - **P11-S9** (071) — image/texture conversion, deferred (load-time); reopen only if the load
   budget demands it.
 - **P9-S4a** — absorbed sub-task of Sprint 048, not a separate sprint.
@@ -208,3 +229,32 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
 - 2026-12-25 — **031 (P13-S8) closed**: step 18 checked; four `G3` texture rows ported — `textures_image_channel` (`3036cadf…` ×2; 0.5× fudesumi, channels RGBA, 4444/5650, 786,432 B), `textures_image_drawing` (`62a5c1ec…` ×2; font 4444 then unloaded, parrots 5650, peak 524,288 B), `textures_sprite_stacking` (`37771a0a…` ×2; booth repacked 3×512×256 atlases, 4444 786,432 B), `textures_image_generation` (`6a56cd6a…` ×2; one-at-a-time rewrite, 5650 524,288 B, heap declared in source); `explosion.png` (256×256, 262,144 B) prepared for 034; ledger 101/227 ported, 10 possible, 102 blocked, 14 drop (textures 25 ported / 8 blocked); four `text_*` G3 rows remain with P13-S14; no library/driver change; docs strict; 9 open sprints remain; next is step 19 (158 P13-S16).
 - 2026-12-25 — **158 (P13-S16) closed / `G9` closed**: step 19 checked; shader policy in the Phase 13 page; 36 shader rows resolved — 19 rewrites with two identical captures (`palette_switch` `da60727a…`, `rounded_rectangle` `376fb17c…`, `shapes_textures` `0cfeb59e…`, `texture_outline` `bb2f3123…`, `multi_sample2d` `512d1100…`, `eratosthenes_sieve` `69779c56…`, `texture_tiling` `c4af58ea…`, `color_correction` `d248d6b4…`, `texture_rendering` `0b7cfea3…`, `mandelbrot_set` `107b50d3…`, `julia_set` `9f8f23ae…`, `game_of_life` `73bb4c27…`, `ascii_rendering` `6df943d1…`, `simple_mask` `3468c53d…`, `texture_waves` `c3c0c3dd…`, `spotlight_rendering` `fa7ba26b…`, `basic_lighting` `1c4442dc…`, `fog_rendering` `e40deec4…`, `mesh_instancing` `cee4a886…` — all ×2), 17 drops; `audio_spectrum_visualizer` possible → 034; ledger 120/227 ported, 11 possible, 65 blocked, 31 drop; no library/driver change; docs strict; 8 open sprints remain; next is step 20 (032 P13-S9).
 - 2026-12-25 — **032 (P13-S9) closed / `G4` closed for core/shapes**: step 20 checked; RTT re-verified on b64 (`rtt_probe` upright, `rtt_budget` limits); 11 rows resolved — 9 ports with two identical captures (`core_render_texture` `5c003843…`, `core_2d_camera_split_screen` `89c60229…`, `core_3d_camera_split_screen` `59671a59…`, `core_smooth_pixelperfect` `85e8a863…`, `core_viewport_scaling` `681eaeab…`, `core_window_letterbox` `e7a1ca93…`, `shapes_bullet_hell` `9f5ea4a8…`, `shapes_double_pendulum` `56baf7db…`, `shapes_lines_drawing` `82409969…` — all ×2), 2 drops (`core_vr_simulator` G9 shader + 4096×2048 over the GE 1024 limit, `shapes_top_down_lights` MIN/MAX blend, alpha targets, 16 mask RTs); RTT traps recorded (pad ≤256² 8888 / ≤512×256 5650, attach peak 2×colour+depth, positive source height, opaque RGB, `GenMesh*`+`DrawMesh` for 3D); ledger 129/227 ported, 11 possible, 54 blocked, 33 drop; no library/driver change; docs strict; 7 open sprints remain; next is step 21 (033 P13-S10).
+- 2026-12-25 — **033 (P13-S10) closed**: step 21 checked; 5 texture render-target rows ported with two
+  identical captures each (`fog_of_war`, `framebuffer_rendering`, `magnifying_glass`, `mouse_painting`,
+  `portal_window`), `mouse_painting` save via sample-local `glReadPixels` + `ExportImage`; `G4` fully
+  closed; no library/driver change; docs strict; evidence `/home/psp/evidence/p13s10/`; next is step 22
+  (034).
+- 2026-12-25 — **034 (P13-S11) closed**: step 22 checked; 6 feature rows + 12 drops resolved —
+  `textures_sprite_button` re-verified, `textures_sprite_explosion` ported (`2bf3067f…`),
+  `textures_to_image` ported via sample-local readback (`0544df11…`), `audio_spectrum_visualizer` G9
+  rewrite ported (`e3dd977b…`), both clipboard rows dropped (`G6` closed), 12 drop reasons recorded;
+  `G7` resolved for its sample; docs strict; evidence `/home/psp/evidence/p13s11/`; next is step 23 (156).
+- 2026-12-25 — **156 (P13-S14) closed**: step 23 checked; 17 text rows resolved — 12 ported with two
+  identical captures each (`text_font_filters` G3 rewrite, `text_3d_drawing` G9 rewrite), 1 blocked
+  (`text_font_loading` G3), 4 drop; ledger 149/0/39/39; docs strict; evidence
+  `/home/psp/evidence/p13s14/`; next is step 24 (157).
+- 2026-12-25 — **157 (P13-S15) closed**: step 24 checked; 32 models rows resolved — 27 ported with two
+  identical captures each (4 old ports refreshed, 10 rewrites; `UpdateMeshBuffer` animation workaround,
+  local analytic meshes, world-space draw helpers; automatic heap for OBJ), 1 blocked
+  (`loading_m3d` G8 M3D loader unaligned fault), 4 drop; ledger 176/0/8/43; docs strict; evidence
+  `/home/psp/evidence/p13s15/`; next is step 25 (160).
+- 2026-12-25 — **160 (P13-S18) closed / Phase 13 done**: step 25 checked; 227-row audit verified 176/176
+  ported rows (dir + identical capture pair + `DONE`/`PASS` log, `t1-verify.tsv`), re-homed
+  `shapes_collision_area` (`42c4f13f…`) and `shapes_logo_raylib_anim` (`cf4eb72a…`), re-captured
+  `core_input_gamepad` (`8851bcc4…`); 8 blocked notes carry owner/trigger (`audio_sound_positioning`
+  stale `G8 3D (Phase 10)` → accepted deferral); gates exact (`basic_shapes` `16e3726d…` 284 colours,
+  `batch_check` `b69830b8…` 613, `blend_gate PASS`, `scene_3d` `DONE frames 120 scene=both`),
+  representatives per category exact, Lane A 32 MB `basic_shapes` `16e3726d…`; `phases/index.md` +
+  `memory-map.md` reconciled; no library/driver diff; docs strict; evidence
+  `/home/psp/evidence/p13s18/`; Phase 13 has 0 open sprints; 2 open sprints remain (161, 162); next is
+  step 26 (161 P12-S1).

@@ -2,9 +2,8 @@
 
 | | |
 |---|---|
-| State | **in progress** — scope is the whole upstream corpus (227 samples, 8 categories); ledger totals **176/227 ported** (core 30, shapes 44, textures 32, shaders 19, audio 10, text 12, others 2, models 27), **0 possible**, **8 blocked**, **43 drop**; **no blocked gates** — P13-S7 T1b closed as superseded 2026-12-04 (`batch_check` 613 on pspgu and pspGL). P13-S10 (033) **closed** 2026-12-25: the 5 texture render-target rows ported with two identical captures each (`fog_of_war`, `framebuffer_rendering`, `magnifying_glass`, `mouse_painting`, `portal_window`) — `G4` fully closed; `mouse_painting` save implemented via sample-local `glReadPixels` + `ExportImage` (host0 PNG, `G7` API path unchanged); P13-S9 (032) **closed** 2026-12-25: 11 core/shapes render-target rows resolved — 9 ported with two identical captures each, 2 dropped (`core_vr_simulator` G9 shader + over-size target, `shapes_top_down_lights` blend/alpha/RT count), RTT VRAM limits and target traps published; P13-S16 (158) **closed** 2026-12-25: 36 `shaders` rows resolved — 19 rewritten, 17 dropped, `G9` policy below (`audio_spectrum_visualizer` possible → 034); P13-S17 (159) **closed** 2026-12-25 (others: 2 ported, 2 drop); P13-S8 (031) **closed** 2026-12-25 (G3 texture rows: 4 ported, `explosion.png` prepped for 034; text `G3` rows remain with 156); P13-S11 (034) **closed** 2026-12-25: 6 feature rows + 12 drops resolved — `textures_sprite_button` re-verified, `textures_sprite_explosion` ported (`2bf3067f…`), `textures_to_image` ported via sample-local readback (`0544df11…`), `audio_spectrum_visualizer` G9 rewrite ported (`e3dd977b…`), both clipboard rows dropped (PSP has no system clipboard; `G6` closed by verdict), 12 drop reasons recorded; `G7` resolved for its sample (raylib API still blank); P13-S14 (156) **closed** 2026-12-25: all 17 text rows resolved — 12 ported with two identical captures each (`text_animations` `7fcdcc90…`, `text_codepoints_loading` `1db9a549…`, `text_font_filters` G3 atlas rewrite `58ff424d…`, `text_format_text` `2217412b…`, `text_inline_styling` `5e1ad25e…`, `text_input_box` `c6568bd8…`, `text_rectangle_bounds` `cd987c86…`, `text_sprite_fonts` `b206b5f5…`, `text_strings_management` `becb85ba…`, `text_words_alignment` `81339b88…`, `text_writing_anim` `690b4501…`, `text_3d_drawing` G9 rewrite `b9568fe3…`), 1 blocked (`text_font_loading` G3 — measured both atlases 512×512, 1,048,576 B at 4444 > 916,992), 4 drop (`text_font_sdf` G9; `text_font_spritefont`, `text_unicode_emojis`, `text_unicode_ranges` G3); ledger 149/0/39/39; evidence `/home/psp/evidence/p13s14/`); P13-S15 (157) **closed** 2026-12-25: all 32 models rows resolved — 27 ported with two identical captures each (4 old ports refreshed, 10 rewrites: CPU-skinning `UpdateMeshBuffer` workaround, local analytic meshes, world-space draw helpers; `loading`/`yaw_pitch_roll` rely on the automatic heap — no `PSP_HEAP_SIZE_KB` override), 1 blocked (`loading_m3d` G8 M3D loader unaligned fault), 4 drop (`animation_blend_custom` G9, `loading_vox` G9 + VOX loader fault, `point_rendering` missing rl point mode, `skybox_rendering` G9 + cubemap/HDR); ledger 176/0/8/43; evidence `/home/psp/evidence/p13s15/`); P13-S18 (160) **readiness reviewed 2026-12-25** (ledger verified: 227 rows, names 1:1 with `examples/`, 176 ported/0 possible/8 blocked/43 drop; sample-tree 174/176 ported rows mapped, 2 bring-up shapes rows to re-home; evidence 174/176 name-matched + 2 renamed; gates pinned `basic_shapes` `16e3726d…`, `batch_check` `b69830b8…`, `blend_gate PASS`, `scene_3d`; T4 also reconciles stale `phases/index.md` + `plans/execution-plan.md`; evidence `/home/psp/evidence/p13s18/readiness-summary.md`); no other Phase 13 waves remain |
-| Depends on | nothing for wave 0; later waves consume Phase 6 (texture budget), Phase 7 (oversize assets), Phase 8 (input), Phase 9 (audio), Phase 10 (3D/models) |
-| Exit criterion | every sample in every upstream category — `core`, `shapes`, `textures`, `text`, `models`, `shaders`, `audio`, `others` — is either ported with a build marker and two identical captures, or marked `dropped`/deferred with a reason; the per-category tables match the device runs |
+| State | **done** — closed 2026-12-25 (P13-S18 all-corpus exit audit); scope is the whole upstream corpus (227 samples, 8 categories); ledger totals **176/227 ported** (core 30, shapes 44, textures 32, shaders 19, audio 10, text 12, others 2, models 27), **0 possible**, **8 blocked**, **43 drop**; **no blocked gates** — P13-S7 T1b closed as superseded 2026-12-04 (`batch_check` 613 on pspgu and pspGL). P13-S10 (033) **closed** 2026-12-25: the 5 texture render-target rows ported with two identical captures each (`fog_of_war`, `framebuffer_rendering`, `magnifying_glass`, `mouse_painting`, `portal_window`) — `G4` fully closed; `mouse_painting` save implemented via sample-local `glReadPixels` + `ExportImage` (host0 PNG, `G7` API path unchanged); P13-S9 (032) **closed** 2026-12-25: 11 core/shapes render-target rows resolved — 9 ported with two identical captures each, 2 dropped (`core_vr_simulator` G9 shader + over-size target, `shapes_top_down_lights` blend/alpha/RT count), RTT VRAM limits and target traps published; P13-S16 (158) **closed** 2026-12-25: 36 `shaders` rows resolved — 19 rewritten, 17 dropped, `G9` policy below (`audio_spectrum_visualizer` possible → 034); P13-S17 (159) **closed** 2026-12-25 (others: 2 ported, 2 drop); P13-S8 (031) **closed** 2026-12-25 (G3 texture rows: 4 ported, `explosion.png` prepped for 034; text `G3` rows remain with 156); P13-S11 (034) **closed** 2026-12-25: 6 feature rows + 12 drops resolved — `textures_sprite_button` re-verified, `textures_sprite_explosion` ported (`2bf3067f…`), `textures_to_image` ported via sample-local readback (`0544df11…`), `audio_spectrum_visualizer` G9 rewrite ported (`e3dd977b…`), both clipboard rows dropped (PSP has no system clipboard; `G6` closed by verdict), 12 drop reasons recorded; `G7` resolved for its sample (raylib API still blank); P13-S14 (156) **closed** 2026-12-25: all 17 text rows resolved — 12 ported with two identical captures each (`text_animations` `7fcdcc90…`, `text_codepoints_loading` `1db9a549…`, `text_font_filters` G3 atlas rewrite `58ff424d…`, `text_format_text` `2217412b…`, `text_inline_styling` `5e1ad25e…`, `text_input_box` `c6568bd8…`, `text_rectangle_bounds` `cd987c86…`, `text_sprite_fonts` `b206b5f5…`, `text_strings_management` `becb85ba…`, `text_words_alignment` `81339b88…`, `text_writing_anim` `690b4501…`, `text_3d_drawing` G9 rewrite `b9568fe3…`), 1 blocked (`text_font_loading` G3 — measured both atlases 512×512, 1,048,576 B at 4444 > 916,992), 4 drop (`text_font_sdf` G9; `text_font_spritefont`, `text_unicode_emojis`, `text_unicode_ranges` G3); ledger 149/0/39/39; evidence `/home/psp/evidence/p13s14/`); P13-S15 (157) **closed** 2026-12-25: all 32 models rows resolved — 27 ported with two identical captures each (4 old ports refreshed, 10 rewrites: CPU-skinning `UpdateMeshBuffer` workaround, local analytic meshes, world-space draw helpers; `loading`/`yaw_pitch_roll` rely on the automatic heap — no `PSP_HEAP_SIZE_KB` override), 1 blocked (`loading_m3d` G8 M3D loader unaligned fault), 4 drop (`animation_blend_custom` G9, `loading_vox` G9 + VOX loader fault, `point_rendering` missing rl point mode, `skybox_rendering` G9 + cubemap/HDR); ledger 176/0/8/43; evidence `/home/psp/evidence/p13s15/`); P13-S18 (160) **closed** 2026-12-25: all 227 rows verified against `examples/`, `psp-tests/samples/` and evidence — 176 ported / 0 possible / 8 blocked / 43 drop; 176/176 ported rows have a sample dir, two identical captures and a `DONE`/`PASS` log (`t1-verify.tsv`); the 2 bring-up shapes rows were re-homed (`shapes_collision_area` `42c4f13f…`, `shapes_logo_raylib_anim` `cf4eb72a…`), `core_input_gamepad` re-captured (`8851bcc4…`), all 8 blocked notes carry owner/trigger; gates exact (`basic_shapes` `16e3726d…` 284 colours, `batch_check` `b69830b8…` 613, `blend_gate PASS`, `scene_3d` `DONE frames 120 scene=both`), representatives core `89c60229…`, shapes `9f5ea4a8…`, textures `3036cadf…`, text `2217412b…`, models `54ac9a2d…`, shaders `da60727a…`, audio `audio_sound_loading` `dd8c0acc…` (0 underruns/clips) + `audio_smoke MODE=api` 0/0, others `5bcb283a…`; Lane A 32 MB `basic_shapes` `16e3726d…`; no library/driver diff; docs strict; evidence `/home/psp/evidence/p13s18/`; Phase 13 closed || Depends on | nothing for wave 0; later waves consume Phase 6 (texture budget), Phase 7 (oversize assets), Phase 8 (input), Phase 9 (audio), Phase 10 (3D/models) |
+| Exit criterion | **met 2026-12-25** — every sample in every upstream category — `core`, `shapes`, `textures`, `text`, `models`, `shaders`, `audio`, `others` — is either ported with a build marker and two identical captures, or marked `dropped`/deferred with a reason; the per-category tables match the device runs |
 
 ## What this phase is about
 
@@ -119,7 +118,8 @@ Read from the code, with the path that decides it:
 - **Audio is implemented.** Phase 9 closed route A on 2026-11-22: `Sound`, `Music`, `AudioStream`, callbacks and
   stream processors all run on the device, and gate `G5` is closed. Ten portable `examples/audio` samples are
   ported (nine in P13-S12/S13 plus the `audio_spectrum_visualizer` rewrite in P13-S11); one
-  (`audio_sound_positioning`) is deferred for its 3D scene.
+  (`audio_sound_positioning`) is an accepted deferral (3D spatial-audio rewrite; the old Phase 10
+  block is closed — see the audio section).
 - **Text and models are implemented in the renderer; loaders have gaps.** Phase 7's font, atlas and
   dynamic-text path is done and the 17
   `text` samples were resolved in P13-S14 (2026-12-25): TTF/FNT loaders are enabled, but `LoadFontFromMemory`
@@ -326,7 +326,7 @@ and a trigger.
 | `audio_stream_callback` | `SetAudioStreamCallback` | ported (S13) |
 | `audio_amp_envelope` | envelope + `IsAudioStreamProcessed` | ported (S13) |
 | `audio_stream_effects` | `AttachAudioStreamProcessor` LPF + delay | ported (S13) |
-| `audio_sound_positioning` | `SetSoundVolume` + `SetSoundPan` | deferred — Phase 10 |
+| `audio_sound_positioning` | `SetSoundVolume` + `SetSoundPan` | deferred — P13 follow-up (accepted; 3D rewrite, old `G8 3D (Phase 10)` label closed) |
 | `audio_spectrum_visualizer` | `LoadWave` + FFT + `BeginShaderMode` | ported (P13-S11, 2026-12-25) — G9 rewrite: CPU FFT + 256 one-px `DrawRectangle` bars, 6 s `country_6s.mp3` excerpt, heap 8192 KB; capture `e3dd977b…` ×2; audio stream writes=434, callbacks errors=0 |
 
 **Costs closed by P9-S8.** MP3 and XM now decode on the feeder; `audio_stream_effects` went 50 → 58 fps,
@@ -348,7 +348,9 @@ it. One row per upstream key:
 | effect toggles (`F`, `D`, …) | TRIANGLE |
 
 **Deferred and rewritten.** `audio_sound_positioning` is a 3D scene (`BeginMode3D`, `DrawSphere`, `DrawGrid`);
-its audio path already works, so it reopens with Phase 10. `audio_spectrum_visualizer` loaded `fft.fs` and drew
+its audio path already works; Phase 10 is closed, so P13-S18 records it as an accepted deferral needing a
+sample-local rewrite (local sphere mesh, fixed camera, staged `coin.wav`; owner: P13 follow-up).
+`audio_spectrum_visualizer` loaded `fft.fs` and drew
 through `BeginShaderMode`; under the G9 policy P13-S11 ported it as a rewrite (2026-12-25): the sample's CPU FFT
 is kept, the shader + 800×450 render target are dropped, the 512 bins are folded into 256 one-pixel
 `DrawRectangle` bars, the full 93.6 s `country.mp3` (≈41 MB decode peak) is replaced by a staged 6 s excerpt
@@ -365,7 +367,7 @@ prove the frame, not the sound.
 | gate | capability | owner phase | unlocks |
 |---|---|---|---|
 | `G0` | harness, 480×272, asset staging | this phase | 13 Tier A + 8 small-asset texture samples |
-| `G1` | nub→`Mouse`, pad→`Keyboard`, gamepad name | Phase 8 | 17 remaining Tier B core/shapes (35 ported with the sample-local pad/nub layer), 5 input testbeds |
+| `G1` | nub→`Mouse`, pad→`Keyboard`, gamepad name | Phase 8 | 35 Tier B core/shapes ported with the sample-local pad/nub layer; the 5 input testbeds (`core_input_keys`, `core_input_mouse`, `core_input_mouse_wheel`, `core_keyboard_testbed`, `core_undo_redo`) remain `blocked` as accepted deferrals (owner Phase 8/input follow-up) |
 | `G2` | depth-off build and/or `PSP_GU_TEXFMT=auto`, larger heap | Phase 6, Phase 11 | 7 texture samples + 45° `image_rotate` — **done in P13-S7** |
 | `G3` | downscale or slice assets beyond 1024 or over budget | Phase 7 (windows already done in sprint 020) | **texture rows resolved in P13-S8** (4 ported; `explosion.png` consumed by P13-S11); **text rows resolved in P13-S14 (2026-12-25)** — `text_font_filters` rewrite (32 px atlas drawn 3×), `text_codepoints_loading` ported (512×256), `text_font_loading` blocked (measured two 512×512 atlases), `text_font_spritefont`/`text_unicode_emojis`/`text_unicode_ranges` drop |
 | `G4` | render targets / FBO on the native backend | Phase 10 (with Phase 5) | **closed** — core/shapes rows resolved in P13-S9 (9 ported, 2 drop) and texture rows in P13-S10 (2026-12-25: 5 ported); 16/16 rows resolved |
@@ -421,11 +423,11 @@ remains blocked on `G4` with P13-S9 (032).
 |---|---|---|---|
 | W0 — Tier A | `G0` | 13 | all 13 render; captures archived; harness reusable by copy + Makefile include |
 | W0b — small-asset textures | `G0` | 8 | eight texture paths render (`UpdateTexture`, GIF, NPatch, blend, wrap/filter, rlgl curve, sheet windows); interaction deferred |
-| W1 — input remap | `G1` | 17 | 35 Tier B samples ported with the sample-local pad/nub layer; 17 remain plus 5 testbeds |
+| W1 — input remap | `G1` | 17 | **done** — 35 Tier B samples ported with the sample-local pad/nub layer; the 5 input testbeds remain `blocked` (accepted deferral, owner Phase 8/input follow-up) |
 | W2 — texture budget | `G2`/`G3` | 11 | each asset's padded size, PSM and build flags recorded; visual delta counted where an asset is downscaled — **G2 done in P13-S7, G3 texture rows done in P13-S8** |
 | W3 — render targets | `G4` | 16 | **done** — P13-S9: 9 core/shapes ported (two identical captures each), 2 dropped; P13-S10: 5 texture rows ported; `G4` closed |
 | W4 — remaining features | `G1`, `G3`, `G6`, `G7` | 6 (+12 drop rows) | **done** — P13-S11 (2026-12-25): `sprite_button` re-verified, `sprite_explosion` and `to_image` ported, `audio_spectrum_visualizer` rewritten, both clipboard rows dropped, 12 drop reasons recorded; `G6` closed |
-| W5 — audio | `G5` (closed) | 11 | **done** — 10 render and are audible (9 in P13-S12/S13 + `audio_spectrum_visualizer` in P13-S11, a rewrite); `audio_sound_positioning` deferred on its 3D scene |
+| W5 — audio | `G5` (closed) | 11 | **done** — 10 render and are audible (9 in P13-S12/S13 + `audio_spectrum_visualizer` in P13-S11, a rewrite); `audio_sound_positioning` accepted deferral (3D spatial-audio rewrite follow-up) |
 | W6 — text | `G1` | 17 | **done in P13-S14 (2026-12-25)** — 12 ported with two identical captures each (`text_font_filters` G3 rewrite, `text_3d_drawing` G9 rewrite), 1 blocked (`text_font_loading` G3, measured 512×512 atlases), 4 drop (`text_font_sdf` G9; `text_font_spritefont`, `text_unicode_emojis`, `text_unicode_ranges` G3) |
 | W7 — models | `G8` | 32 | **done in P13-S15 (2026-12-25)** — 27 ported with two identical captures each (4 old ports refreshed, 10 rewrites), 1 blocked (`loading_m3d` G8 M3D loader fault), 4 drop (`animation_blend_custom` G9, `loading_vox` G9+VOX fault, `point_rendering` rl point mode missing, `skybox_rendering` G9+cubemap/HDR) |
 | W8 — shaders | `G9` | 36 | **done in P13-S16** — 19 rewritten with a CPU/fixed-function effect (two identical captures each), 17 dropped with reasons |
@@ -603,7 +605,7 @@ remains blocked on `G4` with P13-S9 (032).
   17 drops; `audio_spectrum_visualizer` possible → 034; evidence `/home/psp/evidence/p13s16/`;
   next is P13-S9 (032)
 
-Remaining waves:
+Final waves (all closed):
 
 - [P13-S15 — 157 — Models corpus](../../sprints/157-phase13-models-corpus.md) — **closed 2026-12-25**;
   gate `G8`; 32 models rows resolved: 27 ported (4 old ports refreshed, 10 rewrites; two identical
@@ -612,19 +614,18 @@ Remaining waves:
   missing; `skybox_rendering` G9 + cubemap/HDR); ledger 176/0/8/43; evidence
   `/home/psp/evidence/p13s15/final-summary.md`
 - [P13-S18 — 160 — All-corpus exit audit and close](../../sprints/160-phase13-all-corpus-close.md) —
-  **ready for implementation** (readiness 2026-12-25); the 227-sample exit audit; ledger verified at
-  176 ported / 0 possible / 8 blocked / 43 drop (227 rows, names 1:1 with `examples/`); remaining
-  items: re-home/port the 2 bring-up shapes rows without dirs (`shapes_collision_area`,
-  `shapes_logo_raylib_anim`), verify the 94 short-note ported evidence pairs and backfill hashes,
-  reconcile `core/input_keys` extra dir and the stale `audio_sound_positioning` `G8 3D (Phase 10)`
-  label (or name the real gap), run the pinned gates (`basic_shapes` `16e3726d…`, `batch_check`
-  `b69830b8…`, `blend_gate PASS`, `scene_3d` `DONE frames 120 scene=both`) + one representative port
-  per category, then close Phase 13 and reconcile stale `docs/psp/phases/index.md` +
-  `docs/psp/plans/execution-plan.md`; evidence `/home/psp/evidence/p13s18/readiness-summary.md`
-
-- [P13-S19 — Corpus ledger](../../sprints/075-phase13-corpus-ledger.md) — **continuous**; owns the
-  [sample ledger](ledger.md) and keeps its 227 rows and summary current. It sits outside the wave order and
-  never closes while Phase 13 is open.
+  **closed 2026-12-25**; 227-row audit verified: 176 ported / 0 possible / 8 blocked / 43 drop; 176/176
+  ported rows have a sample dir, two identical captures and a `DONE`/`PASS` log; T1 re-homed
+  `shapes_collision_area` (`42c4f13f…`) and `shapes_logo_raylib_anim` (`cf4eb72a…`) and re-captured
+  `core_input_gamepad` (`8851bcc4…`); all 8 blocked notes carry owner/trigger (`audio_sound_positioning`
+  reclassified from stale `G8 3D (Phase 10)` to accepted deferral); gates exact (`basic_shapes`
+  `16e3726d…`, `batch_check` `b69830b8…`, `blend_gate PASS`, `scene_3d` `DONE frames 120 scene=both`)
+  plus one representative per category and Lane A 32 MB `basic_shapes` `16e3726d…`; docs reconciled
+  (`phases/index.md`, `plans/execution-plan.md`, `memory-map.md`); evidence
+  `/home/psp/evidence/p13s18/` (`t0-audit.md`, `t1-verify.tsv`, `t3-gates.md`)
+- [P13-S19 — Corpus ledger](../../sprints/075-phase13-corpus-ledger.md) — **closed with Phase 13
+  (2026-12-25)**; owns the [sample ledger](ledger.md) and its 227 rows/summary, which stay current for
+  the released corpus.
 
 ## Related
 

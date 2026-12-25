@@ -56,15 +56,15 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 | `core_highdpi_demo` | pending | drop | desktop-only: monitor DPI (`GetMonitorCount`/`GetWindowScaleDPI`); PSP has one fixed 480×272 display |
 | `core_highdpi_testbed` | pending | drop | desktop-only: monitor DPI testbed (`GetMonitorHeight`/`GetWindowScaleDPI`) |
 | `core_input_actions` | ported | — | S3 |
-| `core_input_gamepad` | ported | — | P8-S1 |
+| `core_input_gamepad` | ported | — | P8-S1; 2026-12-25 P13-S18 re-verified (FRAMES=600, two identical captures `8851bcc4…` ×2, DONE frames 600) |
 | `core_input_gestures` | pending | drop | touch-only: touchscreen gestures (`SetGesturesEnabled`/`GetGestureDetected`/`GetTouchPosition`); PSP has no touchscreen |
 | `core_input_gestures_testbed` | pending | drop | touch-only: touch gesture testbed (`GetTouchPointCount`/`GetTouchPosition`/`GetGesture*`) |
-| `core_input_keys` | pending | blocked | G1 pointer |
-| `core_input_mouse` | pending | blocked | G1 pointer |
-| `core_input_mouse_wheel` | pending | blocked | G1 pointer |
+| `core_input_keys` | pending | blocked | G1 pointer: keyboard-only testbed (`IsKeyDown`); a sample-local pad/nub remap port exists as Phase 8 validation (`psp-tests/samples/core/input_keys`, sprint044 logs) — accepted deferral in P13; owner: Phase 8/input follow-up; trigger: sample-local remap port with captures |
+| `core_input_mouse` | pending | blocked | G1 pointer: `GetMousePosition`/`IsMouseButtonPressed` testbed; the nub pointer is sample-local, not a system mouse; owner: Phase 8/input follow-up; trigger: accepted deferral |
+| `core_input_mouse_wheel` | pending | blocked | G1 pointer: `GetMouseWheelMove` testbed; no wheel input on the PSP pad; owner: Phase 8/input follow-up; trigger: accepted deferral |
 | `core_input_multitouch` | pending | drop | touch-only: multi-touch points (`GetTouchPointCount`/`GetTouchPosition`); no touchscreen |
 | `core_input_virtual_controls` | pending | drop | touch-only: on-screen touch controls (`GetTouchPointCount`/`GetTouchPosition`) |
-| `core_keyboard_testbed` | pending | blocked | G1 pointer |
+| `core_keyboard_testbed` | pending | blocked | G1 pointer: `GetKeyPressed`/`GetCharPressed`/`GetKeyText` + mouse testbed; no system keyboard; owner: Phase 8/input follow-up; trigger: accepted deferral |
 | `core_monitor_detector` | pending | drop | desktop-only: multi-monitor enumeration (`GetMonitorPosition`/`GetMonitorPhysical*`/`GetMonitorRefreshRate`) |
 | `core_random_sequence` | ported | — | S3 |
 | `core_random_values` | ported | — | S1 |
@@ -74,7 +74,7 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 | `core_smooth_pixelperfect` | ported | — | 2026-12-25 P13-S9 (160×90 8888 target, virtualRatio 3, frame/60, toggles; capture `85e8a863…` ×2) |
 | `core_storage_values` | ported | — | S3 |
 | `core_text_file_loading` | ported | — | S3 |
-| `core_undo_redo` | pending | blocked | G1 pointer |
+| `core_undo_redo` | pending | blocked | G1 pointer: `IsKeyDown`/`IsKeyPressed` keyboard testbed; owner: Phase 8/input follow-up; trigger: accepted deferral |
 | `core_viewport_scaling` | ported | — | 2026-12-25 P13-S9 (5650 targets 64²/256×240/320×180/160×120, 4K entry replaced, scripted buttons; capture `681eaeab…` ×2) |
 | `core_vr_simulator` | pending | drop | G9: fragment lens-distortion shader; 2160×1200 target pads 4096×2048 > GE 1024 limit; no RTT readback for a CPU pass |
 | `core_window_flags` | pending | drop | desktop-only: window flags (`SetWindowState`: resizable/undecorated/hidden/topmost/always-run/vsync) |
@@ -93,7 +93,7 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 | `shapes_bullet_hell` | ported | — | 2026-12-25 P13-S9 (CPU 24×24 RGBA bullet sprite, MAX_BULLETS 20000 BSS, scripted input; capture `9f5ea4a8…` ×2) |
 | `shapes_circle_sector_drawing` | ported | — | S1 |
 | `shapes_clock_of_clocks` | ported | — | S5 |
-| `shapes_collision_area` | ported | — | bring-up |
+| `shapes_collision_area` | ported | — | bring-up; 2026-12-25 P13-S18 re-homed port (480×272, 600 frames, pad/nub schedule; capture `42c4f13f…` ×2, DONE frames 600) |
 | `shapes_colors_palette` | ported | — | S5 |
 | `shapes_dashed_line` | ported | — | S5 |
 | `shapes_digital_clock` | ported | — | S5 |
@@ -110,7 +110,7 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 | `shapes_lines_bezier` | ported | — | S5 |
 | `shapes_lines_drawing` | ported | — | 2026-12-25 P13-S9 (240×136 8888 canvas 2×, nub mouse + stroke script; capture `82409969…` ×2) |
 | `shapes_logo_raylib` | ported | — | S1 |
-| `shapes_logo_raylib_anim` | ported | — | bring-up |
+| `shapes_logo_raylib_anim` | ported | — | bring-up; 2026-12-25 P13-S18 re-homed port (480×272, 600 frames, R schedule; capture `cf4eb72a…` ×2, DONE frames 600) |
 | `shapes_math_angle_rotation` | ported | — | S1 |
 | `shapes_math_sine_cosine` | ported | — | S5 |
 | `shapes_mouse_trail` | ported | — | 2026-12-18 (pad/nub; two captures) |
@@ -179,7 +179,7 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 | `text_animations` | ported | — | 2026-12-25 P13-S14 (default font, key schedule S/W/A/D/Z/X/Q/E, seeded shake; capture `7fcdcc90…` ×2) |
 | `text_codepoints_loading` | ported | — | 2026-12-25 P13-S14 (DotGothic16 2 MB TTF, 49 unique codepoints → 48 glyphs, atlas 512×256 8888 524,288 B, heap 4096 KB; capture `1db9a549…` ×2) |
 | `text_font_filters` | ported | — | 2026-12-25 P13-S14 (G3 rewrite: KAISG @32 atlas 512×256 8888 524,288 B drawn 3× at 96; POINT/BILINEAR + TRILINEAR≡BILINEAR; capture `58ff424d…` ×2) |
-| `text_font_loading` | pending | blocked | G3: measured BMFont 512×512 + TTF (250 requested, 184 glyphs) 512×512 = 2×1,048,576 B at 8888 (2×524,288 at 4444 = 1,048,576 > 916,992); needs ≥1.05 MB free VRAM or a single-font reload rewrite |
+| `text_font_loading` | pending | blocked | G3: measured BMFont 512×512 + TTF (250 requested, 184 glyphs) 512×512 = 2×1,048,576 B at 8888 (2×524,288 at 4444 = 1,048,576 > 916,992); needs ≥1.05 MB free VRAM or a single-font reload rewrite; owner: Phase 6/7 asset budget; trigger: accepted deferral |
 | `text_font_sdf` | pending | drop | G9: SDF glyph rendering requires the `sdf.fs` fragment shader; a bitmap fallback removes the SDF effect |
 | `text_font_spritefont` | pending | drop | G3: three sprite atlases pad to 512×512 (4444 524,288 each = 1,572,864 B; 8888 3,145,728 B) > 916,992 B; all three drawn at once |
 | `text_format_text` | ported | — | 2026-12-25 P13-S14 (default font, fixed 1/60 timer; capture `2217412b…` ×2) |
@@ -214,7 +214,7 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 | `models_loading` | ported | — | 2026-12-25 P13-S15 (castle.obj 12,919 lines parses with the automatic heap; no `PSP_HEAP_SIZE_KB` override — a declared 8/16 MB heap OOMs; castle_diffuse 1024→256²; wire bounds helper; click selects; capture `9ac51d5b…` ×2) |
 | `models_loading_gltf` | ported | — | 2026-12-25 P13-S15 (robot.glb has no TEXCOORD_0 so it does not bake and animates through the generic path; LEFT/RIGHT; capture `960a32bb…` ×2) |
 | `models_loading_iqm` | ported | — | 2026-12-25 P13-S15 (guy.iqm + guyanim.iqm 61 keys; `UpdateMeshBuffer` workaround; guytex 1024→256²; LEFT/RIGHT/UP/DOWN; capture `84a95792…` ×2) |
-| `models_loading_m3d` | pending | blocked | G8: `m3d_load` hard-faults on PSP (raw unaligned casts over chunk data; cesium_man/seagull/suzanne all fault on device); needs a memcpy-safe parser |
+| `models_loading_m3d` | pending | blocked | G8: `m3d_load` hard-faults on PSP (raw unaligned casts over chunk data; cesium_man/seagull/suzanne all fault on device); needs a memcpy-safe parser; owner: model loader follow-up (`m3d.h` parser); trigger: memcpy-safe M3D parser |
 | `models_loading_vox` | pending | drop | G9: voxel_lighting shader is the visual; VOX loader also hard-faults on MIPS unaligned chunk advance (nTRN/LAYR sizes not 4-multiple); fez.vox 1.1 MB |
 | `models_mesh_generation` | ported | — | 2026-12-25 P13-S15 (rewrite GenMeshPlane/Sphere/HemiSphere/Cylinder/Torus/Knot with local analytic meshes; GenMeshCube/Poly/custom kept; fixed 1/60 orbit; mouse/arrow cycle; capture `05963351…` ×2) |
 | `models_mesh_picking` | ported | — | 2026-12-25 P13-S15 (refreshed old port: world-space sphere/cube helpers, no DrawFPS; turret 256² staged; capture `fd413bdb…` ×2) |
@@ -282,7 +282,7 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 | `audio_raw_stream` | ported | — | S13 |
 | `audio_sound_loading` | ported | — | S12 |
 | `audio_sound_multi` | ported | — | S12 |
-| `audio_sound_positioning` | pending | blocked | G8 3D (Phase 10) |
+| `audio_sound_positioning` | pending | blocked | deferred: 3D spatial-audio sample (`DrawSphere` + `CAMERA_FREE` + `SetSoundVolume`/`SetSoundPan`); the old `G8 3D (Phase 10)` label is closed — needs a sample-local rewrite (local sphere mesh, fixed camera, staged `coin.wav`); owner: P13 follow-up; trigger: deferred port (accepted) |
 | `audio_spectrum_visualizer` | ported | — | 2026-12-25 P13-S11 (G9 rewrite: CPU FFT + 256 one-px `DrawRectangle` bars, 6 s `country_6s.mp3` excerpt 265,007 frames mono16, heap 8192 KB, deterministic 735 samples/frame window, stream playback callbacks errors=0; capture `e3dd977b…` ×2) |
 | `audio_stream_callback` | ported | — | S13 |
 | `audio_stream_effects` | ported | — | S13 |
