@@ -4,11 +4,11 @@
 |---|---|
 | Roadmap phase | [Phase 17 — Cooked assets by default](../phases/17-cooked-default/index.md) |
 | Sprint | P17-S1 |
-| Branch / base commit | `master` @ `c54b78dab` (`examples/plants/` committed; `galaga-psp` is local-only, `/home/psp/galaga-psp`); native library `bc08fe61…` (standard, `PSP_COOKED_ASSETS=0`), driver pspgu `b64` content hash `4903f2d0…` |
+| Branch / base commit | `master` @ `8562ee3d6` (`examples/plants/` committed; `galaga-psp` is local-only, `/home/psp/galaga-psp`); standard libraries (Lane B `bc08fe61…` 3,704,930 B / Lane A `1d3e63ca…` 3,703,918 B, `PSP_COOKED_ASSETS=0`), driver pspgu `b64` content hash `4903f2d0…`. **All builds are native PSPGU** (`NATIVE=1`, `RLPSP_NATIVE=1`, `PSP_BATCH=1`) |
 | Started / closed | 2026-12-25 (written) / — |
 | Build number(s) | one library build per lane (cooked default), one Galaga build per arm (raw vs cooked), launcher sweep build; record `libraylib.a` sha256 and PRX/EBOOT build id with every run |
 | Tasks | 0/10 done |
-| Status | **Open** — written, not started |
+| Status | **Open** — readiness reviewed 2026-12-25 at `8562ee3d6`; all tasks `todo` (no implementation yet). All build/compile/verification is PSPGU native only |
 
 ## 0. Handover
 
@@ -18,7 +18,8 @@ installed library still defaults to `PSP_COOKED_ASSETS=0` and no third-party gam
 **`/home/psp/galaga-psp` is 100% raw**: 0 `*.pspa` files in `res/` or the hostfs copy, no cooked symbols
 in `galaga.elf`, and its boot log shows 27 raw `IMAGE: Data loaded successfully`, 17 raw
 `WAVE: Data loaded successfully`, 1 raw `FONT: Data loaded successfully`, 6 music streams and 0
-`ASSET: cooked` lines.
+`ASSET: cooked` lines. On Lane B the raw probe currently selects the old 2011 **ms0** asset tree
+(`ms0:/PSP/GAME/GALAGA/res/font/PressStart2P.ttf` exists).
 
 This sprint makes cooked assets the **default/standard** path in two layers: (1) the standard raylib-psp
 library is built with `PSP_COOKED_ASSETS=1` (raw fallback stays automatic when a sibling is absent, and
@@ -85,12 +86,76 @@ cooked, and the 6 streaming music tracks recorded as the explicit raw class.
 - **Cooked-linked PRX size cost:** launcher cooked-linked PRX 3,469,634 B vs standard 3,446,818 B
   (+22,824 B), recorded in Sprint 163.
 
+
+**Readiness review (2026-12-25, `8562ee3d6`; evidence `/home/psp/evidence/p17s1/readiness-summary.md`).**
+Verified on disk before implementation:
+
+- **Native-only build policy (user direction, 2026-12-25):** every build, compile and verification in
+  this sprint — standard library, Galaga, launcher, probes — uses **native PSPGU**
+  (`NATIVE=1`, `RLPSP_NATIVE=1`, `PSP_BATCH=1`, driver pspgu `b64` `4903f2d0…`). No GL/pspGL control
+  arms (`NATIVE=0`/`RLPSP_NATIVE=0`/`PSP_BATCH=0`) are part of this sprint.
+- **Tree/lanes:** both lanes free; pspgu `b64` (`4903f2d0…`); standard libraries Lane B `bc08fe61…`
+  (3,704,930 B) / Lane A `1d3e63ca…` (3,703,918 B); `psp-cook` host tests **33 OK**. Per-lane build
+  selects the right libmeaudio merge (`PSP_AUDIO_BACKEND ?= meaudio`, `ME_AUDIO_BUILD` switches on
+  `street` in `$PSPDEV`; both `psp-release-street` and `psp-release-p1000` archives exist).
+  `tools/psp-lane.sh install` copies `src/libraylib.a` into `libraylib.a` and `libraylib_meaudio.a`
+  and runs `pspgu-build.sh`; `tools/psp-meaudio-build.sh` builds the merged archive and audits for
+  `ma_*`/ME symbols.
+- **Atlas dry run:** a host script replicating `loadAllSprites()` packing produced **22 atlas rects**
+  (13 left 384×16 sheets at y=0,16,…,192; right column: NAMCO 384,0; FIGHTER_BULLET 448,0;
+  ENEMY_BULLET 456,0; STAGE_SYMBOL_1 464,0; _5 480,0; _10 496,0; _20 384,16; _30 408,16; _50 432,16)
+  and **5 standalone** (`TITLE`, `TITLE_SHINE`, `FIGHTER_EXPLOSION`, `ENEMY_EXPLOSION`,
+  `ENEMY_BEAM`). `psp-cook texture --format 4444` on the 512×256 atlas → `{width:512, height:256,
+  tbw:512, format:2, levels:1, payloadBytes:262208}`, `verify` clean.
+- **`title_shine` split dry run:** cropping to 288×36 (frames 0–7) and 252×36 (frames 8–14) cooks to
+  512×64 (payload 65600) and 256×64 (payload 32784), both `verify` clean. `Title.cpp` draws frames
+  `0..14` (`titleShineFrame_ > 14.0f` wraps after frame 14), 36×36 each.
+- **Cooked texture POT padding:** cooked non-POT textures report POT dimensions (e.g. title 128×61 →
+  128×64) with content top-left; `DrawTexturePro` normalises by the texture dimensions and the code
+  already passes the original `srcSize`, so `srcSize/texSize` samples exactly the original
+  rows/columns. Still verify on device in T3/T4.
+- **Font caveat (changes T5/T8 parity wording):** PSPA1 spec §6 states FreeType rasterisation is
+  **not bit-identical** to raylib's stb_truetype; cooked-font captures are recorded rather than
+  compared pixel-for-pixel. `PressStart2P.ttf` cooked at size 7 ASCII matches the loader's 95-glyph
+  32–126 coverage check (`pspFontCovers`), and its 256×128 atlas / advance 7 matches the runtime log.
+  Raw-vs-cooked frame diffs therefore must be confined to glyph pixels; sprite/non-text regions must
+  be exact.
+- **Audio census:** `format44k/` has 23 WAVs = 17 `soundFiles[]` + 6 `musicFiles[]`, all 44.1 kHz /
+  16-bit / mono. Longest sound is `formation_scaled.wav` **8.06 s** (<10 s `psp-cook audio` budget);
+  music durations 6.07–14.46 s (`hiscore.wav` 14.46 s), not cooked. `LoadSound` calls `LoadWave`
+  (hooked).
+- **Asset-root trap (new requirement for T2/T7/T8):** `galagaAssetRoot()` probes
+  `ms0:/PSP/GAME/GALAGA/res/font/PressStart2P.ttf` and prefers **ms0** when that raw file exists.
+  Lane B's stick has an old 2011 `ms0:/PSP/GAME/GALAGA` tree with raw `PressStart2P.ttf`, so the game
+  currently resolves assets from **ms0**, not `host0:/galaga/` — deploying `.pspa` only to hostfs
+  would leave the device on raw assets. Deploy siblings to **both** `ms0:/PSP/GAME/GALAGA/res` and
+  the hostfs `galaga/res` (and Lane A if reachable); if raw originals are ever removed, extend the
+  probe to accept `PressStart2P.ttf.pspa` too. Log the chosen root at boot. (`pspsh` has `cp`/`mkdir`
+  fileio commands; a quick `-e "cp …"` test returned `Usage: source destination`, so T7 must confirm
+  the working copy syntax or use the stick/USB path rather than assuming.)
+- **Existing raw baseline:** `galaga.prx` 3,692,554 B / `galaga.elf` 7,464,388 B (2026-12-25 21:15),
+  `rebuild-smoke.log` shows 27 `IMAGE:`, 17 `WAVE:`, 1 `FONT:`, 5 `STREAM:` lines (6 music) and 0
+  `ASSET:` lines; hostfs `galaga/res` matches `galaga-psp/res` (27 PNG, 23 WAV, raw TTF). Captures
+  still to record in T0.
+- **`NOATLAS=1` arm must keep working:** with pre-baking, the switch should load the 22 atlas-class
+  sprites individually via cooked `LoadTexture` (27 standalone textures) instead of using the baked
+  atlas.
+- **Docs that currently pin the old default `0` and must be updated in T1/T9:** `environment.md`
+  (~lines 203–206), `memory-map.md` (§5/§15.1/roadmap), `recipes/cooked-assets.md` ("default stays
+  `PSP_COOKED_ASSETS=0`").
+- **Planned change:** T1 sets the cooked default (native only); T2 adds root logging; T3/T4
+  bake/cook; T5 records font rasteriser divergence; T7 handles ms0 + hostfs deployment; T8 verifies
+  on native PSPGU. No blocker left — sprint is ready for implementation.
+
 **First action.** Run T0: record the raw baselines (library hashes, `galaga.prx` size/sha, boot log
 asset-load lines, two identical capture hashes on Title and Stage-1 autoplay, current raylib gate
 hashes) in `/home/psp/evidence/p17s1/` before touching any build flag or source.
 
 **Hard rules.**
 
+- **Native PSPGU only.** Every build, compile and verification in this sprint uses native PSPGU
+  (`NATIVE=1`, `RLPSP_NATIVE=1`, `PSP_BATCH=1`, driver pspgu `b64`). No GL/pspGL control arms
+  (`NATIVE=0`/`RLPSP_NATIVE=0`/`PSP_BATCH=0`) are used.
 - **Cooked is the default, raw fallback stays.** `PSP_COOKED_ASSETS ?= 1` becomes the standard
   library default; `PSP_COOKED_ASSETS=0` is kept as the opt-out arm. Absent sibling must still fall
   back to the raw loader (no zeroed textures for optional assets).
@@ -98,7 +163,11 @@ hashes) in `/home/psp/evidence/p17s1/` before touching any build flag or source.
   `ASSET: cooked texture`, `ASSET: cooked font`, `ASSET: cooked wave` for every non-music asset and
   **zero** raw `IMAGE:` / `WAVE:` / `FONT:` load lines except the documented music streams.
 - **No silent downscale.** `title_shine` must not be cooked through the 512-downsample path; split it
-  (T4) and prove the title-screen shine is pixel-identical to the raw arm at fixed frames/seed.
+  (T4) and prove the title-screen shine/title sprite regions are pixel-identical to the raw arm at
+  fixed frames/seed (text glyph pixels are covered by the font-rasteriser rule in T5/T8).
+- **Resolve the real asset root on device.** Galaga currently prefers the old raw `ms0:` tree because
+  `galagaAssetRoot()` probes the raw TTF. Deploy cooked siblings to both `ms0:` and hostfs, log the
+  chosen root at boot, and never accept a host0-only test as proof for the ms0 deployment path.
 - **Galaga stays outside the repo.** Port code, scripts, `.pspa` and captures live in
   `/home/psp/galaga-psp` and `/home/psp/evidence/p17s1/`; commit only raylib-psp library/docs/launcher
   changes.
@@ -143,7 +212,8 @@ launcher sample corpus sources, docs for closed sprints (append only).
 The standard raylib-psp library default and the default Galaga build consume PSPA1 cooked assets end
 to end: exactly 24 cooked asset loads (1 pre-baked atlas, 4 standalone sprites, 2 split `title_shine`
 textures, 1 font, 17 sounds), zero raw decodes for those classes, 6 music streams still raw and
-documented, raw-vs-cooked captures identical at fixed frames/seed, 60 fps / 0 audio underruns on
+documented, sprite/non-text regions of raw-vs-cooked captures identical at fixed frames/seed (font glyph
+pixels recorded as the documented FreeType-vs-stb_truetype divergence), 60 fps / 0 audio underruns on
 autoplay, and every previously recorded raylib gate hash unchanged under `PSP_COOKED_ASSETS=1` default.
 
 ## 2. Why now
@@ -170,15 +240,19 @@ Launcher samples or Phase 13 verdicts.
 
 ## 4. Preconditions
 
-- [ ] Lanes free; `tools/pspgu-build.sh --check` reports pspgu `b64` (`4903f2d0…`); baseline standard
-      library `bc08fe61…` and gate hashes recorded (`basic_shapes 16e3726d…`, `batch_check b69830b8…`,
-      `blend_gate PASS`, launcher 183-entry PRX/EBOOT sizes).
-- [ ] `psp-cook` host tests pass; kinds 1–6 loaders and `PSP_COOKED_ASSETS`/`PSP_COOKED_ONLY` verified
-      as in Phase 15; `title_shine` 540×36 downscale warning reproduced and recorded.
-- [ ] Galaga local baseline builds and runs (`make NATIVE=1`), raw boot log shows 27/17/1 raw loads
-      and 0 cooked; two identical capture hashes at `FRAMES=600 SEED=1` stored in `/home/psp/evidence/p17s1/`.
-- [ ] Hostfs Galaga asset tree and `ms0:`/`host0:` resolution paths confirmed; `GALAGA_ASSET_ROOT`
-      documented for both deployment targets.
+- [x] Lanes free; `tools/pspgu-build.sh --check` reports pspgu `b64` (`4903f2d0…`); baseline standard
+      libraries recorded (Lane B `bc08fe61…` 3,704,930 B / Lane A `1d3e63ca…` 3,703,918 B) and gate
+      hashes recorded (`basic_shapes 16e3726d…`, `batch_check b69830b8…`, `blend_gate PASS`, launcher
+      183-entry PRX/EBOOT sizes) — readiness 2026-12-25.
+- [x] `psp-cook` host tests pass (33 OK); kinds 1–6 loaders and `PSP_COOKED_ASSETS`/`PSP_COOKED_ONLY`
+      verified as in Phase 15; `title_shine` 540×36 downscale warning reproduced; atlas and split
+      dry-run outputs `verify`-clean.
+- [ ] Galaga local baseline builds and runs (`make NATIVE=1`); existing log shows 27/17/1 raw loads
+      and 0 cooked, but two identical capture hashes at `FRAMES=600 SEED=1` are not yet recorded in
+      `/home/psp/evidence/p17s1/` (T0).
+- [x] Hostfs Galaga asset tree and `ms0:`/`host0:` resolution confirmed — Lane B ms0 holds an old raw
+      2011 GALAGA tree with raw TTF, so `galagaAssetRoot()` currently prefers ms0; T7 must deploy
+      cooked siblings to both ms0 and hostfs (or extend the probe) and log the chosen root.
 - [ ] T0 baseline written before any build flag or source change.
 
 ## 5. Tasks
@@ -186,25 +260,26 @@ Launcher samples or Phase 13 verdicts.
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
 | T0 | **Baseline inventory and raw reference.** Record: standard/cooked library sha256, driver hash, `galaga.prx` size/sha and boot asset-load census (27 `IMAGE:`, 17 `WAVE:`, 1 `FONT:`, 6 music, 0 `ASSET: cooked`), sprite dimension table (22 atlas + 5 standalone, `title_shine` 540×36), raw-vs-raw capture hashes (Title, Stage-1 autoplay, fixed `FRAMES`/`SEED`), raylib gate hashes and launcher PRX/EBOOT baseline in `/home/psp/evidence/p17s1/`. | `todo` | baseline archive complete; `title_shine` downscale warning captured | `/home/psp/evidence/p17s1/t0-baseline.md` |
-| T1 | **Make `PSP_COOKED_ASSETS=1` the standard library default.** Change `src/Makefile` default (`PSP_COOKED_ASSETS ?= 1`, `PSP_COOKED_ONLY` profile unaffected, `=0` explicit opt-out), update `environment.md`/mechanism docs and the recorded default decision; rebuild/install the standard library on Lane B and Lane A and record new sha256 + PRX/BSS deltas. Measure the per-directory sibling-probe cost on host0 miss/hit; only if a load path regresses beyond the recorded budget, add a minimal bounded presence pre-check/cache in `pspCookedSiblingPresent` (no raw-path semantic change) and record it. | `todo` | default build has cooked hooks active (`galaga.elf`/probe links `PSP_TryLoadCooked*`); gates exact; load-time table vs `=0`; both lane libs recorded | hash table, load logs, diff |
-| T2 | **Galaga cooked-default build.** Make the Galaga Makefile default link the standard cooked-default library (no special variant flag needed; keep an explicit `COOKED=0` control arm). Add a `cook` target/script entry point and make `make`/deploy use cooked siblings by default. Confirm `galaga.elf` contains `PSP_TryLoadCookedTexture`/`PSP_TryLoadCookedWave`/`PSP_TryLoadCookedFont` and boots with the default installed library. | `todo` | `COOKED=0` raw arm vs default cooked arm build; symbol check; boot log path | Makefile diff, symbol/log evidence |
-| T3 | **Pre-bake the 512×256 sprite atlas.** Add a host baker (`bake_atlas.py` in galaga-psp) that reproduces the current packing exactly (13 left 384×16 sheets with 8-px setters/gutters, 9 right-column symbols/bullets, same order as `loadAllSprites`) → `res/graphic/atlas.png` (512×256) + generated `atlas_table.h` (`atlasRect`); rewrite `Renderer::loadAllSprites()` to `LoadTexture("…atlas.png")` + `LoadTexture` for the 4 cookable standalone sprites (`title`, `enemy_beam`, `enemy_explosion`, `fighter_explosion`), remove `LoadImage`/`ImageFormat`/`blitImage` and unused `GenImageColor` atlas path; cook atlas + sprites `--format 4444`; keep the runtime atlas pixel parity check. | `todo` | raw-vs-cooked frame hashes identical at fixed `FRAMES`/`SEED`; log shows `ASSET: cooked texture` for atlas + 4 sprites and no `IMAGE:` loads; `psp-cook verify` clean on all outputs | baker script, `atlas_table.h`, capture hashes |
-| T4 | **Split and cook `title_shine`.** Split 540×36 into two 36-px frame textures (e.g. 288×36 frames 0–7 = 8 frames, 252×36 frames 8–14 = 7 frames), add sprite entries / mapping (keep `ol::Sprite` semantics or add `TITLE_SHINE_A/B`), update `Title.cpp:82` to select texture by `titleShineFrame_`, cook both `--format 4444`, remove the 512-downscale path. | `todo` | Title-screen capture at fixed frame/seed matches raw arm exactly (shine pixels incl. all 15 frames); log shows 2 cooked shine textures and no 540×36 warning | capture diff, verify outputs |
-| T5 | **Cook font and 17 sounds.** Cook `res/font/PressStart2P.ttf` (`--size 7 --charset ascii`, 95 glyphs) and all 17 `res/audio/format44k/*.wav` sound files; deploy siblings beside sources; verify `LoadFontEx` metrics/capture and `LoadSound` playback. Keep `soundFiles[]`/`musicFiles[]` unchanged. | `todo` | log: `ASSET: cooked font` + 17 `ASSET: cooked wave`; font rendering capture identical to raw arm; autoplay audio 0 underruns/clips; `verify` clean on 18 outputs | manifest, logs, capture |
-| T6 | **Music non-cookable decision/record.** Six music WAVs stream through `LoadMusicStream`/libmeaudio with no cooked hook. Document them as the explicit non-cookable class (owner Phase 15/9 follow-up trigger: PSPA1 streaming reader in `LoadMusicStream`). Verify the cooked-default library still streams all 6 raw WAVs (ME path + `cpu_stream` busy fallback), and confirm `PSP_COOKED_ONLY` is **not** the Galaga default because it removes `SUPPORT_FILEFORMAT_WAV`. If a minimal cooked stream reader is not warranted, record the negative/decision rather than silently forcing raw. | `todo` | 6 music tracks loaded/played in cooked-default build; boot log shows music paths; policy recorded in docs/recipe | log, decision note |
-| T7 | **Cook/deploy pipeline and manifest.** Add a repeatable galaga cook/deploy step that generates/cooks all siblings (`res/graphic/*.png.pspa` incl. `atlas.png.pspa`, `res/font/PressStart2P.ttf.pspa`, `res/audio/format44k/<sound>.wav.pspa`) and copies to the hostfs Galaga tree and the `ms0:/PSP/GAME/GALAGA/res` staging path; produce a manifest (source, output, bytes, sha256, `psp-cook verify` status). Keep raw originals available for `display/fallback` (or document removal). | `todo` | manifest: 24 cooked outputs verify-clean; deploy clean to both paths; rerun is deterministic | manifest, script |
-| T8 | **Device verification and regression matrix.** Lane B: raw arm vs cooked-default arm captures identical at fixed frames/seed; boot log census (24 cooked loads, 0 raw IMAGE/FONT/WAVE except 6 music); load-time/RAM/VRAM/PRX diff table; 60 fps stage/title + autoplay smoke with 0 audio underruns; Lane A 32 MB boot if reachable. Raylib: full gate set exact under default cooked library, launcher 183/183 sweep both default and `PSP_COOKED_ASSETS=0`, probes (`cooked_*_probe`, `cooked_profile_probe`) PASS. | `todo` | all checks pass with recorded numbers/hashes; any failure has an owner/trigger | `/home/psp/evidence/p17s1/` logs/captures |
-| T9 | **Docs and close.** Update Phase 17 page, `environment.md` (new default library hash and `PSP_COOKED_ASSETS` default), `memory-map.md` §5 + update log, cooked-assets recipe (`PSP_COOKED_ASSETS` default note + `LoadImage`/music caveats), execution plan; `mkdocs build --strict`; commit/push raylib-psp changes; unlock lanes; archive evidence. | `todo` | docs strict; commit pushed; lanes free; evidence index complete | commit, docs log |
+| T1 | **Make `PSP_COOKED_ASSETS=1` the standard native library default.** Change `src/Makefile` default (`PSP_COOKED_ASSETS ?= 1`, `PSP_COOKED_ONLY` profile unaffected, `=0` explicit opt-out). Build each lane's standard library **native PSPGU** with the libmeaudio merge (`PSP_AUDIO_BACKEND=meaudio`, per-lane `ME_AUDIO_BUILD`; audit no `ma_*`, ME symbols present); install/record Lane B and Lane A sha256 + text/data/BSS/PRX deltas. Measure sibling-probe cost (host0 miss/hit; note Galaga's ms0 path) and add a minimal bounded presence pre-check/cache in `pspCookedSiblingPresent` only if a load path regresses. Update docs that pin default `0`: `environment.md`, `memory-map.md`, `recipes/cooked-assets.md`, execution plan. | `todo` | default native build has cooked hooks active (`galaga.elf`/probe links `PSP_TryLoadCooked*`); `PSP_COOKED_ASSETS=0` opt-out still native; gates exact; load-time table vs `=0`; both lane libs recorded (ME-merged, native) | hash table, load logs, diff |
+| T2 | **Galaga cooked-default build and asset-root visibility.** Make the Galaga Makefile (`NATIVE=1` default) link the standard native cooked-default library (no special variant flag; keep an explicit `COOKED=0` raw control arm). Add a `cook` target/script entry point and make deploy use cooked siblings by default. Log the chosen asset root at boot (`GALAGA files root=…`) so ms0 vs host0 is unambiguous; confirm `galaga.elf` contains `PSP_TryLoadCookedTexture`/`PSP_TryLoadCookedWave`/`PSP_TryLoadCookedFont` and boots with the default installed library. | `todo` | `COOKED=0` raw arm vs default cooked arm build; symbol check; boot log shows chosen root and works from ms0 | Makefile diff, symbol/log evidence |
+| T3 | **Pre-bake the 512×256 sprite atlas.** Add a host baker (`bake_atlas.py` in galaga-psp) reproducing the current packing exactly (verified dry run: 22 rects — 13 left 384×16 sheets at y=0,16,…,192; right column NAMCO 384,0, FIGHTER_BULLET 448,0, ENEMY_BULLET 456,0, STAGE_SYMBOL_1 464,0, _5 480,0, _10 496,0, _20 384,16, _30 408,16, _50 432,16) → `res/graphic/atlas.png` (512×256, `--format 4444` → 262208-byte payload, verify clean) + generated `atlas_table.h` (`atlasRect`); rewrite `Renderer::loadAllSprites()` to `LoadTexture("…atlas.png")` + `LoadTexture` for the 4 cookable standalone sprites (`title`, `enemy_beam`, `enemy_explosion`, `fighter_explosion`), remove `LoadImage`/`ImageFormat`/`blitImage` and runtime atlas generation. Preserve `NOATLAS=1` by loading the 22 atlas-class sprites individually via cooked `LoadTexture` (27 standalone textures). Note cooked non-POT sprites are POT-padded top-left (title 128×61 → 128×64) and `DrawTexturePro` already normalises by `tex.width/height` with the original `srcSize`; verify on device. | `todo` | raw-vs-cooked sprite/non-text pixel regions identical at fixed `FRAMES`/`SEED`; log shows `ASSET: cooked texture` for atlas + 4 sprites and no `IMAGE:` loads; `psp-cook verify` clean; `NOATLAS=1` builds/runs | baker script, `atlas_table.h`, capture hashes |
+| T4 | **Split and cook `title_shine`.** Split 540×36 into two 36-px frame textures: **288×36** (frames 0–7) and **252×36** (frames 8–14; `Title.cpp` wraps at `>14.0f`, so frame 14 is drawn), add sprite entries/mapping (`TITLE_SHINE_A/B` or equivalent), update `Title.cpp:82` to select texture by `titleShineFrame_`; dry run cooks to 512×64 / 256×64 (`verify` clean), both `--format 4444`; remove the 512-downscale path. | `todo` | Title-screen shine/title sprite regions at fixed frame/seed match raw arm exactly (all 15 frames; only text glyph pixels may differ per spec); log shows 2 cooked shine textures and no 540×36 warning | capture diff, verify outputs |
+| T5 | **Cook font and 17 sounds.** Cook `res/font/PressStart2P.ttf` (`--size 7 --charset ascii`, tested: baseSize 7, 95 glyphs 32–126, 256×128 atlas, advance 7, verify clean) and all 17 `res/audio/format44k/*.wav` sounds (all 44.1 kHz/16-bit/mono; longest `formation_scaled.wav` 8.06 s, under the 10 s warning threshold); deploy siblings beside sources; verify `LoadFontEx` coverage check and `LoadSound` playback. Keep `soundFiles[]`/`musicFiles[]` unchanged. Font capture policy: FreeType is documented as **not** bit-identical to stb_truetype — record cooked font capture and glyph diff count/bbox against raw, assert layout metrics (glyph count 95, advance 7, atlas 256×128) and visual legibility; do not require byte-identical glyph pixels. | `todo` | log: `ASSET: cooked font` + 17 `ASSET: cooked wave`; glyph metrics/layout match and diff confined to glyph pixels; autoplay audio 0 underruns/clips; `verify` clean on 18 outputs | manifest, logs, capture |
+| T6 | **Music non-cookable decision/record.** Six music WAVs (6.07–14.46 s; `hiscore.wav` 14.46 s) stream through `LoadMusicStream`/libmeaudio with no cooked hook. Document them as the explicit non-cookable class (owner Phase 15/9 follow-up trigger: PSPA1 streaming reader in `LoadMusicStream`). Verify the cooked-default library still streams all 6 raw WAVs (ME path + `cpu_stream` busy fallback) and keep raw WAVs deployed. Confirm `PSP_COOKED_ONLY` is **not** the Galaga default because it removes `SUPPORT_FILEFORMAT_WAV`. If a minimal cooked stream reader is not warranted, record the negative/decision rather than silently forcing raw. | `todo` | 6 music tracks loaded/played in cooked-default build; boot log shows music paths; policy recorded in docs/recipe | log, decision note |
+| T7 | **Cook/deploy pipeline and manifest (ms0 + hostfs).** Add a repeatable galaga cook/deploy step generating/cooking all siblings (atlas + 4 standalone sprites + 2 `title_shine` parts + font + 17 sounds = 24 outputs; `res/graphic/*.png.pspa` incl. `atlas.png.pspa`, `res/font/PressStart2P.ttf.pspa`, `res/audio/format44k/<sound>.wav.pspa`) and deploying to **both** the old ms0 tree (Lane B currently resolves `ms0:/PSP/GAME/GALAGA/`) and hostfs `/home/psp/psp-lanes/street/galaga/res` (Lane A hostfs if reachable). Confirm the working `pspsh` copy method (quick `-e "cp"` probe returned usage; verify syntax or use the stick/USB path). Keep raw originals for fallback/probe; if raw TTF is removed, extend `galagaAssetRoot()` to accept `PressStart2P.ttf.pspa`. Update `README.md` install/stick instructions. Produce manifest (source, output, bytes, sha256, `verify` status); rerun deterministic. | `todo` | manifest: 24 cooked outputs verify-clean; deploy clean to ms0 and hostfs; manifest includes both; rerun deterministic | manifest, script |
+| T8 | **Device verification and regression matrix (native PSPGU).** Lane B: raw arm vs cooked-default arm at fixed `FRAMES`/`SEED` — sprite/non-text pixel regions identical; text glyph pixel diff recorded with bbox/count and explained by the documented FreeType-vs-stb_truetype divergence; boot log census (24 cooked loads, 0 raw IMAGE/FONT/WAVE except 6 music) and chosen asset root (`ms0:`); load-time/RAM/VRAM/PRX diff table; 60 fps stage/title + autoplay smoke with 0 audio underruns; Lane A 32 MB boot if reachable. Raylib native: full gate set exact under default cooked library, launcher 183/183 sweep both default and `PSP_COOKED_ASSETS=0`, probes (`cooked_*_probe`, `cooked_profile_probe`) PASS. | `todo` | all checks pass with recorded numbers/hashes; any failure has an owner/trigger | `/home/psp/evidence/p17s1/` logs/captures |
+| T9 | **Docs and close.** Update Phase 17 page, `environment.md` (new default library hashes and `PSP_COOKED_ASSETS` default), `memory-map.md` §5/§15.1 + update log, cooked-assets recipe (replace "default stays `PSP_COOKED_ASSETS=0`" + `LoadImage`/music caveats), execution plan; `mkdocs build --strict`; commit/push raylib-psp changes; unlock lanes; archive evidence. | `todo` | docs strict; commit pushed; lanes free; evidence index complete | commit, docs log |
 
 ### Task log (append-only)
 
 - 2026-12-25 — sprint written; all tasks `todo`.
+- 2026-12-25 — readiness review at `8562ee3d6`: native-only build policy pinned (all builds/compiles/verification native PSPGU `NATIVE=1`/`RLPSP_NATIVE=1`/`PSP_BATCH=1`, no GL/pspGL arms); lanes free, pspgu `b64` `4903f2d0…`, standard libs Lane B `bc08fe61…` / Lane A `1d3e63ca…`, `psp-cook` host tests 33 OK; verified dry-run atlas bake (22 rects, 512×256 4444 payload 262208) and `title_shine` split (288×36→512×64, 252×36→256×64, verify clean); pinned font FreeType-vs-stb_truetype recording rule, 17-sound durations (max 8.06 s <10 s) and 6 music durations; found two implementation traps added to T2/T7/T8: Lane B `galagaAssetRoot()` currently selects old raw ms0 tree because ms0 has `PressStart2P.ttf` — deploy to ms0 + hostfs and log root; preserved `NOATLAS=1`; T1–T9 refined; evidence `/home/psp/evidence/p17s1/readiness-summary.md`; all tasks still `todo`.
 
 ## 6. Budgets
 
 | budget | limit | measured | tag |
 |---|---|---|---|
-| capture parity | raw arm == cooked arm, byte-identical 391,734 B BMP at fixed `FRAMES`/`SEED` | — | — |
+| capture parity | sprite/non-text regions exact at fixed `FRAMES`/`SEED`; text glyph diff confined to documented font-rasteriser divergence (recorded, not byte-compared) | — | — |
 | boot asset loads | 24 cooked outputs, 0 raw `IMAGE:`/`FONT:`/`WAVE:` (6 music streams excepted) | — | — |
 | frame rate | 60 fps on Galaga title/stage; 0 audio underruns/clips in autoplay smoke | — | — |
 | memory | no RAM/VRAM regression vs raw arm; Lane A 32 MB boot | — | — |
@@ -221,13 +296,15 @@ Launcher samples or Phase 13 verdicts.
 
 ## 8. Exit criteria
 
-- [ ] `PSP_COOKED_ASSETS=1` is the standard library default (opt-out `=0` verified), both lanes'
-      installed library hashes recorded, all raylib gates exact and load-time delta measured.
+- [ ] `PSP_COOKED_ASSETS=1` is the standard native library default (opt-out `=0` verified), both
+      lanes' installed library hashes recorded (ME-merged, native), all raylib gates exact and
+      load-time delta measured; all builds in the sprint are native PSPGU.
 - [ ] Galaga default build links the cooked-default library and boots with 24 `ASSET: cooked` loads
       (1 atlas, 4 standalone sprites, 2 `title_shine` textures, 1 font, 17 sounds), 0 raw decodes for
-      those classes, 6 music streams raw/documented.
-- [ ] Pre-baked 512×256 atlas and split `title_shine` produce capture hashes identical to the raw arm
-      at fixed frames/seed; no 540×36 downscale warning.
+      those classes, 6 music streams raw/documented, chosen asset root logged (ms0 + hostfs deployed).
+- [ ] Pre-baked 512×256 atlas and split `title_shine` produce identical sprite/non-text regions vs
+      the raw arm at fixed frames/seed; text glyph differences recorded (FreeType vs stb_truetype);
+      no 540×36 downscale warning; `NOATLAS=1` still builds/runs.
 - [ ] Cook/deploy pipeline and manifest deterministic; 24 outputs `psp-cook verify` clean; both
       deployment paths updated; `make cook` reproducible.
 - [ ] Galaga 60 fps + 0 audio underruns on autoplay; RAM/VRAM/PRX/load-time table recorded; Lane A

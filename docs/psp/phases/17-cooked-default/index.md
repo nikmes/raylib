@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| State | **open** — P17-S1 (Sprint 164) written, not started |
+| State | **open** — P17-S1 (Sprint 164) readiness reviewed 2026-12-25 at `8562ee3d6`; ready for implementation, not started. All builds are native PSPGU (`NATIVE=1`, `RLPSP_NATIVE=1`, `PSP_BATCH=1`, driver `b64`) |
 | Depends on | Phase 15 (PSPA1 cookers/loaders and feature switches), Phase 16 (cooked corpus/launcher validation), Phase 14 (Galaga local port), Phase 12 (native PSPGU final configuration) |
 | Exit criterion | The standard raylib-psp library defaults to `PSP_COOKED_ASSETS=1` with raw fallback intact and all gates exact; the local Galaga port builds and runs cooked-by-default (pre-baked atlas, split `title_shine`, cooked font and 17 sounds, documented raw music streams) with raw-vs-cooked capture parity, 60 fps and recorded memory/load numbers |
 
@@ -41,7 +41,8 @@ both lanes' library rebuild/install/hashes; launcher and probe re-verification; 
 Renderer/Title/AudioPlayer/Makefile changes, atlas baker, `psp-cook` font/audio/texture siblings,
 deploy script and manifest; Phase 17 evidence and docs.
 
-**Out:** PSPA1 format or driver changes (driver stays `b64`); cooked streaming music in
+**Out:** non-native GL/pspGL control builds (all builds/compiles/verification are native PSPGU);
+PSPA1 format or driver changes (driver stays `b64`); cooked streaming music in
 `LoadMusicStream` beyond a recorded decision (follow-up); `PSP_COOKED_ONLY` as the default profile;
 committing Galaga code/assets; upstream examples; re-opening Phase 13 verdicts.
 
@@ -56,6 +57,8 @@ Use the [sprint template](../../templates/sprint.md) for follow-up work.
 ## Non-goals
 
 - No new PSPA1 kinds or driver bump.
+- No GL/pspGL control builds; every build and compile is native PSPGU (`NATIVE=1`, `RLPSP_NATIVE=1`,
+  `PSP_BATCH=1`).
 - No cooked streaming music reader unless T6 explicitly takes it; 6 music WAVs stay raw and documented.
 - Not making `PSP_COOKED_ONLY` the standard build; it stays an explicit profile.
 - Not embedding or distributing Galaga/Namco code or assets in this repository.
