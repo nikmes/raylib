@@ -17,7 +17,8 @@
 *   GLFW + OpenGL 3.3 Core standalone rlgl demo that defines RLGL_IMPLEMENTATION and links
 *   GLFW/glad. On PSP there is no GLFW or GL 3.3 context; InitWindow() brings up the PSP
 *   display/pspgu context and this sample draws only through the rl* API (rlBegin/
-*   rlColor4ub/rlVertex3f/rlSetMatrixModelview/rlSetMatrixProjection/rlDrawRenderBatchActive).
+*   rlColor4ub/rlVertex3f/rlEnd and the GL 1.1 matrix stack: rlMatrixMode/rlLoadIdentity/
+*   rlFrustum/rlMultMatrixf/rlOrtho, then rlDrawRenderBatchActive).
 *   The drawing helpers (DrawRectangleV, DrawGrid, DrawCube, DrawCubeWires) are copied
 *   from upstream with an Rl suffix so they do not collide with raylib's public Draw*
 *   symbols. Window 480x272, bounded 600-frame run, DONE line + sleep.
