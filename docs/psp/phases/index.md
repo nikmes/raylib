@@ -32,6 +32,7 @@ The agreed order of the current open work is kept in the
 | [14 — PSP Raylib Games](14-raylib-games/index.md) | complete third-party games as integration tests; first target CppGalaga v3 (224×288, 2D, audio) | **done** — six sprints (082–084, 102, 104, 105); galaga at 60 fps, 0 underruns/300 s, `fail=0 evict=0 reload=0`; P14-S2 T5 (load timing) dropped unmeasured; **P14-S7 (Wolf3D) dropped 2026-12-15**; port code stays outside this repo |
 | [15 — Asset pipeline](15-asset-pipeline/index.md) | host-side cookers (PSPA1 textures/meshes/audio/fonts; tilemap later) plus opt-in raylib-style loaders | **done** — P15-S1..S5 (137, 138, 139, 142, 152) closed 2026-12-24; standard + cooked-only profile gates exact, Lane A 32 MB PASS |
 | [16 — Cooked corpus and 480×272 launcher](16-corpus-cooked-480p/index.md) | revisit all 181 ported samples one by one; cook assets; full single-EBOOT launcher; 480×272 display | **done** — P16-S1 (163) implemented: 183-entry launcher, 183/183 raw+cooked sweep pass, 69 deployed cooked outputs, layout audit; Lane A/load-time gaps recorded |
+| [17 — Cooked assets by default](17-cooked-default/index.md) | promote `PSP_COOKED_ASSETS=1` to the standard library default; cook the local Galaga port (pre-baked atlas, split `title_shine`, font, 17 sounds) with raw fallback and capture parity | **open** — P17-S1 (164) written, not started |
 
 Notes on ordering that are easy to get wrong:
 

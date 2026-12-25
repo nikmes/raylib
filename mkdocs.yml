@@ -261,6 +261,9 @@ nav:
           - 16 — Cooked corpus and 480×272 launcher:
               - psp/phases/16-corpus-cooked-480p/index.md
               - P16-S1 — Corpus revisit, cooked assets and 480×272 launcher: psp/sprints/163-phase16-corpus-cooked-480p.md
+          - 17 — Cooked assets by default:
+              - psp/phases/17-cooked-default/index.md
+              - P17-S1 — Cooked assets by default — library default and Galaga cooked adoption: psp/sprints/164-phase17-cooked-default.md
       - Specs:
           - PSPA1 cooked asset container: psp/specs/psp-cooked-assets.md
       - Templates:

@@ -721,6 +721,20 @@ inventory, cooked-asset policy/manifest, full launcher dispatch, 480×272 displa
 [Phase 16](phases/16-corpus-cooked-480p/index.md); sprint:
 [Sprint 163](sprints/163-phase16-corpus-cooked-480p.md).
 
+### Phase 17 — Cooked assets by default — **open** (Sprint 164 written, not started)
+Promote cooked assets from an opt-in variant to the standard path: `src/Makefile` default becomes
+`PSP_COOKED_ASSETS=1` (`=0` stays an explicit opt-out; raw fallback remains for absent siblings) with
+both-lane library rebuilds and gates/load-time re-verification. The local Galaga port
+(`/home/psp/galaga-psp`, outside this repo) becomes cooked-by-default: pre-baked 512×256 sprite atlas
+loaded with `LoadTexture` instead of runtime `LoadImage` blitting, 540×36 `title_shine` split into
+two PSPA1-cookable textures, `PressStart2P.ttf` cooked at size 7 ASCII, 17 sounds cooked through
+`LoadWave`, the 6 libmeaudio streaming WAVs recorded as the explicit non-cookable class, a
+deterministic cook/deploy manifest, and raw-vs-cooked capture parity + 60 fps/audio/Lane A checks.
+Open audit facts: Galaga has 0 `.pspa`, 27 raw PNG loads (22 atlas + 5 standalone), 17 raw WAVE + 1 raw
+FONT + 6 music streams, and `title_shine` 540×36 exceeds PSPA1's 512 cap (cooker downsamples it).
+Full phase: [Phase 17](phases/17-cooked-default/index.md); sprint:
+[Sprint 164](sprints/164-phase17-cooked-default.md).
+
 ---
 
 ## 6. Measurement protocol
@@ -884,6 +898,7 @@ the techniques clean-room if they are to enter this tree. `3D-PSP-Tutorials` has
 | 2026-12-25 | **Phase 16 opened; Sprint 163 (P16-S1) written, not started** | Revisit all 184 ported sample rows one by one: cooked PSPA1 assets (currently 0 `.pspa` in `psp-tests/samples`/`psp-tests/launcher`), 480×272 display audit, native PSPGU performance/memory, and extend the single launcher EBOOT (currently 77 entries / 74 native in 5 categories of 184 ported rows across 8 categories) to the full ported native set; tasks T0 inventory → T14 docs; evidence `/home/psp/evidence/p16s1/`; 1 open sprint (163); Phase 16 page + sprint 163 in nav/plan | Phase 16 page; Sprint 163 |
 | 2026-12-25 | **Sprint 163 scope trim: 3 direct-GL-only samples removed from corpus/launcher** | Deleted `shapes_rectangle_advanced`, `textures_polygon_drawing`, `textures_textured_curve` sample dirs and launcher sources; removed launcher `LAUNCHER_NATIVE` conditionals/filter; launcher rebuilt native: **74 entries** (72 ledger + 2 benchmarks), PRX 2,749,770 B / EBOOT 2,750,134 B; ledger reclassified the 3 rows `drop` → **181 ported / 0 possible / 0 blocked / 46 drop** (core 35, shapes 43, textures 30, text 13, models 28, shaders 19, audio 11, others 2); Sprint 163 target 181/181 rows, 109 ledger rows missing from launcher; open sprints 1 (163) | Sprint 163; ledger; `/home/psp/raylib-psp/psp-tests/launcher/` |
 | 2026-12-25 | **P16-S1 (Sprint 163) closes: 183-entry single launcher, 183/183 raw+cooked sweep, 69 deployed cooked outputs, 480×272 audit** | Launcher `psp-tests/launcher`: 183 entries (181 ledger + 2 benchmarks), 9-tab 480×272 menu, standard PRX 3,446,818 B / EBOOT 3,447,182 B, cooked-linked PRX 3,469,634 B / EBOOT 3,469,998 B; 109 generated wrappers + leak/unload, idle-loop, CWD-restore, embedded-static fixes; raw range sweep 183/183 PASS and cooked (`PSP_COOKED_ASSETS=1`, lib `50448eb9…`) 183/183 PASS with 41 `ASSET: cooked` load lines; asset manifest 88 rows → 72 cooked verified / 69 deployed / 3 withheld (cooked-model material count mismatch, Phase 15 follow-up) / 14 non-cookable / 2 skinned glTF; layout 105 native 480×272 / 56 virtual 800×450 via PspSceneCamera 0.6 / 20 dynamic; gaps: Lane A 32 MB launcher boot + cooked-vs-raw load-time table unmeasured (PSP-1000 unreachable), per-row captures reuse Phase 13 pairs; open sprints 0 | Sprint 163 §9; `/home/psp/evidence/p16s1/` |
+| 2026-12-25 | **Phase 17 opened; Sprint 164 (P17-S1) written, not started** | Promote `PSP_COOKED_ASSETS=1` to the standard library default (`=0` opt-out) with both-lane rebuilds and gate/load verification; make the local Galaga port cooked-by-default (pre-baked 512×256 atlas, split `title_shine` 540×36, cooked font + 17 sounds, 6 music raw documented, deploy manifest, capture parity/60 fps); tasks T0–T9; evidence `/home/psp/evidence/p17s1/`; 1 open sprint (164) | Phase 17 page; Sprint 164 |
 
 ## 9. Traps that will bite here
 

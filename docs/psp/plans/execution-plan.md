@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Snapshot | 2026-12-25 (Phase 12 closed; Phase 16 opened) |
+| Snapshot | 2026-12-25 (Phase 16 closed with recorded gaps; Phase 17 opened) |
 | Baseline | `master` @ `c831db890` (Phase 12 + optional cleanup); driver pspgu `b64` content hash `4903f2d0…`; final library native `bc08fe61…` (Lane B, clean build of `98a32fd50`) |
-| Open sprints | **0** — all planned sprints closed; Phase 16 (163) implemented with recorded gaps |
+| Open sprints | **1** — 164 (P17-S1) written, not started |
 | Source of truth | Each sprint doc under `docs/psp/sprints/` and its phase page; this page records the agreed **order** and progress checklist |
 
 This page is the working order of the remaining work. It complements the sprint docs, the
@@ -24,7 +24,8 @@ if the order changes, record the reason in the update log at the bottom.
 | [15 — Asset pipeline](../phases/15-asset-pipeline/index.md) | — | 0 |
 | [12 — Release gate](../phases/12-release-gate/index.md) | — | 0 |
 | [16 — Cooked corpus and 480×272 launcher](../phases/16-corpus-cooked-480p/index.md) | — | 0 |
-| **Total** | | **0** |
+| [17 — Cooked assets by default](../phases/17-cooked-default/index.md) | 164 (P17-S1) | 1 |
+| **Total** | | **1** |
 
 ## Ordered execution plan
 
@@ -208,6 +209,14 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
     reuse Phase 13 pairs, 3 cooked static GLBs withheld (Phase 15 material-count follow-up); evidence
     `/home/psp/evidence/p16s1/`.
 
+### Stage 8 — Cooked assets as the default path
+
+- [ ] **29 — 164 (P17-S1)** — Cooked assets by default: library default and Galaga cooked adoption — [sprint](../sprints/164-phase17-cooked-default.md)
+  - **Open 2026-12-25**: flip `PSP_COOKED_ASSETS` default to 1 (`=0` opt-out) and re-verify gates/load
+    time on both lanes; Galaga cooked-default build with pre-baked 512×256 atlas, split `title_shine`
+    (540×36 → two cookable textures), cooked font + 17 sounds, 6 music streams documented raw;
+    deploy manifest and raw-vs-cooked capture parity/60 fps checks; evidence `/home/psp/evidence/p17s1/`.
+
 ## Parallel tracks
 
 - **P15 chain 137 → 138 → 139 → 142 → 152** can run beside **148/149/150/151** on a second
@@ -325,3 +334,4 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
   built and swept 183/183 in raw and cooked builds; 72 cooked outputs verified (69 deployed); 480×272
   layout audit; Lane A 32 MB launcher boot and cooked-vs-raw load-time table deferred (PSP-1000 not
   reachable); open sprints 0.
+- 2026-12-25 — **Phase 17 opened; Sprint 164 (P17-S1) written, not started**: cooked assets become the default/standard path — `PSP_COOKED_ASSETS=1` as the standard library default (opt-out `=0`), both-lane rebuild + gates/load measurement, and the local Galaga port cooked by default (pre-baked 512×256 atlas, `title_shine` 540×36 split, font size 7 + 17 sounds cooked, 6 music streams documented raw, deploy manifest, capture parity/60 fps); tasks T0–T9; evidence `/home/psp/evidence/p17s1/`; 1 open sprint (164); Phase 17 page + Sprint 164 in nav/plan | Phase 17 page; Sprint 164 |
