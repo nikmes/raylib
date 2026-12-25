@@ -4,21 +4,26 @@
 |---|---|
 | Roadmap phase | [Phase 13 — Samples porting](../phases/13-samples-porting/index.md) |
 | Sprint | P13-S16 |
-| Branch / base commit | `master` @ `d1a211ca9` (upstream sync merged; `examples/plants/` untracked — leave); driver pspgu `b63` content hash `0fc304b3…`, unchanged; library default native build |
+| Branch / base commit | `master` @ `8d0f3c0bd` (031 closed; 159/155/145/153/154 closed; `examples/plants/` untracked — leave); driver pspgu `b64` content hash `4903f2d0…`, unchanged; libmeaudio `main` @ `595b84f` leave; default libraries Lane B `d61e1e8a…`, Lane A `cf75fa50…` (text 1,792,088 / data 103,522 / bss 4,909,444 B) |
 | Started / closed | 2026-12-23 (written) / — |
-| Build number(s) | sample builds only; library remains current default unless a documented capability addition is needed elsewhere |
+| Build number(s) | rewrite sample builds only; library/driver unchanged (`d61e1e8a…` Lane B / `cf75fa50…` Lane A); harness build probe PASS; runtime format/heap rules as in P13-S8 |
 | Tasks | 0/5 done |
-| Status | **Written — not started** |
+| Status | **Ready for implementation** — readiness review 2026-12-25 on `8d0f3c0bd`/b64: 36 sources/resources present; no-shader capability code-verified (0 driver shader symbols, native stubs, `LoadShader`→id 0); fixed-function levers pinned (blend, texenv no COMBINE, wrap, no texture matrix, RTT, `rlpspEnableLighting/Fog` with mesh-path normals, no batch normals); VRAM/heap traps and preliminary 36-row candidate/drop classification recorded (`audio_spectrum_visualizer` G9 row flagged) |
 
 ## 0. Handover
 
 **Situation.** All 36 `examples/shaders` samples are pending/blocked by gate
 `G9` (shader policy). The PSP GL11 path and `pspgu` driver expose no GLSL
-shader pipeline; Phase 13's exit allows each sample to be **rewritten with a
-CPU/fixed-function effect** or **dropped with a reason**. No policy exists
-yet, and the category has never been audited. This sprint defines the
-policy, implements the feasible rewrites using existing capabilities, and
-records a verdict for every row; it changes no driver or core shader code.
+shader pipeline (0 driver shader symbols; `rl_native` shader stubs;
+`LoadShader` returns id 0); Phase 13's exit allows each sample to be
+**rewritten with a CPU/fixed-function effect** or **dropped with a reason**.
+No policy exists yet, and the category has never been audited. This sprint
+defines the policy, implements the feasible rewrites using existing
+capabilities, and records a verdict for every row; it changes no driver or
+core shader code. `audio_spectrum_visualizer` (audio) is also blocked on G9
+(its CPU FFT + `fft.fs` bar shader is a feasible CPU/2D rewrite); text
+`G9` rows (`text_3d_drawing`, `text_font_sdf`) are owned by P13-S14 (156),
+and `core_vr_simulator` by P13-S9 (032).
 
 **Read before acting**, in this order:
 
@@ -41,6 +46,109 @@ fixed-function blend modes, texture matrix/wrap, CLUT palette, CPU image/
 vertex work, light2d or existing render-target passes. Write the
 classification table and draft the G9 policy before copying any sample.
 
+**Readiness audit (2026-12-25).** Verified on `8d0f3c0bd` + driver `b64`
+(`4903f2d0…`) + libmeaudio `595b84f`; evidence
+`/home/psp/evidence/p13s16/readiness-summary.md`,
+`resource-measurements.txt`. Keep these pinned while implementing:
+
+- **Environment.** Lanes A/B free; driver `b64` verified (`pspgu-build.sh
+  --check`, 0 pspGL objects); libraries `d61e1e8a…`/`cf75fa50…`; installed
+  `raylib.h` matches `src/raylib.h`; harness builds. All 36 `.c` sources,
+  `examples/shaders/resources/` (`glsl{100,120,330}`, `glsl430`,
+  `models/`, PNGs) and `raygui.h`/`rlights.h` are present.
+- **No shader pipeline (code-verified).** `libpspgu_native.a` exports 0
+  shader/program/uniform symbols; `src/platforms/rl_native.c:688-700` shader
+  entry points are stubs; `LoadShader`/`LoadShaderFromMemory`
+  (`src/rcore.c:1331-1380`) call `rlLoadShaderProgram` → 0 with `locs` -1
+  (samples compile/run unshaded with `rl-native: ... unimplemented`
+  warnings). Some shader samples cannot link on the native library:
+  `rlLoadShaderProgramCompute`, `rlComputeShaderDispatch`,
+  `rlBindShaderBuffer`, `rlUpdateShaderBuffer`, `rlUnloadShaderBuffer`,
+  `rlUnloadShader`, `rlActiveDrawBuffers`, `rlBlitFramebuffer`,
+  `rlLoadDrawQuad`, `rlLoadShader` are not exported (`rlgl_compute`,
+  `deferred_rendering`, etc.). Exported: `rlEnableShader`, `rlSetShader`,
+  `rlDisableShader`, `rlLoadShaderProgram`, `rlGetLocationUniform/Attrib`,
+  `rlSetUniform`, `rlSetUniformSampler`, `rlGetShaderIdDefault/LocsDefault`,
+  `rlLoadVertexBuffer`, `rlSetVertexAttribute`, `rlActiveTextureSlot`.
+- **Fixed-function capabilities (use only these for rewrites).** Blend:
+  ALPHA/ADDITIVE/ADD_COLORS/ALPHA_PREMULTIPLY supported
+  (`rl_native.c:603-635`; MULTIPLIED/SUBTRACT log unsupported). Texenv:
+  MODULATE default; REPLACE/DECAL/ADD/BLEND via `glTexEnvi`
+  (`tools/pspgu/gl_texture.c:1638-1670`), **no COMBINE** (no two-texture
+  sampling). Wrap: REPEAT/CLAMP (`gl_texture.c:1325`); filter nearest/bilinear.
+  **No texture matrix** (`tools/pspgu/gl_matrix.c:139`). CLUT: cooked T8/T4
+  via `PSP_LoadTextureCooked` (no runtime palette mutation API found).
+  RTT/FBO: native `rlLoadFramebuffer`/`BeginTextureMode` exist
+  (`rl_native.c:584-600`, `rcore.c:1114-1150`, `rtt_probe`; Phase 10 closed);
+  `LoadImageFromTexture` is blank (`rlgl.h:4053`), so CPU post-processing
+  should compose source images rather than read RTTs. Fixed-function
+  lighting/fog/texenv: `rlpspEnableLighting`, `rlpspLight`, `rlpspLightSpot`,
+  `rlpspLightAmbient`, `rlpspMaterial`, `rlpspEnableFog`, `rlpspFog`,
+  `rlpspTexEnv` (`rlgl.h:716-725`, `rl_native.c:391-490`), verified by
+  `scene_3d LIGHT=ge/FOG=linear` and `psp_showcase`. **Trap:** `rlNormal3f`
+  is a no-op in `rlpsp_batch.h:175`, so `DrawCube`/`DrawPlane`/`DrawSphere`
+  batch vertices have no normals; use `GenMesh*` + `DrawMesh`/`DrawModel`/
+  `DrawMeshInstanced` for lit 3D. Fog is linear start/end, not exponential.
+  Procedural meshes work; raw OBJ/glTF `LoadModel` is P13-S15 (157) and
+  not device-verified here.
+- **Resource/VRAM measurements** (`resource-measurements.txt`, default
+  916,992 B after font; 1024/512 limits; runtime `PSP_SetTextureFormat`;
+  GRAY_ALPHA forced 8888; `PSP_HEAP_SIZE_KB(n)` in source only):
+  `fudesumi`/`cat`/`parrots`/`mandrill`/`plasma`/`tiles_*` pad 512²
+  (1,048,576 at 8888 / 524,288 at 16-bit); `space.png` 640×480 pads 1024×512
+  (2,097,152 / 1,048,576) — over; `texel_checker` and car/road textures are
+  1024² (4,194,304 / 2,097,152) — over; `mask`/`cubicmap_atlas` 256²
+  (262,144 / 131,072); `raysan` 64² (16,384); `game_of_life/*` ≤ 256².
+  Stage downscaled copies (P13-S8 fudesumi 192×256 pattern) or use one
+  texture at a time at 16-bit; 512² at 8888 does not fit (1,048,576 >
+  916,992).
+- **Preliminary classification** (T0 confirms; T1 publishes the policy):
+  - **Candidate rewrites (~19):** `palette_switch` (fixed bars),
+    `rounded_rectangle` (raylib rounded shapes), `shapes_textures` (CPU
+    grayscale + shape colours), `multi_sample2d` (solid red/blue split/CPU),
+    `eratosthenes_sieve` (CPU grid once), `game_of_life` (CPU grid +
+    UpdateTexture), `mandelbrot_set`/`julia_set` (CPU reduced-res fractal,
+    recompute on input), `color_correction` (CPU colour transform, one image
+    at a time), `ascii_rendering` (CPU reduced-grid ASCII; avoid 800×450
+    RTT), `texture_outline` (CPU alpha dilation), `texture_rendering`
+    (CPU/shape animated pattern, 480×272), `texture_waves` (strip UV/CPU
+    warp; downscale `space.png`), `texture_tiling` (scale mesh texcoords ×3 +
+    `SetTextureWrap(REPEAT)` + DrawModel), `spotlight_rendering` (CPU overlay
+    or light2d), `simple_mask` (CPU masked plasma on GenMesh models, medium),
+    `basic_lighting` (fixed-function lighting on GenMesh plane/cube — not
+    DrawCube/DrawPlane), `fog_rendering` (fixed-function linear fog+lighting
+    on GenMesh; downscale/generate `texel_checker`), `mesh_instancing`
+    (fixed-function lighting + DrawMeshInstanced; T0 verifies),
+    `model_shader` (CPU grayscale + DrawModel only if raw OBJ is verified;
+    else drop).
+  - **Likely drops (~16):** `basic_pbr`, `cel_shading`, `custom_uniform`,
+    `deferred_rendering`, `depth_rendering`, `depth_writing`,
+    `hybrid_rendering`, `hot_reloading`, `lightmap_rendering`,
+    `lights_bloom`, `normalmap_rendering`, `postprocessing` (13 filters),
+    `raymarching_rendering`, `rlgl_compute`, `shadowmap_rendering`,
+    `vertex_displacement`.
+  - **G9-dependent rows outside the 36:** `audio_spectrum_visualizer` —
+    CPU FFT already runs in the sample; `fft.fs` only draws 512 vertical bars
+    from the FFT row; CPU/2D `DrawRectangle` rewrite is feasible, 158
+    policy/T3 should record it and update the row (or assign 034).
+    `text_3d_drawing`/`text_font_sdf` are 156 (P13-S14) rows;
+    `core_vr_simulator` is 032 (P13-S9, also G4).
+- **Harness traps.** Do not use `psp-tests/samples/run_sample.sh` on Lane B
+  (hardcodes Lane A `PSPDEV`/`HOSTFS`); do not pipe `psp-lane.sh lock` into
+  `tail`/`head`; stage required rewrite resources into
+  `$HOSTFS/resources/`; capture after `DONE` twice (391,734 B, `cmp`).
+  Rewrites must be deterministic (fixed 1/60 step or scheduled frames;
+  seeded RNG; `psp_input.h` virtual 800×450/`PspSceneCamera` or direct pad
+  schedule) and reach `DONE frames 600`. Per-pixel CPU effects must be
+  budgeted (480×272 or reduced resolution; record resolution/frame time);
+  declare `PSP_HEAP_SIZE_KB(4096)` in source for full-screen images.
+- **T4 docs:** G9 policy text in Phase 13 page (+ recipe if useful), all 36
+  shader ledger rows + totals (`shaders` currently 0 ported / 36 blocked;
+  total 101/10/102/14), category table (`shaders` audited 2026-12-25), G9
+  row, W8 row, wave list (P13-S16 done), `memory-map.md` Phase 13 totals,
+  `phases/index.md` row, sprint 158, execution-plan step 19 (9→8 open, next
+  step 20 = 032 P13-S9), 160 pre-audit totals; `mkdocs --strict`.
+
 **Hard rules.**
 
 - **No shader implementation in this sprint.** No GLSL/compiled shader path,
@@ -52,14 +160,26 @@ classification table and draft the G9 policy before copying any sample.
   fidelity difference.
 - **Harness contract.** 480×272, bounded frames, `DONE frames N` +
   `sceKernelSleepThread()` (never `sceKernelExitGame`), assets under
-  `host0:`, two identical 391,734-byte captures per ported/rewritten sample,
-  evidence `/home/psp/evidence/p13s16/`.
+  `host0:/resources/`, two identical 391,734-byte captures per
+  ported/rewritten sample, evidence `/home/psp/evidence/p13s16/`.
+- **Existing capabilities only.** Use fixed-function blend/texenv/wrap/
+  CLUT/RTT/light2d/`rlpsp*` lighting-fog/CPU image/vertex work; no texture
+  matrix (GE has none), no COMBINE; fixed-function lighting needs `GenMesh*`
+  + `DrawMesh`/`DrawModel` (batch `rlNormal3f` is a no-op). Rewritten
+  per-pixel effects must be budgeted and deterministic; stage downscaled
+  assets or use `PSP_SetTextureFormat` + one texture at a time (P13-S8
+  rules); declare `PSP_HEAP_SIZE_KB(4096)` in source for full-screen images.
 - **Gate `G9` requires a verdict on every row**: no `blocked` row left
-  without a named mechanism/trigger; no silent deletion.
+  without a named mechanism/trigger; no silent deletion. Resolve the
+  G9-dependent `audio_spectrum_visualizer` row's policy verdict in T1/T3;
+  text G9 rows (`text_3d_drawing`, `text_font_sdf`) stay with P13-S14 (156)
+  and `core_vr_simulator` with P13-S9 (032).
 - **Ledger discipline.** Update all changed rows/totals in the
   [sample ledger](../phases/13-samples-porting/ledger.md) in the same commit.
 - **Scope/lanes.** Check → lock → work → unlock; Lane B primary, Lane A
-  32 MB check for heavy assets; leave `examples/plants/` untouched.
+  32 MB check for heavy assets; leave `examples/plants/` untouched. Do not
+  use `psp-tests/samples/run_sample.sh` on Lane B (hardcodes Lane A paths);
+  use the verified lane procedure in **Commands**.
 
 **Commands.**
 
@@ -68,18 +188,37 @@ cd /home/psp/raylib-psp
 export PSP_LANE_OWNER=studio-1
 eval "$(./tools/psp-lane.sh --lane b env)"
 export PATH="$PSPDEV/bin:$PATH"
-./tools/pspgu-build.sh --check                  # b63 content 0fc304b3…, no rebuild
+./tools/pspgu-build.sh --check                  # b64 content 4903f2d0…, no rebuild
+mkdir -p /home/psp/evidence/p13s16
 
-# after creating/copying a sample under psp-tests/samples/shaders/<name>/:
+# after creating a rewrite under psp-tests/samples/shaders/<name>/:
 make -C psp-tests/samples/shaders/<name> clean
 make -C psp-tests/samples/shaders/<name> NATIVE=1
-./tools/psp-lane.sh --lane b lock --purpose "P13-S16 shader policy"
+cp psp-tests/samples/shaders/<name>/<name>.prx "$HOSTFS/<name>.prx"
+
+# stage only the resources the rewrite loads (copy/transform into the sample
+# dir first; then $HOSTFS/resources/)
+mkdir -p "$HOSTFS/resources"
+cp psp-tests/samples/shaders/<name>/resources/* "$HOSTFS/resources/" 2>/dev/null || true
+cp examples/shaders/resources/<needed>.png "$HOSTFS/resources/" 2>/dev/null || true
+
+# do NOT pipe `lock` into tail/head (the lock-holder subshell inherits the pipe)
+./tools/psp-lane.sh --lane b lock --purpose "P13-S16 shader policy" > /home/psp/evidence/p13s16/lane-lock.log 2>&1
 ./tools/psp-lane.sh --lane b up
-PSP_DEVICE_APPROVED=1 ./psp-tests/samples/run_sample.sh shaders/<name> 25 /home/psp/evidence/p13s16/<name>
+./tools/psp-lane.sh --lane b run <name>.prx 25 > /home/psp/evidence/p13s16/<name>.log 2>&1
+# capture after DONE (app sleeps): wait 3 s, require 391,734 B, repeat and cmp
+timeout 15 pspsh -p 10000 -e "scrshot host0:/<name>_1.raw"; sleep 3
+timeout 15 pspsh -p 10000 -e "scrshot host0:/<name>_2.raw"; sleep 3
+cmp "$HOSTFS/<name>_1.raw" "$HOSTFS/<name>_2.raw" && sha256sum "$HOSTFS"/<name>_*.raw
+cp "$HOSTFS"/<name>_*.raw /home/psp/evidence/p13s16/
 ./tools/psp-lane.sh --lane b unlock
-./tools/psp-lane.sh --lane b down
 mkdocs build --strict
 ```
+
+`psp-tests/samples/run_sample.sh` is **not** used on Lane B (hardcodes
+`PSPDEV=/home/psp/pspdev`, `HOSTFS=/tmp/s3`); the block above is the
+verified Lane B procedure. Sample pattern: `TARGET = <name>`; `include
+../../Makefile.inc`.
 
 **Do not touch.** `examples/` (upstream corpus), `tools/pspgu/*`, shader/
 renderer core code, other categories, `examples/plants/`.
@@ -113,13 +252,16 @@ edits to `examples/`, other categories, asset-cooker changes, `examples/plants/`
 
 ## 4. Preconditions
 
-- [ ] Lane A/B free; driver `b63` verified; current library and sample
-      harness build.
-- [ ] Current fixed-function/RTT/light2d/CLUT capabilities verified from
-      code/tests (not assumed from older Phase 13 notes).
-- [ ] `examples/shaders` sources/resources available; ledger `shaders` rows
-      archived.
-- [ ] Agreed evidence/capture rules from P13-S1/S2 recorded.
+- [x] Lane A/B free; driver `b64` (`4903f2d0…`) verified; libraries
+      `d61e1e8a…`/`cf75fa50…`; sample harness build probe PASS.
+- [x] Current fixed-function/RTT/light2d/CLUT/shader capabilities verified
+      from code (0 driver shader symbols; native stubs; blend/texenv/wrap/
+      no texture matrix; RTT; `rlpsp*` lighting-fog; batch normals no-op).
+- [x] `examples/shaders` sources/resources measured (`resource-measurements.txt`);
+      ledger `shaders` rows archived (36 pending/blocked G9) and
+      `audio_spectrum_visualizer` flagged as an extra G9 row.
+- [x] Agreed evidence/capture rules from P13-S1/S2 recorded (Lane B procedure
+      in **Commands**; two identical 391,734 B captures after `DONE`).
 
 ## 5. Tasks
 
@@ -134,6 +276,7 @@ edits to `examples/`, other categories, asset-cooker changes, `examples/plants/`
 ### Task log (append-only)
 
 - 2026-12-23 — sprint written; all tasks `todo`.
+- 2026-12-25 — readiness review on `8d0f3c0bd` + driver `b64` + libmeaudio `595b84f`: lanes free; libs `d61e1e8a…`/`cf75fa50…`; harness probe builds. Capability audit: `libpspgu_native.a` 0 shader/program/uniform symbols; `rl_native.c:688-700` shader stubs; `LoadShader` (`rcore.c:1331-1380`) → `rlLoadShaderProgram` returns 0 with `locs` -1; missing rl* symbols pinned (`rlLoadShaderProgramCompute`/`rlComputeShaderDispatch`/`rlBindShaderBuffer`/`rlUpdateShaderBuffer`/`rlUnloadShaderBuffer`/`rlUnloadShader`/`rlActiveDrawBuffers`/`rlBlitFramebuffer`/`rlLoadDrawQuad`/`rlLoadShader`). Fixed-function levers: blend ALPHA/ADDITIVE/ADD_COLORS/PREMULTIPLY; texenv MODULATE/REPLACE/DECAL/ADD/BLEND (no COMBINE); wrap REPEAT/CLAMP; no texture matrix; CLUT cooked only; native RTT/`BeginTextureMode` exists (`LoadImageFromTexture` blank); `rlpspEnableLighting/Light/LightSpot/LightAmbient/Material/EnableFog/Fog/TexEnv` exist with batch `rlNormal3f` no-op (use `GenMesh*`+DrawMesh/Model); raw OBJ/glTF `LoadModel` is P13-S15. Resource measurements in `resource-measurements.txt` (512²=1,048,576 8888/524,288 16-bit; space 1024×512 over; 1024² assets over; game_of_life tiny). Preliminary classification: ~19 candidate rewrites (palette_switch, rounded_rectangle, shapes_textures, multi_sample2d, eratosthenes_sieve, game_of_life, mandelbrot_set, julia_set, color_correction, ascii_rendering, texture_outline, texture_rendering, texture_waves, texture_tiling, spotlight_rendering, simple_mask, basic_lighting, fog_rendering, mesh_instancing/model_shader conditional) and ~16 likely drops (basic_pbr, cel_shading, custom_uniform, deferred_rendering, depth_rendering, depth_writing, hybrid_rendering, hot_reloading, lightmap_rendering, lights_bloom, normalmap_rendering, postprocessing, raymarching_rendering, rlgl_compute, shadowmap_rendering, vertex_displacement); `audio_spectrum_visualizer` flagged as an extra G9 row (CPU bar rewrite feasible); text G9 rows with 156 and core_vr_simulator with 032. Corrected sprint commands to the verified Lane B procedure (`run_sample.sh` hardcodes Lane A paths; lock not piped); added heap/format/determinism/lighting-normals traps. Evidence `/home/psp/evidence/p13s16/readiness-summary.md`. Status → ready for implementation.
 
 ## 6. Budgets
 

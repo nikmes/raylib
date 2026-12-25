@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| State | **in progress** — scope is the whole upstream corpus (227 samples, 8 categories); ledger totals **101/227 ported** (core 24, shapes 41, textures 25, audio 9, others 2, text 0, models 0, shaders 0), **10 possible** (all text), 102 blocked, 14 drop; **no blocked gates** — P13-S7 T1b closed as superseded 2026-12-04 (`batch_check` 613 on pspgu and pspGL). Waves P13-S9..S11 (032–034, replacing the old placeholders) and P13-S14..S16/S18 (156–158, 160) are written, not started; P13-S17 (159) **closed** 2026-12-25 (others: 2 ported, 2 drop); P13-S8 (031) **closed** 2026-12-25 (G3 texture rows: 4 ported, `explosion.png` prepped for 034; text `G3` rows remain with 156) |
+| State | **in progress** — scope is the whole upstream corpus (227 samples, 8 categories); ledger totals **101/227 ported** (core 24, shapes 41, textures 25, audio 9, others 2, text 0, models 0, shaders 0), **10 possible** (all text), 102 blocked, 14 drop; **no blocked gates** — P13-S7 T1b closed as superseded 2026-12-04 (`batch_check` 613 on pspgu and pspGL). Waves P13-S9..S11 (032–034, replacing the old placeholders) and P13-S14..S16/S18 (156–158, 160) are written, not started; P13-S17 (159) **closed** 2026-12-25 (others: 2 ported, 2 drop); P13-S8 (031) **closed** 2026-12-25 (G3 texture rows: 4 ported, `explosion.png` prepped for 034; text `G3` rows remain with 156); P13-S16 (158) readiness reviewed 2026-12-25 — no-shader capability code-verified, fixed-function/VRAM/heap traps and preliminary 36-row rewrite/drop classification pinned (`audio_spectrum_visualizer` G9 row flagged) |
 | Depends on | nothing for wave 0; later waves consume Phase 6 (texture budget), Phase 7 (oversize assets), Phase 8 (input), Phase 9 (audio), Phase 10 (3D/models) |
 | Exit criterion | every sample in every upstream category — `core`, `shapes`, `textures`, `text`, `models`, `shaders`, `audio`, `others` — is either ported with a build marker and two identical captures, or marked `dropped`/deferred with a reason; the per-category tables match the device runs |
 
@@ -496,7 +496,10 @@ Remaining waves (written, not started):
 - [P13-S15 — 157 — Models corpus](../../sprints/157-phase13-models-corpus.md) — **written, not started**;
   32 samples; gate `G8` re-audited with Phase 10 closed
 - [P13-S16 — 158 — Shader policy, rewrites and drops](../../sprints/158-phase13-shader-policy.md) —
-  **written, not started**; 36 samples; gate `G9`, each rewritten or dropped
+  **ready for implementation** (readiness 2026-12-25); 36 samples; gate `G9`; no-shader capability verified
+  (0 driver shader symbols, native stubs, `LoadShader`→id 0); fixed-function blend/texenv/wrap/RTT/`rlpsp*`
+  lighting-fog levers pinned; ~19 candidate rewrites and ~16 likely drops classified; `audio_spectrum_visualizer`
+  flagged as an extra G9 row
 - [P13-S18 — 160 — All-corpus exit audit and close](../../sprints/160-phase13-all-corpus-close.md) —
   **written, not started**; the 227-sample exit audit
 
