@@ -5,10 +5,10 @@
 | Roadmap phase | [Phase 13 — Samples porting](../phases/13-samples-porting/index.md) |
 | Sprint | P13-S9 |
 | Branch / base commit | `master` @ `796514331` (158 closed; 031/159/155/145/153/154 closed; `examples/plants/` untracked — leave); driver pspgu `b64` content hash `4903f2d0…`, unchanged; libmeaudio `main` @ `595b84f` leave; default libraries Lane B `d61e1e8a…`, Lane A `cf75fa50…` (text 1,792,088 / data 103,522 / bss 4,909,444 B) |
-| Started / closed | 2026-12-23 (written) / — |
-| Build number(s) | sample builds only; library unchanged (`d61e1e8a…` Lane B / `cf75fa50…` Lane A); `rtt_probe` MODE=rtt build PASS; harness probe builds |
-| Tasks | 0/5 done |
-| Status | **Ready for implementation** — readiness review 2026-12-25 on `796514331`/b64: RTT re-verified on device (`rtt_probe` 256×256 target upright, `free=515,584`), target VRAM limits measured (`rtt_budget` — two 256² 5650 targets PASS, one 320×240 5650 PASS, two colour-only 256² 8888 PASS, 512-px 8888 targets FAIL), 11 rows classified (9 port/fidelity plan, 2 drop: `core_vr_simulator` G9 shader, `shapes_top_down_lights` blend/alpha/RT count); orientation/sync/alpha traps pinned; harness commands corrected to Lane B (`run_sample.sh` hardcodes Lane A) |
+| Started / closed | 2026-12-23 (written) / 2026-12-25 (closed) |
+| Build number(s) | sample builds only; library unchanged (`d61e1e8a…` Lane B / `cf75fa50…` Lane A); driver `b64` `4903f2d0…` unchanged; 9 port PRXs built (`NATIVE=1`) and run 600 frames on Lane B; `rtt_probe` MODE=rtt + `rtt_budget` probes PASS |
+| Tasks | 5/5 done |
+| Status | **Closed** — 2026-12-25. RTT re-verified on b64; 11 core/shapes rows resolved: 9 ported with two identical 391,734 B captures each, 2 dropped (`core_vr_simulator`, `shapes_top_down_lights`); `G4` closed for core/shapes (5 texture rows left for P13-S10); ledger 129/227 ported, 11 possible, 54 blocked, 33 drop (core 30/0/6/13, shapes 44/0/0/1); no library/driver change; evidence `/home/psp/evidence/p13s9/` |
 
 ## 0. Handover
 
@@ -203,11 +203,11 @@ shaders, other categories, `examples/plants/`.
 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
-| T0 | **Re-verify RTT capability and audit 11 samples.** Run `rtt_probe` / a minimal target test on the current native build; record target support/limits and audit `core_2d_camera_split_screen`, `core_3d_camera_split_screen`, `core_render_texture`, `core_smooth_pixelperfect`, `core_viewport_scaling`, `core_window_letterbox`, `core_vr_simulator`, `shapes_bullet_hell`, `shapes_double_pendulum`, `shapes_lines_drawing`, `shapes_top_down_lights` for RTT/input/shader needs. | `todo` | RTT capability result recorded; all 11 rows classified with evidence; no code change | `/home/psp/evidence/p13s9/t0-audit.md` |
-| T1 | **Port the core render-target samples.** Start with `core_render_texture`, then split-screen/viewport/letterbox/smooth-pixelperfect as feasible; use the verified target path, confirm target sampling/flip/blend and exact sync ordering, capture twice. | `todo` | each ported core sample logs `DONE`, shows non-blank target, two identical captures | captures/logs |
-| T2 | **Port the shapes render-target samples.** Port `shapes_bullet_hell`, `shapes_double_pendulum`, `shapes_lines_drawing`, `shapes_top_down_lights` where RTT/2D paths allow; record any feature gap (`G4`/`G1`/`G3`/`G9`) rather than changing core. | `todo` | each ported shape sample renders/captures twice; blockers have gate/reason | captures/logs |
-| T3 | **Resolve `core_vr_simulator` and remaining rows.** Apply `G9` policy: drop with shader reason unless a documented fixed-function/CPU rewrite is feasible; update every row and totals, noting which `G4` samples still remain for P13-S10. | `todo` | all 11 rows have explicit verdict; no stale `G4` placeholder; ledger updated | ledger |
-| T4 | **Gates, ledger and docs close.** Verify ledger totals/category tables, representative captures, no renderer/driver diff; update Phase 13 page/table; `mkdocs build --strict`; archive evidence; unlock lanes. | `todo` | totals consistent; docs strict; evidence archived; lanes free | docs log, commit sha |
+| T0 | **Re-verify RTT capability and audit 11 samples.** Run `rtt_probe` / a minimal target test on the current native build; record target support/limits and audit `core_2d_camera_split_screen`, `core_3d_camera_split_screen`, `core_render_texture`, `core_smooth_pixelperfect`, `core_viewport_scaling`, `core_window_letterbox`, `core_vr_simulator`, `shapes_bullet_hell`, `shapes_double_pendulum`, `shapes_lines_drawing`, `shapes_top_down_lights` for RTT/input/shader needs. | `done` | RTT capability result recorded; all 11 rows classified with evidence; no code change | `/home/psp/evidence/p13s9/t0-audit.md` (+ `readiness-summary.md`, `rtt_probe_rtt.*`, `rtt_budget.*`): 9 port / 2 drop |
+| T1 | **Port the core render-target samples.** Start with `core_render_texture`, then split-screen/viewport/letterbox/smooth-pixelperfect as feasible; use the verified target path, confirm target sampling/flip/blend and exact sync ordering, capture twice. | `done` | each ported core sample logs `DONE`, shows non-blank target, two identical captures | 6 core ports: `render_texture` `5c003843…`, `2d_camera_split_screen` `89c60229…`, `3d_camera_split_screen` `59671a59…`, `smooth_pixelperfect` `85e8a863…`, `viewport_scaling` `681eaeab…`, `window_letterbox` `e7a1ca93…` (all ×2, logs + raws in `/home/psp/evidence/p13s9/`) |
+| T2 | **Port the shapes render-target samples.** Port `shapes_bullet_hell`, `shapes_double_pendulum`, `shapes_lines_drawing`, `shapes_top_down_lights` where RTT/2D paths allow; record any feature gap (`G4`/`G1`/`G3`/`G9`) rather than changing core. | `done` | each ported shape sample renders/captures twice; blockers have gate/reason | 3 shape ports: `bullet_hell` `9f5ea4a8…`, `double_pendulum` `56baf7db…`, `lines_drawing` `82409969…` (×2); `shapes_top_down_lights` drop recorded |
+| T3 | **Resolve `core_vr_simulator` and remaining rows.** Apply `G9` policy: drop with shader reason unless a documented fixed-function/CPU rewrite is feasible; update every row and totals, noting which `G4` samples still remain for P13-S10. | `done` | all 11 rows have explicit verdict; no stale `G4` placeholder; ledger updated | 9 ported + 2 drop in ledger; `core_vr_simulator` drop under G9 (fragment distortion shader + 2160×1200 target pads 4096×2048 > 1024); totals 129/11/54/33 |
+| T4 | **Gates, ledger and docs close.** Verify ledger totals/category tables, representative captures, no renderer/driver diff; update Phase 13 page/table; `mkdocs build --strict`; archive evidence; unlock lanes. | `done` | totals consistent; docs strict; evidence archived; lanes free | `mkdocs build --strict` PASS; ledger/table agree 129+11+54+33 = 227; no library/driver diff; lanes A/B free; `/home/psp/evidence/p13s9/final-summary.md` |
 
 ### Task log (append-only)
 
@@ -219,35 +219,59 @@ shaders, other categories, `examples/plants/`.
 | budget | limit | measured | tag |
 |---|---|---|---|
 | capability | RTT verified on native/driver b64 before porting; limits recorded | `rtt_probe` PASS; `rtt_budget` PASS/FAIL matrix; budget table in readiness-summary (free 916,992 B; pad ≤256² or 5650) | T0 |
-| corpus rows | all 11 core/shapes `G4` rows resolved with evidence | — | — |
-| parity | no renderer/driver/library change; other gates unaffected | — | — |
-| docs | ledger/totals consistent; `mkdocs --strict` | — | — |
+| corpus rows | all 11 core/shapes `G4` rows resolved with evidence | 11/11 (9 ported, 2 drop, 0 blocked) | T3 |
+| parity | no renderer/driver/library change; other gates unaffected | 0 library/driver diffs; libs `d61e1e8a…`/`cf75fa50…` | T4 |
+| docs | ledger/totals consistent; `mkdocs --strict` | ledger 129/11/54/33; `mkdocs --strict` PASS | T4 |
 
 ## 7. Measurements
 
 | run | build | workload | metric | value | notes |
 |---|---|---|---|---|---|
 | verify | `b64` | `rtt_probe` 256×256 + `rtt_budget` | pass/fail, target/capture | target upright, free 515,584; two 256² 5650 PASS (free 376,320); 320×240 5650 PASS; two colour-only 256² 8888 PASS (free 392,704); 320×240 8888 and two 256² 8888 FAIL | T0 |
-| port | | each ported sample | captures/hash | — | two identical |
-| close | | ledger | resolved rows | — | 11 rows |
+| port | Lane B | each ported sample | captures/hash | 600 frames, 2×391,734 B identical | 9 samples; hashes in ledger/final summary |
+| port | Lane B | VRAM | used/free | max 1,720,832 / 376,320 (split screens, 2× 5650); most ≤1,581,568 / 515,584 | `VRAM [assets]` lines |
+| close | — | ledger | resolved rows | 9 ported, 2 drop (core 30 ported / shapes 44 ported; 5 texture G4 rows remain) | T3/T4 |
 
 ## 8. Exit criteria
 
-- [ ] Current RTT capability under native/driver `b63` is re-verified and
+- [x] Current RTT capability under native/driver `b64` is re-verified and
       recorded with limits/sync rules.
-- [ ] Every listed core/shapes render-target row is `ported` (build marker +
-      two identical captures) or `drop`/`blocked` with evidence/gate.
-- [ ] `core_vr_simulator` has an explicit `G9` decision; ledger and Phase 13
+- [x] Every listed core/shapes render-target row is `ported` (build marker +
+      two identical captures) or `drop` with evidence/gate.
+- [x] `core_vr_simulator` has an explicit `G9` decision; ledger and Phase 13
       totals consistent; no renderer/driver change; docs strict; evidence
       archived; lanes free.
 
 ## 9. Result
 
-Pending — not started.
+Closed 2026-12-25. RTT re-verified on b64 (`rtt_probe` 256×256 target upright,
+`rtt_budget` limits: two 256² 5650 / 320×240 5650 / two colour-only 256² 8888
+PASS; 512-px 8888 FAIL). 11 core/shapes rows resolved: **9 ported** with two
+identical 391,734 B captures each — `core_render_texture` `5c003843…`,
+`core_2d_camera_split_screen` `89c60229…`, `core_3d_camera_split_screen`
+`59671a59…`, `core_smooth_pixelperfect` `85e8a863…`, `core_viewport_scaling`
+`681eaeab…`, `core_window_letterbox` `e7a1ca93…`, `shapes_bullet_hell`
+`9f5ea4a8…`, `shapes_double_pendulum` `56baf7db…`, `shapes_lines_drawing`
+`82409969…` — and **2 dropped**: `core_vr_simulator` (G9 fragment distortion
+shader; 2160×1200 target pads 4096×2048 > GE 1024 limit; no RTT readback) and
+`shapes_top_down_lights` (MIN/MAX blend equations, alpha targets, up to 16
+full-screen mask RTs). Ledger: core 30/0/6/13, shapes 44/0/0/1; corpus
+**129 ported, 11 possible, 54 blocked, 33 drop**. `G4` closed for core/shapes;
+5 texture rows remain for P13-S10. Evidence `/home/psp/evidence/p13s9/`
+(`t0-audit.md`, `final-summary.md`, logs, capture pairs). No library or driver
+change.
 
 ## 10. Follow-ups
 
-- Texture-heavy RTT samples are P13-S10 (033).
-- Any missing RTT/filter/readback feature goes to its owning phase with a
-  driver/feature number.
+- Texture-heavy RTT samples (5 rows, `G4` + `G1`/`G7`) are P13-S10 (033).
+- Native-build `DrawCube`/`DrawPlane`/`DrawSphere` batch 3D shapes lose
+  per-object transforms (rlPushMatrix does not flush the shared batch, so the
+  scene is drawn with one matrix). Sample workaround: `GenMesh*` + `DrawMesh`.
+  A library fix (flush the batch from the native matrix calls, or transform
+  batched 3D vertices) belongs to a Phase 10 follow-up; not promised here.
+- `rtt_probe`/`rtt_budget` capability facts for later sample work: targets
+  pad to 256×256 in 8888 or up to 512×256 in 5650 (free 916,992 B after font;
+  attach peak = 2×colour + depth); sample with positive source height; targets
+  are opaque RGB; colour-only FBO via `rlLoadFramebuffer`/`rlLoadTexture`/
+  `rlFramebufferAttach`.
 - All-corpus audit/close is P13-S18 (160).

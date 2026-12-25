@@ -625,8 +625,12 @@ appear in the frame profile.
 ### Phase 13 — Samples porting — **in progress** (continuous)
 The whole upstream example corpus is the regression suite: **227 samples in eight categories** — core 49,
 shapes 45, textures 33, text 17, models 32, shaders 36, audio 11, others 4. The ledger currently records
-**120/227 ported** (core 24, shapes 41, textures 25, shaders 19, audio 9, others 2; text and models 0), **11
-possible** (10 text + `audio_spectrum_visualizer`), **65 blocked**, **31 drop**. Latest updates (2026-12-25):
+**129/227 ported** (core 30, shapes 44, textures 25, shaders 19, audio 9, others 2; text and models 0), **11
+possible** (10 text + `audio_spectrum_visualizer`), **54 blocked**, **33 drop**. Latest updates (2026-12-25):
+P13-S9 (032) closed the core/shapes render-target rows and `G4` for those categories — 9 ports with two
+identical captures (hashes in the phase page) and 2 drops (`core_vr_simulator` G9 shader + over-size target,
+`shapes_top_down_lights` blend/alpha/RT count), with the RTT VRAM limits and target traps recorded (pad
+≤256×256 in 8888 / up to 512×256 in 5650, positive source height, opaque RGB, `GenMesh*`+`DrawMesh` for 3D);
 P13-S16 (158) closed the shader corpus and `G9` — 19 rewrites with two identical captures (the 19 are listed
 in the phase page), 17 drops with reasons, `audio_spectrum_visualizer` marked `possible` for P13-S11 (034);
 P13-S8 (031) closed the
@@ -635,8 +639,8 @@ P13-S8 (031) closed the
 `explosion.png` (256×256) prepared for P13-S11; earlier P13-S17 (159) closed `others` —
 `embedded_files_loading` re-verified (`877460d7…` ×2), `rlgl_standalone` PSP rewrite ported
 (`5bcb283a…` ×2), `gl_scissor_shapes` and `raylib_opengl_interop` dropped; earlier: `textures_sprite_button`
-and `embedded_files_loading` ported; the remaining 17 shapes ported (P13-S5 17/17; P13-S6 shapes 16/16). Remaining capability gates include `G1` input mapping, `G4` render targets, `G6`
-clipboard, `G7` readback and `G8` 3D/models; `G9` is closed by P13-S16's per-sample policy. A 768-wide sheet (scarfy) fits through two
+and `embedded_files_loading` ported; the remaining 17 shapes ported (P13-S5 17/17; P13-S6 shapes 16/16). Remaining capability gates include `G1` input mapping, `G4` render targets (5 texture rows left for
+P13-S10), `G6` clipboard, `G7` readback and `G8` 3D/models; `G9` is closed by P13-S16's per-sample policy. A 768-wide sheet (scarfy) fits through two
 512 windows; a GIF is frame-sized image data, not a stacked texture. The phase is capability-gated and runs
 alongside phases 6–11; it never blocks them. Per-sample state and the full corpus map:
 [sample ledger](phases/13-samples-porting/ledger.md), [Phase 13](phases/13-samples-porting/index.md).

@@ -11,19 +11,19 @@ sample's state and portability are recorded; every porting sprint updates its ro
   - `drop` — no PSP equivalent (touch-only, desktop-only).
   - `—` — already ported.
 
-**Totals: 227 samples — 120 ported, 11 possible, 65 blocked, 31 drop.**
+**Totals: 227 samples — 129 ported, 11 possible, 54 blocked, 33 drop.**
 
 | Category | Samples | Ported | Possible | Blocked | Drop |
 |---|---:|---:|---:|---:|---:|
-| `core` | 49 | 24 | 0 | 13 | 12 |
-| `shapes` | 45 | 41 | 0 | 4 | 0 |
+| `core` | 49 | 30 | 0 | 6 | 13 |
+| `shapes` | 45 | 44 | 0 | 0 | 1 |
 | `textures` | 33 | 25 | 0 | 8 | 0 |
 | `text` | 17 | 0 | 10 | 7 | 0 |
 | `models` | 32 | 0 | 0 | 32 | 0 |
 | `shaders` | 36 | 19 | 0 | 0 | 17 |
 | `audio` | 11 | 9 | 1 | 1 | 0 |
 | `others` | 4 | 2 | 0 | 0 | 2 |
-| **total** | **227** | **120** | **11** | **65** | **31** |
+| **total** | **227** | **129** | **11** | **54** | **33** |
 
 A `possible` row that says `G1` needs the Phase 8 input remap before it is interactive; the renderer and assets
 are already sufficient. A blocked row names the gate that has to close first (`G3` assets, `G4` render targets,
@@ -36,12 +36,12 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 | `core_2d_camera` | ported | — | S4 |
 | `core_2d_camera_mouse_zoom` | ported | — | S4 |
 | `core_2d_camera_platformer` | ported | — | S4 |
-| `core_2d_camera_split_screen` | pending | blocked | G4 render target |
+| `core_2d_camera_split_screen` | ported | — | 2026-12-25 P13-S9 (two 200×220 5650 targets, 0.5-zoom cameras, positive src; capture `89c60229…` ×2) |
 | `core_3d_camera_first_person` | ported | — | S4 |
 | `core_3d_camera_fps` | ported | — | S4 |
 | `core_3d_camera_free` | ported | — | S4 |
 | `core_3d_camera_mode` | ported | — | S1 |
-| `core_3d_camera_split_screen` | pending | blocked | G4 render target |
+| `core_3d_camera_split_screen` | ported | — | 2026-12-25 P13-S9 (two 180×204 5650 targets + depth, DrawMesh scene, positive src; capture `59671a59…` ×2) |
 | `core_3d_picking` | ported | — | S4 |
 | `core_automation_events` | pending | drop | desktop-only |
 | `core_basic_screen_manager` | ported | — | S3 |
@@ -68,17 +68,17 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 | `core_monitor_detector` | pending | drop | desktop-only |
 | `core_random_sequence` | ported | — | S3 |
 | `core_random_values` | ported | — | S1 |
-| `core_render_texture` | pending | blocked | G4 render target |
+| `core_render_texture` | ported | — | 2026-12-25 P13-S9 (RT 180×180 8888, 0.6-scaled draw, positive source height; capture `5c003843…` ×2) |
 | `core_scissor_test` | ported | — | S3 |
 | `core_screen_recording` | ported | — | S4 |
-| `core_smooth_pixelperfect` | pending | blocked | G4 render target |
+| `core_smooth_pixelperfect` | ported | — | 2026-12-25 P13-S9 (160×90 8888 target, virtualRatio 3, frame/60, toggles; capture `85e8a863…` ×2) |
 | `core_storage_values` | ported | — | S3 |
 | `core_text_file_loading` | ported | — | S3 |
 | `core_undo_redo` | pending | blocked | G1 pointer |
-| `core_viewport_scaling` | pending | blocked | G4 render target |
-| `core_vr_simulator` | pending | blocked | G4 render target |
+| `core_viewport_scaling` | ported | — | 2026-12-25 P13-S9 (5650 targets 64²/256×240/320×180/160×120, 4K entry replaced, scripted buttons; capture `681eaeab…` ×2) |
+| `core_vr_simulator` | pending | drop | G9: fragment lens-distortion shader; 2160×1200 target pads 4096×2048 > GE 1024 limit; no RTT readback for a CPU pass |
 | `core_window_flags` | pending | drop | desktop-only |
-| `core_window_letterbox` | pending | blocked | G4 render target |
+| `core_window_letterbox` | ported | — | 2026-12-25 P13-S9 (game 320×240 5650, bilinear letterbox, seeded colours; capture `e7a1ca93…` ×2) |
 | `core_window_should_close` | pending | drop | desktop-only |
 | `core_window_web` | pending | drop | desktop-only |
 | `core_world_screen` | ported | — | S4 |
@@ -90,14 +90,14 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 | `shapes_ball_physics` | ported | — | S5 |
 | `shapes_basic_shapes` | ported | — | bring-up |
 | `shapes_bouncing_ball` | ported | — | S5 |
-| `shapes_bullet_hell` | pending | blocked | G4 render target |
+| `shapes_bullet_hell` | ported | — | 2026-12-25 P13-S9 (CPU 24×24 RGBA bullet sprite, MAX_BULLETS 20000 BSS, scripted input; capture `9f5ea4a8…` ×2) |
 | `shapes_circle_sector_drawing` | ported | — | S1 |
 | `shapes_clock_of_clocks` | ported | — | S5 |
 | `shapes_collision_area` | ported | — | bring-up |
 | `shapes_colors_palette` | ported | — | S5 |
 | `shapes_dashed_line` | ported | — | S5 |
 | `shapes_digital_clock` | ported | — | S5 |
-| `shapes_double_pendulum` | pending | blocked | G4 render target |
+| `shapes_double_pendulum` | ported | — | 2026-12-25 P13-S9 (240×136 8888 trail target 2×, fixed 1/60, alpha fade; capture `56baf7db…` ×2) |
 | `shapes_drag_puzzle` | ported | — | S5 |
 | `shapes_easings_ball` | ported | — | S5 |
 | `shapes_easings_box` | ported | — | S5 |
@@ -108,7 +108,7 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 | `shapes_hilbert_curve` | ported | — | S5 |
 | `shapes_kaleidoscope` | ported | — | 2026-12-18 (pad/nub; two captures) |
 | `shapes_lines_bezier` | ported | — | S5 |
-| `shapes_lines_drawing` | pending | blocked | G4 render target |
+| `shapes_lines_drawing` | ported | — | 2026-12-25 P13-S9 (240×136 8888 canvas 2×, nub mouse + stroke script; capture `82409969…` ×2) |
 | `shapes_logo_raylib` | ported | — | S1 |
 | `shapes_logo_raylib_anim` | ported | — | bring-up |
 | `shapes_math_angle_rotation` | ported | — | S1 |
@@ -129,7 +129,7 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 | `shapes_simple_particles` | ported | — | 2026-12-18 (pad/nub; two captures) |
 | `shapes_splines_drawing` | ported | — | 2026-12-18 (pad/nub; two captures) |
 | `shapes_starfield_effect` | ported | — | 2026-12-18 (pad/nub; two captures) |
-| `shapes_top_down_lights` | pending | blocked | G4 render target |
+| `shapes_top_down_lights` | pending | drop | needs MIN/MAX blend equations (unsupported), alpha render targets (unsupported), up to 16 full-screen mask RTs |
 | `shapes_triangle_strip` | ported | — | 2026-12-18 (pad/nub; two captures) |
 | `shapes_vector_angle` | ported | — | 2026-12-18 (pad/nub; two captures) |
 

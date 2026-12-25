@@ -16,11 +16,12 @@
 upstream samples in the eight categories is either ported with a build
 marker and two identical captures, or marked `dropped`/deferred with a
 reason, with the per-category tables matching device runs. The ledger
-currently stands at **120 ported, 11 possible, 65 blocked, 31 drop** (after
+currently stands at **129 ported, 11 possible, 54 blocked, 33 drop** (after
+P13-S9 resolved the 11 core/shapes render-target rows — 9 ports, 2 drops —
 P13-S16 resolved the 36 `shaders` rows — 19 rewrites, 17 drops — P13-S17
 resolved `others` and P13-S8 resolved the `G3` texture rows); the text/models
-waves (P13-S14/S15) and the render-target/remaining-feature waves
-(P13-S9..S11) are written to resolve the pending rows; `audio_spectrum_visualizer`
+waves (P13-S14/S15) and the remaining render-target/remaining-feature waves
+(P13-S10/S11) are written to resolve the pending rows; `audio_spectrum_visualizer`
 is `possible` for P13-S11; `textures_sprite_explosion`
 has its transformed `explosion.png` prepared by P13-S8. This sprint audits the whole ledger against evidence,
 fixes gaps, runs representative gates and closes the phase; it adds no new
