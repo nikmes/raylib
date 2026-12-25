@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Snapshot | 2026-12-25 (Phase 12 closed) |
-| Baseline | `master` @ `2356b6037` (sprint 160 follow-up); driver pspgu `b64` content hash `4903f2d0…`; final library native `c85f7c55…` (Lane B) |
+| Baseline | `master` @ `98a32fd50` (Phase 12 + optional cleanup); driver pspgu `b64` content hash `4903f2d0…`; final library native `bc08fe61…` (Lane B, clean build of `98a32fd50`) |
 | Open sprints | **0** — all 27 planned sprints closed; Phase 12 closed 2026-12-25 |
 | Source of truth | Each sprint doc under `docs/psp/sprints/` and its phase page; this page records the agreed **order** and progress checklist |
 
@@ -291,3 +291,11 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
   (`docs/psp/phases/12-release-gate/report.md`), every Phase 12 gate PASS with evidence, decision recorded:
   finish at configuration 4 (native GU; 3.20 vs 6.33 ms work vs pspGL+batcher, pspGL+batcher not within a few
   percent, no workload needs direct-GU); 0 open sprints remain.
+- 2026-12-25 — **P12 optional follow-up (`98a32fd50`)**: guard the five pspgu hooks in `rcore_psp.c`
+  (`RLPSP_NATIVE=0` links without the shim); `psp_counters` adds upload counters (`uploads=0`/frame,
+  `uploadsAll=2 uploadPixelsAll=17408` startup) and pspGL stats/VRAM via existing `glGetStatisticsuivPSP`
+  + `__pspgl_vidmem_avail` (`PSPGLSTATS`, C1–C3 vram_free 1,191,936); native library rebuilt clean
+  `bc08fe61…`; native five-sample + batch_check + bunnymark gates exact (`16e3726d…`, `42c4f13f…`,
+  `cf4eb72a…`, `3901fc49…`, `b69830b8…`, `ae8132dd…`), bunnymark 16.683 / work 3.127 ms; fresh native
+  `bunnymark.prx` staged; cubicmap 3D remains pspGL-vs-native, cooked music streaming stays standard;
+  evidence `/home/psp/evidence/p12opt/`; open sprints 0.

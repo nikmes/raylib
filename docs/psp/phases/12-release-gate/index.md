@@ -56,6 +56,10 @@ native already supplies; pspGL + batcher is not within a few percent, so the nat
 cost is justified. Documented gaps: no pspGL VRAM counters, C1 has no GE-wait export, C2/C3 waits are from
 a profiling-only build, the GL control archive needs a five-symbol pspgu-hook shim, and cubicmap's 3D
 output differs between pspGL and native (2D overlay exact). Raw evidence in `/home/psp/evidence/p12s1/`.
+Follow-up `98a32fd50`: the five hooks are guarded (GL control links without the shim); the Phase 2 harness
+adds upload counters and pspGL runtime stats/VRAM via `glGetStatisticsuivPSP` + `__pspgl_vidmem_avail`
+(`PSPGLSTATS`); native gates re-verified exact (`bc08fe61…` native library); evidence
+`/home/psp/evidence/p12opt/`. Documentation updated, including the repository shim notes, for traceability.
 
 ## Sprints and features
 

@@ -30,10 +30,9 @@ Full hashes, build logs, driver archives and reconstruction notes:
 
 Notes recorded rather than hidden:
 - The GL control arms were rebuilt from current source (not historical phase 1–4 binaries) so
-  driver/batcher are the only variables against C4. Current `rcore_psp.c` references five
-  pspgu-only exports; GL arms link a documented five-symbol shim (`pspguGetTextureFormat`→8888,
-  setters no-op, cooked load 0, residency zero). The measured 2D workloads only reach the
-  format query at init.
+  driver/batcher are the only variables against C4. At the time of the run `rcore_psp.c`
+  referenced five pspgu-only exports and the GL arms linked a documented five-symbol shim;
+  the follow-up (`98a32fd50`) guarded those hooks, so `RLPSP_NATIVE=0` now links without the shim.
 - Upgraded pspGL rebuilt under the Lane B toolchain prefix has content hash `ae8398e7…`; the
   archived record is `2ab7378e…`. Rebuilding with the Lane A prefix reproduces `2ab7378e…` —
   the difference is the toolchain install prefix in debug info, with the same commit and flags.
@@ -158,18 +157,29 @@ Captures are 480×272 BMP (391,734 B); two captures per run byte-identical.
 path beyond what the native backend already supplies.
 
 Documented gaps/limitations (do not change the decision):
-- Shipped pspGL (C1) has no GE-wait/list-utilisation export; pspGL VRAM counters are absent
-  on C1–C3. Heap free/largest free block is measured on all four arms.
+- Shipped pspGL (C1) has no GE-wait/list-utilisation export in the A/B run; pspGL VRAM
+  counters are absent on C1–C3. Heap free/largest free block is measured on all four arms.
 - C2/C3 GE waits/submissions come from a profiling driver build with higher cost (non-A/B).
-- The GL control archive needs the five-symbol pspgu-hook shim; without it current
-  `RLPSP_NATIVE=0` does not link against pspGL.
+- The GL control archive needed the five-symbol pspgu-hook shim at run time; the follow-up
+  (`98a32fd50`) guarded those hooks, so `RLPSP_NATIVE=0` now links against pspGL without it.
 - `cubicmap_rendering` 3D output differs between pspGL and pspgu (existing driver difference);
   the 2D overlay is exact.
-- Per-frame texture upload counts are not part of the Phase 2 harness; texture loads are
-  startup-only in these workloads.
+- Per-frame texture upload counts were not part of the original Phase 2 harness; the follow-up
+  added them (`uploads=0` per frame, `uploadsAll=2 uploadPixelsAll=17408` startup on all arms).
 
 No follow-up sprint is required for the release gate; the GL control path remains available
 for reference, with the notes above recorded in `t0-configs.md` and `t2-matrix.md`.
+
+**Follow-up (2026-12-25, commit `98a32fd50`).** The optional control-path gaps were closed:
+the five pspgu hooks are guarded under `RLPSP_NATIVE` (GL control links without the shim;
+C1/C2/C3 rebuild/run verified and C3 2D captures unchanged); the Phase 2 harness now counts
+texture uploads and reads pspGL's existing `glGetStatisticsuivPSP` + `__pspgl_vidmem_avail`
+(`PSPGLSTATS queue_wait_us= cmd_issues= vram_free=`; C1/C2/C3 `vram_free=1,191,936`). The
+default native library was rebuilt clean (`bc08fe61…` at `98a32fd50`) and all five native
+gate captures plus `batch_check`/`bunnymark` re-verified exact (`16e3726d…`, `42c4f13f…`,
+`cf4eb72a…`, `3901fc49…`, `b69830b8…`, `ae8132dd…`; bunnymark 16.683 ms / work 3.127 ms).
+The decision is unchanged: native GU is the final configuration. Evidence:
+`/home/psp/evidence/p12opt/README.md`.
 
 ## 8. Evidence index
 

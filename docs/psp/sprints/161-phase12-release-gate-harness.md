@@ -219,6 +219,7 @@ counts not instrumented. Evidence `/home/psp/evidence/p12s1/`. Report/decision:
   (Sprint 162).
 - Any configuration gap or regression discovered here becomes a follow-up in
   its owning phase; do not fix it in P12-S1.
-- Recorded gaps to carry: guard the five pspgu hooks in `rcore_psp.c` before
-  the GL control archive can link without the shim; pspGL lacks VRAM/GE-wait
-  exports; per-frame upload counter absent from the Phase 2 harness.
+- Follow-up (`98a32fd50`): the five pspgu hooks are now guarded (`RLPSP_NATIVE=0`
+  links without the shim); the Phase 2 harness counts uploads and now reads pspGL's
+  existing `glGetStatisticsuivPSP` / `__pspgl_vidmem_avail` (`PSPGLSTATS`). Evidence
+  `/home/psp/evidence/p12opt/`.

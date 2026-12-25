@@ -167,7 +167,9 @@ sprints 0.
   resulted from this release gate.
 - The closed samples ledger (P13-S18) and hotpath headroom tables (P7-S14)
   are referenced by the report as the regression/performance baselines.
-- Recorded control-path gaps (not blocking release): guard the five pspgu
-  hooks in `rcore_psp.c` so `RLPSP_NATIVE=0` links without the P12-S1 shim;
-  add pspGL VRAM/GE-wait exports and a per-frame upload counter if the GL
-  control path is ever measured again.
+- Follow-up (`98a32fd50`, 2026-12-25): the five pspgu hooks are guarded
+  (`RLPSP_NATIVE=0` links without the shim); the Phase 2 harness adds upload
+  counters (`uploads=0` per frame, startup 2 calls / 17,408 px) and uses pspGL's
+  existing `glGetStatisticsuivPSP` + `__pspgl_vidmem_avail` for
+  `PSPGLSTATS queue_wait_us/cmd_issues/vram_free`; native gates re-verified exact,
+  default library rebuilt clean `bc08fe61…`; evidence `/home/psp/evidence/p12opt/`.

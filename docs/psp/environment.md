@@ -166,8 +166,8 @@ cp -r src/platforms $PSPDEV/psp/include/     # rlgl.h includes platforms/rlpsp_b
 - Backups of what pspdev shipped, restorable: `/home/psp/libraylib-pspdev-5.5.a.bak`,
   `/home/psp/libraylib-pspdev-5.5-headers/`, and the 6.2-validated archive
   `/home/psp/libraylib-psp62-validated.a.bak`.
-- Staged at the time of writing: the default **native `-O3`** 6.5-dev build — Lane B `sha256 c85f7c55…`
-  (base `2356b6037`), Lane A `1d3e63ca…` (P13-S18 follow-up), headers `RAYLIB_VERSION "6.5-dev"`.
+- Staged at the time of writing: the default **native `-O3`** 6.5-dev build — Lane B `sha256 bc08fe61…`
+  (base `98a32fd50`, clean build), Lane A `1d3e63ca…` (P13-S18 follow-up), headers `RAYLIB_VERSION "6.5-dev"`.
 - **pspgu is the installed `libGL.a` / `libpspgu_native.a`.** The in-tree driver (`tools/pspgu`, version **b64**)
   is installed with `tools/pspgu-build.sh`; `PSPGU_VFPU` defaults to `1` (`PSPGU_VFPU=0` restores the scalar
   clip/matrix path), `PSPGU_QUEUE` defaults to `1` (P10-S53: zero-copy merged runs in the per-list arena plus
@@ -181,15 +181,18 @@ cp -r src/platforms $PSPDEV/psp/include/     # rlgl.h includes platforms/rlpsp_b
   `-lraylib -lpspmath -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower`
   and then `-lpspaudio -lpthread -latomic`. The GL control (`RLPSP_NATIVE=0` library + `NATIVE=0` app) links
   `-lraylib -lpspmath -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu`. Direct-GL probes stay on the GL-only Makefile
-  defaults and require the `RLPSP_NATIVE=0` archive. **P12-S1 note:** current `rcore_psp.c` references five
-  pspgu-only hooks (`pspguGetTextureFormat`, `pspguSetTextureFormat`, `pspguSetDepthBias`,
-  `pspguLoadCookedTexture`, `pspguResidencyStats`) unconditionally, so the current GL control archive needs the
-  five-symbol link shim recorded in `/home/psp/evidence/p12s1/shim/` (or those hooks guarded in source) to link
-  against pspGL.
+  defaults and require the `RLPSP_NATIVE=0` archive. The five pspgu-only hooks (`pspguGetTextureFormat`,
+  `pspguSetTextureFormat`, `pspguSetDepthBias`, `pspguLoadCookedTexture`, `pspguResidencyStats`) are guarded
+  by `RLPSP_NATIVE` since the P12 follow-up (`98a32fd50`): the GL control archive returns 8888 for the format
+  query, no-ops the setters, returns a zeroed cooked texture and zeroes residency, so it links against pspGL
+  without the P12-S1 shim.
 - **Pre-Phase-5 pspGL fallback.** `TheMrIron2/pspgl` @ `ae9a668` built with
   `PSPGL_DLIST_SIZE_WORDS=8192`; rebuild with `tools/pspgl-build.sh` and check with `--check` (content hash
   `2ab7378e…` with the Lane A toolchain prefix, `ae8398e7…` with the Lane B prefix; the archive's own sha256
-  changes every build because two objects embed `__DATE__`).
+  changes every build because two objects embed `__DATE__`). Both shipped and fork pspGL export
+  `glGetStatisticsuivPSP` (`GL_STATS_QUEUEWAITTIME_PSP`, `GL_STATS_CMDISSUES_PSP`) and
+  `__pspgl_vidmem_avail()`; the Phase 2 harness uses them for `PSPGLSTATS queue_wait_us= cmd_issues=
+  vram_free=` on the GL control arms.
 - Test app: `psp-tests/basic_shapes` (bounded 600 frames, logs `DONE`, sleeps).
 
 ### Build switches for the batched path (sprint 007)
