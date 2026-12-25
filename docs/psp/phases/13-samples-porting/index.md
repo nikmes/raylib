@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| State | **in progress** — scope is the whole upstream corpus (227 samples, 8 categories); ledger totals **97/227 ported** (core 24, shapes 41, textures 21, audio 9, others 2, text 0, models 0, shaders 0), **10 possible** (all text), 106 blocked, 14 drop; **no blocked gates** — P13-S7 T1b closed as superseded 2026-12-04 (`batch_check` 613 on pspgu and pspGL). Waves P13-S8..S11 (031–034, replacing the old placeholders) and P13-S14..S16/S18 (156–158, 160) are written, not started; P13-S17 (159) **closed** 2026-12-25 (others: 2 ported, 2 drop) |
+| State | **in progress** — scope is the whole upstream corpus (227 samples, 8 categories); ledger totals **97/227 ported** (core 24, shapes 41, textures 21, audio 9, others 2, text 0, models 0, shaders 0), **10 possible** (all text), 106 blocked, 14 drop; **no blocked gates** — P13-S7 T1b closed as superseded 2026-12-04 (`batch_check` 613 on pspgu and pspGL). Waves P13-S8..S11 (031–034, replacing the old placeholders) and P13-S14..S16/S18 (156–158, 160) are written, not started; P13-S17 (159) **closed** 2026-12-25 (others: 2 ported, 2 drop); P13-S8 (031) readiness reviewed 2026-12-25 — default VRAM 916,992 B after font, runtime `PSP_SetTextureFormat`, GRAY_ALPHA/heap traps and G3 asset measurements pinned |
 | Depends on | nothing for wave 0; later waves consume Phase 6 (texture budget), Phase 7 (oversize assets), Phase 8 (input), Phase 9 (audio), Phase 10 (3D/models) |
 | Exit criterion | every sample in every upstream category — `core`, `shapes`, `textures`, `text`, `models`, `shaders`, `audio`, `others` — is either ported with a build marker and two identical captures, or marked `dropped`/deferred with a reason; the per-category tables match the device runs |
 
@@ -451,7 +451,8 @@ fits the 1024 buffer and still does not fit the 8888 VRAM budget, while a 11468-
   **in progress**; gate `G2`; 7 samples + 45° `image_rotate` captured, two identical each; T1b `batch_check`
   gate blocked by a shared `libraylib.a` rebuild; T2 (`image_channel`) dropped to S8
 - [P13-S8 — 031 — Oversize assets and G3 resolution](../../sprints/031-phase13-oversize-assets.md) —
-  **written, not started**; gate `G3`; 4 samples + asset prep (`explosion.png`)
+  **ready for implementation** (readiness 2026-12-25); gate `G3`; 4 texture samples + `explosion.png`
+  prep; default budget 916,992 B, runtime `PSP_SetTextureFormat` and heap/GRAY_ALPHA traps pinned
 - [P13-S9 — 032 — Render targets: core and shapes](../../sprints/032-phase13-render-targets-core-shapes.md) —
   **written, not started**; gate `G4` re-verified with Phase 10 closed; 11 samples
 - [P13-S10 — 033 — Render targets: textures](../../sprints/033-phase13-render-targets-textures.md) —
