@@ -4,11 +4,11 @@
 |---|---|
 | Roadmap phase | [Phase 13 — Samples porting](../phases/13-samples-porting/index.md) |
 | Sprint | P13-S11 |
-| Branch / base commit | `master` @ `e5c517ddb` (033 closed; 032 closed; 031/158/159 closed; `examples/plants/` untracked — leave); driver pspgu `b64` content hash `4903f2d0a1c14edf…`, unchanged; libmeaudio `main` @ `595b84f` leave; default libraries Lane B `d61e1e8a…`, Lane A `cf75fa50…` |
-| Started / closed | 2026-12-23 (written) / — (readiness 2026-12-25) |
-| Build number(s) | sample builds only; library unchanged (`d61e1e8a…` Lane B / `cf75fa50…` Lane A); driver `b64` `4903f2d0…` unchanged |
-| Tasks | 0/6 done |
-| Status | **Ready for implementation** — readiness review 2026-12-25: scope reconciled to 6 feature rows (5 listed + `audio_spectrum_visualizer`, assigned to 034 by P13-S16) + 12 drops; capability facts verified (G6 clipboard = no PSP backend → 2 drops; G7 API blank but framebuffer `glReadPixels` works → `textures_to_image` port with sample-local readback; G1 sample-local remap; G3 `explosion.png` staged; MP3 `LoadWave` compiled into the default library); `audio_spectrum_visualizer` rewrite plan with a 6 s excerpt (full 93.6 s decode peaks ~41 MB); Lane B harness corrections; evidence `/home/psp/evidence/p13s11/readiness-summary.md` |
+| Branch / base commit | `master` @ `8870cdac2` (readiness; 033 closed; 032 closed; 031/158/159 closed; `examples/plants/` untracked — leave); driver pspgu `b64` content hash `4903f2d0a1c14edf…`, unchanged; libmeaudio `main` @ `595b84f` leave; default libraries Lane B `d61e1e8a…`, Lane A `cf75fa50…` |
+| Started / closed | 2026-12-23 (written) / 2026-12-25 (closed) |
+| Build number(s) | sample builds only; library unchanged (`d61e1e8a…` Lane B / `cf75fa50…` Lane A); driver `b64` `4903f2d0…` unchanged; 4 PRXs built (`NATIVE=1`) and run 600 frames on Lane B (`sprite_button` rebuilt; `sprite_explosion`, `to_image`, `spectrum_visualizer` new) |
+| Tasks | 6/6 done |
+| Status | **Closed** — 2026-12-25. 6 feature rows + 12 drops resolved: `textures_sprite_button` re-verified (`2427e1c8…` ×2, identical to 2026-12-17), `textures_sprite_explosion` ported (`2bf3067f…` ×2), `textures_to_image` ported via sample-local readback (`0544df11…` ×2), `audio_spectrum_visualizer` G9 rewrite ported (`e3dd977b…` ×2), `core_clipboard_text` and `textures_clipboard_image` dropped (no PSP clipboard; `G6` closed), 12 drop reasons recorded; ledger 137/227 ported, 10 possible, 45 blocked, 35 drop (textures 32/0/0/1, core 30/0/5/14, audio 10/0/1/0); no library/driver change; evidence `/home/psp/evidence/p13s11/` |
 
 ## 0. Handover
 
@@ -238,12 +238,12 @@ clipboard/readback features, new sample ports outside the listed rows,
 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
-| T0 | **Audit the 6 feature rows and 12 drop rows.** Confirm ledger/evidence state for `textures_sprite_button` (already ported), `textures_sprite_explosion`, `core_clipboard_text`, `textures_clipboard_image`, `textures_to_image`, `audio_spectrum_visualizer`; verify `G1`/`G3`/`G6`/`G7`/audio capability; list the 12 touch/desktop drops with reasons. | `todo` | audit table for all 18 rows with current evidence/capability; no code change | `/home/psp/evidence/p13s11/t0-audit.md` |
-| T1 | **Resolve input/asset rows.** Re-verify or re-capture `textures_sprite_button` (two identical captures/build marker); port `textures_sprite_explosion` using the S8 asset and sample-local pad/nub remap, capturing twice; if blocked, record gate/trigger. | `todo` | ported rows have two identical captures/build marker; blockers have gate/reason | captures/logs |
-| T2 | **Resolve clipboard rows.** Verify whether `G6` clipboard exists in the current platform/driver; if supported, port `core_clipboard_text`/`textures_clipboard_image`; otherwise mark `drop` (or `blocked` with explicit trigger) and record the reason. | `todo` | explicit verdict with code/probe evidence; ledger updated | notes |
-| T3 | **Resolve texture readback row.** Verify current `G7` texture-readback capability; if supported, port `textures_to_image` and capture twice; otherwise mark `drop`/`blocked` with the exact missing capability/trigger. | `todo` | explicit verdict/evidence; ledger updated | notes/logs |
-| T4 | **Port `audio_spectrum_visualizer` (G9 rewrite).** Keep the sample CPU FFT; drop the shader + 800×450 render target; draw the bars with `DrawRectangle`; play the 6 s `country_6s.mp3` excerpt through `AudioStream`; fixed per-frame FFT cursor for a deterministic capture; heap 8192 KB; log FFT + audio stats and a listening note. | `todo` | captured twice (two identical 391,734 B raws), build marker, `DONE frames 600`, audio `callbacks=… errors=0` line, listening note; ledger `ported` | captures/log/note |
-| T5 | **Drops, ledger and docs close.** Record one-line reasons for all 12 drops (4 touch-only, 8 desktop-only); verify ledger totals/category tables and Phase 13 page; confirm no renderer/driver diff; `mkdocs build --strict`; archive evidence; unlock lanes. | `todo` | all 18 rows resolved; totals consistent; docs strict; evidence archived; lanes free | docs log, commit sha |
+| T0 | **Audit the 6 feature rows and 12 drop rows.** Confirm ledger/evidence state for `textures_sprite_button` (already ported), `textures_sprite_explosion`, `core_clipboard_text`, `textures_clipboard_image`, `textures_to_image`, `audio_spectrum_visualizer`; verify `G1`/`G3`/`G6`/`G7`/audio capability; list the 12 touch/desktop drops with reasons. | `done` | audit table for all 18 rows with current evidence/capability; no code change | `/home/psp/evidence/p13s11/t0-audit.md`; `readiness-summary.md` |
+| T1 | **Resolve input/asset rows.** Re-verify or re-capture `textures_sprite_button` (two identical captures/build marker); port `textures_sprite_explosion` using the S8 asset and sample-local pad/nub remap, capturing twice; if blocked, record gate/trigger. | `done` | both ported, each 60 fps, `DONE frames 600`, two identical 391,734 B captures: `textures_sprite_button` `2427e1c862ed977f…` (same hash as 2026-12-17; `BUTTON` state 1→2→1 action=1; meaudio stats blocks=735 underruns=0 clips=0) and `textures_sprite_explosion` `2bf3067f1a7a091b…` (clicks at frames 60/560, mid-explosion frame 3,2 at frame 600; audio blocks=779 underruns=0 clips=0) | `psp-tests/samples/textures/{sprite_button,sprite_explosion}/`; `/home/psp/evidence/p13s11/{sprite_button,sprite_explosion}.log`, `*_1.raw`, `*_2.raw` |
+| T2 | **Resolve clipboard rows.** Verify whether `G6` clipboard exists in the current platform/driver; if supported, port `core_clipboard_text`/`textures_clipboard_image`; otherwise mark `drop` (or `blocked` with explicit trigger) and record the reason. | `done` | both **drop**: no system clipboard on PSP; `SetClipboardText`/`GetClipboardText` stubs return NULL, `GetClipboardImage` returns an empty image (`rcore_psp.c:350,357,579`); `G6` closed by verdict; ledger rows updated | `t0-audit.md`, ledger |
+| T3 | **Resolve texture readback row.** Verify current `G7` texture-readback capability; if supported, port `textures_to_image` and capture twice; otherwise mark `drop`/`blocked` with the exact missing capability/trigger. | `done` | raylib API blank (`rlReadTexturePixels` zeroed buffer), framebuffer readback works → ported with sample-local readback: `TOIMAGE readback 256x256 nonzero=48226 sum=35735466`, recreated texture upright (logo black thirds match source), 60 fps, two identical captures `0544df11abe21f7c…`; ledger `ported`, `G7` API follow-up recorded | `psp-tests/samples/textures/to_image/`; `/home/psp/evidence/p13s11/to_image.log`, captures |
+| T4 | **Port `audio_spectrum_visualizer` (G9 rewrite).** Keep the sample CPU FFT; drop the shader + 800×450 render target; draw the bars with `DrawRectangle`; play the 6 s `country_6s.mp3` excerpt through `AudioStream`; fixed per-frame FFT cursor for a deterministic capture; heap 8192 KB; log FFT + audio stats and a listening note. | `done` | ported: 60 fps, two identical captures `e3dd977b6b724042…`; log shows `WAVE: Data loaded successfully (44100 Hz, 32 bit, 2 channels)`, `SPECTRUM wave 265007 frames 44100 Hz 16 bit 1 ch history 45`, bars 153 columns/14,105 px, `FRAME 60 peak 1.000`, `AUDIO: meaudio stats rc=0 backend=2 blocks=866 underruns=0 clips=0`, `AUDIO: stream writes=434 frames=444416`, `DONE frames 600`; listening: 6 s `country` excerpt played over the stream, backend 0 underruns/0 clips (headless run; not audited by ear beyond the backend stats) | `psp-tests/samples/audio/spectrum_visualizer/`; `/home/psp/evidence/p13s11/spectrum_visualizer.log`, captures |
+| T5 | **Drops, ledger and docs close.** Record one-line reasons for all 12 drops (4 touch-only, 8 desktop-only); verify ledger totals/category tables and Phase 13 page; confirm no renderer/driver diff; `mkdocs build --strict`; archive evidence; unlock lanes. | `done` | all 18 rows resolved; ledger 137+10+45+35 = 227 (core 30/0/5/14, textures 32/0/0/1, audio 10/0/1/0); Phase 13 page updated; `mkdocs build --strict` PASS; no library/driver diff; lanes A/B free; evidence `/home/psp/evidence/p13s11/` | docs log, commit sha |
 
 ### Task log (append-only)
 
@@ -261,43 +261,111 @@ clipboard/readback features, new sample ports outside the listed rows,
   `/home/psp/evidence/p13s11/readiness-summary.md`; preconditions checked;
   Status → ready for implementation; no code change.
 
+- 2026-12-25 — implementation on `8870cdac2` + driver `b64` (`4903f2d0…`)
+  + libmeaudio `595b84f`; default libraries unchanged; 4 samples built
+  `NATIVE=1` with zero warnings and run 600 frames on Lane B at 60 fps, each
+  with two identical 391,734 B captures:
+  - `textures_sprite_button` re-verified (no code change): capture
+    `2427e1c862ed977f…` ×2 — identical to the 2026-12-17 evidence; log shows
+    `BUTTON` hover→press→release (`state=1/2/1`, `action=1` at frame 90) and
+    `AUDIO: meaudio stats rc=0 backend=2 blocks=735 underruns=0 clips=0`.
+  - `textures_sprite_explosion` ported (new `main.c`/`Makefile`, `boom.wav`
+    staged; `explosion.png` 256×256 RGBA at 8888 262,144 B; VRAM free 654,848):
+    nub pointer + LEFT clicks at frames 60 and 560, capture at frame 600 shows
+    mid-explosion frame 3,2 (411 non-background px at the centre); audio
+    `meaudio stats rc=0 backend=2 blocks=779 underruns=0 clips=0`; capture
+    `2bf3067f1a7a091b…` ×2.
+  - `textures_to_image` ported (new `main.c`/`Makefile` with
+    `-DRLPSP_NATIVE=1 -I../../../../src`; `raylib_logo.png` 256×256 RGB staged
+    5650 131,072 B; VRAM free 785,920): sample-local readback renders the
+    texture 1:1 into a 256×256 8888 target (401,408 B), reads it with
+    `glReadPixels` while bound, flips the rows and recreates the 5650 texture;
+    `TOIMAGE readback 256x256 nonzero=48226 sum=35735466`; logo orientation
+    verified against the source (black-pixel thirds match); capture
+    `0544df11abe21f7c…` ×2.
+  - `audio_spectrum_visualizer` ported as a G9-policy rewrite (new
+    `psp-tests/samples/audio/spectrum_visualizer/`): CPU FFT + 256 one-pixel
+    `DrawRectangle` bars (153 bar columns, 14,105 px), shader and 800×450 RT
+    dropped; staged `country_6s.mp3` (6.03 s, 97,010 B, sha `0eb74a0c…`,
+    excerpt from the start of the unchanged `country.mp3`); heap 8192 KB; FFT
+    window advances 735 samples/frame for determinism while the `AudioStream`
+    plays (stream writes=434 frames=444416, backend blocks=866 underruns=0
+    clips=0, errors=0); VRAM free 916,992; capture `e3dd977b6b724042…` ×2.
+  - `core_clipboard_text` and `textures_clipboard_image` recorded **drop**
+    (PSP has no system clipboard; stubs return NULL/empty; `G6` closed).
+  - 12 drop rows given one-line reasons (4 touch-only, 8 desktop-only).
+  Ledger 137/10/45/35; Phase 13 page updated; `mkdocs build --strict` PASS;
+  evidence `/home/psp/evidence/p13s11/final-summary.md`; lanes unlocked;
+  Status → closed.
+
 ## 6. Budgets
 
 | budget | limit | measured | tag |
 |---|---|---|---|
-| corpus rows | all 6 feature rows + 12 drop rows resolved with evidence/reason | — | — |
-| parity | no renderer/driver/library change; other gates unaffected | — | — |
-| docs | ledger/totals consistent; `mkdocs --strict` | — | — |
+| corpus rows | all 6 feature rows + 12 drop rows resolved with evidence/reason | 6 resolved (4 ported/re-verified, 2 drop) + 12 drop reasons | T0–T5 |
+| parity | no renderer/driver/library change; other gates unaffected | no platform/driver/library diff; only sample dirs + docs (+ staged assets) | T5 |
+| docs | ledger/totals consistent; `mkdocs --strict` | 137+10+45+35 = 227; `mkdocs build --strict` PASS | T5 |
 
 ## 7. Measurements
 
 | run | build | workload | metric | value | notes |
 |---|---|---|---|---|---|
-| audit | — | 6 feature + 12 drop rows | rows classified | — | T0 |
-| port/verify | | ported/verified samples | captures/hash | — | two identical |
-| close | | ledger | resolved rows | — | 18 rows |
+| audit | — | 6 feature + 12 drop rows | rows classified | 6 feature + 12 drops (2 clipboard drop) | T0 `t0-audit.md` |
+| verify | `NATIVE=1`, b64 | `textures_sprite_button` | capture/hash, fps | 391,734 B ×2, `2427e1c8…`, 60 fps | T1 (same as 2026-12-17) |
+| port | `NATIVE=1`, b64 | `textures_sprite_explosion` | capture/hash, fps | 391,734 B ×2, `2bf3067f…`, 60 fps; audio blocks=779 underruns=0 | T1 |
+| port | `NATIVE=1`, b64 | `textures_to_image` | capture/hash, fps | 391,734 B ×2, `0544df11…`, 60 fps; readback nonzero=48226 | T3 |
+| port | `NATIVE=1`, b64 | `audio_spectrum_visualizer` | capture/hash, fps, audio | 391,734 B ×2, `e3dd977b…`, 60 fps; stream writes=434, blocks=866 errors=0 | T4 |
+| close | — | ledger | resolved rows | 137 ported / 10 possible / 45 blocked / 35 drop | T5 |
 
 ## 8. Exit criteria
 
-- [ ] Every listed feature row (6, including `audio_spectrum_visualizer`) is
+- [x] Every listed feature row (6, including `audio_spectrum_visualizer`) is
       `ported` with build marker + two identical captures or `drop`/`blocked`
       with an explicit gate/feature and trigger; audio rows include the
       `AUDIO:` callbacks/errors line and a listening note.
-- [ ] All 12 drop rows have one-line reasons recorded; ledger and Phase 13
-      totals are consistent (expected 137/10/45/35).
-- [ ] Existing `textures_sprite_button` evidence is re-verified; no renderer/
+- [x] All 12 drop rows have one-line reasons recorded; ledger and Phase 13
+      totals are consistent (137/10/45/35).
+- [x] Existing `textures_sprite_button` evidence is re-verified; no renderer/
       driver/library change; docs strict; evidence archived; lanes free.
 
 ## 9. Result
 
-Pending — not started.
+**6 feature rows + 12 drops resolved; 4 samples ported/re-verified (all
+60 fps, two identical 391,734 B captures each), 2 clipboard drops, 12 drop
+reasons recorded.** `textures_sprite_button` re-verified with the same capture
+hash as 2026-12-17 (`2427e1c8…`); `textures_sprite_explosion` ported
+(`2bf3067f…`), `textures_to_image` ported via sample-local readback
+(`0544df11…`), `audio_spectrum_visualizer` ported as a G9 rewrite
+(`e3dd977b…`). Ledger: **137 ported, 10 possible, 45 blocked, 35 drop**
+(137+10+45+35 = 227); textures 32/0/0/1, core 30/0/5/14, audio 10/0/1/0.
+
+Gates: `G6` closed by verdict (PSP has no system clipboard — both clipboard
+rows dropped); `G7` resolved for its only sample via sample-local framebuffer
+readback (`LoadImageFromTexture`/`rlReadTexturePixels` remains blank — Phase 6
+follow-up); `G3` `explosion.png` consumed; `G9` policy applied to the spectrum
+rewrite (shader + 800×450 RT dropped, CPU FFT + `DrawRectangle` bars, 6 s
+`country_6s.mp3` excerpt because the full 93.6 s decode peaks ~41 MB).
+
+Audio evidence: `textures_sprite_button` (buttonfx, blocks=735/underruns=0),
+`textures_sprite_explosion` (boom.wav, blocks=779/underruns=0/clips=0),
+`audio_spectrum_visualizer` (6 s country excerpt, stream writes=434
+frames=444416, blocks=866/underruns=0/clips=0, errors=0). Listening notes:
+the boom and the country excerpt are played through the device audio backend;
+the headless runs confirm clean backend stats, not an ear check.
+
+Evidence: `/home/psp/evidence/p13s11/` (`t0-audit.md`, `readiness-summary.md`,
+`final-summary.md`, per-sample logs and two raw captures).
 
 ## 10. Follow-ups
 
-- Any missing clipboard/readback feature is a named Phase 6/8 follow-up with
-  a trigger: `G6` is closed by verdict (PSP has no system clipboard);
-  `G7` raylib API (`LoadImageFromTexture`/`rlReadTexturePixels`) remains blank
-  and is a Phase 6 follow-up, while its only sample ports via sample-local
-  framebuffer readback.
+- `G6` is closed by verdict (PSP has no system clipboard); the two clipboard
+  rows stay `drop` unless a platform clipboard ever appears.
+- `G7` raylib API (`LoadImageFromTexture`/`rlReadTexturePixels`,
+  `src/platforms/rl_native.c:259` returns a zeroed buffer) remains a Phase 6
+  follow-up; the only sample (`textures_to_image`) is ported with sample-local
+  framebuffer readback (`glReadPixels` while bound).
+- Audio listening: the three audio runs log clean backend stats
+  (`callbacks/underruns/clips`); an ear check of `boom.wav`, `buttonfx.wav`
+  and the `country_6s.mp3` excerpt is still worth doing on a device session.
 - The all-corpus exit audit and Phase 13 close is P13-S18 (160), not this
   sprint.

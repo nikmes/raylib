@@ -11,19 +11,19 @@ sample's state and portability are recorded; every porting sprint updates its ro
   - `drop` — no PSP equivalent (touch-only, desktop-only).
   - `—` — already ported.
 
-**Totals: 227 samples — 134 ported, 11 possible, 49 blocked, 33 drop.**
+**Totals: 227 samples — 137 ported, 10 possible, 45 blocked, 35 drop.**
 
 | Category | Samples | Ported | Possible | Blocked | Drop |
 |---|---:|---:|---:|---:|---:|
-| `core` | 49 | 30 | 0 | 6 | 13 |
+| `core` | 49 | 30 | 0 | 5 | 14 |
 | `shapes` | 45 | 44 | 0 | 0 | 1 |
-| `textures` | 33 | 30 | 0 | 3 | 0 |
+| `textures` | 33 | 32 | 0 | 0 | 1 |
 | `text` | 17 | 0 | 10 | 7 | 0 |
 | `models` | 32 | 0 | 0 | 32 | 0 |
 | `shaders` | 36 | 19 | 0 | 0 | 17 |
-| `audio` | 11 | 9 | 1 | 1 | 0 |
+| `audio` | 11 | 10 | 0 | 1 | 0 |
 | `others` | 4 | 2 | 0 | 0 | 2 |
-| **total** | **227** | **134** | **11** | **49** | **33** |
+| **total** | **227** | **137** | **10** | **45** | **35** |
 
 A `possible` row that says `G1` needs the Phase 8 input remap before it is interactive; the renderer and assets
 are already sufficient. A blocked row names the gate that has to close first (`G3` assets, `G4` render targets,
@@ -43,29 +43,29 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 | `core_3d_camera_mode` | ported | — | S1 |
 | `core_3d_camera_split_screen` | ported | — | 2026-12-25 P13-S9 (two 180×204 5650 targets + depth, DrawMesh scene, positive src; capture `59671a59…` ×2) |
 | `core_3d_picking` | ported | — | S4 |
-| `core_automation_events` | pending | drop | desktop-only |
+| `core_automation_events` | pending | drop | desktop-only: automation-event replay (`LoadAutomationEventList`/`SetAutomationEventList`); no PSP automation harness |
 | `core_basic_screen_manager` | ported | — | S3 |
 | `core_basic_window` | ported | — | S1 |
-| `core_clipboard_text` | pending | blocked | G6 clipboard |
+| `core_clipboard_text` | pending | drop | PSP has no system clipboard (`SetClipboardText`/`GetClipboardText` are warning stubs returning NULL; `GetClipboardImage` returns an empty image) |
 | `core_compute_hash` | ported | — | S3 |
 | `core_custom_frame_control` | ported | — | S3 |
 | `core_custom_logging` | ported | — | S1 |
 | `core_delta_time` | ported | — | S3 |
 | `core_directory_files` | ported | — | S4 |
-| `core_drop_files` | pending | drop | desktop-only |
-| `core_highdpi_demo` | pending | drop | desktop-only |
-| `core_highdpi_testbed` | pending | drop | desktop-only |
+| `core_drop_files` | pending | drop | desktop-only: OS drag & drop (`IsFileDropped`/`GetDroppedFiles`; source NOTE desktop/Html5 only) |
+| `core_highdpi_demo` | pending | drop | desktop-only: monitor DPI (`GetMonitorCount`/`GetWindowScaleDPI`); PSP has one fixed 480×272 display |
+| `core_highdpi_testbed` | pending | drop | desktop-only: monitor DPI testbed (`GetMonitorHeight`/`GetWindowScaleDPI`) |
 | `core_input_actions` | ported | — | S3 |
 | `core_input_gamepad` | ported | — | P8-S1 |
-| `core_input_gestures` | pending | drop | touch-only |
-| `core_input_gestures_testbed` | pending | drop | touch-only |
+| `core_input_gestures` | pending | drop | touch-only: touchscreen gestures (`SetGesturesEnabled`/`GetGestureDetected`/`GetTouchPosition`); PSP has no touchscreen |
+| `core_input_gestures_testbed` | pending | drop | touch-only: touch gesture testbed (`GetTouchPointCount`/`GetTouchPosition`/`GetGesture*`) |
 | `core_input_keys` | pending | blocked | G1 pointer |
 | `core_input_mouse` | pending | blocked | G1 pointer |
 | `core_input_mouse_wheel` | pending | blocked | G1 pointer |
-| `core_input_multitouch` | pending | drop | touch-only |
-| `core_input_virtual_controls` | pending | drop | touch-only |
+| `core_input_multitouch` | pending | drop | touch-only: multi-touch points (`GetTouchPointCount`/`GetTouchPosition`); no touchscreen |
+| `core_input_virtual_controls` | pending | drop | touch-only: on-screen touch controls (`GetTouchPointCount`/`GetTouchPosition`) |
 | `core_keyboard_testbed` | pending | blocked | G1 pointer |
-| `core_monitor_detector` | pending | drop | desktop-only |
+| `core_monitor_detector` | pending | drop | desktop-only: multi-monitor enumeration (`GetMonitorPosition`/`GetMonitorPhysical*`/`GetMonitorRefreshRate`) |
 | `core_random_sequence` | ported | — | S3 |
 | `core_random_values` | ported | — | S1 |
 | `core_render_texture` | ported | — | 2026-12-25 P13-S9 (RT 180×180 8888, 0.6-scaled draw, positive source height; capture `5c003843…` ×2) |
@@ -77,10 +77,10 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 | `core_undo_redo` | pending | blocked | G1 pointer |
 | `core_viewport_scaling` | ported | — | 2026-12-25 P13-S9 (5650 targets 64²/256×240/320×180/160×120, 4K entry replaced, scripted buttons; capture `681eaeab…` ×2) |
 | `core_vr_simulator` | pending | drop | G9: fragment lens-distortion shader; 2160×1200 target pads 4096×2048 > GE 1024 limit; no RTT readback for a CPU pass |
-| `core_window_flags` | pending | drop | desktop-only |
+| `core_window_flags` | pending | drop | desktop-only: window flags (`SetWindowState`: resizable/undecorated/hidden/topmost/always-run/vsync) |
 | `core_window_letterbox` | ported | — | 2026-12-25 P13-S9 (game 320×240 5650, bilinear letterbox, seeded colours; capture `e7a1ca93…` ×2) |
-| `core_window_should_close` | pending | drop | desktop-only |
-| `core_window_web` | pending | drop | desktop-only |
+| `core_window_should_close` | pending | drop | desktop-only: window close-button event; PSP has no window-close event |
+| `core_window_web` | pending | drop | desktop/web-only: `PLATFORM_WEB`/Emscripten canvas sample (`emscripten_set_main_loop`) |
 | `core_world_screen` | ported | — | S4 |
 
 ## shapes (45)
@@ -141,7 +141,7 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 | `textures_blend_modes` | ported | — | S7 |
 | `textures_bunnymark` | ported | — | bring-up |
 | `textures_cellular_automata` | ported | — | S2 |
-| `textures_clipboard_image` | pending | blocked | G6 clipboard |
+| `textures_clipboard_image` | pending | drop | PSP has no system clipboard (`GetClipboardImage` returns an empty image) |
 | `textures_fog_of_war` | ported | — | 2026-12-25 P13-S10 (CPU 25×15 fog image + UpdateTexture 8888, bilinear/clamp, two-pass tile draw at 60 fps; capture `60a2c5f2…` ×2) |
 | `textures_framebuffer_rendering` | ported | — | 2026-12-25 P13-S10 (two 180×204 5650+depth targets 540,672 B, GenMeshCube+DrawMesh, manual 1/60 orbit; capture `97737be3…` ×2) |
 | `textures_gif_player` | ported | — | S2 |
@@ -163,13 +163,13 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 | `textures_raw_data` | ported | — | S7 |
 | `textures_screen_buffer` | ported | — | S2 |
 | `textures_sprite_animation` | ported | — | S2 |
-| `textures_sprite_button` | ported | — | 2026-12-17 (nub pointer; hover/press/action exercised) |
-| `textures_sprite_explosion` | pending | blocked | G1 pointer (G3 asset prepared in P13-S8: 256×256 `explosion.png`, 262,144 B) |
+| `textures_sprite_button` | ported | — | 2026-12-17 (nub pointer; hover/press/action exercised); re-verified 2026-12-25 P13-S11 (capture `2427e1c8…` ×2, audio stats 0/0) |
+| `textures_sprite_explosion` | ported | — | 2026-12-25 P13-S11 (staged 256×256 explosion sheet at 8888 262,144 B, `boom.wav`; nub pointer + clicks at frames 60/560, mid-explosion frame 3,2 at capture; capture `2bf3067f…` ×2) |
 | `textures_sprite_stacking` | ported | — | 2026-12-25 P13-S8 (booth 0.5× repacked 3×512×256 atlases, 4444 786,432 B; capture `37771a0a…` ×2) |
 | `textures_srcrec_dstrec` | ported | — | S2 |
 | `textures_textured_curve` | ported | — | S2 |
 | `textures_tiled_drawing` | ported | — | S2 |
-| `textures_to_image` | pending | blocked | G7 texture readback |
+| `textures_to_image` | ported | — | 2026-12-25 P13-S11 (sample-local readback: 256×256 8888 target + `glReadPixels`, 5650 textures 131,072 B; `G7` API still blank; capture `0544df11…` ×2) |
 
 ## text (17)
 
@@ -283,7 +283,7 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 | `audio_sound_loading` | ported | — | S12 |
 | `audio_sound_multi` | ported | — | S12 |
 | `audio_sound_positioning` | pending | blocked | G8 3D (Phase 10) |
-| `audio_spectrum_visualizer` | pending | possible | G9 closed in P13-S16: CPU FFT already in sample, 512 bars via `DrawRectangle`; assigned to P13-S11 (034) |
+| `audio_spectrum_visualizer` | ported | — | 2026-12-25 P13-S11 (G9 rewrite: CPU FFT + 256 one-px `DrawRectangle` bars, 6 s `country_6s.mp3` excerpt 265,007 frames mono16, heap 8192 KB, deterministic 735 samples/frame window, stream playback callbacks errors=0; capture `e3dd977b…` ×2) |
 | `audio_stream_callback` | ported | — | S13 |
 | `audio_stream_effects` | ported | — | S13 |
 
