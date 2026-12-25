@@ -16,10 +16,10 @@
 upstream samples in the eight categories is either ported with a build
 marker and two identical captures, or marked `dropped`/deferred with a
 reason, with the per-category tables matching device runs. The ledger
-currently stands at **96 ported, 10 possible, 108 blocked, 13 drop**; the
-text/models/shader/others waves (P13-S14..S17) and the oversize/render-target/
-remaining-feature waves (P13-S8..S11) are written to resolve the pending
-rows. This sprint audits the whole ledger against evidence,
+currently stands at **97 ported, 10 possible, 106 blocked, 14 drop** (after
+P13-S17 resolved `others`); the text/models/shader waves (P13-S14..S16) and
+the oversize/render-target/remaining-feature waves (P13-S8..S11) are written
+to resolve the pending rows. This sprint audits the whole ledger against evidence,
 fixes gaps, runs representative gates and closes the phase; it adds no new
 features.
 

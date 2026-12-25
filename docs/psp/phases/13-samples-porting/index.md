@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| State | **in progress** — scope is the whole upstream corpus (227 samples, 8 categories); ledger totals **96/227 ported** (core 24, shapes 41, textures 21, audio 9, others 1, text 0, models 0, shaders 0), **10 possible** (all text), 108 blocked, 13 drop; **no blocked gates** — P13-S7 T1b closed as superseded 2026-12-04 (`batch_check` 613 on pspgu and pspGL). Waves P13-S8..S11 (031–034, replacing the old placeholders) and P13-S14..S18 (156–160) are written, not started; P13-S17 (159) readiness reviewed 2026-12-25 — others audit facts pinned (`embedded_files_loading` verified on `d61e1e8a…`/b64, `rlgl_standalone` rewrite feasible), base `9d0536fac` |
+| State | **in progress** — scope is the whole upstream corpus (227 samples, 8 categories); ledger totals **97/227 ported** (core 24, shapes 41, textures 21, audio 9, others 2, text 0, models 0, shaders 0), **10 possible** (all text), 106 blocked, 14 drop; **no blocked gates** — P13-S7 T1b closed as superseded 2026-12-04 (`batch_check` 613 on pspgu and pspGL). Waves P13-S8..S11 (031–034, replacing the old placeholders) and P13-S14..S16/S18 (156–158, 160) are written, not started; P13-S17 (159) **closed** 2026-12-25 (others: 2 ported, 2 drop) |
 | Depends on | nothing for wave 0; later waves consume Phase 6 (texture budget), Phase 7 (oversize assets), Phase 8 (input), Phase 9 (audio), Phase 10 (3D/models) |
 | Exit criterion | every sample in every upstream category — `core`, `shapes`, `textures`, `text`, `models`, `shaders`, `audio`, `others` — is either ported with a build marker and two identical captures, or marked `dropped`/deferred with a reason; the per-category tables match the device runs |
 
@@ -33,10 +33,11 @@ Scope: `examples/core` (49), `shapes` (45), `textures` (33), `text` (17), `model
 | `text` | 17 | not audited | P13-S14 (`G1`) |
 | `models` | 32 | not audited | P13-S15, after Phase 10 (`G8`) |
 | `shaders` | 36 | not audited | P13-S16, rewrite/drop (`G9`) |
-| `others` | 4 | not audited | P13-S17, per sample |
-| **total** | **227** | 4 of 8 categories | |
+| `others` | 4 | audited 2026-12-25 | P13-S17 |
+| **total** | **227** | 5 of 8 categories | |
 
-The four audited categories are tabulated below. The remaining 89 samples are counted as not ported until their
+The five audited categories are tabulated below (others is a four-row audit recorded in the
+[sample ledger](ledger.md)). The remaining 85 samples are counted as not ported until their
 category is audited; they are not silently folded into a tier.
 
 Per-sample state is kept in one place: the [sample ledger](ledger.md) lists all **227** rows by raylib category
@@ -78,14 +79,15 @@ ported (Tier B 60, ported 5) without changing the audit's total.
 | C — blocked or not meaningful | 25 | 4 | 20 | **49** |
 | **total** | **49** | **45** | **33** | **127** |
 
-Audio adds **11 samples** outside these tiers (9 portable, 2 deferred). The four unaudited categories add **89**
-more: `text` 17, `models` 32, `shaders` 36, `others` 4. The whole corpus is **227 samples**.
+Audio adds **11 samples** outside these tiers (9 ported, 2 deferred). The three remaining unaudited categories
+add **85** more: `text` 17, `models` 32, `shaders` 36; `others` (4) was audited in P13-S17 (2 ported, 2 drop).
+The whole corpus is **227 samples**.
 
-Progress: **96/227 ported** — 4 bring-up + `core_input_gamepad` (P8-S1) + 13 Tier A + 8 Tier B textures
+Progress: **97/227 ported** — 4 bring-up + `core_input_gamepad` (P8-S1) + 13 Tier A + 8 Tier B textures
 (P13-S2) + 7 Tier C `G2` samples (P13-S7) + 24 Tier B core/shapes (S3/S5) + 11 Tier B core cameras/UI (S4) +
 **9 audio** (P13-S12/S13) + **textures_sprite_button** and **embedded_files_loading** (2026-12-17) +
-**17 shapes** (2026-12-18). Remaining per the [sample ledger](ledger.md): **10 possible** (all text),
-**108 blocked**, **13 drop**.
+**17 shapes** (2026-12-18) + **rlgl_standalone** (P13-S17, 2026-12-25). Remaining per the
+[sample ledger](ledger.md): **10 possible** (all text), **106 blocked**, **14 drop**.
 
 ### What the driver supports today
 
@@ -333,7 +335,7 @@ fits the 1024 buffer and still does not fit the 8888 VRAM budget, while a 11468-
 | W6 — text | `G1` | 17 | audit, then port; font/atlas paths already exist |
 | W7 — models | `G8` | 32 | audit and port after Phase 10's 3D path |
 | W8 — shaders | `G9` | 36 | each is rewritten with a CPU effect or dropped with a reason |
-| W9 — others | per sample | 4 | embedded files, direct GL, interop and rlgl assessed one by one |
+| W9 — others | per sample | 4 | 2 ported (`embedded_files_loading`, `rlgl_standalone`), 2 drop (`gl_scissor_shapes` stencil absent, `raylib_opengl_interop` desktop GL) |
 | W10 — all-corpus close | — | — | exit table over 227; every sample ported or dropped |
 | dropped | — | 12 | each carries a one-line reason in this page; 4 touch-only, 8 desktop-only |
 
@@ -461,6 +463,11 @@ fits the 1024 buffer and still does not fit the 8888 VRAM budget, while a 11468-
 - [P13-S13 — Audio: AudioStream batch](../../sprints/064-phase13-audio-stream.md) —
   **done**; gate `G5` (closed); 4 samples; evidence `/home/psp/evidence/sprint064/`; the phase stays open for
   W6–W10
+- [P13-S17 — 159 — Others corpus assessment](../../sprints/159-phase13-others.md) — **done** 2026-12-25;
+  4 samples: `embedded_files_loading` re-verified on the current default (`877460d7…` ×2),
+  `rlgl_standalone` PSP rewrite ported (`5bcb283a…` ×2), `gl_scissor_shapes` drop (stencil absent
+  from GE/driver), `raylib_opengl_interop` drop (desktop GL interop); evidence
+  `/home/psp/evidence/p13s17/`; next is P13-S18
 
 Remaining waves (written, not started):
 
@@ -470,10 +477,6 @@ Remaining waves (written, not started):
   32 samples; gate `G8` re-audited with Phase 10 closed
 - [P13-S16 — 158 — Shader policy, rewrites and drops](../../sprints/158-phase13-shader-policy.md) —
   **written, not started**; 36 samples; gate `G9`, each rewritten or dropped
-- [P13-S17 — 159 — Others corpus assessment](../../sprints/159-phase13-others.md) — **ready for
-  implementation** (readiness 2026-12-25); 4 samples: `embedded_files_loading` re-verified on the
-  current default (`877460d7…` ×2), `gl_scissor_shapes` stencil blocked, `raylib_opengl_interop`
-  drop, `rlgl_standalone` ledger reason stale — PSP rewrite via `InitWindow` + `rl*` is feasible
 - [P13-S18 — 160 — All-corpus exit audit and close](../../sprints/160-phase13-all-corpus-close.md) —
   **written, not started**; the 227-sample exit audit
 

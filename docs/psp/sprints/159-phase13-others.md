@@ -4,11 +4,11 @@
 |---|---|
 | Roadmap phase | [Phase 13 — Samples porting](../phases/13-samples-porting/index.md) |
 | Sprint | P13-S17 |
-| Branch / base commit | `master` @ `9d0536fac` (155 closed; 145/153/154 closed; `examples/plants/` untracked — leave); driver pspgu `b64` content hash `4903f2d0…`, unchanged; libmeaudio `main` @ `595b84f` leave; default libraries Lane B `d61e1e8a…`, Lane A `cf75fa50…` (text 1,792,088 / data 103,522 / bss 4,909,444 B) |
-| Started / closed | 2026-12-23 (written) / — |
-| Build number(s) | sample builds only; library unchanged (`d61e1e8a…` Lane B / `cf75fa50…` Lane A); readiness rebuild of `embedded_files_loading`: PRX `f0b5dfcf…` (2,745,666 B), ELF `3ebb50eb…`; log marker `BUILD id=a66fe8dbc-dirty opt=-O3 … gcc=15.2.0` + `GU up: pspgu b64` |
-| Tasks | 0/4 done |
-| Status | **Ready for implementation** — readiness review 2026-12-25 on `9d0536fac`/b64: existing port re-verified on current default (`877460d7…` ×2, matches 2026-12-17 pair), capability facts for the other three rows code-backed (`gl_scissor_shapes` stencil blocked; `raylib_opengl_interop` drop; `rlgl_standalone` ledger reason stale, PSP rewrite feasible), Lane B harness/capture procedure corrected |
+| Branch / base commit | `master` @ `dbff2bc97` (159 readiness on 155-close `9d0536fac`; 155 closed; 145/153/154 closed; `examples/plants/` untracked — leave); driver pspgu `b64` content hash `4903f2d0…`, unchanged; libmeaudio `main` @ `595b84f` leave; default libraries Lane B `d61e1e8a…`, Lane A `cf75fa50…` (text 1,792,088 / data 103,522 / bss 4,909,444 B) |
+| Started / closed | 2026-12-23 (written) / 2026-12-25 (closed) |
+| Build number(s) | sample builds only; library unchanged (`d61e1e8a…` Lane B / `cf75fa50…` Lane A); `embedded_files_loading` PRX `f0b5dfcf…` (2,745,666 B), ELF `3ebb50eb…`; `rlgl_standalone` PRX `6df6e6bf…` (1,743,534 B), ELF `9c734a28…`; log marker `BUILD id=a66fe8dbc-dirty opt=-O3 batch=1 merge=1 direct=1 fastquad=1 cull=1 sincos=1 texfmt=8888 gcc=15.2.0` + `GU up: pspgu b64` |
+| Tasks | 4/4 done |
+| Status | **Closed** — all four `others` rows resolved with evidence: `embedded_files_loading` re-verified (`877460d7…` ×2), `rlgl_standalone` PSP rewrite ported (`5bcb283a…` ×2), `gl_scissor_shapes` drop (stencil absent from GE/driver), `raylib_opengl_interop` drop (desktop GL interop); ledger 97/227 ported, 106 blocked, 14 drop; docs strict; lanes free |
 
 ## 0. Handover
 
@@ -221,45 +221,103 @@ support, other categories, `examples/plants/`.
 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
-| T0 | **Audit the four `others` rows.** Confirm `embedded_files_loading` port/evidence; source-scan `gl_scissor_shapes`, `raylib_opengl_interop`, `rlgl_standalone` for capabilities, assets and missing features/gates; write the verdict table. | `todo` | all 4 rows with file:line/capability evidence; no code change | `/home/psp/evidence/p13s17/t0-audit.md` |
-| T1 | **Verify or re-port `embedded_files_loading`.** Rebuild/run and capture twice (or verify archived capture pair/hash/build marker); correct ledger note if evidence was stale. | `todo` | two identical captures/build marker; ledger `ported` accurate | captures/logs |
-| T2 | **Resolve `gl_scissor_shapes` and `rlgl_standalone`.** Test/verify the documented blockers: stencil/scissor support for the former and exported `rl*` wrapper/link options for the latter; port or rewrite only if it fits existing capabilities without core/driver change, otherwise mark `blocked`/`drop` with exact trigger/owner. | `todo` | decision with measured/source evidence; captured port where feasible; remaining rows have explicit verdict | notes/captures |
-| T3 | **Finalize `raylib_opengl_interop` and close docs/ledger.** Record `drop` (desktop GL interop) with reason; update all rows/totals, Phase 13 table, `mkdocs build --strict`; archive evidence; unlock lanes. | `todo` | ledger totals consistent; docs strict; evidence archived; lanes free | docs log, commit sha |
+| T0 | **Audit the four `others` rows.** Confirm `embedded_files_loading` port/evidence; source-scan `gl_scissor_shapes`, `raylib_opengl_interop`, `rlgl_standalone` for capabilities, assets and missing features/gates; write the verdict table. | `done` | all 4 rows with file:line/capability evidence; no code change | `/home/psp/evidence/p13s17/t0-audit.md` |
+| T1 | **Verify or re-port `embedded_files_loading`.** Rebuild/run and capture twice (or verify archived capture pair/hash/build marker); correct ledger note if evidence was stale. | `done` | rebuilt PRX `f0b5dfcf…`; Lane B 600 frames/60 fps, sound 30/270/510, audio 0/0, `DONE frames 600`; two identical captures `877460d7…` (= archived pair); ledger row updated | `/home/psp/evidence/p13s17/embedded.log`, `embedded_{1,2}.raw`, `build-embedded.log` |
+| T2 | **Resolve `gl_scissor_shapes` and `rlgl_standalone`.** Test/verify the documented blockers: stencil/scissor support for the former and exported `rl*` wrapper/link options for the latter; port or rewrite only if it fits existing capabilities without core/driver change, otherwise mark `blocked`/`drop` with exact trigger/owner. | `done` | `gl_scissor_shapes` → `drop` (stencil absent from GE/driver; compile OK, link fails; evidence `t0-audit.md`); `rlgl_standalone` → **ported** via PSP rewrite `psp-tests/samples/others/rlgl_standalone/` (InitWindow + `rl*` matrix stack, 600 frames/60 fps, two identical captures `5bcb283a…`) | `rlgl_standalone/main.c`, `Makefile`, `rlgl_standalone.log`, `rlgl_standalone_{1,2}.raw` |
+| T3 | **Finalize `raylib_opengl_interop` and close docs/ledger.** Record `drop` (desktop GL interop) with reason; update all rows/totals, Phase 13 table, `mkdocs build --strict`; archive evidence; unlock lanes. | `done` | `raylib_opengl_interop` → `drop`; ledger totals 97/227 ported, 10 possible, 106 blocked, 14 drop; phase 13 index/state/W9 updated; memory-map + phases index totals updated; `mkdocs build --strict` PASS; lanes free | `t0-audit.md`, `final-summary.md`, docs log, commit sha |
 
 ### Task log (append-only)
 
 - 2026-12-23 — sprint written; all tasks `todo`.
 - 2026-12-25 — readiness review on `9d0536fac` + driver `b64` + libmeaudio `595b84f`: lanes free; default libs `d61e1e8a…`/`cf75fa50…`; `embedded_files_loading` rebuilt with the current toolchain (PRX `f0b5dfcf…`, ELF `3ebb50eb…`) and run on Lane B (`BUILD id=a66fe8dbc-dirty opt=-O3 … gcc=15.2.0`, `GU up: pspgu b64`, 600 frames/60 fps, sound frames 30/270/510, audio 0/0, `DONE frames 600`); two captures 391,734 B identical `877460d7…`, matching the 2026-12-17 pair. Code audit: `gl_scissor_shapes` needs stencil (driver 0 stencil refs, `glEnable`/`glClear` drop it, libGL 0 `glStencil*`, no `rlColorMask` in native lib) → blocked/drop; `raylib_opengl_interop` desktop GLSL/VAO/VBO (compile fails `GLuint`, driver 0 shader symbols, `rl_native.c:688-700` stubs) → drop; `rlgl_standalone` reason stale — 110 `rl*` symbols exported and inline batch vertex funcs work, desktop-only part is GLFW/GL3.3 (`:71,129-167,194,246-247`), rewrite via `InitWindow` + `rl*` fits; corrected the sprint commands to the verified Lane B procedure (`run_sample.sh` hardcodes Lane A paths; do not pipe `lock` into `tail`). Evidence `/home/psp/evidence/p13s17/readiness-summary.md`, `readiness-embedded*`, `readiness-compile-audit.log`. Status → ready for implementation.
+- 2026-12-25 — T0: audit written (`t0-audit.md`) — all 4 rows with source/capability evidence; `embedded_files_loading` ported, `rlgl_standalone` rewrite fits, `gl_scissor_shapes` stencil absent, `raylib_opengl_interop` desktop GL.
+- 2026-12-25 — T1: `embedded_files_loading` rebuilt clean (PRX `f0b5dfcf…`, ELF `3ebb50eb…`) and re-run on Lane B (`BUILD id=a66fe8dbc-dirty …`, `GU up: pspgu b64`, 600 frames at 60 fps, sound 30/270/510, audio `blocks=822 underruns=0 clips=0`, `DONE frames 600`); `embedded_1/2.raw` 391,734 B identical `877460d7…`; ledger row updated.
+- 2026-12-25 — T2: `rlgl_standalone` rewritten as `psp-tests/samples/others/rlgl_standalone/` (`InitWindow` window/context + `rl*` only; helpers `DrawCubeRl`/`DrawCubeWiresRl`/`DrawGridRl`/`DrawRectangleRl` copied from upstream; 480×272, 600 frames, `DONE` + sleep). First build crashed in `sceGumLoadMatrix` from `rlSetMatrixModelview/Projection`: `rlpspNativeSetMatrix` passes GL mode enums to `sceGumMatrixMode` (latent native bug, no PSP GL11 caller; recorded as follow-up, no library change) — switched to the `BeginMode3D` matrix-stack path (`rlMatrixMode`/`rlLoadIdentity`/`rlFrustum`/`rlMultMatrixf`, `rlOrtho` for 2D). Final PRX `6df6e6bf…` / ELF `9c734a28…`; Lane B `FRAME 60..600 fps 60`, `DONE frames 600`; two identical captures `5bcb283a…` (cube/grid/bar visible). `gl_scissor_shapes` → `drop` (no stencil in GE/driver; compile OK, native link fails; no `rlColorMask` in native lib).
+- 2026-12-25 — T3: `raylib_opengl_interop` → `drop` (desktop GLSL/VAO/VBO/shader API absent; compile fails `GLuint`; `rl_native` stubs); ledger `others` rows and totals updated (`others` 2 ported / 2 drop; total 97 ported, 10 possible, 106 blocked, 14 drop); Phase 13 index state/table/W9/wave list, `memory-map.md` Phase 13 totals and `phases/index.md` row updated; `mkdocs build --strict` PASS; lanes locked/used/unlocked (A/B free); evidence `/home/psp/evidence/p13s17/`. Sprint closed.
 
 ## 6. Budgets
 
 | budget | limit | measured | tag |
 |---|---|---|---|
-| corpus rows | all 4 `others` rows resolved with evidence | — | — |
-| parity | no renderer/driver/library change; other gates unaffected | — | — |
-| docs | ledger totals consistent; `mkdocs --strict` | — | — |
+| corpus rows | all 4 `others` rows resolved with evidence | 4/4: 2 ported (`embedded_files_loading`, `rlgl_standalone`), 2 drop (`gl_scissor_shapes`, `raylib_opengl_interop`) | `[measured: Lane B, P13-S17]` |
+| parity | no renderer/driver/library change; other gates unaffected | no `src/`/`tools/pspgu/` change; `src/libraylib.a` unchanged `d61e1e8a…`; library/driver b64 unchanged | `[measured: P13-S17]` |
+| docs | ledger totals consistent; `mkdocs --strict` | 97+10+106+14 = 227; `mkdocs build --strict` PASS | `[measured: P13-S17]` |
 
 ## 7. Measurements
 
 | run | build | workload | metric | value | notes |
 |---|---|---|---|---|---|
-| audit | — | 4 others samples | rows classified | — | T0 |
-| verify | | embedded_files_loading | captures/hash | — | two identical |
-| close | | ledger | ported/blocked/drop total | — | 4 rows |
+| audit | — | 4 others samples | rows classified | 4/4 (2 ported, 2 drop) | T0 `t0-audit.md` |
+| verify | `d61e1e8a…`/b64 | `embedded_files_loading` | captures/hash | 391,734 B ×2, `877460d7…` identical | 600 frames/60 fps, sound 30/270/510, audio 0/0, `DONE frames 600`; PRX `f0b5dfcf…` |
+| rlgl_standalone | `d61e1e8a…`/b64 | `others/rlgl_standalone` | captures/hash | 391,734 B ×2, `5bcb283a…` identical | PRX `6df6e6bf…`, 480×272, 600 frames/60 fps, `DONE frames 600`; cube/grid/bar visible |
+| close | — | ledger | ported/possible/blocked/drop total | `others` 2/0/0/2; total 97/10/106/14 | 4 rows updated, 5 of 8 categories audited |
 
 ## 8. Exit criteria
 
-- [ ] Every `others` row has an evidence-backed verdict; ported samples
+- [x] Every `others` row has an evidence-backed verdict; ported samples
       have build marker + two identical captures.
-- [ ] No renderer/driver/library change; ledger and Phase 13 totals
+- [x] No renderer/driver/library change; ledger and Phase 13 totals
       consistent; docs strict; evidence archived; lanes free.
 
 ## 9. Result
 
-Pending — not started.
+**Closed — the `others` category is audited and resolved: 2 ported, 2 drop;
+ledger totals 97/227 ported, 10 possible, 106 blocked, 14 drop.**
+
+- **T0 (audit).** `t0-audit.md` records all four rows with file:line and
+  capability evidence; `embedded_files_loading` ported; `rlgl_standalone` PSP
+  rewrite fits (110 exported `rl*` symbols + inline batch vertex functions);
+  `gl_scissor_shapes` stencil absent from GE/driver; `raylib_opengl_interop`
+  needs desktop GLSL/VAO/VBO; compile probes archived
+  (`readiness-compile-audit.log`).
+- **T1 (`embedded_files_loading`).** Rebuilt on the current toolchain (PRX
+  `f0b5dfcf…`, ELF `3ebb50eb…`) and run on Lane B with the current default
+  (`d61e1e8a…`/b64): 600 frames/60 fps, `SOUND play frame=30/270/510`, audio
+  `blocks=822 underruns=0 clips=0`, `DONE frames 600`; two captures 391,734 B
+  identical `877460d7…`, matching the 2026-12-17 archived pair; ledger note
+  updated.
+- **T2 (`rlgl_standalone` rewritten, `gl_scissor_shapes` dropped).**
+  `psp-tests/samples/others/rlgl_standalone/` uses `InitWindow` for the PSP
+  window/context and draws the same cube/grid/2D bar with `rl*` only;
+  helpers copied with an `Rl` suffix; 480×272, bounded 600 frames, `DONE` +
+  `sceKernelSleepThread()`, no assets. First run hit a latent native bug:
+  `rlSetMatrixModelview/Projection` passes GL mode enums to
+  `sceGumMatrixMode` (see §10); the sample uses the `BeginMode3D` matrix-stack
+  path (`rlMatrixMode`/`rlLoadIdentity`/`rlFrustum`/`rlMultMatrixf`,
+  `rlOrtho`), no library change. Final PRX `6df6e6bf…`/ELF `9c734a28…`;
+  Lane B 600 frames/60 fps, `DONE frames 600`; two identical captures
+  `5bcb283a…` (light background, red cube, gray grid, dark bar).
+  `gl_scissor_shapes` -> `drop`: PSP GE/driver have no stencil buffer or
+  `glStencil*`/`GL_STENCIL_*`; compile succeeds, native link fails; no
+  `rlColorMask` in the native library.
+- **T3 (`raylib_opengl_interop` drop, docs/ledger).**
+  `raylib_opengl_interop` -> `drop` (desktop GLSL shader/VAO/VBO interop;
+  compile fails `GLuint`; driver 0 shader/VAO symbols; `rl_native` stubs).
+  Ledger `others` rows and totals updated; Phase 13 state/table/W9/wave list
+  updated (5 of 8 categories audited); `memory-map.md` Phase 13 totals and
+  `phases/index.md` row updated; `mkdocs build --strict` PASS; Lane B
+  locked/run/unlocked, both lanes free; evidence
+  `/home/psp/evidence/p13s17/` (`t0-audit.md`, `final-summary.md`, logs,
+  capture pairs).
 
 ## 10. Follow-ups
 
-- Any capability request (stencil/rl* exports) is a named Phase 6/10
-  follow-up with an owner/trigger.
+- **Native backend bug (found by T2, not fixed here):**
+  `src/platforms/rl_native.c:671-679` passes `RL_MODELVIEW`/`RL_PROJECTION`
+  (`0x1700`/`0x1701`) to `rlpspNativeSetMatrix`, which calls
+  `sceGumMatrixMode(mode)` expecting `GU_MODEL`/`GU_PROJECTION` (2/0) and
+  tests `mode == GU_MODEL`; calling the public `rlSetMatrixModelview`/
+  `rlSetMatrixProjection` on PSP native crashes in `sceGumLoadMatrix` (bus
+  error observed in the first `rlgl_standalone` build). Latent because the
+  only caller (`src/rmodels.c:1934-1935`) sits in the GL33/ES2 block
+  (`rmodels.c:1725-1936`); `BeginMode3D` uses the matrix stack. Owner/trigger:
+  Phase 10/11 native-backend follow-up; any PSP GL11 app calling the API.
+  Fix is mapping `RL_*` to `GU_*` in `rlpspNativeSetMatrix` (or the two
+  wrappers). Also `rlLoadExtensions` is declared `RLAPI` in `rlgl.h:762` but
+  has no definition in native `libraylib.a` (GL33-only loader; GL11 no-op at
+  `rlgl.h:2694`) — document/guard or export a no-op.
+- **Dropped samples:** `gl_scissor_shapes` would need a CPU arbitrary-shape
+  mask/clip rewrite (new feature; owner Phase 7/6 if pursued) since PSP GE
+  has no stencil; `raylib_opengl_interop` has no PSP equivalent (desktop GL
+  shader/VAO interop); both stay in the ledger with reasons.
 - All-corpus audit/close is P13-S18 (160).

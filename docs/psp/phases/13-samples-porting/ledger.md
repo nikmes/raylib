@@ -11,7 +11,7 @@ sample's state and portability are recorded; every porting sprint updates its ro
   - `drop` — no PSP equivalent (touch-only, desktop-only).
   - `—` — already ported.
 
-**Totals: 227 samples — 96 ported, 10 possible, 108 blocked, 13 drop.**
+**Totals: 227 samples — 97 ported, 10 possible, 106 blocked, 14 drop.**
 
 | Category | Samples | Ported | Possible | Blocked | Drop |
 |---|---:|---:|---:|---:|---:|
@@ -22,8 +22,8 @@ sample's state and portability are recorded; every porting sprint updates its ro
 | `models` | 32 | 0 | 0 | 32 | 0 |
 | `shaders` | 36 | 0 | 0 | 36 | 0 |
 | `audio` | 11 | 9 | 0 | 2 | 0 |
-| `others` | 4 | 1 | 0 | 2 | 1 |
-| **total** | **227** | **96** | **10** | **108** | **13** |
+| `others` | 4 | 2 | 0 | 0 | 2 |
+| **total** | **227** | **97** | **10** | **106** | **14** |
 
 A `possible` row that says `G1` needs the Phase 8 input remap before it is interactive; the renderer and assets
 are already sufficient. A blocked row names the gate that has to close first (`G3` assets, `G4` render targets,
@@ -291,10 +291,10 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 
 | Sample | Status | Portability | Note |
 |---|---|---|---|
-| `embedded_files_loading` | ported | — | 2026-12-17 (embedded image + 32-bit wave, sound played) |
-| `gl_scissor_shapes` | pending | blocked | stencil unsupported |
-| `raylib_opengl_interop` | pending | drop | desktop GL interop |
-| `rlgl_standalone` | pending | blocked | rl* wrappers not exported |
+| `embedded_files_loading` | ported | — | 2026-12-17; re-verified 2026-12-25 (embedded image + 32-bit wave, sound played; captures `877460d7…` ×2) |
+| `gl_scissor_shapes` | pending | drop | stencil buffer absent on PSP GE/driver (no `glStencil*`/`GL_STENCIL_*`; compile OK, link fails; no `rlColorMask` in native lib); no PSP equivalent |
+| `raylib_opengl_interop` | pending | drop | desktop GLSL shader/VAO/VBO interop (no programmable shaders; compile fails `GLuint`; driver 0 shader/VAO symbols; `rl_native` stubs) |
+| `rlgl_standalone` | ported | — | 2026-12-25 PSP rewrite (`InitWindow` + `rl*` matrix stack, 480×272, 600 frames; captures `5bcb283a…` ×2; ledger reason `rl* wrappers not exported` was stale — 110 `rl*` symbols exported) |
 
 ## How this is maintained
 

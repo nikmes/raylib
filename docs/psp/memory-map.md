@@ -625,10 +625,12 @@ appear in the frame profile.
 ### Phase 13 — Samples porting — **in progress** (continuous)
 The whole upstream example corpus is the regression suite: **227 samples in eight categories** — core 49,
 shapes 45, textures 33, text 17, models 32, shaders 36, audio 11, others 4. The ledger currently records
-**96/227 ported** (core 24, shapes 41, textures 21, audio 9, others 1; text, models and shaders 0), **10
-possible** (all text), **108 blocked**, **13 drop**. Latest updates (working tree, 2026-12-17/18):
-`textures_sprite_button` and `embedded_files_loading` ported; the remaining 17 shapes ported (P13-S5 17/17;
-P13-S6 shapes 16/16). Remaining capability gates include `G1` input mapping, `G4` render targets, `G6`
+**97/227 ported** (core 24, shapes 41, textures 21, audio 9, others 2; text, models and shaders 0), **10
+possible** (all text), **106 blocked**, **14 drop**. Latest updates (2026-12-25): P13-S17 (159) closed the
+`others` category — `embedded_files_loading` re-verified (`877460d7…` ×2), `rlgl_standalone` PSP rewrite
+ported (`5bcb283a…` ×2), `gl_scissor_shapes` dropped (no stencil in GE/driver), `raylib_opengl_interop`
+dropped (desktop GL interop); earlier: `textures_sprite_button` and `embedded_files_loading` ported; the
+remaining 17 shapes ported (P13-S5 17/17; P13-S6 shapes 16/16). Remaining capability gates include `G1` input mapping, `G4` render targets, `G6`
 clipboard, `G7` readback, `G8` 3D/models and `G9` shader policy. A 768-wide sheet (scarfy) fits through two
 512 windows; a GIF is frame-sized image data, not a stacked texture. The phase is capability-gated and runs
 alongside phases 6–11; it never blocks them. Per-sample state and the full corpus map:
