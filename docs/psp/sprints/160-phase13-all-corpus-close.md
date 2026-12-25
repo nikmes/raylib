@@ -8,7 +8,7 @@
 | Started / closed | 2026-12-23 (written) / 2026-12-25 (closed) |
 | Build number(s) | sample/probe builds only; library unchanged (`d61e1e8a…` Lane B / `cf75fa50…` Lane A); driver `b64` `4903f2d0…` unchanged |
 | Tasks | 5/5 done |
-| Status | **Closed 2026-12-25** — Phase 13 closed: all 227 rows verified against `examples/`, `psp-tests/samples/` and evidence — 176 ported / 0 possible / 8 blocked / 43 drop; 176/176 ported rows have a sample dir, two identical captures and a `DONE`/`PASS` log (`t1-verify.tsv`); T1 re-homed `shapes_collision_area` (`42c4f13f…`) and `shapes_logo_raylib_anim` (`cf4eb72a…`), re-captured `core_input_gamepad` (`8851bcc4…`); T2 blocked notes carry owner/trigger (`audio_sound_positioning` stale `G8 3D (Phase 10)` → accepted deferral); T3 gates exact (`basic_shapes` `16e3726d…` 284 colours, `batch_check` `b69830b8…` 613, `blend_gate PASS`, `scene_3d` `DONE frames 120 scene=both`), representatives per category exact, Lane A 32 MB `basic_shapes` `16e3726d…`; no library/driver diff; docs strict; evidence `/home/psp/evidence/p13s18/` |
+| Status | **Closed 2026-12-25** (plus post-close residual follow-up, 2026-12-25) — **final ledger 184 ported / 0 possible / 0 blocked / 43 drop**; 184/184 ported rows verified (sample dir + identical capture pair + `DONE`/`PASS` log, `t1-verify.tsv`); at close: 176/0/8/43 (2 bring-up shapes rows re-homed `42c4f13f…`/`cf4eb72a…`, `core_input_gamepad` re-captured `8851bcc4…`, gates exact `16e3726d…`/`b69830b8…`/blend PASS/`scene_3d`, representatives per category, Lane A 32 MB `16e3726d…`); follow-up resolved all 8 blocked rows — 5 core input testbeds (`edaec72e…`, `63c6f841…`, `2163b987…`, `d201deef…`, `f20df1c1…`), `text_font_loading` G3 rewrite (`862ba151…`), `models_loading_m3d` (`6ce66e8a…`, after `src/external/m3d.h` memcpy-safe reads; libraries rebuilt Lane B `e09fa584…` / Lane A `1d3e63ca…`, driver `b64` unchanged), `audio_sound_positioning` 3D rewrite (`51e1c5a7…`); gates re-verified exact + Lane A 32 MB; docs strict; evidence `/home/psp/evidence/p13s18/` |
 
 ## 0. Handover
 
@@ -284,6 +284,23 @@ wave), new features/driver changes, other phases' sprints, `examples/plants/`.
   `memory-map.md` Phase 13 done + update log, `plans/execution-plan.md`
   baseline/open 2/steps 21–25); no library/driver diff; `mkdocs build --strict`
   PASS; lanes unlocked; evidence `/home/psp/evidence/p13s18/`.
+- 2026-12-25 — **post-close residual follow-up** (all 8 blocked rows resolved):
+  the 5 core input testbeds ported with the sample-local remap and scheduled input
+  (`core_input_keys` `edaec72e…`, `core_input_mouse` `63c6f841…`, `core_input_mouse_wheel`
+  `2163b987…`, `core_keyboard_testbed` `d201deef…`, `core_undo_redo` `f20df1c1…`, all ×2);
+  `text_font_loading` G3 rewrite (BMFont PNG repacked to RGBA so it uploads at 4444
+  524,288 B, TTF atlas 16 px 512×256 8888 524,288 B drawn at 32 px, sequential load;
+  `862ba151…` ×2); `models_loading_m3d` ported after `src/external/m3d.h` numeric reads
+  were replaced by memcpy helpers + aligned-safe cmap/chunk lengths — cesium_man/seagull/
+  suzanne all load on device (`6ce66e8a…` ×2); `audio_sound_positioning` ported as a 3D
+  rewrite (local sphere mesh, fixed camera, frame/60, staged `coin.wav`,
+  `SetSoundVolume`/`SetSoundPan`, 0 underruns/clips; `51e1c5a7…` ×2). Libraries rebuilt
+  and installed: Lane B `e09fa58403760e63…`, Lane A `1d3e63ca63f55c8f…`; driver `b64`
+  `4903f2d0…` unchanged; gates re-verified exact (`basic_shapes` `16e3726d…` 284 colours,
+  `batch_check` `b69830b8…` 613, `blend_gate PASS`, `scene_3d` `DONE frames 120 scene=both`)
+  and Lane A 32 MB `basic_shapes` `16e3726d…`; ledger 184/0/0/43 (184/184 verified);
+  docs updated (phase page, `phases/index.md`, `memory-map.md`, `plans/execution-plan.md`);
+  lanes unlocked; evidence `/home/psp/evidence/p13s18/followup-summary.md`.
 
 ## 6. Budgets
 
@@ -342,11 +359,26 @@ row carries a reason and owner/trigger. Evidence: `/home/psp/evidence/p13s18/`
   Phase 13 `done` + update-log row, `plans/execution-plan.md` (2 open sprints:
   161, 162; steps 21–25 checked); `mkdocs build --strict` PASS; lanes free.
 
+### Post-close residual follow-up (2026-12-25)
+
+The eight rows left `blocked` at close were resolved the same day: five core input
+testbeds (`core_input_keys`, `core_input_mouse`, `core_input_mouse_wheel`,
+`core_keyboard_testbed`, `core_undo_redo`) ported with the sample-local remap and
+scheduled input; `text_font_loading` G3 rewrite (BMFont RGBA @4444 524,288 B + TTF
+16 px 512×256 8888 524,288 B, sequential load); `models_loading_m3d` ported after
+`src/external/m3d.h` numeric reads were made memcpy-safe (all three M3D models load
+on device); `audio_sound_positioning` ported as a 3D rewrite. The M3D fix required
+a library rebuild: Lane B `e09fa584…`, Lane A `1d3e63ca…`, driver `b64` `4903f2d0…`
+unchanged; gates re-verified exact on Lane B and Lane A 32 MB. Final ledger:
+**184 ported / 0 possible / 0 blocked / 43 drop**; 184/184 ported rows verified
+(`t1-verify.tsv`). Evidence: `/home/psp/evidence/p13s18/followup-summary.md`.
+
 ## 10. Follow-ups
 
-- Remaining blocked rows keep their owners/triggers in the ledger: 5 `G1
-  pointer` input testbeds (accepted deferrals, Phase 8/input follow-up),
-  `text_font_loading` (G3), `models_loading_m3d` (G8 M3D loader), and the
-  deferred `audio_sound_positioning` 3D spatial-audio rewrite (P13 follow-up).
+- All previously blocked corpus rows are resolved (0 blocked remain): the 5
+  `G1 pointer` input testbeds are ported with the sample-local remap,
+  `text_font_loading` via the G3 rewrite, `models_loading_m3d` via the
+  `m3d.h` unaligned-read fix, and `audio_sound_positioning` via the 3D rewrite.
+  The 43 drops keep their recorded reasons in the ledger.
 - Release-gate/reporting work (P12-S1 161, P12-S2 162) consumes the closed
   corpus as the regression suite in Phase 12.

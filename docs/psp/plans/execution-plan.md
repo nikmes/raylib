@@ -172,7 +172,11 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
     notes carry owner/trigger (`audio_sound_positioning` reclassified from stale `G8 3D (Phase 10)` to
     accepted deferral); gates exact (`basic_shapes` `16e3726d…`, `batch_check` `b69830b8…`, `blend_gate
     PASS`, `scene_3d` `DONE frames 120 scene=both`), reps per category exact, Lane A 32 MB
-    `16e3726d…`; docs reconciled; evidence `/home/psp/evidence/p13s18/`; next is step 26 (161).
+    `16e3726d…`; docs reconciled; evidence `/home/psp/evidence/p13s18/`; post-close follow-up resolved
+  all 8 blocked rows — 5 core input testbeds, `text_font_loading` G3 rewrite, `models_loading_m3d`
+  (`m3d.h` unaligned-read fix; libraries rebuilt Lane B `e09fa584…` / Lane A `1d3e63ca…`),
+  `audio_sound_positioning` 3D rewrite; ledger **184/0/0/43**, gates re-verified exact + Lane A 32 MB;
+  next is step 26 (161).
 
 ### Stage 6 — Release gate
 
@@ -196,8 +200,8 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
 
 - **P7-S7 T5** (133) — light-pass cost residual, `blocked`; superseded by **146 (P7-S9)** and
   **151 (P7-S13)**. Close/record when those land.
-- **P13-S6** (029) — shapes done; the **5 input testbeds** remain `blocked` on `G1 pointer` as
-  accepted deferrals resolved explicitly in **160 (P13-S18)** (owner Phase 8/input follow-up).
+- **P13-S6** (029) — shapes done; the **5 input testbeds** were ported in the **P13-S18 follow-up**
+  (sample-local remap + scheduled input; 0 blocked rows remain).
 - **P11-S9** (071) — image/texture conversion, deferred (load-time); reopen only if the load
   budget demands it.
 - **P9-S4a** — absorbed sub-task of Sprint 048, not a separate sprint.
@@ -258,3 +262,11 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
   `memory-map.md` reconciled; no library/driver diff; docs strict; evidence
   `/home/psp/evidence/p13s18/`; Phase 13 has 0 open sprints; 2 open sprints remain (161, 162); next is
   step 26 (161 P12-S1).
+- 2026-12-25 — **P13-S18 follow-up**: all 8 blocked corpus rows resolved after the Phase 13 close — 5 core
+  input testbeds ported with the sample-local remap (`edaec72e…`, `63c6f841…`, `2163b987…`, `d201deef…`,
+  `f20df1c1…`), `text_font_loading` G3 rewrite (`862ba151…`), `models_loading_m3d` (`6ce66e8a…`) after
+  `src/external/m3d.h` numeric reads became memcpy-safe, `audio_sound_positioning` 3D rewrite
+  (`51e1c5a7…`); libraries rebuilt/installed for the M3D fix (Lane B `e09fa584…`, Lane A `1d3e63ca…`,
+  driver `b64` unchanged), gates re-verified exact (`basic_shapes` `16e3726d…`, `batch_check`
+  `b69830b8…`, `blend_gate PASS`, `scene_3d`, Lane A 32 MB `16e3726d…`); ledger **184/0/0/43**;
+  Phase 13 has 0 blocked rows; 2 open sprints remain (161, 162); next is step 26 (161 P12-S1).

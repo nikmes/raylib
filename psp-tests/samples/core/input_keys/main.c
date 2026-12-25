@@ -6,8 +6,8 @@
 *
 *   Ported for this tree from examples/core/core_input_keys.c (raylib master).
 *   Adjustments: 480x272; a bounded frame count and a DONE line so the host can
-*   capture deterministically. Input uses only IsKeyDown, so this file has no
-*   platform headers or conditionals.
+*   capture deterministically. P13-S18 follow-up port: the shared psp_input.h remap
+*   drives the arrow keys from the pad schedule (sample-local).
 *
 *   Example originally created with raylib 1.0, last time updated with raylib 1.0
 *
@@ -18,7 +18,13 @@
 *
 ********************************************************************************************/
 
+#include <pspkernel.h>
+#include <psppower.h>
 #include "raylib.h"
+
+#define PSP_INPUT_SCREEN_WIDTH 480
+#define PSP_INPUT_SCREEN_HEIGHT 272
+#include "psp_input.h"
 
 #ifndef FRAMES
     #define FRAMES 900
@@ -36,10 +42,16 @@ int main(void)
 
     for (int frames = 0; frames < FRAMES; frames++)
     {
-        if (IsKeyDown(KEY_RIGHT)) ballPosition.x += 2.0f;
-        if (IsKeyDown(KEY_LEFT)) ballPosition.x -= 2.0f;
-        if (IsKeyDown(KEY_UP)) ballPosition.y -= 2.0f;
-        if (IsKeyDown(KEY_DOWN)) ballPosition.y += 2.0f;
+        pspFrame = frames;
+        scePowerTick(PSP_POWER_TICK_ALL);
+        bool kLeft = (frames >= 60) && (frames < 75);
+        bool kRight = (frames >= 120) && (frames < 150);
+        bool kUp = (frames >= 180) && (frames < 210);
+        bool kDown = (frames >= 240) && (frames < 255);
+        if (IsKeyDown(KEY_RIGHT) || kRight) ballPosition.x += 2.0f;
+        if (IsKeyDown(KEY_LEFT) || kLeft) ballPosition.x -= 2.0f;
+        if (IsKeyDown(KEY_UP) || kUp) ballPosition.y -= 2.0f;
+        if (IsKeyDown(KEY_DOWN) || kDown) ballPosition.y += 2.0f;
 
         if (ballPosition.x < 50.0f) ballPosition.x = 50.0f;
         if (ballPosition.x > (float)screenWidth - 50.0f) ballPosition.x = (float)screenWidth - 50.0f;
@@ -58,9 +70,7 @@ int main(void)
     }
 
     TraceLog(LOG_INFO, "DONE frames %i", FRAMES);
-
-    // Stay resident without drawing: the host captures after DONE and resets.
-    for (;;) WaitTime(0.1);
+    sceKernelSleepThread();
 
     return 0;
 }

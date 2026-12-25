@@ -624,23 +624,25 @@ appear in the frame profile.
 
 ### Phase 13 — Samples porting — **done** (closed 2026-12-25)
 The whole upstream example corpus is the regression suite: **227 samples in eight categories** — core 49,
-shapes 45, textures 33, text 17, models 32, shaders 36, audio 11, others 4. The ledger currently records
-**176/227 ported** (core 30, shapes 44, textures 32, text 12, models 27, shaders 19, audio 10, others 2),
-**0 possible**, **8 blocked**, **43 drop**. Latest updates (2026-12-25): P13-S18 (160) closed Phase 13 —
-227-row audit verified 176/176 ported rows (sample dir + identical capture pair + `DONE`/`PASS` log),
-re-homed `shapes_collision_area`/`shapes_logo_raylib_anim`, re-captured `core_input_gamepad`, all 8
-blocked notes carry owner/trigger (`audio_sound_positioning` stale `G8 3D (Phase 10)` → accepted
-deferral), gates exact (`basic_shapes` `16e3726d…` 284 colours, `batch_check` `b69830b8…` 613,
-`blend_gate PASS`, `scene_3d` `DONE frames 120 scene=both`), representative per category exact, Lane A
-32 MB `16e3726d…`, docs strict; P13-S15 (157) closed the models
-corpus — 27 ported with two identical captures each (4 old ports refreshed, 10 rewrites: CPU-skinning
-`UpdateMeshBuffer` workaround, local analytic meshes, world-space draw helpers; `loading`/`yaw_pitch_roll`
-on the automatic heap), 1 blocked (`loading_m3d` G8 M3D loader unaligned fault), 4 drop
-(`animation_blend_custom` G9, `loading_vox` G9 + VOX loader fault, `point_rendering` missing rl point
-mode, `skybox_rendering` G9 + cubemap/HDR); P13-S14 (156) closed the text corpus (12 ported, 1 blocked,
-4 drop); P13-S11 (034) resolved the last feature rows; P13-S10/S9 closed `G4`; P13-S16 (158) closed `G9`
-(19 rewrites, 17 drops); P13-S17 (159) closed `others` (2 ported, 2 drop); P13-S8 (031) closed the `G3`
-texture rows. Capability gates are closed; `G8` closed with P13-S15 (one loader-blocked row remains). Phase 13 closed 2026-12-25.
+shapes 45, textures 33, text 17, models 32, shaders 36, audio 11, others 4. The ledger records
+**184/227 ported** (core 35, shapes 44, textures 32, text 13, models 28, shaders 19, audio 11, others 2),
+**0 possible**, **0 blocked**, **43 drop**. Latest updates (2026-12-25): **P13-S18 post-close follow-up**
+resolved all 8 blocked rows — 5 core input testbeds ported with the sample-local remap (`core_input_keys`
+`edaec72e…`, `core_input_mouse` `63c6f841…`, `core_input_mouse_wheel` `2163b987…`,
+`core_keyboard_testbed` `d201deef…`, `core_undo_redo` `f20df1c1…`), `text_font_loading` G3 rewrite
+(BMFont RGBA @4444 524,288 B + TTF 16 px 512×256 8888 524,288 B, sequential; `862ba151…`),
+`models_loading_m3d` after `src/external/m3d.h` numeric reads became memcpy-safe
+(cesium_man/seagull/suzanne load; `6ce66e8a…`), `audio_sound_positioning` 3D rewrite (`51e1c5a7…`,
+0 underruns/clips); libraries rebuilt for the M3D fix (Lane B `e09fa584…`, Lane A `1d3e63ca…`, driver
+`b64` `4903f2d0…` unchanged), gates re-verified exact (`basic_shapes` `16e3726d…` 284 colours,
+`batch_check` `b69830b8…` 613, `blend_gate PASS`, `scene_3d` `DONE frames 120 scene=both`, Lane A 32 MB
+`16e3726d…`); 184/184 ported rows verified (`t1-verify.tsv`); P13-S18 (160) closed Phase 13 at
+176/0/8/43 (227-row audit: 2 bring-up shapes rows re-homed, `core_input_gamepad` re-captured, gates exact,
+docs reconciled); P13-S15 (157) closed the models corpus (27 ported, 1 blocked at the time, 4 drop);
+P13-S14 (156) closed the text corpus (12 ported, 1 blocked at the time, 4 drop); P13-S11 (034) resolved
+the last feature rows; P13-S10/S9 closed `G4`; P13-S16 (158) closed `G9` (19 rewrites, 17 drops);
+P13-S17 (159) closed `others` (2 ported, 2 drop); P13-S8 (031) closed the `G3` texture rows. Capability
+gates are closed; 0 blocked rows remain. Phase 13 closed 2026-12-25.
 A 768-wide sheet (scarfy) fits through two
 512 windows; a GIF is frame-sized image data, not a stacked texture. The phase is capability-gated and runs
 alongside phases 6–11; it never blocks them. Per-sample state and the full corpus map:
@@ -844,6 +846,7 @@ the techniques clean-room if they are to enter this tree. `3D-PSP-Tutorials` has
 | 2026-12-25 | **P11-S15 (Sprint 145) closes: 3-term VFPU range reduction, worker VFPU probe, core raymath default adopted** | Lane A/B b64 (`4903f2d0…`), libmeaudio `595b84f` untouched; final Lane B `d61e1e8a…`, Lane A `cf75fa50…` text 1,792,088/data 103,522/bss 4,909,444; `psp_raymath.h`/`PSP_SinCos` 3-term Cody-Waite + libm fallback for |x|>1e5/nonfinite, zero/nonfinite `atan2f` guard; max abs err ≤5.36e-7 to ±1000π and ≤1.26e-6 to ±1e7 (previous PSP_SinCos 2.18e-4 at ±1000π/7.01e-3 at ±1e5), scalar arm 5.96e-8, atan2 grid 4.77e-7, mutation FAILs=7; worker VFPU math/attr contract PASS; `PSP_SinCos` split into `rlpsp_sincos.o` so default layout/gates stay exact; opt-in 2D showcase 6.478→5.085 ms (scene 0 px, 10 HUD fps px), 3D instanced 3.444→2.905 ms FBHASH `c548ce27` exact 0 px, storm 9.132 vs 9.156 ms 0 px; `PSP_RAYMATH_CORE=1` adopted default: 3D showcase 14.52→9.33 ms avg 16.93→16.79, FBHASH/capture `ece770ac…` identical, matrix camera ops flat/slightly slower; gates `blend PASS`, `16e3726d…`, `b69830b8…`, 2D showcase `674d6721…` exact, default 3D showcase `c548ce27`/`ece770ac…` exact; Lane A 32 MB RAM free 782,336 PASS; recipe/docs strict | [VFPU math recipe](recipes/vfpu-math.md); Sprint 145 §7/§9; `/home/psp/evidence/p11s15/` |
 | 2026-12-25 | **P7-S14 (Sprint 155) closes: combined default verified exact; 2D headroom/memory/load budget published; Phase 7 done** | Lane A/B b64 (`4903f2d0…`), libmeaudio `595b84f` untouched; final libs `cf75fa50…`/`d61e1e8a…` (text 1,792,088/data 103,522/bss 4,909,444), no default changed (145–154 defaults coherent); full default matrix exact (`16e3726d…`, `b69830b8…`, blend/light2d PASS `74229c0f…`, lights `4fcf7049…`, storm `4c091358…`, 2D showcase `674d6721…`, 3D 400/700/800 `c548ce27…`/`2d3f1de2…`/`d4aab169…`, classifier `a4b76078`, drawbatch 17/17, scene_3d 9/9, clip 4/4, scene_2d `1124a11b…`/`4298c836…`, cooked `5dc6e80c`); audio matrix + 18000-frame soak 0/0 (blocks 26,221, p95 0.037, slots peak 8); fallbacks `RLPSP_NATIVE=0`/`PSP_BATCH=0`/`PSP_AUDIO_BACKEND=cpu`/`PSP_LOAD_IO=0` PASS; headroom (16.667−work) show2d 10.19 (opt-in TRIG 11.58), bunnymark M1 3.29, M6 16.25, storm 7.52, text 15.74, 3D merged 7.32 ms; residuals: 2D showcase libm trig 62 % user, bunnymark `DrawTexturePro`+`main` 91 %, storm `DrawRectanglePro` 49.5 %, text `DrawTextEx` 47.8 %; memory Lane B heap 782,336/524,288 mainFree 257,696, VRAM used 1,180,160 free 916,992, alloc/io 0 per frame; Lane A 32 MB RAM free 782,336 PASS; load main_stall 118,318 / read_png 1,930 / read_ttf 3,502 / font_atlas 50,445 µs; upstream diff 36 files 19,168+/231− (26 platform files 15,801+; 10 core files 3,367+/231− PSP-guarded); docs strict; 11 open sprints remain | Sprint 155 §7/§9; `/home/psp/evidence/p7s14/final-summary.md` |
 | 2026-12-25 | **P13-S18 (Sprint 160) closes: 227-row corpus audit verified; Phase 13 done** | Ledger 227 rows, 176 ported / 0 possible / 8 blocked / 43 drop (names 1:1 with `examples/`, headers and totals consistent); T0 audit `t0-audit.md`, T1 `t1-verify.tsv` — 176/176 ported rows have a dir, identical capture pair and `DONE`/`PASS` log; T1 re-homed `shapes_collision_area` (`42c4f13f…` ×2) and `shapes_logo_raylib_anim` (`cf4eb72a…` ×2) into `psp-tests/samples/shapes/` and re-captured `core_input_gamepad` (`FRAMES=600`, `8851bcc4…` ×2); T2 blocked notes carry owner/trigger (5 `G1 pointer` accepted deferrals, `text_font_loading` G3, `models_loading_m3d` G8, `audio_sound_positioning` reclassified from stale `G8 3D (Phase 10)` to accepted deferral); T3 gates exact on Lane B (`basic_shapes` `16e3726d…` 284 colours, `batch_check` `b69830b8…` 613, `blend_gate PASS`, `scene_3d` `DONE frames 120 scene=both`), representatives core `2d_camera_split_screen` `89c60229…`, shapes `bullet_hell` `9f5ea4a8…`, textures `image_channel` `3036cadf…`, text `format_text` `2217412b…`, models `rotating_cube` `54ac9a2d…`, shaders `palette_switch` `da60727a…`, audio `sound_loading` `dd8c0acc…` (meaudio 0 underruns/clips) + `audio_smoke MODE=api` 0/0, others `rlgl_standalone` `5bcb283a…`; Lane A 32 MB `basic_shapes` `16e3726d…`; no library/driver diff; docs strict | Sprint 160 §9; `/home/psp/evidence/p13s18/` |
+| 2026-12-25 | **P13-S18 post-close follow-up: all 8 blocked corpus rows resolved; ledger 184/0/0/43; libraries rebuilt for the M3D fix** | T1/T2 residual list resolved: 5 core input testbeds ported with the sample-local remap and scheduled input (`core_input_keys` `edaec72e…`, `core_input_mouse` `63c6f841…`, `core_input_mouse_wheel` `2163b987…`, `core_keyboard_testbed` `d201deef…`, `core_undo_redo` `f20df1c1…` — all ×2); `text_font_loading` G3 rewrite (BMFont PNG repacked RGBA @4444 524,288 B, TTF atlas 16 px 512×256 8888 524,288 B drawn at 32 px, sequential load; `862ba151…` ×2); `models_loading_m3d` after `src/external/m3d.h` numeric reads replaced by memcpy helpers + aligned-safe cmap/chunk lengths (cesium_man/seagull/suzanne all load on device; sample `6ce66e8a…` ×2); `audio_sound_positioning` 3D rewrite (local sphere mesh, fixed camera, frame/60, staged `coin.wav`, `SetSoundVolume`/`SetSoundPan`; `51e1c5a7…` ×2, meaudio 0 underruns/clips). Libraries rebuilt and installed: Lane B `e09fa58403760e63…`, Lane A `1d3e63ca63f55c8f…`; driver `b64` `4903f2d0…` unchanged; gates re-verified exact (`basic_shapes` `16e3726d…` 284 colours, `batch_check` `b69830b8…` 613, `blend_gate PASS`, `scene_3d` `DONE frames 120 scene=both`), Lane A 32 MB `basic_shapes` `16e3726d…`; ledger 227 rows = 184 ported / 0 possible / 0 blocked / 43 drop; 184/184 ported rows verified (`t1-verify.tsv`); docs strict | Sprint 160 §9 follow-up; `/home/psp/evidence/p13s18/followup-summary.md` |
 
 ## 9. Traps that will bite here
 

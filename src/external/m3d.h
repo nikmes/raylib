@@ -676,6 +676,16 @@ static m3dcd_t m3d_commandtypes[] = {
 #include <stdlib.h>
 #include <string.h>
 
+/* Unaligned-safe scalar reads for PSP/MIPS: the raw M3D file buffer stores numeric
+   fields at arbitrary byte offsets; plain pointer casts trap on MIPS. */
+_inline static uint16_t _m3d_read_u16(const void *p) { uint16_t v; memcpy(&v, p, 2); return v; }
+_inline static int16_t _m3d_read_i16(const void *p) { int16_t v; memcpy(&v, p, 2); return v; }
+_inline static uint32_t _m3d_read_u32(const void *p) { uint32_t v; memcpy(&v, p, 4); return v; }
+_inline static int32_t _m3d_read_i32(const void *p) { int32_t v; memcpy(&v, p, 4); return v; }
+_inline static float _m3d_read_f32(const void *p) { float v; memcpy(&v, p, 4); return v; }
+_inline static double _m3d_read_f64(const void *p) { double v; memcpy(&v, p, 8); return v; }
+_inline static uint32_t _m3d_cmap_at(const uint32_t *cmap, uint32_t idx) { return _m3d_read_u32((const unsigned char *)cmap + (size_t)idx*4u); }
+
 /* we'll need this with M3D_NOTEXTURE */
 char *stbi_zlib_decode_malloc_guesssize_headerflag(const char *buffer, int len, int initial_size, int *outlen, int parse_header);
 
@@ -2307,8 +2317,8 @@ _inline static unsigned char *_m3d_getidx(unsigned char *data, char type, M3D_IN
 {
     switch(type) {
         case 1: *idx = data[0] > 253 ? (int8_t)data[0] : data[0]; data++; break;
-        case 2: *idx = *((uint16_t*)data) > 65533 ? *((int16_t*)data) : *((uint16_t*)data); data += 2; break;
-        case 4: *idx = *((int32_t*)data); data += 4; break;
+        case 2: *idx = _m3d_read_u16(data) > 65533 ? _m3d_read_i16(data) : _m3d_read_u16(data); data += 2; break;
+        case 4: *idx = _m3d_read_i32(data); data += 4; break;
     }
     return data;
 }
@@ -3220,11 +3230,11 @@ asciiend:
     }
 #endif
     /* Binary variant */
-    len = ((m3dhdr_t*)data)->length - 8;
+    len = _m3d_read_u32(data + 4) - 8;
     data += 8;
     if(M3D_CHUNKMAGIC(data, 'P','R','V','W')) {
         /* optional preview chunk */
-        model->preview.length = ((m3dchunk_t*)data)->length;
+        model->preview.length = _m3d_read_u32((const unsigned char *)data + 4);
         model->preview.data = data + sizeof(m3dchunk_t);
         data += model->preview.length;
         len -= model->preview.length;
@@ -3316,7 +3326,7 @@ asciiend:
     buff = chunk;
     while(buff < end && !M3D_CHUNKMAGIC(buff, 'O','M','D','3')) {
         data = buff;
-        len = ((m3dchunk_t*)data)->length;
+        len = _m3d_read_u32((const unsigned char *)data + 4);
         buff += len;
         if(len < sizeof(m3dchunk_t) || buff >= end) {
             M3D_LOG("Invalid chunk size");
@@ -3346,7 +3356,7 @@ memerr:         M3D_LOG("Out of memory");
     /* parse chunks */
     while(chunk < end && !M3D_CHUNKMAGIC(chunk, 'O','M','D','3')) {
         data = chunk;
-        len = ((m3dchunk_t*)chunk)->length;
+        len = _m3d_read_u32((const unsigned char *)chunk + 4);
         chunk += len;
         if(len < sizeof(m3dchunk_t) || chunk >= end) {
             M3D_LOG("Invalid chunk size");
@@ -3378,16 +3388,16 @@ memerr:         M3D_LOG("Out of memory");
                         model->tmap[i].v = (M3D_FLOAT)((uint8_t)data[1]) / (M3D_FLOAT)255.0;
                     break;
                     case 2:
-                        model->tmap[i].u = (M3D_FLOAT)(*((uint16_t*)(data+0))) / (M3D_FLOAT)65535.0;
-                        model->tmap[i].v = (M3D_FLOAT)(*((uint16_t*)(data+2))) / (M3D_FLOAT)65535.0;
+                        model->tmap[i].u = (M3D_FLOAT)(_m3d_read_u16(data+0)) / (M3D_FLOAT)65535.0;
+                        model->tmap[i].v = (M3D_FLOAT)(_m3d_read_u16(data+2)) / (M3D_FLOAT)65535.0;
                     break;
                     case 4:
-                        model->tmap[i].u = (M3D_FLOAT)(*((float*)(data+0)));
-                        model->tmap[i].v = (M3D_FLOAT)(*((float*)(data+4)));
+                        model->tmap[i].u = (M3D_FLOAT)(_m3d_read_f32(data+0));
+                        model->tmap[i].v = (M3D_FLOAT)(_m3d_read_f32(data+4));
                     break;
                     case 8:
-                        model->tmap[i].u = (M3D_FLOAT)(*((double*)(data+0)));
-                        model->tmap[i].v = (M3D_FLOAT)(*((double*)(data+8)));
+                        model->tmap[i].u = (M3D_FLOAT)(_m3d_read_f64(data+0));
+                        model->tmap[i].v = (M3D_FLOAT)(_m3d_read_f64(data+8));
                     break;
                 }
                 data += reclen;
@@ -3413,31 +3423,31 @@ memerr:         M3D_LOG("Out of memory");
                         data += 4;
                     break;
                     case 2:
-                        model->vertex[i].x = (M3D_FLOAT)(*((int16_t*)(data+0))) / (M3D_FLOAT)32767.0;
-                        model->vertex[i].y = (M3D_FLOAT)(*((int16_t*)(data+2))) / (M3D_FLOAT)32767.0;
-                        model->vertex[i].z = (M3D_FLOAT)(*((int16_t*)(data+4))) / (M3D_FLOAT)32767.0;
-                        model->vertex[i].w = (M3D_FLOAT)(*((int16_t*)(data+6))) / (M3D_FLOAT)32767.0;
+                        model->vertex[i].x = (M3D_FLOAT)(_m3d_read_i16(data+0)) / (M3D_FLOAT)32767.0;
+                        model->vertex[i].y = (M3D_FLOAT)(_m3d_read_i16(data+2)) / (M3D_FLOAT)32767.0;
+                        model->vertex[i].z = (M3D_FLOAT)(_m3d_read_i16(data+4)) / (M3D_FLOAT)32767.0;
+                        model->vertex[i].w = (M3D_FLOAT)(_m3d_read_i16(data+6)) / (M3D_FLOAT)32767.0;
                         data += 8;
                     break;
                     case 4:
-                        model->vertex[i].x = (M3D_FLOAT)(*((float*)(data+0)));
-                        model->vertex[i].y = (M3D_FLOAT)(*((float*)(data+4)));
-                        model->vertex[i].z = (M3D_FLOAT)(*((float*)(data+8)));
-                        model->vertex[i].w = (M3D_FLOAT)(*((float*)(data+12)));
+                        model->vertex[i].x = (M3D_FLOAT)(_m3d_read_f32(data+0));
+                        model->vertex[i].y = (M3D_FLOAT)(_m3d_read_f32(data+4));
+                        model->vertex[i].z = (M3D_FLOAT)(_m3d_read_f32(data+8));
+                        model->vertex[i].w = (M3D_FLOAT)(_m3d_read_f32(data+12));
                         data += 16;
                     break;
                     case 8:
-                        model->vertex[i].x = (M3D_FLOAT)(*((double*)(data+0)));
-                        model->vertex[i].y = (M3D_FLOAT)(*((double*)(data+8)));
-                        model->vertex[i].z = (M3D_FLOAT)(*((double*)(data+16)));
-                        model->vertex[i].w = (M3D_FLOAT)(*((double*)(data+24)));
+                        model->vertex[i].x = (M3D_FLOAT)(_m3d_read_f64(data+0));
+                        model->vertex[i].y = (M3D_FLOAT)(_m3d_read_f64(data+8));
+                        model->vertex[i].z = (M3D_FLOAT)(_m3d_read_f64(data+16));
+                        model->vertex[i].w = (M3D_FLOAT)(_m3d_read_f64(data+24));
                         data += 32;
                     break;
                 }
                 switch(model->ci_s) {
-                    case 1: model->vertex[i].color = model->cmap ? model->cmap[data[0]] : 0; data++; break;
-                    case 2: model->vertex[i].color = model->cmap ? model->cmap[*((uint16_t*)data)] : 0; data += 2; break;
-                    case 4: model->vertex[i].color = *((uint32_t*)data); data += 4; break;
+                    case 1: model->vertex[i].color = model->cmap ? _m3d_cmap_at(model->cmap, (uint32_t)data[0]) : 0; data++; break;
+                    case 2: model->vertex[i].color = model->cmap ? _m3d_cmap_at(model->cmap, _m3d_read_u16(data)) : 0; data += 2; break;
+                    case 4: model->vertex[i].color = _m3d_read_u32(data); data += 4; break;
                     /* case 8: break; */
                 }
                 model->vertex[i].skinid = M3D_UNDEF;
@@ -3555,16 +3565,16 @@ memerr:         M3D_LOG("Out of memory");
                     switch(k) {
                         case m3dpf_color:
                             switch(model->ci_s) {
-                                case 1: m->prop[i].value.color = model->cmap ? model->cmap[data[0]] : 0; data++; break;
-                                case 2: m->prop[i].value.color = model->cmap ? model->cmap[*((uint16_t*)data)] : 0; data += 2; break;
-                                case 4: m->prop[i].value.color = *((uint32_t*)data); data += 4; break;
+                                case 1: m->prop[i].value.color = model->cmap ? _m3d_cmap_at(model->cmap, (uint32_t)data[0]) : 0; data++; break;
+                                case 2: m->prop[i].value.color = model->cmap ? _m3d_cmap_at(model->cmap, _m3d_read_u16(data)) : 0; data += 2; break;
+                                case 4: m->prop[i].value.color = _m3d_read_u32(data); data += 4; break;
                             }
                         break;
 
                         case m3dpf_uint8: m->prop[i].value.num = *data++; break;
-                        case m3dpf_uint16:m->prop[i].value.num = *((uint16_t*)data); data += 2; break;
-                        case m3dpf_uint32:m->prop[i].value.num = *((uint32_t*)data); data += 4; break;
-                        case m3dpf_float: m->prop[i].value.fnum = *((float*)data); data += 4; break;
+                        case m3dpf_uint16:m->prop[i].value.num = _m3d_read_u16(data); data += 2; break;
+                        case m3dpf_uint32:m->prop[i].value.num = _m3d_read_u32(data); data += 4; break;
+                        case m3dpf_float: m->prop[i].value.fnum = _m3d_read_f32(data); data += 4; break;
 
                         case m3dpf_map:
                             M3D_GETSTR(name);
@@ -3697,9 +3707,9 @@ memerr:         M3D_LOG("Out of memory");
             model->numvoxtype = 0;
             for(i = 0, data += sizeof(m3dchunk_t); data < chunk && i < k; i++) {
                 switch(model->ci_s) {
-                    case 1: model->voxtype[i].color = model->cmap ? model->cmap[data[0]] : 0; data++; break;
-                    case 2: model->voxtype[i].color = model->cmap ? model->cmap[*((uint16_t*)data)] : 0; data += 2; break;
-                    case 4: model->voxtype[i].color = *((uint32_t*)data); data += 4; break;
+                    case 1: model->voxtype[i].color = model->cmap ? _m3d_cmap_at(model->cmap, (uint32_t)data[0]) : 0; data++; break;
+                    case 2: model->voxtype[i].color = model->cmap ? _m3d_cmap_at(model->cmap, _m3d_read_u16(data)) : 0; data += 2; break;
+                    case 4: model->voxtype[i].color = _m3d_read_u32(data); data += 4; break;
                     /* case 8: break; */
                 }
                 M3D_GETSTR(name);
@@ -3761,21 +3771,21 @@ memerr:         M3D_LOG("Out of memory");
                     data += 6;
                 break;
                 case 2:
-                    model->voxel[i].x = (int32_t)(*((int16_t*)(data+0)));
-                    model->voxel[i].y = (int32_t)(*((int16_t*)(data+2)));
-                    model->voxel[i].z = (int32_t)(*((int16_t*)(data+4)));
-                    model->voxel[i].w = (uint32_t)(*((uint16_t*)(data+6)));
-                    model->voxel[i].h = (uint32_t)(*((uint16_t*)(data+8)));
-                    model->voxel[i].d = (uint32_t)(*((uint16_t*)(data+10)));
+                    model->voxel[i].x = (int32_t)(_m3d_read_i16(data+0));
+                    model->voxel[i].y = (int32_t)(_m3d_read_i16(data+2));
+                    model->voxel[i].z = (int32_t)(_m3d_read_i16(data+4));
+                    model->voxel[i].w = (uint32_t)(_m3d_read_u16(data+6));
+                    model->voxel[i].h = (uint32_t)(_m3d_read_u16(data+8));
+                    model->voxel[i].d = (uint32_t)(_m3d_read_u16(data+10));
                     data += 12;
                 break;
                 case 4:
-                    model->voxel[i].x = *((int32_t*)(data+0));
-                    model->voxel[i].y = *((int32_t*)(data+4));
-                    model->voxel[i].z = *((int32_t*)(data+8));
-                    model->voxel[i].w = *((uint32_t*)(data+12));
-                    model->voxel[i].h = *((uint32_t*)(data+16));
-                    model->voxel[i].d = *((uint32_t*)(data+20));
+                    model->voxel[i].x = _m3d_read_i32(data+0);
+                    model->voxel[i].y = _m3d_read_i32(data+4);
+                    model->voxel[i].z = _m3d_read_i32(data+8);
+                    model->voxel[i].w = _m3d_read_u32(data+12);
+                    model->voxel[i].h = _m3d_read_u32(data+16);
+                    model->voxel[i].d = _m3d_read_u32(data+20);
                     data += 24;
                 break;
             }
@@ -3855,9 +3865,9 @@ memerr:         M3D_LOG("Out of memory");
                             f = 0.0f;
                             switch(model->vc_s) {
                                 case 1: f = (float)((int8_t)data[0]) / 127; break;
-                                case 2: f = (float)(*((int16_t*)(data+0))) / 32767; break;
-                                case 4: f = (float)(*((float*)(data+0))); break;
-                                case 8: f = (float)(*((double*)(data+0))); break;
+                                case 2: f = (float)(_m3d_read_i16(data+0)) / 32767; break;
+                                case 4: f = (float)(_m3d_read_f32(data+0)); break;
+                                case 8: f = (float)(_m3d_read_f64(data+0)); break;
                             }
                             memcpy(&h->cmd[i].arg[k], &f, 4);
                             data += model->vc_s;
@@ -3890,9 +3900,9 @@ memerr:         M3D_LOG("Out of memory");
             if(model->ci_s && model->ci_s < 4 && !model->cmap) model->errcode = M3D_ERR_CMAP;
             k = 0;
             switch(model->ci_s) {
-                case 1: k = model->cmap ? model->cmap[data[0]] : 0; data++; break;
-                case 2: k = model->cmap ? model->cmap[*((uint16_t*)data)] : 0; data += 2; break;
-                case 4: k = *((uint32_t*)data); data += 4; break;
+                case 1: k = model->cmap ? _m3d_cmap_at(model->cmap, (uint32_t)data[0]) : 0; data++; break;
+                case 2: k = model->cmap ? _m3d_cmap_at(model->cmap, _m3d_read_u16(data)) : 0; data += 2; break;
+                case 4: k = _m3d_read_u32(data); data += 4; break;
                 /* case 8: break; */
             }
             reclen = model->vi_s + model->si_s;
@@ -3918,15 +3928,15 @@ memerr:         M3D_LOG("Out of memory");
             data += sizeof(m3dchunk_t);
             M3D_GETSTR(a->name);
             M3D_LOG(a->name);
-            a->numframe = *((uint16_t*)data); data += 2;
+            a->numframe = _m3d_read_u16(data); data += 2;
             if(a->numframe < 1) {
                 model->numaction--;
             } else {
-                a->durationmsec = *((uint32_t*)data); data += 4;
+                a->durationmsec = _m3d_read_u32(data); data += 4;
                 a->frame = (m3dfr_t*)M3D_MALLOC(a->numframe * sizeof(m3dfr_t));
                 if(!a->frame) goto memerr;
                 for(i = 0; data < chunk && i < a->numframe; i++) {
-                    a->frame[i].msec = *((uint32_t*)data); data += 4;
+                    a->frame[i].msec = _m3d_read_u32(data); data += 4;
                     a->frame[i].numtransform = 0; a->frame[i].transform = NULL;
                     data = _m3d_getidx(data, model->fc_s, &a->frame[i].numtransform);
                     if(a->frame[i].numtransform > 0) {
