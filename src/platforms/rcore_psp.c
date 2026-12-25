@@ -46,6 +46,7 @@
 #include <pspkernel.h>
 #include <pspiofilemgr.h>
 #include "rlpsp_2d.h"
+#include "rlpsp_mem.h"
 #include <pspdisplay.h>
 #include <pspdebug.h>
 #include <pspctrl.h>
@@ -68,35 +69,41 @@
 // P11-S7: the direct sceIo arm of LoadFileData. One stat for the size, one allocation, one
 // read loop, no zero-fill and no second buffer. A short read is a failure, not a partial file:
 // the decoders must never see uninitialised bytes. Kept in the platform file, not in rcore.c.
+// P11-S16: open first and size with sceIoLseek (one path lookup, no stat), allocate a
+// 64-byte aligned buffer (GE/DMA alignment) from the active load arena if any, else from
+// the allocator. RL_FREE on an arena buffer is a no-op until the scope is reset.
 #if (PSP_LOAD_IO == 1)
 static unsigned char *pspLoadFileDataIo(const char *fileName, int *dataSize)
 {
     *dataSize = 0;
 
-    SceIoStat stat;
-    if (sceIoGetstat(fileName, &stat) < 0) return NULL;
-    if ((stat.st_size <= 0) || (stat.st_size > 0x7FFFFFFF)) return NULL;
-
-    unsigned char *data = (unsigned char *)RL_MALLOC((size_t)stat.st_size);
-    if (data == NULL) return NULL;
-
     SceUID fd = sceIoOpen(fileName, PSP_O_RDONLY, 0777);
-    if (fd < 0)
+    if (fd < 0) return NULL;
+
+    SceOff fileSize = sceIoLseek(fd, 0, SEEK_END);
+    if ((fileSize <= 0) || (fileSize > 0x7FFFFFFF) || (sceIoLseek(fd, 0, SEEK_SET) != 0))
     {
-        RL_FREE(data);
+        sceIoClose(fd);
+        return NULL;
+    }
+
+    unsigned char *data = (unsigned char *)rlpspMemLoadAlloc((size_t)fileSize, 64);
+    if (data == NULL)
+    {
+        sceIoClose(fd);
         return NULL;
     }
 
     int total = 0;
-    while (total < (int)stat.st_size)
+    while (total < (int)fileSize)
     {
-        int n = sceIoRead(fd, data + total, (int)stat.st_size - total);
+        int n = sceIoRead(fd, data + total, (int)fileSize - total);
         if (n <= 0) break;
         total += n;
     }
     sceIoClose(fd);
 
-    if (total != (int)stat.st_size)
+    if (total != (int)fileSize)
     {
         RL_FREE(data);
         return NULL;

@@ -128,17 +128,44 @@
 
 // Allow custom memory allocators
 // NOTE: Require recompiling raylib sources
+// P11-S16: on PLATFORM_PSP the default macros route through the exported allocator
+// wrappers (src/platforms/rlpsp_mem.c) so library and app agree on ownership. PSP_ALLOC
+// selects libc (0, default) or the slab allocator (1) inside the library; a pre-defined
+// RL_* macro still wins.
+#if defined(PLATFORM_PSP)
+    #include <stddef.h>
+    void *rlpspMalloc(size_t size);
+    void *rlpspCalloc(size_t count, size_t size);
+    void *rlpspRealloc(void *ptr, size_t size);
+    void rlpspFree(void *ptr);
+#endif
 #ifndef RL_MALLOC
-    #define RL_MALLOC(sz)       malloc(sz)
+    #if defined(PLATFORM_PSP)
+        #define RL_MALLOC(sz)       rlpspMalloc(sz)
+    #else
+        #define RL_MALLOC(sz)       malloc(sz)
+    #endif
 #endif
 #ifndef RL_CALLOC
-    #define RL_CALLOC(n,sz)     calloc(n,sz)
+    #if defined(PLATFORM_PSP)
+        #define RL_CALLOC(n,sz)     rlpspCalloc(n,sz)
+    #else
+        #define RL_CALLOC(n,sz)     calloc(n,sz)
+    #endif
 #endif
 #ifndef RL_REALLOC
-    #define RL_REALLOC(ptr,sz)  realloc(ptr,sz)
+    #if defined(PLATFORM_PSP)
+        #define RL_REALLOC(ptr,sz)  rlpspRealloc(ptr,sz)
+    #else
+        #define RL_REALLOC(ptr,sz)  realloc(ptr,sz)
+    #endif
 #endif
 #ifndef RL_FREE
-    #define RL_FREE(ptr)        free(ptr)
+    #if defined(PLATFORM_PSP)
+        #define RL_FREE(ptr)        rlpspFree(ptr)
+    #else
+        #define RL_FREE(ptr)        free(ptr)
+    #endif
 #endif
 
 // NOTE: MSVC C++ compiler does not support compound literals (C99 feature)

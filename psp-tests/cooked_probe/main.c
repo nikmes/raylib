@@ -84,7 +84,7 @@ int main(void)
                 }
                 printf("diff mini=%d mag=%d other=%d max=%d\n", d_mini, d_mag, d_other, maxd);
             }
-            free(px);
+            MemFree(px);
         EndDrawing();
     }
 

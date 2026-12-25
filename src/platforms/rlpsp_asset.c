@@ -2,8 +2,10 @@
 #if defined(PLATFORM_PSP) && defined(GRAPHICS_API_OPENGL_11)
 #include <string.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <pspiofilemgr.h>
 #include "raylib.h"
+#include "rlpsp_mem.h"
 #include "config.h"
 
 static unsigned int rd16(const unsigned char *p) { return (unsigned int)p[0] | ((unsigned int)p[1] << 8); }
@@ -153,19 +155,20 @@ Wave PSP_LoadCookedWave(const char *path)
 {
     Wave wave = { 0 };
     unsigned char hdr[48];
-    SceIoStat stat;
     SceUID fd;
     int got = 0;
 
     if (path == NULL) return wave;
-    if ((sceIoGetstat(path, &stat) < 0) || (stat.st_size <= 0))
+    fd = sceIoOpen(path, PSP_O_RDONLY, 0777);
+    if (fd < 0)
     {
         TraceLog(LOG_WARNING, "ASSET: cannot read cooked wave [%s]", path);
         return wave;
     }
-    fd = sceIoOpen(path, PSP_O_RDONLY, 0777);
-    if (fd < 0)
+    SceOff fileSize = sceIoLseek(fd, 0, SEEK_END);
+    if ((fileSize <= 0) || (fileSize > 0x7FFFFFFF) || (sceIoLseek(fd, 0, SEEK_SET) != 0))
     {
+        sceIoClose(fd);
         TraceLog(LOG_WARNING, "ASSET: cannot read cooked wave [%s]", path);
         return wave;
     }
@@ -198,7 +201,7 @@ Wave PSP_LoadCookedWave(const char *path)
         if ((payload % 16u) || ((ch != 1u) && (ch != 2u)) || (bits != 16u) ||
             (rsv != 0u) || (rate != 44100u) || (frames == 0u) || (frames % 64u) ||
             (dbytes != frames * ch * 2u) || (payload != 16u + dbytes) ||
-            ((unsigned long)stat.st_size != 32u + payload)) bad = 1;
+            ((unsigned long long)fileSize != (unsigned long long)(32u + payload))) bad = 1;
     }
     if (bad)
     {
@@ -207,7 +210,7 @@ Wave PSP_LoadCookedWave(const char *path)
         return wave;
     }
 
-    unsigned char *pcm = (unsigned char *)RL_MALLOC(dbytes);
+    unsigned char *pcm = (unsigned char *)rlpspAllocAligned(dbytes, 64);
     if (pcm == NULL)
     {
         sceIoClose(fd);

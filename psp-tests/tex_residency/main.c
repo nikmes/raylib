@@ -31,7 +31,7 @@ static unsigned int draw_hash(Texture2D tex)
         unsigned char *px = rlReadScreenPixels(SCR_W, SCR_H);
         unsigned int h = 2166136261u;
         for (int i = 0; i < SCR_W * SCR_H * 4; i++) { h ^= px[i]; h *= 16777619u; }
-        free(px);
+        MemFree(px);
     EndDrawing();
     return h;
 }

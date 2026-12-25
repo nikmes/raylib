@@ -100,7 +100,7 @@ int main(void)
                     unsigned char *px = rlReadScreenPixels(SCR_W, SCR_H);
                     int red = count_red(px);
                     if (k == 0) printf("  nudge0 nonblack=%d\n", count_nonblack(px));
-                    free(px);
+                    MemFree(px);
                 EndDrawing();
                 sum += red; sum2 += red*red;
             }
@@ -134,7 +134,7 @@ int main(void)
 
             unsigned char *px = rlReadScreenPixels(SCR_W, SCR_H);
             printf("reference red=%d nonblack=%d\n", count_red(px), count_nonblack(px));
-            free(px);
+            MemFree(px);
         EndDrawing();
     }
 

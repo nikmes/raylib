@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Snapshot | 2026-12-24 |
+| Snapshot | 2026-12-25 |
 | Baseline | `master` @ `4696fec8b` (pre-154); driver pspgu `b64` content hash `4903f2d0…` |
-| Open sprints | **14** — 0 in progress, 14 written not started |
+| Open sprints | **13** — 0 in progress, 13 written not started |
 | Source of truth | Each sprint doc under `docs/psp/sprints/` and its phase page; this page records the agreed **order** and progress checklist |
 
 This page is the working order of the remaining work. It complements the sprint docs, the
@@ -19,11 +19,11 @@ if the order changes, record the reason in the update log at the bottom.
 | [7 — 2D specialisation](../phases/07-2d-specialisation/index.md) | 155 | 1 |
 | [9 — Audio](../phases/09-audio/index.md) | — | 0 |
 | [10 — 3D and advanced](../phases/10-3d-advanced/index.md) | — | 0 |
-| [11 — General optimisation](../phases/11-general-optimisation.md) | 145, 153 | 2 |
+| [11 — General optimisation](../phases/11-general-optimisation.md) | 145 | 1 |
 | [13 — Samples porting](../phases/13-samples-porting/index.md) | 031, 032, 033, 034, 156, 157, 158, 159, 160 | 9 |
 | [15 — Asset pipeline](../phases/15-asset-pipeline/index.md) | — | 0 |
 | [12 — Release gate](../phases/12-release-gate/index.md) | 161, 162 | 2 |
-| **Total** | | **14** |
+| **Total** | | **13** |
 
 ## Ordered execution plan
 
@@ -86,9 +86,11 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
     50× loadcycle delta 0); ME-only primary Music verified + route counters + direct 16-bit stereo stream
     write (stream_update −7.2 % user); single-alloc cooked-wave loader (−41.8 %/−36.6 %, probe A–G PASS);
     Lane A+B matrix/300 s soak/gates exact; libs `1eb89936…`/`7bf17d24…`; next is step 14 (153 P11-S16).
-- [ ] **14 — 153 (P11-S16)** — PSP allocator, scoped arenas and direct asset I/O — [sprint](../sprints/153-phase11-allocator-and-direct-io.md)
-  - Consumes 152's profile/load hooks; runs after 154 so the allocation/thread audit covers the final
-    audio slot layer.
+- [x] **14 — 153 (P11-S16)** — PSP allocator, scoped arenas and direct asset I/O — [sprint](../sprints/153-phase11-allocator-and-direct-io.md)
+  - **Closed 2026-12-25**: PSP `RL_*` wrappers + default-off `PSP_ALLOC` slab (intr-locked; 10k alloc/free
+    13.5k→7.5k µs opt-in), arena API + load arena (39,120 B, 0 overflow), open+lseek aligned
+    `LoadFileData`/cooked wave, mixed-free fix; mem_probe host/device PASS, Lane A+B audio 0/0, gates
+    exact, Lane A 32 MB clean; libs `9f955484…`/`77e1a643…`; next is step 15 (145 P11-S15).
 - [ ] **15 — 145 (P11-S15)** — VFPU trig policy, accuracy and app math — [sprint](../sprints/145-phase11-vfpu-trig-and-math.md)
   - Schedule after the layout-changing 148–151; before the combined integration (155) so any adopted
     default is included in the headroom measurement.
@@ -168,3 +170,4 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
 - 2026-12-24 — **151 (P7-S13) closed**: step 11 checked; `PSP_LIGHT2D_BATCH=1`/`PSP_LIGHT2D_SKIP=1` adopted (exact captures, z0w 3.769→0.549 ms; scissor opt-in/rejected), `PspLight2DBake` additive opt-in exact but slower (+0.891..+1.412 ms, negative recorded), final `94b79eaf…` (text 1,762,036), gates/Lane A PASS; 16 open sprints remain; next is step 12 (143 P9-S10).
 - 2026-12-24 — **143 (P9-S10) closed**: step 12 checked; integer converter + copy cleanup adopted (stream_cb −6.1 % user, load_s16 −60.6 %, update −18.2 %, 50-cycle delta 0); event wakeups negative (`PSP_AUDIO_EVENT_WAKE=0`); Lane A+B audio matrix/gates exact, libs `39a659dc…`/`f6dc44f4…` (text 1,765,644); 15 open sprints remain; next is step 13 (154 P9-S11).
 - 2026-12-25 — **154 (P9-S11) closed**: step 13 checked; fixed 96-slot pool + alias ownership (stream_load heap 416→0, loadcycle delta 0), ME-only Music verified + counters + direct stream write (stream_update −7.2 %), cooked loader −41.8 %/−36.6 % (probe PASS), 300 s soak 0 underruns/clips, gates exact, libs `1eb89936…`/`7bf17d24…` (text 1,768,876); 14 open sprints remain; next is step 14 (153 P11-S16).
+- 2026-12-25 — **153 (P11-S16) closed**: step 14 checked; default-off PSP allocator wrappers/slab + arenas (load arena 39,120 B), open+lseek aligned I/O (Lane A main_stall −4.9 %, read_png 12.7→1.7 ms; Lane B hostfs-noise residual; cooked wave neutral), host/device probes PASS, Lane A+B audio 0/0 (300 s soak blocks=26232 p95 0.031 0/0), gates exact, Lane A 32 MB clean, libs `9f955484…`/`77e1a643…` (text 1,776,836/1,776,828, bss 4,909,444); 13 open sprints remain; next is step 15 (145 P11-S15).

@@ -575,6 +575,14 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     # 0 = stdio/calloc (control; also the escape hatch if a filesystem misbehaves).
     PSP_LOAD_IO ?= 1
     CUSTOM_CFLAGS += -DPSP_LOAD_IO=$(PSP_LOAD_IO)
+    # P11-S16 (sprint 153): allocator layer. 0 = libc control through the exported
+    # RL_* wrappers (default; statistics/aligned alloc only), 1 = counting 16-byte
+    # aligned slab allocator. PSP_ALLOC_GUARD=1 adds an 8-byte canary to each block
+    # (debug aid, changes class capacity).
+    PSP_ALLOC ?= 0
+    CUSTOM_CFLAGS += -DPSP_ALLOC=$(PSP_ALLOC)
+    PSP_ALLOC_GUARD ?= 0
+    CUSTOM_CFLAGS += -DPSP_ALLOC_GUARD=$(PSP_ALLOC_GUARD)
     PSP_AUDIO_PROFILE ?= 0
     CUSTOM_CFLAGS += -DPSP_AUDIO_PROFILE=$(PSP_AUDIO_PROFILE)
     PSP_AUDIO_WORKER_PRIO ?= 0
@@ -1136,6 +1144,7 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     OBJS += platforms/rlpsp_2d.o
     OBJS += platforms/rlpsp_light2d.o
     OBJS += platforms/rlpsp_asset.o
+    OBJS += platforms/rlpsp_mem.o
     ifeq ($(PSP_RAYMATH_CORE),1)
         OBJS += platforms/psp_raymath_abi.o
     endif
@@ -1293,6 +1302,10 @@ platforms/psp_raymath_abi.o : platforms/psp_raymath_abi.c raymath.h
 # P7-S7: opt-in 2D lightmap module (sprint 133).
 platforms/rlpsp_light2d.o : platforms/rlpsp_light2d.c platforms/rlpsp_light2d.h raylib.h rlgl.h
 platforms/rlpsp_asset.o : platforms/rlpsp_asset.c platforms/rlpsp_asset.h raylib.h
+	$(CC) -c $< $(CFLAGS) $(INCLUDE_PATHS) -o $@
+
+# P11-S16: allocator layer and scoped arenas (sprint 153).
+platforms/rlpsp_mem.o : platforms/rlpsp_mem.c platforms/rlpsp_mem.h
 	$(CC) -c $< $(CFLAGS) $(INCLUDE_PATHS) -o $@
 
 # P10-S30: the batched entry is NOT linked. Its first build crashed on device (EPC inside

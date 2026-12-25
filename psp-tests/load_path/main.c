@@ -41,6 +41,18 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 #ifndef RAW_ASSET
     #define RAW_ASSET 0
 #endif
+#ifndef LOAD_ARENA
+    #define LOAD_ARENA 0
+#endif
+#ifndef LOAD_ARENA_KB
+    #define LOAD_ARENA_KB 64
+#endif
+
+#if LOAD_ARENA
+#include "platforms/rlpsp_mem.h"
+static unsigned char loadArenaBacking[LOAD_ARENA_KB * 1024] __attribute__((aligned(64)));
+static RlpspArena loadArena;
+#endif
 #ifndef THREAD_PRIO
     #define THREAD_PRIO 0x20
 #endif
@@ -138,6 +150,11 @@ int main(void)
     if (thid >= 0) sceKernelDeleteThread(thid);
 #else
     unsigned long long blockStart = (unsigned long long)sceKernelGetSystemTimeWide();
+#if LOAD_ARENA
+    if (!rlpspArenaInit(&loadArena, loadArenaBacking, sizeof(loadArenaBacking)))
+        TraceLog(LOG_ERROR, "LOAD arena init failed");
+    rlpspMemSetLoadArena(&loadArena);
+#endif
 #if RAW_ASSET
     t0 = PSP_PROF_T0();
     Image img = LoadImageRaw(LOAD_DIR "/logo.raw", 256, 256, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 0);
@@ -194,7 +211,7 @@ int main(void)
 
         UnloadImage(fatlas);
         UnloadFontData(fdata, splitGlyphs);
-        if (recs != NULL) free(recs);
+        if (recs != NULL) RL_FREE(recs);
     }
 
     t0 = PSP_PROF_T0();
@@ -205,6 +222,20 @@ int main(void)
     UnloadFileData(ttf);
     TraceLog(LOG_INFO, "LOAD blocking main_stall_us=%llu",
              (unsigned long long)sceKernelGetSystemTimeWide() - blockStart);
+#if LOAD_ARENA
+    rlpspMemSetLoadArena(NULL);
+    {
+        RlpspMemStats mst;
+        rlpspMemGetStats(&mst);
+        TraceLog(LOG_INFO, "LOAD arena used=%u peak=%u overflows=%u resets=%u arena_frees=%u",
+                 (unsigned)rlpspArenaUsed(&loadArena), (unsigned)rlpspArenaPeak(&loadArena),
+                 rlpspArenaOverflows(&loadArena), loadArena.resets, mst.arenaFrees);
+        rlpspArenaReset(&loadArena);
+        TraceLog(LOG_INFO, "LOAD arena after_reset used=%u peak=%u resets=%u",
+                 (unsigned)rlpspArenaUsed(&loadArena), (unsigned)rlpspArenaPeak(&loadArena),
+                 loadArena.resets);
+    }
+#endif
 #endif
 
     // P10-S44 F1: a zone that times a failed load is not a measurement. On a lane without
