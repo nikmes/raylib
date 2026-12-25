@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Snapshot | 2026-12-25 (Phase 17 closed; all planned sprints done) |
+| Snapshot | 2026-12-25 (Phase 17 closed; Phase 18 CPU-efficiency sprints 165–168 opened) |
 | Baseline | `master` @ `785b842d0` (Phase 17 closed); driver pspgu `b64` content hash `4903f2d0…`; final libraries native cooked-default Lane B `55d1ef03…` / Lane A `db1e557a…` (`PSP_COOKED_ASSETS=1`) |
-| Open sprints | **0** — all planned sprints closed; Phase 17 (164) implemented with recorded gaps |
+| Open sprints | **4** — 165–168 (P18-S1..S4) written, not started; no FPS-increase gate |
 | Source of truth | Each sprint doc under `docs/psp/sprints/` and its phase page; this page records the agreed **order** and progress checklist |
 
 This page is the working order of the remaining work. It complements the sprint docs, the
@@ -25,7 +25,8 @@ if the order changes, record the reason in the update log at the bottom.
 | [12 — Release gate](../phases/12-release-gate/index.md) | — | 0 |
 | [16 — Cooked corpus and 480×272 launcher](../phases/16-corpus-cooked-480p/index.md) | — | 0 |
 | [17 — Cooked assets by default](../phases/17-cooked-default/index.md) | — | 0 |
-| **Total** | | **0** |
+| [18 — CPU efficiency and headroom](../phases/18-cpu-efficiency/index.md) | 165, 166, 167, 168 | 4 |
+| **Total** | | **4** |
 
 ## Ordered execution plan
 
@@ -220,6 +221,22 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
     underruns; glow follow-up fixed (additive falloff texture); Lane A 32 MB boot gap (device
     unreachable); cooked boot +183.8 ms on ms0; evidence `/home/psp/evidence/p17s1/`.
 
+### Stage 9 — CPU efficiency and headroom (no FPS-increase gate)
+
+- [ ] **30 — 165 (P18-S1)** — 2D CPU fast paths and bulk emission — [sprint](../sprints/165-phase18-2d-cpu-fast-paths.md)
+  - **Open 2026-12-25**: inline/identity cull and direct `DrawRectangle` wrappers; bulk solid-rect +
+    public bulk sprite APIs; shape trig fast path (table/VFPU); adopt in hot samples; adopt on CPU
+    work/user and parity, not FPS.
+- [ ] **31 — 166 (P18-S2)** — Text formatting, UI cache and timing overhead — [sprint](../sprints/166-phase18-text-format-and-timing.md)
+  - **Open 2026-12-25**: `TextFormat`/`DrawFPS` fast paths, cache last-used lookups/static text
+    cache, `GetFPS`/`GetTime` caching, lazy/pre-baked default font; CPU/boot/VRAM reduction.
+- [ ] **32 — 167 (P18-S3)** — Asset load I/O, cooked probe and memory footprint — [sprint](../sprints/167-phase18-load-and-memory-efficiency.md)
+  - **Open 2026-12-25**: single-open cooked probe (drop `FileExists`+reopen), allocator/arena
+    adoption evaluation, BSS/pinned-slot capacity, cooked index/pack; load/boot/memory reductions.
+- [ ] **33 — 168 (P18-S4)** — VFPU trig adoption, 3D CPU and codegen/I-cache — [sprint](../sprints/168-phase18-vfpu-trig-3d-and-codegen.md)
+  - **Open 2026-12-25**: fast trig app path, 3D classifier/merge CPU, codegen/I-cache experiments;
+    measured wins or negative records.
+
 ## Parallel tracks
 
 - **P15 chain 137 → 138 → 139 → 142 → 152** can run beside **148/149/150/151** on a second
@@ -339,3 +356,4 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
   reachable); open sprints 0.
 - 2026-12-25 — **Phase 17 opened; Sprint 164 (P17-S1) written, not started**: cooked assets become the default/standard path — `PSP_COOKED_ASSETS=1` as the standard library default (opt-out `=0`), both-lane rebuild + gates/load measurement, and the local Galaga port cooked by default (pre-baked 512×256 atlas, `title_shine` 540×36 split, font size 7 + 17 sounds cooked, 6 music streams documented raw, deploy manifest, capture parity/60 fps); tasks T0–T9; evidence `/home/psp/evidence/p17s1/`; 1 open sprint (164); Phase 17 page + Sprint 164 in nav/plan | Phase 17 page; Sprint 164 |
 - 2026-12-25 — **164 (P17-S1) closed / Phase 17 done**: `PSP_COOKED_ASSETS ?= 1` standard (Lane B `55d1ef03…` / Lane A `db1e557a…`), gates exact, probes 6/6, launcher 183/183 both arms; Galaga cooked-by-default (25 `ASSET: cooked`, 0 raw decodes, 6 music raw; 25 outputs deployed; fixed-dt stage/glow 0 diff, title glyph-only diff; 60 fps 0/0; PRX 3,717,258 B; boot +183.8 ms on ms0); glow fix T10; Lane A boot gap; open sprints 0.
+- 2026-12-25 — **Phase 18 opened; Sprints 165–168 written, not started**: CPU-efficiency phase (no FPS-increase/FPS gate): 165 2D fast paths/bulk APIs/shape trig; 166 text/format/UI cache/timing/default font; 167 load I/O/cooked single-open probe/allocator/BSS; 168 VFPU trig/3D/codegen; baseline evidence `/home/psp/evidence/p18s1..s4/`; open sprints 4 (165–168); docs/nav/plan updated | Phase 18 page; Sprints 165–168 |

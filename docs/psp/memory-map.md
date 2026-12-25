@@ -741,6 +741,25 @@ ms0, 6 music streams raw, `NOATLAS=1` raw fallback for 22 atlas-class sprites. E
 `/home/psp/evidence/p17s1/`. Full phase: [Phase 17](phases/17-cooked-default/index.md); sprint:
 [Sprint 164](sprints/164-phase17-cooked-default.md).
 
+### Phase 18 — CPU efficiency and headroom — **open** (Sprints 165–168 written)
+Lower CPU consumption, boot/load CPU and memory footprint without requiring an FPS increase.
+Adoption is on measured CPU `work`/user samples, load/boot time or memory with correctness gates;
+FPS is context only. Sprints: **165 (P18-S1)** 2D fast paths (inline/identity cull, direct
+`DrawRectangle` wrappers, bulk solid-rect/public bulk sprite APIs, shape trig table/VFPU);
+**166 (P18-S2)** text formatting/UI cache/timing (`TextFormat`/`DrawFPS` fast paths, cache fast
+lookups, `GetFPS`/`GetTime`, lazy/pre-baked default font); **167 (P18-S3)** load I/O/cooked
+single-open probe/allocator/BSS/pinned-slot footprint/cooked index; **168 (P18-S4)** VFPU trig
+app adoption, 3D classifier/merge CPU and codegen/I-cache experiments. Baseline residuals:
+bunnymark MODE=1 13.38 ms work (DrawTexturePro 60 %, app 30 %, cull 5.3 %), same-scene bulk arm
+7.75 ms work / 11.77 avg with 360 vs 720 draws; storm 9.15 ms (`DrawRectanglePro` 49.5 % user);
+showcase 6.48 ms (libm trig 62 % user; TRIG 5.085); text_stress 0.93 ms (`memset` 10.6,
+`_svfprintf_r` 5.3); `FileExists` cooked probe 0.25/0.57 ms; default font 5.7 ms; BSS 4.9 MB.
+Full phase: [Phase 18](phases/18-cpu-efficiency/index.md); sprints:
+[Sprint 165](sprints/165-phase18-2d-cpu-fast-paths.md),
+[Sprint 166](sprints/166-phase18-text-format-and-timing.md),
+[Sprint 167](sprints/167-phase18-load-and-memory-efficiency.md),
+[Sprint 168](sprints/168-phase18-vfpu-trig-3d-and-codegen.md).
+
 ---
 
 ## 6. Measurement protocol
@@ -906,6 +925,7 @@ the techniques clean-room if they are to enter this tree. `3D-PSP-Tutorials` has
 | 2026-12-25 | **P16-S1 (Sprint 163) closes: 183-entry single launcher, 183/183 raw+cooked sweep, 69 deployed cooked outputs, 480×272 audit** | Launcher `psp-tests/launcher`: 183 entries (181 ledger + 2 benchmarks), 9-tab 480×272 menu, standard PRX 3,446,818 B / EBOOT 3,447,182 B, cooked-linked PRX 3,469,634 B / EBOOT 3,469,998 B; 109 generated wrappers + leak/unload, idle-loop, CWD-restore, embedded-static fixes; raw range sweep 183/183 PASS and cooked (`PSP_COOKED_ASSETS=1`, lib `50448eb9…`) 183/183 PASS with 41 `ASSET: cooked` load lines; asset manifest 88 rows → 72 cooked verified / 69 deployed / 3 withheld (cooked-model material count mismatch, Phase 15 follow-up) / 14 non-cookable / 2 skinned glTF; layout 105 native 480×272 / 56 virtual 800×450 via PspSceneCamera 0.6 / 20 dynamic; gaps: Lane A 32 MB launcher boot + cooked-vs-raw load-time table unmeasured (PSP-1000 unreachable), per-row captures reuse Phase 13 pairs; open sprints 0 | Sprint 163 §9; `/home/psp/evidence/p16s1/` |
 | 2026-12-25 | **Phase 17 opened; Sprint 164 (P17-S1) written, not started** | Promote `PSP_COOKED_ASSETS=1` to the standard library default (`=0` opt-out) with both-lane rebuilds and gate/load verification; make the local Galaga port cooked-by-default (pre-baked 512×256 atlas, split `title_shine` 540×36, cooked font + 17 sounds, 6 music raw documented, deploy manifest, capture parity/60 fps); tasks T0–T9; evidence `/home/psp/evidence/p17s1/`; 1 open sprint (164) | Phase 17 page; Sprint 164 |
 | 2026-12-25 | **P17-S1 (Sprint 164) closes: cooked assets are the standard default; Galaga cooked-by-default; glow fix** | `PSP_COOKED_ASSETS ?= 1` standard native default; Lane B `55d1ef03…` 3,706,994 B / Lane A `db1e557a…` 3,705,978 B (text 1,794,736/data 103,522/bss 4,909,444; ME-merged), raw archives kept; gates exact (`16e3726d…`, `b69830b8…`, blend PASS), 6/6 cooked probes PASS, launcher 183/183 cooked-default (41 cooked) and 183/183 `=0`; final launcher 3,469,866/3,470,230 B (`619c89f6…`); Galaga atlas bake + `atlas_table.h` (22 rects), split `title_shine` 288×36+252×36, 25 cooked outputs verified/deployed (hostfs+ms0+Lane A hostfs), boot 25 `ASSET: cooked` / 0 raw / 6 music raw from ms0, PRX 3,717,258 B (raw 3,694,210 B), load 1924.4 vs 1740.6 ms, heap −20,480 B, VRAM same; fixed-dt stage 1200 / glow 1186 0 diff, title 3,905 glyph px only; 30 s autoplay 60 fps 0/0; T10 glow fix additive falloff texture verified & user-confirmed; Lane A unreachable gap; open sprints 0 | Sprint 164 §9; `/home/psp/evidence/p17s1/` |
+| 2026-12-25 | **Phase 18 opened; Sprints 165–168 written, not started** | CPU-efficiency phase (no FPS-increase/FPS gate): 165 2D fast paths/bulk APIs/shape trig; 166 text/format/UI cache/timing/default font; 167 load I/O/cooked single-open probe/allocator/BSS; 168 VFPU trig/3D/codegen; baseline residuals and evidence paths referenced; 4 open sprints (165–168) | Phase 18 page; Sprints 165–168 |
 
 ## 9. Traps that will bite here
 
