@@ -4,7 +4,7 @@ Operational facts for this machine and this console: what is installed, where, a
 hardware. Design facts live in the [memory map](memory-map.md) (§3 hardware limits, §10 compute units) and the
 reference material index is §11 there — this page does not repeat them.
 
-Last verified: 2026-11-20.
+Last verified: 2026-12-25.
 
 ## Host
 
@@ -119,8 +119,11 @@ pspsh -e "reset"
 ### Driver switching and capture (sprint 014 corrections)
 
 - `tools/pspgu-build.sh` installs pspgu over `$PSPDEV/psp/lib/libGL.a`; `--restore` puts pspGL back, and
-  `--check` reports which is installed. Leave **pspGL** installed when you stop, so the toolchain is in its
-  shipped state; `tools/pspgl-build.sh --check` must report content hash `2ab7378e`.
+  `--check` reports which is installed. The current default state is **pspgu installed** (`b64`,
+  `4903f2d0…`); the shipped pspdev pspGL archive is kept at `$PSPDEV/psp/lib/libGL.a.pspgl-backup` and
+  `tools/pspgl-build.sh` rebuilds the fork. The fork's content hash is `2ab7378e…` when built with the
+  `/home/psp/pspdev` prefix and `ae8398e7…` when built with the `/home/psp/pspdev-street` prefix (same
+  commit `ae9a668`, flags and `psp-gcc 15.2.0`; the install prefix is in debug info).
 - The backup test was broken until sprint 014: it piped `grep -c pspguBeginFrame` (output `0`/`1`) into
   `grep -q pspgu`, so every pspgu install overwrote the pspGL backup with pspgu. An A/B could then measure
   pspgu against itself. `--restore` now refuses an archive containing `pspguBeginFrame`; rebuild pspGL from
@@ -163,24 +166,30 @@ cp -r src/platforms $PSPDEV/psp/include/     # rlgl.h includes platforms/rlpsp_b
 - Backups of what pspdev shipped, restorable: `/home/psp/libraylib-pspdev-5.5.a.bak`,
   `/home/psp/libraylib-pspdev-5.5-headers/`, and the 6.2-validated archive
   `/home/psp/libraylib-psp62-validated.a.bak`.
-- Staged at the time of writing: the default **native `-O3`** 6.5-dev build, `sha256 5e83df36…`, headers
-  `RAYLIB_VERSION "6.5-dev"`.
-- **pspgu is the installed `libGL.a` / `libpspgu_native.a`.** The in-tree driver (`tools/pspgu`, version **b59**)
+- Staged at the time of writing: the default **native `-O3`** 6.5-dev build — Lane B `sha256 c85f7c55…`
+  (base `2356b6037`), Lane A `1d3e63ca…` (P13-S18 follow-up), headers `RAYLIB_VERSION "6.5-dev"`.
+- **pspgu is the installed `libGL.a` / `libpspgu_native.a`.** The in-tree driver (`tools/pspgu`, version **b64**)
   is installed with `tools/pspgu-build.sh`; `PSPGU_VFPU` defaults to `1` (`PSPGU_VFPU=0` restores the scalar
   clip/matrix path), `PSPGU_QUEUE` defaults to `1` (P10-S53: zero-copy merged runs in the per-list arena plus
   async `GU_SEND` submission; `PSPGU_QUEUE=0` restores the direct control), and the final install verifies clean
-  with content hash `c2485ef9…`. `--check` reports a **content hash over the archive's object bytes** and, on a second line, the **legacy symbol hash** that b43–b48 records quote — the
-  two are not comparable. `--verify-install` compares the installed objects with a fresh build. pspGL is kept at
+  with content hash `4903f2d0…`. `--check` reports a **content hash over the archive's object bytes** and, on a
+  second line, the **legacy symbol hash** that b43–b48 records quote — the two are not comparable.
+  `--verify-install` compares the installed objects with a fresh build. pspGL is kept at
   `$PSPDEV/psp/lib/libGL.a.pspgl-backup`; `--restore` puts it back. Another session can switch this library: run
   `--check` before any renderer gate build.
 - **Link lines.** The default native app links
   `-lraylib -lpspmath -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower`
   and then `-lpspaudio -lpthread -latomic`. The GL control (`RLPSP_NATIVE=0` library + `NATIVE=0` app) links
   `-lraylib -lpspmath -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu`. Direct-GL probes stay on the GL-only Makefile
-  defaults and require the `RLPSP_NATIVE=0` archive.
+  defaults and require the `RLPSP_NATIVE=0` archive. **P12-S1 note:** current `rcore_psp.c` references five
+  pspgu-only hooks (`pspguGetTextureFormat`, `pspguSetTextureFormat`, `pspguSetDepthBias`,
+  `pspguLoadCookedTexture`, `pspguResidencyStats`) unconditionally, so the current GL control archive needs the
+  five-symbol link shim recorded in `/home/psp/evidence/p12s1/shim/` (or those hooks guarded in source) to link
+  against pspGL.
 - **Pre-Phase-5 pspGL fallback.** `TheMrIron2/pspgl` @ `ae9a668` built with
-  `PSPGL_DLIST_SIZE_WORDS=8192`; rebuild with `tools/pspgl-build.sh --check` (content hash `2ab7378e…`;
-  the archive's own sha256 changes every build because two objects embed `__DATE__`).
+  `PSPGL_DLIST_SIZE_WORDS=8192`; rebuild with `tools/pspgl-build.sh` and check with `--check` (content hash
+  `2ab7378e…` with the Lane A toolchain prefix, `ae8398e7…` with the Lane B prefix; the archive's own sha256
+  changes every build because two objects embed `__DATE__`).
 - Test app: `psp-tests/basic_shapes` (bounded 600 frames, logs `DONE`, sleeps).
 
 ### Build switches for the batched path (sprint 007)

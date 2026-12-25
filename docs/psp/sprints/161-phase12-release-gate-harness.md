@@ -4,11 +4,11 @@
 |---|---|
 | Roadmap phase | [Phase 12 — Release gate](../phases/12-release-gate/index.md) |
 | Sprint | P12-S1 |
-| Branch / base commit | `master` @ `d1a211ca9` (upstream sync merged; `examples/plants/` untracked — leave); per-configuration driver/library commits from phases 1–5 recorded in T0 |
-| Started / closed | 2026-12-23 (written) / — |
-| Build number(s) | one build id per configuration/run; record `libraylib.a`/`libGL.a` sha256 and driver content hash per config |
-| Tasks | 0/5 done |
-| Status | **Written — not started** |
+| Branch / base commit | `master` @ `2356b6037` (`examples/plants/` untracked — leave); per-configuration driver/library identities recorded in T0 (shipped pspGL `37cccafc…`, upgraded `ae9a668` @ 8192 `ae8398e7…` Lane B prefix, pspgu `b64` `4903f2d0…`) |
+| Started / closed | 2026-12-23 (written) / 2026-12-25 (closed) |
+| Build number(s) | base `2356b6037`; libraries GL unbatched `a70a185a…`, GL batched `a04a21e4…`, native `c85f7c55…`; drivers above; PRX sums in `/home/psp/evidence/p12s1/prx/*/SHA256SUMS` |
+| Tasks | 5/5 done |
+| Status | **Done** |
 
 ## 0. Handover
 
@@ -140,63 +140,78 @@ release decision (P12-S2), other phase sprints, public API changes,
 
 ## 4. Preconditions
 
-- [ ] Lane A/B free; `tools/pspgu-build.sh --check`/`tools/pspgl-build.sh --check`
+- [x] Lane A/B free; `tools/pspgu-build.sh --check`/`tools/pspgl-build.sh --check`
       state recorded; shipped pspGL backup available.
-- [ ] Phase 1/2/3/4 archived commits/binaries/evidence located; exact
+- [x] Phase 1/2/3/4 archived commits/binaries/evidence located; exact
       config source/driver identities recorded (or gap documented).
-- [ ] Phase 11 compiler/linker/config flag record located and frozen.
-- [ ] Fixed workloads and capture/counter scripts identified; Phase 2
+- [x] Phase 11 compiler/linker/config flag record located and frozen.
+- [x] Fixed workloads and capture/counter scripts identified; Phase 2
       percentile protocol confirmed.
-- [ ] Lane A 32 MB and Lane B console baselines recorded.
+- [x] Lane A 32 MB and Lane B console baselines recorded.
 
 ## 5. Tasks
 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
-| T0 | **Configuration inventory and build verification.** Locate/record the four configuration sources/binaries/drivers: commits, `libGL.a` content hashes (shipped `de4260ad` vs upgraded `ae9a668`), pspgu driver (`b63`), raylib build switches (`RLPSP_NATIVE`, `PSP_BATCH`, config flags), compiler/linker; build or stage each arm and verify it boots/reports its identity. Record any reconstruction gap. | `todo` | four configs identified/built/verified; exact sha/content hashes/flags printed; gap noted if any | `/home/psp/evidence/p12s1/t0-configs.md` |
-| T1 | **Comparable counters and workload protocol.** Ensure the Phase 2 counters (draw submissions, vertices, texture binds, state changes, frame CPU, GE waits, command-list utilization, uploads, heap/VRAM high-water/largest block) are available in all four configurations with configuration-neutral instrumentation. Freeze fixed workloads (same builds/counts/frames) and the median/p95 repeat protocol; print compiler/linker/config flags for each. | `todo` | counters emitted by each arm; protocol/flag table recorded; no pixel-affecting instrumentation | protocol/counter logs |
-| T2 | **Measure all four configurations.** On the same lane/console/clocks run each configuration repeatedly (control repeats, one variable per arm): frame-time median/p95 (not averages), logical objects vs actual submissions, GE waits, list utilization, texture binds/uploads, heap/VRAM high-water/largest block; record input/audio presence in the frame profile. | `todo` | complete measurement matrix per workload/config/run; repeatability recorded; input/audio absence verified | raw logs/tables |
-| T3 | **Captures and correctness gates.** Archive screenshots with build numbers for every configuration; run the five-sample correctness set (and any fixed workload gates): no correctness regression, no hidden unconditional `glFinish`-class wait in a steady frame, same-texture 2D workload submissions collapse to state runs, variance no worse than baseline, every switch documented with how to turn it off. | `todo` | five samples/configured gates pass; captures/build ids archived; release-gate checklist filled with evidence | captures, gate table |
-| T4 | **Archive and hand off.** Archive raw logs/tables/captures/evidence under `/home/psp/evidence/p12s1/`; record build ids/hashes and lane/clock state; update task log, leave report/decision to P12-S2; unlock lanes; `mkdocs build --strict`. | `todo` | evidence index complete; task log updated; lanes free | evidence index |
+| T0 | **Configuration inventory and build verification.** Locate/record the four configuration sources/binaries/drivers: commits, `libGL.a` content hashes (shipped `de4260ad` vs upgraded `ae9a668`), pspgu driver (`b63`), raylib build switches (`RLPSP_NATIVE`, `PSP_BATCH`, config flags), compiler/linker; build or stage each arm and verify it boots/reports its identity. Record any reconstruction gap. | `done` | four configs built/verified; libraries `a70a185a…`/`a04a21e4…`/`c85f7c55…`, shipped pspGL `37cccafc…` runtime Oct 30 2026, upgraded pspGL `ae8398e7…` content hash runtime Dec 25 2026 (Lane A prefix reproduces recorded `2ab7378e…`), pspgu b64 `4903f2d0…`; gaps: current-source GL control needs five-symbol pspgu-hook shim, pspGL hash differs by toolchain prefix | `/home/psp/evidence/p12s1/t0-configs.md` |
+| T1 | **Comparable counters and workload protocol.** Ensure the Phase 2 counters (draw submissions, vertices, texture binds, state changes, frame CPU, GE waits, command-list utilization, uploads, heap/VRAM high-water/largest block) are available in all four configurations with configuration-neutral instrumentation. Freeze fixed workloads (same builds/counts/frames) and the median/p95 repeat protocol; print compiler/linker/config flags for each. | `done` | counters emitted by all arms (wrap + psp_profile + driver + post-DONE heap); bunnymark N=1000 300f TARGET_FPS=0 FIXED_SEED, vsync 1/0 two runs; `HEAP_PROBE` post-DONE only; gaps: uploads not instrumented, pspGL VRAM/C1 waits absent | `t1-protocol.md`, logs |
+| T2 | **Measure all four configurations.** On the same lane/console/clocks run each configuration repeatedly (control repeats, one variable per arm): frame-time median/p95 (not averages), logical objects vs actual submissions, GE waits, list utilization, texture binds/uploads, heap/VRAM high-water/largest block; record input/audio presence in the frame profile. | `done` | complete matrix Lane B 333/166: vsync 0 work 56.98/35.39/6.33/3.20 ms and median 57.05/35.61/8.53/3.21 ms; vsync 1 median 66.734/50.050/16.683/16.683; r1/r2 ≤0.007 %; 1003→2/3 submissions, 2 binds; C4 waits 13–14 µs, C3 profile 0 µs, C2 profile 11.2 µs/frame; heap 782,336/524,288 all, C4 VRAM 1,184,256/912,896; only update/draw zones, no audio device | `t2-matrix.md` |
+| T3 | **Captures and correctness gates.** Archive screenshots with build numbers for every configuration; run the five-sample correctness set (and any fixed workload gates): no correctness regression, no hidden unconditional `glFinish`-class wait in a steady frame, same-texture 2D workload submissions collapse to state runs, variance no worse than baseline, every switch documented with how to turn it off. | `done` | 6 captures × 4 arms (two identical each); C4 exact recorded native hashes; C3≡C4 on all 2D gates; C1≡C2; C1/C2 differ only text/quad pixels; cubicmap 3D differs pspGL-vs-native (2D overlay 0); no glFinish (`finishes=0`), collapse and variance PASS; switches documented | `t3-gates.md`, `captures/` |
+| T4 | **Archive and hand off.** Archive raw logs/tables/captures/evidence under `/home/psp/evidence/p12s1/`; record build ids/hashes and lane/clock state; update task log, leave report/decision to P12-S2; unlock lanes; `mkdocs build --strict`. | `done` | evidence index `README.md`, raw logs/captures/prx/libs/drivers/shim archived; Lane B restored pspgu b64 + native library `c85f7c55…` and unlocked; docs strict | `/home/psp/evidence/p12s1/README.md` |
 
 ### Task log (append-only)
 
 - 2026-12-23 — sprint written; all tasks `todo`.
+- 2026-12-25 — T0 done: built GL-unbatched (`a70a185a…`), GL-batched (`a04a21e4…`), native (`c85f7c55…`) libraries at `2356b6037`; recorded shipped/upgraded pspGL and pspgu b64 hashes; documented current-source GL-control hook shim and pspGL prefix hash.
+- 2026-12-25 — T1/T2 done on Lane B 333/166: bunnymark N=1000 ×300 frames, vsync 1/0 two runs each; samples + batch_check captures; C2/C3 rebuilt after catching an initial shipped-pspGL mis-link; profile-only pspGL arms for C2/C3 waits.
+- 2026-12-25 — T3/T4 done: captures/gates analysed (`t3-gates.md`), evidence indexed, Lane B restored to pspgu b64 + native library and unlocked; report/decision handed to P12-S2.
 
 ## 6. Budgets
 
 | budget | limit | measured | tag |
 |---|---|---|---|
-| configuration parity | four arms use identical compiler/linker/raylib config flags where applicable; every difference documented | — | — |
-| measurement quality | median/p95 percentiles, repeatability floor, same lane/clocks, build ids on every row | — | — |
-| correctness | five-sample/gate set passes per configuration; no hidden steady-frame full wait | — | — |
-| capture/evidence | screenshots archived with build numbers; raw tables complete | — | — |
+| configuration parity | four arms use identical compiler/linker/raylib config flags where applicable; every difference documented | satisfied: same psp-gcc 15.2.0/-O3/Lane B; differences (RLPSP_NATIVE/PSP_BATCH/driver, GL hook shim) documented in `t0-configs.md` | `t0-configs.md` |
+| measurement quality | median/p95 percentiles, repeatability floor, same lane/clocks, build ids on every row | satisfied: r1/r2 ≤0.007 %, build id in every log, Lane B 333/166 | `t2-matrix.md` |
+| correctness | five-sample/gate set passes per configuration; no hidden steady-frame full wait | C4 exact recorded hashes; C3≡C4 2D; C1≡C2; no `glFinish`; differences recorded | `t3-gates.md` |
+| capture/evidence | screenshots archived with build numbers; raw tables complete | 6 captures × 4 arms; raw logs/prx/libs/drivers archived | `/home/psp/evidence/p12s1/` |
 
 ## 7. Measurements
 
 | run | build/config | workload | metric | value | notes |
 |---|---|---|---|---|---|
-| config 1 | | fixed workloads | frame p50/p95, submissions, waits, memory | | shipped pspGL + unbatched |
-| config 2 | | fixed workloads | frame p50/p95, submissions, waits, memory | | upgraded pspGL + unbatched |
-| config 3 | | fixed workloads | frame p50/p95, submissions, waits, memory | | upgraded pspGL + batcher |
-| config 4 | | fixed workloads | frame p50/p95, submissions, waits, memory | | native GU |
+| config 1 | `a70a185a…` + shipped pspGL `37cccafc…` | bunnymark 1000/300f | vsync0 P50/work; vsync1 P50 | 57.046 / 56.975 ms; 66.734 ms | 1003 begins/frame; no GE-wait export |
+| config 2 | `a70a185a…` + upgraded pspGL `ae8398e7…` | bunnymark 1000/300f | vsync0 P50/work; vsync1 P50 | 35.610 / 35.394 ms; 50.050 ms | 1003 begins/frame; profile waits 11.2 µs/frame |
+| config 3 | `a04a21e4…` + upgraded pspGL | bunnymark 1000/300f | vsync0 P50/work; vsync1 P50 | 8.529 / 6.327 ms; 16.683 ms | 2 arrays/frame; profile wait 0 µs, subs=300 |
+| config 4 | `c85f7c55…` + pspgu b64 `4903f2d0…` | bunnymark 1000/300f | vsync0 P50/work; vsync1 P50 | 3.209 / 3.197 ms; 16.683 ms | 3 gudraws/frame, waits 13–14 µs; VRAM 1,184,256 used / 912,896 free-larg |
 
 ## 8. Exit criteria
 
-- [ ] Four configurations are identified/rebuilt/verified with exact
+- [x] Four configurations are identified/rebuilt/verified with exact
       source/driver/config identity recorded (or an explicit reconstruction
       gap).
-- [ ] The full measurement matrix (percentiles, logical objects vs
+- [x] The full measurement matrix (percentiles, logical objects vs
       submissions, GE waits, list utilization, binds/uploads, memory) is
       archived for all four arms on the same console/clocks/workloads.
-- [ ] Captures with build numbers and correctness gate results pass; no
+- [x] Captures with build numbers and correctness gate results pass; no
       hidden unconditional wait; switch/disable documentation captured for
       the report.
-- [ ] Evidence archived, task log updated, lanes free, docs strict.
+- [x] Evidence archived, task log updated, lanes free, docs strict.
 
 ## 9. Result
 
-Pending — not started.
+Closed 2026-12-25, 5/5 tasks. Four configurations were built at `2356b6037` on Lane B
+(PSP Street 333/166 MHz) and measured on the fixed workloads with the Phase 2 counters and
+the Phase 11 flags (`psp-gcc 15.2.0`, `-O3`). bunnymark N=1000/300 frames: CPU work (vsync 0)
+56.98 / 35.39 / 6.33 / 3.20 ms and median frame time 57.05 / 35.61 / 8.53 / 3.21 ms for
+C1/C2/C3/C4; vsync 1 median 66.734 / 50.050 / 16.683 / 16.683 ms. Repeatability r1→r2
+≤0.007 %. ~1003 primitives/frame collapse to 2 `glDrawArrays` (C3) or 3 `sceGuDrawArray`
+(C4) with 2 binds/frame. C4 matches all recorded native gate captures exactly; C3 is
+byte-identical to C4 on all 2D gates; C1≡C2; unbatched pspGL differs only in text/quad pixels
+and `cubicmap_rendering`'s 3D region differs between pspGL and native (2D overlay exact).
+Gaps recorded: five-symbol pspgu-hook shim for the current-source GL control, C1 has no
+GE-wait export, pspGL VRAM counters absent, C2/C3 waits from a profile-only build, upload
+counts not instrumented. Evidence `/home/psp/evidence/p12s1/`. Report/decision:
+[release report](../phases/12-release-gate/report.md) (P12-S2).
 
 ## 10. Follow-ups
 
@@ -204,3 +219,6 @@ Pending — not started.
   (Sprint 162).
 - Any configuration gap or regression discovered here becomes a follow-up in
   its owning phase; do not fix it in P12-S1.
+- Recorded gaps to carry: guard the five pspgu hooks in `rcore_psp.c` before
+  the GL control archive can link without the shim; pspGL lacks VRAM/GE-wait
+  exports; per-frame upload counter absent from the Phase 2 harness.

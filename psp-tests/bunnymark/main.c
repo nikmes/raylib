@@ -16,6 +16,9 @@
  */
 
 #include <pspkernel.h>
+#ifdef HEAP_PROBE
+#include <pspsysmem.h>
+#endif
 #include <stdlib.h>
 
 #include "raylib.h"
@@ -241,6 +244,10 @@ int main(void)
     TraceLog(LOG_INFO, "SPLIT n=%i work=%.3f swap=%.3f swapcalls=%u", frames, workAvg, swapAvg,
              PspCountersSwapCalls());
     TraceLog(LOG_INFO, "DONE frames %i  bunnies %i  scale %i", frames, count, SPRITE_SCALE);
+#ifdef HEAP_PROBE
+    TraceLog(LOG_INFO, "HEAP free=%u maxfree=%u bytes",
+             (unsigned)sceKernelTotalFreeMemSize(), (unsigned)sceKernelMaxFreeMemSize());
+#endif
     sceKernelSleepThread();
 
     return 0;

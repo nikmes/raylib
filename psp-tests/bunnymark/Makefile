@@ -56,6 +56,11 @@ ifdef ROTATE_ODD
     CFLAGS += -DROTATE_ODD
 endif
 
+HEAP_PROBE ?= 0
+ifeq ($(HEAP_PROBE),1)
+    CFLAGS += -DHEAP_PROBE
+endif
+
 WRAP ?= 1
 ifeq ($(WRAP),1)
     CFLAGS += -DWRAP_COUNTERS
@@ -67,6 +72,7 @@ else
                -Wl,--wrap=glVertex2f -Wl,--wrap=glVertex2i \
                -Wl,--wrap=glBindTexture \
                -Wl,--wrap=glDrawArrays -Wl,--wrap=glDrawElements \
+               -Wl,--wrap=sceGuDrawArray \
                -Wl,--wrap=eglSwapBuffers
 endif
 endif

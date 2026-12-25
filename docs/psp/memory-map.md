@@ -17,7 +17,7 @@ comes next.
 6. Use the templates in §13 for every sprint, feature and recipe. The method is not paperwork — it is what
    makes a change attributable and a measurement repeatable.
 
-Last verified: 2026-12-25 against `master` @ `9b4a05363` (145 closed; 146–154 closed) with current default build `d61e1e8a…` (Lane B) / `cf75fa50…` (Lane A); installed driver `b64` (`4903f2d0…`). Branch `psp-6.2` (tag `6.2`, `02566453`) is the historical baseline.
+Last verified: 2026-12-25 against `master` @ `2356b6037` (Phase 12 closed; all 27 planned sprints closed) with current default build `c85f7c55…` (Lane B, base `2356b6037`) / `1d3e63ca…` (Lane A, P13-S18 follow-up); installed driver `b64` (`4903f2d0…`). Branch `psp-6.2` (tag `6.2`, `02566453`) is the historical baseline.
 
 ---
 
@@ -26,7 +26,7 @@ Last verified: 2026-12-25 against `master` @ `9b4a05363` (145 closed; 146–154 
 | item | state |
 |---|---|
 | Base | upstream raylib history; PSP port started from 6.2 tag `02566453`, kept as branch `psp-6.2` for provenance; active tree is `master` (6.5.0-dev lineage with upstream merges) |
-| `master` | `9b4a05363` (2026-12-25; 145 closed, 146–154 closed, Phase 7 done); native PSPGU backend is the default (`RLPSP_NATIVE=1`), driver installed: pspgu `b64` (`4903f2d0…`) |
+| `master` | `2356b6037` (2026-12-25; Phase 12 release gate closed, all phases done); native PSPGU backend is the default (`RLPSP_NATIVE=1`), driver installed: pspgu `b64` (`4903f2d0…`) |
 | Remotes | `origin` = `nikmes/raylib` (fork), `upstream` = `raysan5/raylib`, `consoles` = `mcidclan/raylib4Consoles` |
 | PSP platform code | `src/platforms/` (rcore/raudio, batcher, native backend, mesh/cull, bulk 2D, lightmap, math/VFPU raymath) + driver `tools/pspgu/`; new capability follows the Ring 0–3 rules in [Phase 15](phases/15-asset-pipeline/index.md) |
 | Build on PSP | `make PLATFORM=PLATFORM_PSP` (native default, `-O3`, `PSP_BATCH=1`, queue submission); stage archive **and headers** incl. `psp_raymath.h` and `platforms/`; driver built/installed with `tools/pspgu-build.sh` |
@@ -331,8 +331,9 @@ MODE=1, ~9,500 MODE=6.
 ### Current state (2026-12-25)
 
 - **Default build:** native PSPGU (`RLPSP_NATIVE=1`, `-O3`, `PSP_BATCH=1`, queued submission), driver
-  `b64` (`4903f2d0…`), `PSP_MERGE_GE=1`, `PSP_RAYMATH_CORE=1`, libraries `d61e1e8a…` (Lane B) /
-  `cf75fa50…` (Lane A), text 1,792,088 / data 103,522 / bss 4,909,444 B; combined default verified
+  `b64` (`4903f2d0…`), `PSP_MERGE_GE=1`, `PSP_RAYMATH_CORE=1`; libraries at P7-S14 `d61e1e8a…` (Lane B) /
+  `cf75fa50…` (Lane A); rebuilt for the P13-S18 M3D fix to Lane B `e09fa584…` / Lane A `1d3e63ca…`, then
+  P12-S1 base `2356b6037` Lane B `c85f7c55…`; layout text 1,792,088 / data 103,522 / bss 4,909,444 B; combined default verified
   exact in Sprint 155 (P7-S14) on the full gate/fallback matrix; gates green at last check:
   `basic_shapes` 284 (`16e3726d…`), `batch_check` 613/capture `b69830b8…`, `blend_gate` PASS,
   `light2d_probe` `LIGHT2D_GATE PASS` (`74229c0f…`), `psp_2d_lights` L4 `4fcf7049…`, storm
@@ -615,12 +616,20 @@ adoption measured slower; P11-S15 (145) later adopted `PSP_RAYMATH_CORE=1` as th
 range-reduction fixes (3D showcase 14.52→9.33 ms exact); existing `PSP_VFPU_HELPERS=1` and `-lpspmath` link updates landed with P7-S8.
 See [Phase 11](phases/11-general-optimisation.md).
 
-### Phase 12 — Release gate — **not started**
-Four configurations on the same console, same workload, same clocks, and the same Phase 11 build flags:
-original pspGL + unbatched raylib; upgraded pspGL + unbatched; upgraded pspGL + batched; native GU. Report
-frame-time percentiles, submission counts, GE waits, VRAM high-water, screenshots. Decide from the results
-whether anything still needs the direct-GU path. Input and audio are checked in the same run: neither may
-appear in the frame profile.
+### Phase 12 — Release gate — **done** (closed 2026-12-25)
+Four configurations measured on Lane B (same console, 333/166 MHz, workloads and Phase 11 flags):
+shipped pspGL + unbatched; upgraded pspGL + unbatched; upgraded pspGL + batcher; native GU. Report:
+[release-gate report](phases/12-release-gate/report.md) (P12-S1 161, P12-S2 162). **Decision: finish at
+configuration 4 (native GU).** bunnymark N=1000, 300 frames: vsync 0 work **3.20 ms** native vs **6.33 ms**
+upgraded pspGL + batcher (2.0×), **35.39 ms** unbatched upgraded, **56.95 ms** unbatched shipped; vsync 1
+median 16.683 ms (60 fps) for both batched arms, 50.050 ms and 66.734 ms for unbatched. ~1003
+primitives/frame collapse to 2 `glDrawArrays` (C3) / 3 `sceGuDrawArray` (C4) and 2 binds/frame; C3 and C4
+captures are byte-identical on all 2D gates; C1≡C2 byte-identical (driver upgrade pixel-neutral). Gates:
+no correctness regression in C4 (recorded hashes exact), no hidden `glFinish` wait (pspgu list waits
+13–14 µs; pspGL profile `finishes=0`), repeatability ≤0.007 %, switches documented. Gaps recorded: C1 no
+GE-wait export; pspGL VRAM counters absent; C2/C3 waits from a profile-only build; GL-control archive
+needs a five-symbol pspgu-hook shim; `cubicmap_rendering` 3D differs between pspGL and native (2D overlay
+0 diff); per-frame upload counts not instrumented. Evidence `/home/psp/evidence/p12s1/` and `p12s2/`.
 
 ### Phase 13 — Samples porting — **done** (closed 2026-12-25)
 The whole upstream example corpus is the regression suite: **227 samples in eight categories** — core 49,
@@ -847,6 +856,7 @@ the techniques clean-room if they are to enter this tree. `3D-PSP-Tutorials` has
 | 2026-12-25 | **P7-S14 (Sprint 155) closes: combined default verified exact; 2D headroom/memory/load budget published; Phase 7 done** | Lane A/B b64 (`4903f2d0…`), libmeaudio `595b84f` untouched; final libs `cf75fa50…`/`d61e1e8a…` (text 1,792,088/data 103,522/bss 4,909,444), no default changed (145–154 defaults coherent); full default matrix exact (`16e3726d…`, `b69830b8…`, blend/light2d PASS `74229c0f…`, lights `4fcf7049…`, storm `4c091358…`, 2D showcase `674d6721…`, 3D 400/700/800 `c548ce27…`/`2d3f1de2…`/`d4aab169…`, classifier `a4b76078`, drawbatch 17/17, scene_3d 9/9, clip 4/4, scene_2d `1124a11b…`/`4298c836…`, cooked `5dc6e80c`); audio matrix + 18000-frame soak 0/0 (blocks 26,221, p95 0.037, slots peak 8); fallbacks `RLPSP_NATIVE=0`/`PSP_BATCH=0`/`PSP_AUDIO_BACKEND=cpu`/`PSP_LOAD_IO=0` PASS; headroom (16.667−work) show2d 10.19 (opt-in TRIG 11.58), bunnymark M1 3.29, M6 16.25, storm 7.52, text 15.74, 3D merged 7.32 ms; residuals: 2D showcase libm trig 62 % user, bunnymark `DrawTexturePro`+`main` 91 %, storm `DrawRectanglePro` 49.5 %, text `DrawTextEx` 47.8 %; memory Lane B heap 782,336/524,288 mainFree 257,696, VRAM used 1,180,160 free 916,992, alloc/io 0 per frame; Lane A 32 MB RAM free 782,336 PASS; load main_stall 118,318 / read_png 1,930 / read_ttf 3,502 / font_atlas 50,445 µs; upstream diff 36 files 19,168+/231− (26 platform files 15,801+; 10 core files 3,367+/231− PSP-guarded); docs strict; 11 open sprints remain | Sprint 155 §7/§9; `/home/psp/evidence/p7s14/final-summary.md` |
 | 2026-12-25 | **P13-S18 (Sprint 160) closes: 227-row corpus audit verified; Phase 13 done** | Ledger 227 rows, 176 ported / 0 possible / 8 blocked / 43 drop (names 1:1 with `examples/`, headers and totals consistent); T0 audit `t0-audit.md`, T1 `t1-verify.tsv` — 176/176 ported rows have a dir, identical capture pair and `DONE`/`PASS` log; T1 re-homed `shapes_collision_area` (`42c4f13f…` ×2) and `shapes_logo_raylib_anim` (`cf4eb72a…` ×2) into `psp-tests/samples/shapes/` and re-captured `core_input_gamepad` (`FRAMES=600`, `8851bcc4…` ×2); T2 blocked notes carry owner/trigger (5 `G1 pointer` accepted deferrals, `text_font_loading` G3, `models_loading_m3d` G8, `audio_sound_positioning` reclassified from stale `G8 3D (Phase 10)` to accepted deferral); T3 gates exact on Lane B (`basic_shapes` `16e3726d…` 284 colours, `batch_check` `b69830b8…` 613, `blend_gate PASS`, `scene_3d` `DONE frames 120 scene=both`), representatives core `2d_camera_split_screen` `89c60229…`, shapes `bullet_hell` `9f5ea4a8…`, textures `image_channel` `3036cadf…`, text `format_text` `2217412b…`, models `rotating_cube` `54ac9a2d…`, shaders `palette_switch` `da60727a…`, audio `sound_loading` `dd8c0acc…` (meaudio 0 underruns/clips) + `audio_smoke MODE=api` 0/0, others `rlgl_standalone` `5bcb283a…`; Lane A 32 MB `basic_shapes` `16e3726d…`; no library/driver diff; docs strict | Sprint 160 §9; `/home/psp/evidence/p13s18/` |
 | 2026-12-25 | **P13-S18 post-close follow-up: all 8 blocked corpus rows resolved; ledger 184/0/0/43; libraries rebuilt for the M3D fix** | T1/T2 residual list resolved: 5 core input testbeds ported with the sample-local remap and scheduled input (`core_input_keys` `edaec72e…`, `core_input_mouse` `63c6f841…`, `core_input_mouse_wheel` `2163b987…`, `core_keyboard_testbed` `d201deef…`, `core_undo_redo` `f20df1c1…` — all ×2); `text_font_loading` G3 rewrite (BMFont PNG repacked RGBA @4444 524,288 B, TTF atlas 16 px 512×256 8888 524,288 B drawn at 32 px, sequential load; `862ba151…` ×2); `models_loading_m3d` after `src/external/m3d.h` numeric reads replaced by memcpy helpers + aligned-safe cmap/chunk lengths (cesium_man/seagull/suzanne all load on device; sample `6ce66e8a…` ×2); `audio_sound_positioning` 3D rewrite (local sphere mesh, fixed camera, frame/60, staged `coin.wav`, `SetSoundVolume`/`SetSoundPan`; `51e1c5a7…` ×2, meaudio 0 underruns/clips). Libraries rebuilt and installed: Lane B `e09fa58403760e63…`, Lane A `1d3e63ca63f55c8f…`; driver `b64` `4903f2d0…` unchanged; gates re-verified exact (`basic_shapes` `16e3726d…` 284 colours, `batch_check` `b69830b8…` 613, `blend_gate PASS`, `scene_3d` `DONE frames 120 scene=both`), Lane A 32 MB `basic_shapes` `16e3726d…`; ledger 227 rows = 184 ported / 0 possible / 0 blocked / 43 drop; 184/184 ported rows verified (`t1-verify.tsv`); docs strict | Sprint 160 §9 follow-up; `/home/psp/evidence/p13s18/followup-summary.md` |
+| 2026-12-25 | **P12-S1/S2 (Sprint 161/162) close: four configurations measured; decision — native GU is the final configuration** | Lane B 333/166: base `2356b6037`, `-O3`, psp-gcc 15.2.0; libraries GL unbatched `a70a185a…`, GL batched `a04a21e4…`, native `c85f7c55…`; shipped pspGL `37cccafc…` (runtime Oct 30 2026), upgraded pspGL `ae9a668` @ 8192 built under Lane B content hash `ae8398e7…` (Lane A prefix reproduces recorded `2ab7378e…`), pspgu `b64` `4903f2d0…`; bunnymark N=1000 300f: vsync 0 work/median P50 56.98/57.05 (C1), 35.39/35.61 (C2), 6.33/8.53 (C3), 3.20/3.21 (C4); vsync 1 P50 66.734 / 50.050 / 16.683 / 16.683 ms; r1/r2 ≤0.007 %; 1003 prims → 2 arrays (C3) / 3 gudraws (C4), 2 binds/frame; C4 exact all recorded native hashes (`16e3726d…`, `42c4f13f…`, `cf4eb72a…`, `3901fc49…`, `b69830b8…`), C3 byte-identical on all 2D gates, C1≡C2; C4 VRAM assets used 1,184,256 free 912,896, heap all arms 782,336/524,288; GL control needs five-symbol pspgu-hook shim; gaps: C1 GE waits, pspGL VRAM, profile-only C2/C3 waits, cubicmap 3D driver diff; report `docs/psp/phases/12-release-gate/report.md`; gates PASS, decision finish at config 4; evidence `/home/psp/evidence/p12s1/`, `p12s2/`; open sprints 0, Phase 12 done | Sprint 161/162 §9; `/home/psp/evidence/p12s1/` |
 
 ## 9. Traps that will bite here
 

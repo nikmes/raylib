@@ -16,14 +16,15 @@ OBJS ?= main.o
 # loop is measured unoptimised against optimised library code. Sprint 100 found this while
 # comparing raylib's DrawTexturePro (library, -O2) with the same sequence emitted by a demo
 # (-O0): 45.4 vs 79.9 ms at 7,000 sprites, which made the arm useless as an instrument.
-CFLAGS = -Wall -O2 -I$(CURDIR)/.. -I$(CURDIR)/../.. -DPLATFORM_PSP -DGRAPHICS_API_OPENGL_11 -DPSP_BATCH=1
+PSP_BATCH ?= 1
+CFLAGS = -Wall -O2 -I$(CURDIR)/.. -I$(CURDIR)/../.. -DPLATFORM_PSP -DGRAPHICS_API_OPENGL_11 -DPSP_BATCH=$(PSP_BATCH)
 
 # P10-S52: native is the default PSP build; NATIVE=0 selects the GL control.
 NATIVE ?= 1
 ifeq ($(NATIVE),1)
 LIBS = -lraylib -lpspmath -lpng -lz -lpspgu_native -lpspgum -lpspgu -lpspvfpu -lpspge -lpspdisplay -lpspctrl -lpsppower
 else
-LIBS = -lraylib -lpspmath -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu
+LIBS = -lraylib -lpspmath -lpng -lz -lglut -lGLU -lGL -lpspgu -lpspvfpu -lpsppower
 endif
 
 EXTRA_TARGETS = EBOOT.PBP
@@ -33,6 +34,10 @@ PSP_LARGE_MEMORY = 0
 
 PSPSDK = $(shell psp-config --pspsdk-path)
 include $(PSPSDK)/lib/build.mak
+
+# Optional app link flags, appended after build.mak (same convention as bunnymark).
+APP_LDFLAGS ?=
+LDFLAGS += $(APP_LDFLAGS)
 
 # Runtime libs must come after build.mak so its SDK stubs are linked first.
 LIBS += -lpspaudio -lpthread -latomic

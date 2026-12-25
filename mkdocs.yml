@@ -217,6 +217,7 @@ nav:
               - P11-S16 — PSP allocator, scoped arenas and direct asset I/O: psp/sprints/153-phase11-allocator-and-direct-io.md
           - 12 — Release gate:
               - psp/phases/12-release-gate/index.md
+              - Release-gate report: psp/phases/12-release-gate/report.md
               - P12-S1 — Four-configuration release gate harness: psp/sprints/161-phase12-release-gate-harness.md
               - P12-S2 — Release report, gates and decision: psp/sprints/162-phase12-release-report.md
           - 13 — Samples porting:

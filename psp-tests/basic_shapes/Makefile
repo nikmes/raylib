@@ -30,3 +30,6 @@ PSP_LARGE_MEMORY = 0
 
 PSPSDK = $(shell psp-config --pspsdk-path)
 include $(PSPSDK)/lib/build.mak
+
+APP_LDFLAGS ?=
+LDFLAGS += $(APP_LDFLAGS)

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Snapshot | 2026-12-25 |
-| Baseline | `master` @ `c03b04b9c` (160 readiness; 157 and 160 closed on the same day); driver pspgu `b64` content hash `4903f2d0…` |
-| Open sprints | **2** — 0 in progress, 2 written not started (161, 162) |
+| Snapshot | 2026-12-25 (Phase 12 closed) |
+| Baseline | `master` @ `2356b6037` (sprint 160 follow-up); driver pspgu `b64` content hash `4903f2d0…`; final library native `c85f7c55…` (Lane B) |
+| Open sprints | **0** — all 27 planned sprints closed; Phase 12 closed 2026-12-25 |
 | Source of truth | Each sprint doc under `docs/psp/sprints/` and its phase page; this page records the agreed **order** and progress checklist |
 
 This page is the working order of the remaining work. It complements the sprint docs, the
@@ -22,8 +22,8 @@ if the order changes, record the reason in the update log at the bottom.
 | [11 — General optimisation](../phases/11-general-optimisation.md) | — | 0 |
 | [13 — Samples porting](../phases/13-samples-porting/index.md) | — | 0 |
 | [15 — Asset pipeline](../phases/15-asset-pipeline/index.md) | — | 0 |
-| [12 — Release gate](../phases/12-release-gate/index.md) | 161, 162 | 2 |
-| **Total** | | **2** |
+| [12 — Release gate](../phases/12-release-gate/index.md) | — | 0 |
+| **Total** | | **0** |
 
 ## Ordered execution plan
 
@@ -180,10 +180,20 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
 
 ### Stage 6 — Release gate
 
-- [ ] **26 — 161 (P12-S1)** — Four-configuration release gate harness and measurements — [sprint](../sprints/161-phase12-release-gate-harness.md)
-  - After 155 and P13-S18 (both closed 2026-12-25); needs Phase 11 flags and its own configuration inventory.
-- [ ] **27 — 162 (P12-S2)** — Release report, gate evaluation and decision — [sprint](../sprints/162-phase12-release-report.md)
-  - Needs 161 evidence; closes Phase 12.
+- [x] **26 — 161 (P12-S1)** — Four-configuration release gate harness and measurements — [sprint](../sprints/161-phase12-release-gate-harness.md)
+  - **Closed 2026-12-25**: four configurations built/measured on Lane B (PSP Street 333/166, `psp-gcc 15.2.0`,
+    `-O3`, base `2356b6037`); libraries GL unbatched `a70a185a…`, GL batched `a04a21e4…`, native `c85f7c55…`;
+    drivers shipped pspGL `37cccafc…`, upgraded pspGL `ae9a668` @ 8192 (`ae8398e7…` Lane B prefix, Lane A prefix
+    reproduces `2ab7378e…`), pspgu `b64` `4903f2d0…`. bunnymark N=1000 300f vsync 0 work 56.98/35.39/6.33/3.20 ms
+    and median 57.05/35.61/8.53/3.21 ms for C1/C2/C3/C4; vsync 1 median 66.734/50.050/16.683/16.683 ms; r1/r2
+    ≤0.007 %; 1003 prims/frame → 2 arrays (C3) / 3 gudraws (C4), 2 binds/frame; captures: C4 exact all recorded
+    native hashes, C3 byte-identical on 2D gates, C1≡C2; gaps recorded (five-symbol pspgu-hook shim for GL
+    control, C1 GE waits, pspGL VRAM, profile-only C2/C3 waits, cubicmap 3D driver diff); evidence
+    `/home/psp/evidence/p12s1/`.
+- [x] **27 — 162 (P12-S2)** — Release report, gate evaluation and decision — [sprint](../sprints/162-phase12-release-report.md)
+  - **Closed 2026-12-25 / Phase 12 done**: matrix validated (`p12s2/t0-validation.md`), site report
+    `docs/psp/phases/12-release-gate/report.md`, all gates PASS, decision: finish at configuration 4 (native
+    GU; 3.20 vs 6.33 ms work vs pspGL+batcher; 35.39 ms unbatched upgraded; 56.95 ms shipped); no follow-up sprint needed; open sprints 0; evidence `/home/psp/evidence/p12s2/`.
 
 ## Parallel tracks
 
@@ -270,3 +280,14 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
   driver `b64` unchanged), gates re-verified exact (`basic_shapes` `16e3726d…`, `batch_check`
   `b69830b8…`, `blend_gate PASS`, `scene_3d`, Lane A 32 MB `16e3726d…`); ledger **184/0/0/43**;
   Phase 13 has 0 blocked rows; 2 open sprints remain (161, 162); next is step 26 (161 P12-S1).
+- 2026-12-25 — **P12-S1 (161) closed**: step 26 checked; four configurations built and measured on Lane B
+  (shipped pspGL `37cccafc…`, upgraded `ae9a668` @ 8192 `ae8398e7…` Lane B prefix, pspgu b64 `4903f2d0…`;
+  libraries `a70a185a…`/`a04a21e4…`/`c85f7c55…`); bunnymark N=1000 vsync 0 work 56.98/35.39/6.33/3.20 ms
+  and vsync 1 median 66.734/50.050/16.683/16.683 ms for C1/C2/C3/C4; r1/r2 ≤0.007 %; 1003 prims → 2/3
+  submissions, 2 binds; C4 exact recorded native hashes, C3 byte-identical 2D, C1≡C2; GL control shim and
+  gaps documented; evidence `/home/psp/evidence/p12s1/`.
+- 2026-12-25 — **P12-S2 (162) closed / Phase 12 done**: step 27 checked; matrix validated
+  (`/home/psp/evidence/p12s2/t0-validation.md`), release report published
+  (`docs/psp/phases/12-release-gate/report.md`), every Phase 12 gate PASS with evidence, decision recorded:
+  finish at configuration 4 (native GU; 3.20 vs 6.33 ms work vs pspGL+batcher, pspGL+batcher not within a few
+  percent, no workload needs direct-GU); 0 open sprints remain.

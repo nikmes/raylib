@@ -83,6 +83,9 @@ PSP_LARGE_MEMORY = 0
 PSPSDK = $(shell psp-config --pspsdk-path)
 include $(PSPSDK)/lib/build.mak
 
+APP_LDFLAGS ?=
+LDFLAGS += $(APP_LDFLAGS)
+
 # NOTE: keep this rule after the include - build.mak defines the default goal, and a
 # rule placed above it would become the default target instead.
 psp_counters.o: ../bunnymark/psp_counters.c ../bunnymark/psp_counters.h
