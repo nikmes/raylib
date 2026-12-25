@@ -16,10 +16,11 @@
 upstream samples in the eight categories is either ported with a build
 marker and two identical captures, or marked `dropped`/deferred with a
 reason, with the per-category tables matching device runs. The ledger
-currently stands at **97 ported, 10 possible, 106 blocked, 14 drop** (after
-P13-S17 resolved `others`); the text/models/shader waves (P13-S14..S16) and
-the oversize/render-target/remaining-feature waves (P13-S8..S11) are written
-to resolve the pending rows. This sprint audits the whole ledger against evidence,
+currently stands at **101 ported, 10 possible, 102 blocked, 14 drop** (after
+P13-S17 resolved `others` and P13-S8 resolved the `G3` texture rows); the
+text/models/shader waves (P13-S14..S16) and the render-target/remaining-feature
+waves (P13-S9..S11) are written to resolve the pending rows; `textures_sprite_explosion`
+has its transformed `explosion.png` prepared by P13-S8. This sprint audits the whole ledger against evidence,
 fixes gaps, runs representative gates and closes the phase; it adds no new
 features.
 
@@ -115,8 +116,9 @@ wave), new features/driver changes, other phases' sprints, `examples/plants/`.
 
 ## 4. Preconditions
 
-- [ ] P13-S8..S11 and P13-S14..S17 completed or their unresolved rows
-      explicitly recorded; all prior wave evidence available.
+- [ ] P13-S9..S11 and P13-S14..S16 completed or their unresolved rows
+      explicitly recorded; P13-S8 and P13-S17 are closed (2026-12-25); all
+      prior wave evidence available.
 - [ ] Lane A/B free; driver `b63` verified; sample harness and representative
       probes build.
 - [ ] Ledger snapshot/totals and evidence directory index archived.

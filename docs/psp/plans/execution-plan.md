@@ -4,7 +4,7 @@
 |---|---|
 | Snapshot | 2026-12-25 |
 | Baseline | `master` @ `9b4a05363` (145 closed); driver pspgu `b64` content hash `4903f2d0…` |
-| Open sprints | **10** — 0 in progress, 10 written not started |
+| Open sprints | **9** — 0 in progress, 9 written not started |
 | Source of truth | Each sprint doc under `docs/psp/sprints/` and its phase page; this page records the agreed **order** and progress checklist |
 
 This page is the working order of the remaining work. It complements the sprint docs, the
@@ -20,10 +20,10 @@ if the order changes, record the reason in the update log at the bottom.
 | [9 — Audio](../phases/09-audio/index.md) | — | 0 |
 | [10 — 3D and advanced](../phases/10-3d-advanced/index.md) | — | 0 |
 | [11 — General optimisation](../phases/11-general-optimisation.md) | — | 0 |
-| [13 — Samples porting](../phases/13-samples-porting/index.md) | 031, 032, 033, 034, 156, 157, 158, 160 | 8 |
+| [13 — Samples porting](../phases/13-samples-porting/index.md) | 032, 033, 034, 156, 157, 158, 160 | 7 |
 | [15 — Asset pipeline](../phases/15-asset-pipeline/index.md) | — | 0 |
 | [12 — Release gate](../phases/12-release-gate/index.md) | 161, 162 | 2 |
-| **Total** | | **10** |
+| **Total** | | **9** |
 
 ## Ordered execution plan
 
@@ -120,8 +120,13 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
     10 possible, 106 blocked, 14 drop (5 of 8 categories audited); no
     library/driver change; `mkdocs build --strict` PASS; next is step 18
     (031 P13-S8).
-- [ ] **18 — 031 (P13-S8)** — Oversize assets and G3 resolution — [sprint](../sprints/031-phase13-oversize-assets.md)
-  - Prepares `explosion.png` for 034.
+- [x] **18 — 031 (P13-S8)** — Oversize assets and G3 resolution — [sprint](../sprints/031-phase13-oversize-assets.md)
+  - **Closed 2026-12-25**: all four `G3` texture rows ported (two identical captures each) —
+    `textures_image_channel` (`3036cadf…`), `textures_image_drawing` (`62a5c1ec…`),
+    `textures_image_generation` (`6a56cd6a…`, one-at-a-time rewrite), `textures_sprite_stacking`
+    (`37771a0a…`); `explosion.png` (256×256, 262,144 B) prepared for 034; ledger 101/227 ported,
+    10 possible, 102 blocked, 14 drop; no library/driver change; docs strict; next is step 19
+    (158 P13-S16).
 - [ ] **19 — 158 (P13-S16)** — Shader policy, rewrites and drops — [sprint](../sprints/158-phase13-shader-policy.md)
   - Runs before 032 so `core_vr_simulator`'s G9 verdict uses the published policy; establishes the
     allowed fixed-function/CPU/RTT rewrite mechanisms.
@@ -130,13 +135,13 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
 - [ ] **21 — 033 (P13-S10)** — Render targets: textures — [sprint](../sprints/033-phase13-render-targets-textures.md)
   - Needs 032's RTT verification.
 - [ ] **22 — 034 (P13-S11)** — Remaining features and drop list — [sprint](../sprints/034-phase13-remaining-features.md)
-  - Needs 031; include P13-S6's five input testbeds residual here or resolve in 160.
+  - Needs 031 (closed 2026-12-25: `explosion.png` prepared); include P13-S6's five input testbeds residual here or resolve in 160.
 - [ ] **23 — 156 (P13-S14)** — Text corpus — [sprint](../sprints/156-phase13-text-corpus.md)
   - After 150 (and after 155's default adoption) so it exercises the final text path.
 - [ ] **24 — 157 (P13-S15)** — Models corpus — [sprint](../sprints/157-phase13-models-corpus.md)
   - Phase 10 is closed; after 155 keeps the measured default build stable.
 - [ ] **25 — 160 (P13-S18)** — All-corpus exit audit and Phase 13 close — [sprint](../sprints/160-phase13-all-corpus-close.md)
-  - After 031–034 and 156–158 (159 closed 2026-12-25).
+  - After 032–034 and 156–158 (031 and 159 closed 2026-12-25).
 
 ### Stage 6 — Release gate
 
@@ -151,7 +156,7 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
   lane/toolchain; 150 T3 and 154 T3 only need 139, and 153 needs 152.
 - **143 → 154** (audio) is independent of the 2D chain except for the optional cooked-audio
   dependency on 139; **153** runs after 154 so its allocator/thread audit covers the audio slots.
-- **P13 waves 031/032/033/034/158** are largely independent of the hotpath sprints; keep
+- **P13 waves 032/033/034/158** are largely independent of the hotpath sprints; keep
   158 before 032, 156 after 150/155, 157 after 155, and 160 last among P13.
 - **155** should close before the final P13 waves and before **161/162** so those measure the
   combined default switch configuration.
@@ -190,3 +195,4 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
 - 2026-12-25 — **145 (P11-S15) closed**: step 15 checked; 3-term Cody-Waite reduction + libm/NaN/zero guards (max err ≤5.36e-7 to ±1000π, ≤1.26e-6 to ±1e7; `PSP_SinCos` separate `rlpsp_sincos.o` preserves default layout/gates), worker VFPU math/attr probe PASS, mutation FAILs=7; 2D opt 6.478→5.085 ms (scene 0 px, 10 HUD fps px), 3D inst 3.444→2.905 ms FBHASH/capture exact, storm neutral 0 px; `PSP_RAYMATH_CORE=1` adopted default (3D showcase 14.52→9.33 ms exact hash/capture); gates `16e3726d…`/`b69830b8…`/`674d6721…`/blend PASS; Lane A 32 MB free 782,336 PASS; libs `cf75fa50…`/`d61e1e8a…` (text 1,792,088, bss 4,909,444); 12 open sprints remain; next is step 16 (155 P7-S14).
 - 2026-12-25 — **155 (P7-S14) closed / Phase 7 done**: step 16 checked; combined defaults across 145–154 verified byte-identical on the full gate/fallback matrix (basic/batch/blend/light2d/lights/storm/show2d/3D 400-800/scene_3d 9/9/clip 4/4/scene_2d/classifier/drawbatch 17/17/text/load/bunnymark/audio matrix + 18000-frame soak 0/0/cooked probes `5dc6e80c`); fallbacks `RLPSP_NATIVE=0`/`PSP_BATCH=0`/`PSP_AUDIO_BACKEND=cpu`/`PSP_LOAD_IO=0` PASS; headroom report (show2d 10.19, bunnymark M1 3.29, storm 7.52, text 15.74, 3D merged 7.32 ms), memory/load (libs text 1,792,088/data 103,522/bss 4,909,444; Lane B heap 782,336/524,288, VRAM used 1,180,160 free 916,992; Lane A 32 MB PASS); upstream diff 36 files 19,168+/231− PSP-guarded; docs strict; libs `cf75fa50…`/`d61e1e8a…`; 11 open sprints remain; next is step 17 (159 P13-S17).
 - 2026-12-25 — **159 (P13-S17) closed**: step 17 checked; `others` category resolved — `embedded_files_loading` re-verified (`877460d7…` ×2), `rlgl_standalone` PSP rewrite ported (`5bcb283a…` ×2), `gl_scissor_shapes` drop (stencil absent from GE/driver), `raylib_opengl_interop` drop (desktop GL interop); ledger 97/227 ported, 10 possible, 106 blocked, 14 drop (5 of 8 categories audited); no library/driver change; native `rlSetMatrixModelview/Projection` crash recorded as follow-up; docs strict; 10 open sprints remain; next is step 18 (031 P13-S8).
+- 2026-12-25 — **031 (P13-S8) closed**: step 18 checked; four `G3` texture rows ported — `textures_image_channel` (`3036cadf…` ×2; 0.5× fudesumi, channels RGBA, 4444/5650, 786,432 B), `textures_image_drawing` (`62a5c1ec…` ×2; font 4444 then unloaded, parrots 5650, peak 524,288 B), `textures_sprite_stacking` (`37771a0a…` ×2; booth repacked 3×512×256 atlases, 4444 786,432 B), `textures_image_generation` (`6a56cd6a…` ×2; one-at-a-time rewrite, 5650 524,288 B, heap declared in source); `explosion.png` (256×256, 262,144 B) prepared for 034; ledger 101/227 ported, 10 possible, 102 blocked, 14 drop (textures 25 ported / 8 blocked); four `text_*` G3 rows remain with P13-S14; no library/driver change; docs strict; 9 open sprints remain; next is step 19 (158 P13-S16).

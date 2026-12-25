@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| State | **in progress** — scope is the whole upstream corpus (227 samples, 8 categories); ledger totals **97/227 ported** (core 24, shapes 41, textures 21, audio 9, others 2, text 0, models 0, shaders 0), **10 possible** (all text), 106 blocked, 14 drop; **no blocked gates** — P13-S7 T1b closed as superseded 2026-12-04 (`batch_check` 613 on pspgu and pspGL). Waves P13-S8..S11 (031–034, replacing the old placeholders) and P13-S14..S16/S18 (156–158, 160) are written, not started; P13-S17 (159) **closed** 2026-12-25 (others: 2 ported, 2 drop); P13-S8 (031) readiness reviewed 2026-12-25 — default VRAM 916,992 B after font, runtime `PSP_SetTextureFormat`, GRAY_ALPHA/heap traps and G3 asset measurements pinned |
+| State | **in progress** — scope is the whole upstream corpus (227 samples, 8 categories); ledger totals **101/227 ported** (core 24, shapes 41, textures 25, audio 9, others 2, text 0, models 0, shaders 0), **10 possible** (all text), 102 blocked, 14 drop; **no blocked gates** — P13-S7 T1b closed as superseded 2026-12-04 (`batch_check` 613 on pspgu and pspGL). Waves P13-S9..S11 (032–034, replacing the old placeholders) and P13-S14..S16/S18 (156–158, 160) are written, not started; P13-S17 (159) **closed** 2026-12-25 (others: 2 ported, 2 drop); P13-S8 (031) **closed** 2026-12-25 (G3 texture rows: 4 ported, `explosion.png` prepped for 034; text `G3` rows remain with 156) |
 | Depends on | nothing for wave 0; later waves consume Phase 6 (texture budget), Phase 7 (oversize assets), Phase 8 (input), Phase 9 (audio), Phase 10 (3D/models) |
 | Exit criterion | every sample in every upstream category — `core`, `shapes`, `textures`, `text`, `models`, `shaders`, `audio`, `others` — is either ported with a build marker and two identical captures, or marked `dropped`/deferred with a reason; the per-category tables match the device runs |
 
@@ -83,11 +83,12 @@ Audio adds **11 samples** outside these tiers (9 ported, 2 deferred). The three 
 add **85** more: `text` 17, `models` 32, `shaders` 36; `others` (4) was audited in P13-S17 (2 ported, 2 drop).
 The whole corpus is **227 samples**.
 
-Progress: **97/227 ported** — 4 bring-up + `core_input_gamepad` (P8-S1) + 13 Tier A + 8 Tier B textures
+Progress: **101/227 ported** — 4 bring-up + `core_input_gamepad` (P8-S1) + 13 Tier A + 8 Tier B textures
 (P13-S2) + 7 Tier C `G2` samples (P13-S7) + 24 Tier B core/shapes (S3/S5) + 11 Tier B core cameras/UI (S4) +
 **9 audio** (P13-S12/S13) + **textures_sprite_button** and **embedded_files_loading** (2026-12-17) +
-**17 shapes** (2026-12-18) + **rlgl_standalone** (P13-S17, 2026-12-25). Remaining per the
-[sample ledger](ledger.md): **10 possible** (all text), **106 blocked**, **14 drop**.
+**17 shapes** (2026-12-18) + **rlgl_standalone** (P13-S17, 2026-12-25) + **image_channel**,
+**image_drawing**, **image_generation** and **sprite_stacking** (P13-S8, 2026-12-25). Remaining per the
+[sample ledger](ledger.md): **10 possible** (all text), **102 blocked**, **14 drop**.
 
 ### What the driver supports today
 
@@ -145,6 +146,11 @@ logged allocation failure (`tools/pspgu/gl_texture.c:429`), not a crash.
 
 `[derived: padW × padH × 4, sprint 015 padding and sprint 020 windowing]`
 
+P13-S8 (2026-12-25) resolved the four `G3` texture rows against the default 916,992 B budget (after the default
+font): `fudesumi.png` staged at 192×256 (0.5×), `booth.png` repacked as three 512×256 atlases (cells 56×47,
+0.5× nearest), `explosion.png` staged at 256×256 for P13-S11, and runtime `PSP_SetTextureFormat` used for 4444
+(font/channel/atlas) and 5650 (parrots/background/generated) uploads; all four ports fit (peak 786,432 B).
+
 `textures_cellular_automata` is a special case: it hardcodes an **800×400** image, which pads to 1024×512 =
 2,097,152 B and fails. Tied to the 480×272 window (480×240) it pads to 512×256 = 524,288 B and fits. That is a
 port-time size change, not a capability.
@@ -156,9 +162,17 @@ Two build levers move the budget without touching a sample:
 - `PSP_GU_TEXFMT=auto` (sprint 015 T2) halves an opaque `GL_RGB` texture to 5650, so `cat.png` and `parrots.png`
   become 524,288 B. RGBA sources without binary alpha stay 8888.
 
-`textures_image_generation` is blocked on both counts: it allocates nine full-screen CPU images and nine textures.
-At 480×272 that is ~4.7 MB of CPU heap and ~9 MiB of padded VRAM. It is only viable as a one-at-a-time variant
-with an explicit `PSP_HEAP_SIZE_KB`.
+On the shipped default driver (8888/depth yes, 916,992 B free after the default font) the **app-level**
+`PSP_SetTextureFormat(PSP_TEXTURE_5650|5551|4444|8888|AUTO)` selects the upload format for subsequent
+textures without a driver rebuild; the request survives `InitWindow()`. `_AUTO` picks 5650 for `GL_RGB`,
+4444 only for `GL_RGBA` with binary alpha and colour error ≤8, else 8888; **`GL_LUMINANCE_ALPHA`/
+`GL_LUMINANCE` (GRAY_ALPHA/GRAYSCALE) sources are always 8888** (the font-atlas guard), so
+`ImageFromChannel`+`ImageAlphaMask` channel images must be converted to RGBA to use 4444. `PSP_HEAP_SIZE_KB(n)`
+must be declared in source — the Makefile variable of the same name is inert.
+
+`textures_image_generation` was blocked on both counts (nine full-screen CPU images and nine textures). P13-S8
+ported it as a documented one-at-a-time rewrite: one 480×272 image alive, uploaded at 5650 (524,288 B), heap
+declared in source, all nine textures cycled deterministically (`6a56cd6a…` ×2).
 
 ## Tier definitions
 
@@ -230,17 +244,20 @@ These eight were ported in P13-S2; only their interaction waits for `G1`.
 `textures_fog_of_war`, `textures_framebuffer_rendering`, `textures_magnifying_glass`,
 `textures_mouse_painting`, `textures_portal_window`. `core_vr_simulator` also needs shaders.
 
-**Texture size / VRAM (4 remaining; 7 ported in P13-S7).**
+**Texture size / VRAM (0 remaining; 7 ported in P13-S7, 4 in P13-S8).**
 - The seven `G2` samples — `image_kernel`, `image_processing`, `image_text`, `polygon_drawing`,
   `raw_data`, `background_scrolling`, `blend_modes` — and the 45° `image_rotate` case were ported in P13-S7.
-- Beyond the 1024 buffer, or needs a downscale/rewrite; `G3`: `textures_image_channel` (six textures),
-  `textures_image_drawing` (non-binary font atlas), `textures_sprite_stacking` (11468-tall sheet),
-  `textures_image_generation` (nine 1 MiB textures plus the heap).
+- All four `G3` texture rows were resolved in P13-S8 (2026-12-25): `textures_image_channel`
+  (fudesumi 0.5× 192×256 staged, channels GRAY_ALPHA→RGBA, 4444/5650, 786,432 B, capture `3036cadf…` ×2),
+  `textures_image_drawing` (font 4444 then unloaded, parrots 5650, peak 524,288 B, capture `62a5c1ec…` ×2),
+  `textures_sprite_stacking` (booth repacked 3×512×256 atlases, 4444 786,432 B, capture `37771a0a…` ×2),
+  `textures_image_generation` (one-at-a-time rewrite, 5650 524,288 B, heap declared; capture `6a56cd6a…` ×2).
+  Four `text_*` rows still name `G3` and belong to P13-S14 (156).
 
 **Audio gate closed, input remains (2).** Phase 9 shipped audio on 2026-11-22, so audio no longer blocks these.
-`textures_sprite_button` now needs only `G1` (mouse); `textures_sprite_explosion` needs `G1` plus the
-1024×1024 = 4 MiB asset (`G3`). They stay here until their remaining gate opens; `G1` will move `sprite_button`
-to Tier B.
+`textures_sprite_button` now needs only `G1` (mouse); `textures_sprite_explosion` needs `G1` — its
+transformed `explosion.png` (256×256 8888, 262,144 B) was prepared in P13-S8. They stay here until their
+remaining gate opens; `G1` will move `sprite_button` to Tier B.
 
 **Clipboard (2).** `core_clipboard_text`, `textures_clipboard_image`.
 
@@ -309,7 +326,7 @@ prove the frame, not the sound.
 | `G0` | harness, 480×272, asset staging | this phase | 13 Tier A + 8 small-asset texture samples |
 | `G1` | nub→`Mouse`, pad→`Keyboard`, gamepad name | Phase 8 | 17 remaining Tier B core/shapes (35 ported with the sample-local pad/nub layer), 5 input testbeds |
 | `G2` | depth-off build and/or `PSP_GU_TEXFMT=auto`, larger heap | Phase 6, Phase 11 | 7 texture samples + 45° `image_rotate` — **done in P13-S7** |
-| `G3` | downscale or slice assets beyond 1024 or over budget | Phase 7 (windows already done in sprint 020) | 4 texture samples + pad art + explosion |
+| `G3` | downscale or slice assets beyond 1024 or over budget | Phase 7 (windows already done in sprint 020) | **texture rows resolved in P13-S8** (4 ported + `explosion.png` prepped); `G3` remains named by four `text_*` rows owned by P13-S14 (156) |
 | `G4` | render targets / FBO on the native backend | Phase 10 (with Phase 5) | 16 render-target samples |
 | `G5` | `sceAudio` output | Phase 9 | **closed 2026-11-22** — the 2 texture samples' audio blocker is cleared (`G1`/`G3` remain); 9 audio samples in P13-S12/S13 |
 | `G6` | clipboard | Phase 8 / platform | 2 clipboard samples |
@@ -328,7 +345,7 @@ fits the 1024 buffer and still does not fit the 8888 VRAM budget, while a 11468-
 | W0 — Tier A | `G0` | 13 | all 13 render; captures archived; harness reusable by copy + Makefile include |
 | W0b — small-asset textures | `G0` | 8 | eight texture paths render (`UpdateTexture`, GIF, NPatch, blend, wrap/filter, rlgl curve, sheet windows); interaction deferred |
 | W1 — input remap | `G1` | 17 | 35 Tier B samples ported with the sample-local pad/nub layer; 17 remain plus 5 testbeds |
-| W2 — texture budget | `G2`/`G3` | 11 | each asset's padded size, PSM and build flags recorded; visual delta counted where an asset is downscaled |
+| W2 — texture budget | `G2`/`G3` | 11 | each asset's padded size, PSM and build flags recorded; visual delta counted where an asset is downscaled — **G2 done in P13-S7, G3 texture rows done in P13-S8** |
 | W3 — render targets | `G4` | 16 | render-to-texture path works; the 16 samples render |
 | W4 — remaining features | `G1`, `G3`, `G6`, `G7` | 5 | mouse, asset, clipboard and readback samples either render or are dropped |
 | W5 — audio | `G5` (closed) | 11 | 9 render and are audible; 2 deferred with a reason and a trigger |
@@ -427,8 +444,9 @@ fits the 1024 buffer and still does not fit the 8888 VRAM budget, while a 11468-
 - Direct-rlgl samples: the library does not export the GL11 vertex-level `rl*` wrappers; the P13-S1 port calls the
   `gl*` entry points they map to. Any future rlgl sample must do the same or the link fails.
 - The corpus grows with raylib. New samples must be appended to the tables, never renumbered or silently dropped.
-- `textures_image_generation` may be better dropped than adapted: it needs an explicit heap and a one-at-a-time
-  rewrite, which makes it no longer the upstream sample.
+- `textures_image_generation` was ported in P13-S8 as a documented one-at-a-time rewrite (one 480×272 image
+  alive, 5650 524,288 B, heap declared in source, all nine textures cycled deterministically); it is no longer
+  the upstream sample's all-at-once shape.
 
 ## Sprints
 
@@ -451,8 +469,9 @@ fits the 1024 buffer and still does not fit the 8888 VRAM budget, while a 11468-
   **in progress**; gate `G2`; 7 samples + 45° `image_rotate` captured, two identical each; T1b `batch_check`
   gate blocked by a shared `libraylib.a` rebuild; T2 (`image_channel`) dropped to S8
 - [P13-S8 — 031 — Oversize assets and G3 resolution](../../sprints/031-phase13-oversize-assets.md) —
-  **ready for implementation** (readiness 2026-12-25); gate `G3`; 4 texture samples + `explosion.png`
-  prep; default budget 916,992 B, runtime `PSP_SetTextureFormat` and heap/GRAY_ALPHA traps pinned
+  **done** 2026-12-25; gate `G3`; four texture rows ported (`image_channel`, `image_drawing`,
+  `image_generation`, `sprite_stacking`) and `explosion.png` (256×256, 262,144 B) prepared for 034;
+  evidence `/home/psp/evidence/p13s8/`; four `text_*` G3 rows remain with P13-S14
 - [P13-S9 — 032 — Render targets: core and shapes](../../sprints/032-phase13-render-targets-core-shapes.md) —
   **written, not started**; gate `G4` re-verified with Phase 10 closed; 11 samples
 - [P13-S10 — 033 — Render targets: textures](../../sprints/033-phase13-render-targets-textures.md) —

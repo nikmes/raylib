@@ -4,11 +4,11 @@
 |---|---|
 | Roadmap phase | [Phase 13 — Samples porting](../phases/13-samples-porting/index.md) |
 | Sprint | P13-S8 |
-| Branch / base commit | `master` @ `08faf048c` (159 closed; 155 closed; 145/153/154 closed; `examples/plants/` untracked — leave); driver pspgu `b64` content hash `4903f2d0…`, unchanged; libmeaudio `main` @ `595b84f` leave; default libraries Lane B `d61e1e8a…`, Lane A `cf75fa50…` (text 1,792,088 / data 103,522 / bss 4,909,444 B) |
-| Started / closed | 2026-12-23 (written) / — |
-| Build number(s) | sample builds only; library unchanged (`d61e1e8a…` Lane B / `cf75fa50…` Lane A); harness build probe `textures/sprite_button` builds clean under the lane env; runtime texture format via `PSP_SetTextureFormat` (installed `raylib.h` matches `src/raylib.h`) |
-| Tasks | 0/5 done |
-| Status | **Ready for implementation** — readiness review 2026-12-25 on `08faf048c`/b64: default VRAM budget 916,992 B after font pinned, G3 assets measured (`booth.png` rejected >1024, `explosion.png`/fudesumi/parrots/font 512² or 1024² over 8888, runtime `PSP_SetTextureFormat` + GRAY_ALPHA→8888 trap, inert Makefile heap variable), Lane B harness/capture procedure corrected |
+| Branch / base commit | `master` @ `5c14afc51` (031 readiness on 159-close `08faf048c`; 159/155/145/153/154 closed; `examples/plants/` untracked — leave); driver pspgu `b64` content hash `4903f2d0…`, unchanged; libmeaudio `main` @ `595b84f` leave; default libraries Lane B `d61e1e8a…`, Lane A `cf75fa50…` (text 1,792,088 / data 103,522 / bss 4,909,444 B) |
+| Started / closed | 2026-12-23 (written) / 2026-12-25 (closed) |
+| Build number(s) | sample builds only; library unchanged (`d61e1e8a…` Lane B / `cf75fa50…` Lane A); `image_channel` PRX `4eaf906e…`/ELF `1c3ee25b…`; `image_drawing` PRX `f37e88a4…`/ELF `2b3e2eba…`; `sprite_stacking` PRX `11deef36…`/ELF `08db53dd…`; `image_generation` PRX `8b4da5c7…`/ELF `4c18837a…`; log marker `BUILD id=a66fe8dbc-dirty opt=-O3 … gcc=15.2.0` + `GU up: pspgu b64`; harness probe `textures/sprite_button` build PASS |
+| Tasks | 5/5 done |
+| Status | **Closed** — all four `G3` texture rows ported with two identical captures (`image_channel`, `image_drawing`, `sprite_stacking`, `image_generation`), `explosion.png` prepared for 034; ledger 101/227 ported, 10 possible, 102 blocked, 14 drop (textures 25 ported / 8 blocked); four `text_*` G3 rows remain with P13-S14; no library/driver change; docs strict; lanes free |
 
 ## 0. Handover
 
@@ -265,50 +265,98 @@ cooker implementation (Phase 15), other categories, `examples/plants/`.
 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
-| T0 | **Measure all `G3` assets and confirm rows.** For `textures_image_channel`, `textures_sprite_stacking`, `textures_image_drawing`, `textures_image_generation` and `explosion.png`, record original/padded dimensions under formats, bytes vs VRAM/depth-off budget and ledger status; list feasible transforms/drop verdicts. | `todo` | measured asset table with before/after bounds; no code change | `/home/psp/evidence/p13s8/t0-assets.md` |
-| T1 | **Asset transform/prep.** Apply documented downscale/slice/format/repack transforms (at minimum `booth.png` for sprite_stacking, `explosion.png` for P13-S11, and the fudesumi/parrots + jupiter font assets as needed); record new dimensions/padded bytes and before/after pixel delta/fidelity note. | `todo` | transformed assets staged in sample dirs; transform/provenance records complete; no `examples/` changes | asset records |
-| T2 | **Port feasible texture samples.** Copy source/resources, build/run/capture twice for the samples that fit after transform/options (`textures_sprite_stacking`, `textures_image_channel`, `textures_image_drawing` as feasible); add build markers and ledger rows. | `todo` | each ported sample logs `DONE`, two identical captures, ledger `ported` | captures/logs |
-| T3 | **Resolve `textures_image_generation`.** Test the one-at-a-time/explicit-heap approach within current limits; port with a documented rewrite if it preserves the sample's intent, else mark `drop` with the measured heap/VRAM reason. | `todo` | explicit port or drop verdict with numbers; ledger updated | notes/logs |
-| T4 | **Gates, ledger and docs close.** Verify ledger totals/category tables; confirm no library/driver diff; record asset prep for P13-S11; update Phase 13 page/related rows; `mkdocs build --strict`; archive evidence; unlock lanes. | `todo` | ledger totals consistent; docs strict; evidence archived; lanes free | docs log, commit sha |
+| T0 | **Measure all `G3` assets and confirm rows.** For `textures_image_channel`, `textures_sprite_stacking`, `textures_image_drawing`, `textures_image_generation` and `explosion.png`, record original/padded dimensions under formats, bytes vs VRAM/depth-off budget and ledger status; list feasible transforms/drop verdicts. | `done` | measured asset/verdict table: all 4 rows ported; default budget 916,992 B; per-sample fit and transforms recorded | `/home/psp/evidence/p13s8/t0-assets.md` |
+| T1 | **Asset transform/prep.** Apply documented downscale/slice/format/repack transforms (at minimum `booth.png` for sprite_stacking, `explosion.png` for P13-S11, and the fudesumi/parrots + jupiter font assets as needed); record new dimensions/padded bytes and before/after pixel delta/fidelity note. | `done` | `fudesumi_192x256.png` (0.5×), `booth_atlas_{0,1,2}.png` (0.5× nearest, 3×512×256), `explosion.png` (0.25× → 256×256 for 034); image_drawing uses runtime 4444/5650 (files unchanged); stats/provenance recorded | `t1-transforms.md`, `t1-transform-stats.txt`, sample `resources/` |
+| T2 | **Port feasible texture samples.** Copy source/resources, build/run/capture twice for the samples that fit after transform/options (`textures_sprite_stacking`, `textures_image_channel`, `textures_image_drawing` as feasible); add build markers and ledger rows. | `done` | `image_channel` (`3036cadf…` ×2), `image_drawing` (`62a5c1ec…` ×2), `sprite_stacking` (`37771a0a…` ×2): `DONE frames 600`, 60 fps, identical captures, VRAM fit logged; ledger rows `ported` | sample logs/raws, build logs |
+| T3 | **Resolve `textures_image_generation`.** Test the one-at-a-time/explicit-heap approach within current limits; port with a documented rewrite if it preserves the sample's intent, else mark `drop` with the measured heap/VRAM reason. | `done` | ported as a documented one-at-a-time rewrite: one 480×272 image at 5650 = 524,288 B, heap 4096 in source; all 9 textures cycled/logged (`TEX load 0` + switches 1..8); two identical captures `6a56cd6a…`; SLIP 45 | `image_generation` log/raws, ledger |
+| T4 | **Gates, ledger and docs close.** Verify ledger totals/category tables; confirm no library/driver diff; record asset prep for P13-S11; update Phase 13 page/related rows; `mkdocs build --strict`; archive evidence; unlock lanes. | `done` | ledger 101/10/102/14 (textures 25/0/8/0); no `src/`/`tools/pspgu/`/`examples/` diff; `explosion.png` prepped for 034; Phase 13 index/memory-map/phases-index/execution-plan/160 updated; `mkdocs build --strict` PASS; lane B locked/used/unlocked (A/B free) | docs log, commit sha, `final-summary.md` |
 
 ### Task log (append-only)
 
 - 2026-12-23 — placeholder replaced with full sprint; all tasks `todo`.
 - 2026-12-25 — readiness review on `08faf048c` + driver `b64` + libmeaudio `595b84f`: lanes free; libs `d61e1e8a…`/`cf75fa50…`; harness probe builds; default b64 budget pinned (`texfmt 8888`, `depth yes`, boot free 982,528 B, after default font 916,992 B); P13-S7 depth-off/auto arms are not defaults. Assets measured: fudesumi 384×512→512² (1,048,576 8888 / 524,288 16-bit; 256 alphas), parrots 512×384 RGB→512², custom_jupiter_crash 426×284→512² (139 alphas), cat CPU-only, booth 112×11468→128×16384 **rejected >1024** (binary alpha, 122×112×94), explosion 1024²→1024² (4,194,304 / 2,097,152; 256 alphas, 5×5), generated 480×272→512². Key traps pinned: runtime `PSP_SetTextureFormat` (app-level, survives InitWindow, subsequent uploads; `_AUTO` heuristic; GRAY_ALPHA forced 8888 so `image_channel`'s `ImageFromChannel`+`ImageAlphaMask` channel textures need RGBA conversion + downscale); `PSP_HEAP_SIZE_KB` Makefile variable inert (`sce_newlib_heap_kb_size` weak in existing ELFs; declare `PSP_HEAP_SIZE_KB(4096);` in source); `run_sample.sh` hardcodes Lane A; lock must not be piped. Feasibility: `image_channel` 0.5× + RGBA conversion + 4444/5650 = 786,432 B fits; `image_drawing` sequential font(4444)/parrots(5650) peak 524,288 B fits; `sprite_stacking` 0.5× 3×512×256 atlases = 786,432 B fits (offline repack); `image_generation` one 480×272 16-bit = 524,288 B via one-at-a-time rewrite (T3 port/drop); `explosion` prep 256² 8888 262,144 or 512² 4444 524,288 for 034. Commands corrected to Lane B procedure; evidence `/home/psp/evidence/p13s8/readiness-summary.md`. Status → ready for implementation.
+- 2026-12-25 — T0: `t0-assets.md` written — all 4 rows ported with per-asset dimensions/padded bytes/alpha and transform paths; `explosion.png` prepped.
+- 2026-12-25 — T1: transforms applied offline — `image_channel/resources/fudesumi_192x256.png` (384×512→192×256 0.5× premultiplied LANCZOS, `22011f24…`), `sprite_stacking/resources/booth_atlas_{0,1,2}.png` (122 frames 112×94→56×47 NEAREST, 3×512×256, `bc47e8df…`/`75f1bf73…`/`795b637c…`), `sprite_explosion/resources/explosion.png` (1024²→256² 0.25× premultiplied LANCZOS, `7803c9c7…`); `image_drawing` files unchanged (runtime 4444/5650); stats in `t1-transform-stats.txt`, provenance in `t1-transforms.md`.
+- 2026-12-25 — T2: ported `textures_image_channel` (`ImageFromChannel`/`ImageAlphaMask` channels converted GRAY_ALPHA→RGBA, 4444 main+channels + 5650 background, 786,432 B, heap 4096; capture `3036cadf…` ×2), `textures_image_drawing` (font 4444 then unloaded, parrots 5650, peak 524,288 B, heap 4096; capture `62a5c1ec…` ×2), `textures_sprite_stacking` (3 atlases 4444 786,432 B, 0.6 virtual camera, fixed-step rotation, heap 4096; capture `37771a0a…` ×2); all `DONE frames 600`, 60 fps, VRAM failures=0.
+- 2026-12-25 — T3: `textures_image_generation` ported as a documented one-at-a-time rewrite (one 480×272 image at 5650 524,288 B, heap 4096 in source, seeded RNG, auto-cycle frames 60..480 + psp_input mouse/RIGHT); all nine textures logged (`TEX load 0` + switches 1..8 `CELLULAR`), `DONE frames 600`, capture `6a56cd6a…` ×2; SLIP 45 needed (25 s too short for on-demand generation).
+- 2026-12-25 — T4: ledger `textures` rows + totals updated (101 ported, 10 possible, 102 blocked, 14 drop; textures 25/0/8/0); Phase 13 index state/progress/texture-limits/asset note/size section/G3/W2/wave list, `memory-map.md`, `phases/index.md`, execution plan (step 18 checked, 9 open, next step 19 = 158) and 160 pre-audit totals updated; `mkdocs build --strict` PASS; lanes free; evidence `/home/psp/evidence/p13s8/`. Sprint closed.
 
 ## 6. Budgets
 
 | budget | limit | measured | tag |
 |---|---|---|---|
-| asset rows | all `G3` rows resolved with measured reasons/transforms | — | — |
-| parity | no renderer/driver/library change; other gates unaffected | — | — |
-| memory | transformed assets fit the documented VRAM/heap budget; deltas recorded | — | — |
-| docs | ledger/totals consistent; `mkdocs --strict` | — | — |
+| asset rows | all `G3` rows resolved with measured reasons/transforms | 4/4 texture rows ported; `explosion.png` prepped; 4 `text_*` G3 rows remain with P13-S14 | `[measured: Lane B, P13-S8]` |
+| parity | no renderer/driver/library change; other gates unaffected | no `src/`/`tools/pspgu/`/`examples/` diff; library `d61e1e8a…` unchanged; driver b64 unchanged | `[measured: P13-S8]` |
+| memory | transformed assets fit the documented VRAM/heap budget; deltas recorded | all fit 916,992 B: `image_channel` 786,432 (free 130,560), `image_drawing` peak 524,288 (free 392,704), `sprite_stacking` 786,432 (free 130,560), `image_generation` 524,288 (free 392,704); heap 4096 declared in source; transforms recorded (0.5×/0.5× nearest/0.25×) | `[measured: Lane B, P13-S8]` |
+| docs | ledger/totals consistent; `mkdocs --strict` | 101+10+102+14 = 227; `mkdocs build --strict` PASS | `[measured: P13-S8]` |
 
 ## 7. Measurements
 
 | run | build | workload | metric | value | notes |
 |---|---|---|---|---|---|
-| measure | — | G3 assets | padded bytes/VRAM fit | — | T0 |
-| transform | — | each transformed asset | dimensions/bytes/pixel delta | — | T1 |
-| port | | each ported texture sample | captures/hash | — | two identical |
+| measure | — | G3 assets | padded bytes/VRAM fit | as-is over budget; transforms fit 916,992 B (see T0) | T0 `t0-assets.md` |
+| transform | — | `fudesumi_192x256`, `booth_atlas_0..2`, `explosion` | dimensions/bytes/pixel delta | 192×256 68,045 B; 3×512×256 2,245/5,714/5,688 B; 256×256 88,762 B | T1 `t1-transforms.md`, `t1-transform-stats.txt` |
+| port | `d61e1e8a…`/b64 | `image_channel` | captures/hash | 391,734 B ×2, `3036cadf…`; 5×4444 131,072 + 5650 131,072 = 786,432 B; free 130,560 | 600 frames/60 fps, `DONE frames 600`; PRX `4eaf906e…` |
+| port | `d61e1e8a…`/b64 | `image_drawing` | captures/hash | 391,734 B ×2, `62a5c1ec…`; font 4444 524,288 then unloaded; parrots 5650 524,288; free 392,704 | 600 frames/60 fps, `DONE frames 600`; PRX `f37e88a4…` |
+| port | `d61e1e8a…`/b64 | `sprite_stacking` | captures/hash | 391,734 B ×2, `37771a0a…`; 3×4444 262,144 = 786,432 B; free 130,560 | 600 frames/60 fps, `DONE frames 600`; PRX `11deef36…` |
+| port | `d61e1e8a…`/b64 | `image_generation` | captures/hash | 391,734 B ×2, `6a56cd6a…`; 5650 524,288 B; free 392,704 | 600 frames/60 fps, `DONE frames 600`; all 9 textures logged; PRX `8b4da5c7…`; SLIP 45 |
+| close | — | ledger | ported/possible/blocked/drop total | `textures` 25/0/8/0; total 101/10/102/14 | 4 texture rows resolved; 5 of 8 categories audited |
 
 ## 8. Exit criteria
 
-- [ ] Every `G3` sample row and `explosion.png` dependency has an explicit
+- [x] Every `G3` sample row and `explosion.png` dependency has an explicit
       ported/transform or drop/blocked verdict with measured dimensions,
       padded bytes and pixel delta/fidelity note.
-- [ ] Ported samples have build markers and two identical captures; ledger
+- [x] Ported samples have build markers and two identical captures; ledger
       and Phase 13 totals are consistent.
-- [ ] No `examples/` or renderer/driver/library changes; evidence archived,
+- [x] No `examples/` or renderer/driver/library changes; evidence archived,
       docs strict, lanes free.
 
 ## 9. Result
 
-Pending — not started.
+**Closed — all four `G3` texture rows ported within the default budget
+(916,992 B after the default font), with `explosion.png` prepared for 034;
+ledger 101/227 ported, 10 possible, 102 blocked, 14 drop.**
+
+- **T0:** `t0-assets.md` measures every asset and records the transform for
+  each row. Default `b64` is 8888/depth-yes with 916,992 B free after the
+  default font; `PSP_SetTextureFormat` is the app-level format lever; GRAY_ALPHA
+  is forced to 8888.
+- **T1:** offline transforms — `fudesumi_192x256.png` (0.5× premultiplied
+  LANCZOS, 68,045 B), `booth_atlas_{0,1,2}.png` (122 frames 112×94 → 56×47
+  NEAREST, 3×512×256, cells byte-identical to per-frame 0.5×), `explosion.png`
+  (0.25× → 256×256, 262,144 B at 8888, 5×5 grid preserved) staged in
+  `sprite_explosion/resources/` for 034. `image_drawing` assets are unchanged
+  and use runtime 4444/5650.
+- **T2:** three ports with two identical captures each — `image_channel`
+  (channels converted GRAY_ALPHA→RGBA, 4444/5650, 786,432 B, free 130,560;
+  `3036cadf…`), `image_drawing` (font 4444 then unloaded, parrots 5650, peak
+  524,288 B, free 392,704; `62a5c1ec…`), `sprite_stacking` (3 atlases 4444,
+  786,432 B, free 130,560; fixed-step rotation; `37771a0a…`). All 600 frames
+  at 60 fps, `DONE frames 600`, no VRAM failure.
+- **T3:** `image_generation` ported as a documented one-at-a-time rewrite
+  (one 480×272 image at 5650 = 524,288 B, heap 4096 in source, seeded RNG,
+  deterministic cycle frames 60..480 + psp_input mouse/RIGHT); all nine
+  textures generated/uploaded and logged; `6a56cd6a…` ×2; SLIP 45 (the
+  on-demand generation run exceeds a 25 s window).
+- **T4:** ledger, Phase 13 index (state/progress/texture-limits/asset note/
+  size section/G3/W2/wave list), `memory-map.md` Phase 13 totals,
+  `phases/index.md`, execution plan step 18 (9 open; next step 19 = 158) and
+  160 pre-audit totals updated; `mkdocs build --strict` PASS; Lane B
+  locked/used/unlocked, both lanes free; evidence `/home/psp/evidence/p13s8/`
+  (`t0-assets.md`, `t1-transforms.md`, `t1-transform-stats.txt`,
+  `final-summary.md`, logs, capture pairs).
 
 ## 10. Follow-ups
 
-- Cooked-texture profile improvements belong to Phase 15 (P15-S1..S5).
-- Port of `textures_sprite_explosion` is in P13-S11 (034).
-- All-corpus audit/close is P13-S18 (160).
+- `textures_sprite_explosion` (P13-S11 / 034) uses the prepared 256×256
+  `explosion.png` (`psp-tests/samples/textures/sprite_explosion/resources/`);
+  G1 pointer remains its blocker.
+- Four `text_*` rows still name `G3` (`text_font_loading`,
+  `text_font_spritefont`, `text_unicode_emojis`, `text_unicode_ranges`) and
+  are resolved by P13-S14 (156); the phase page's G3 row records that split.
+- Existing `psp-tests/samples/textures/{image_text,image_processing,raw_data}`
+  Makefiles carry the inert `PSP_HEAP_SIZE_KB = 4096` variable; a future
+  cleanup can move them to a source declaration if they ever need heap.
+- Cooked-texture profile improvements belong to Phase 15 (P15-S1..S5);
+  all-corpus audit/close is P13-S18 (160).

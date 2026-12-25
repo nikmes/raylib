@@ -11,19 +11,19 @@ sample's state and portability are recorded; every porting sprint updates its ro
   - `drop` — no PSP equivalent (touch-only, desktop-only).
   - `—` — already ported.
 
-**Totals: 227 samples — 97 ported, 10 possible, 106 blocked, 14 drop.**
+**Totals: 227 samples — 101 ported, 10 possible, 102 blocked, 14 drop.**
 
 | Category | Samples | Ported | Possible | Blocked | Drop |
 |---|---:|---:|---:|---:|---:|
 | `core` | 49 | 24 | 0 | 13 | 12 |
 | `shapes` | 45 | 41 | 0 | 4 | 0 |
-| `textures` | 33 | 21 | 0 | 12 | 0 |
+| `textures` | 33 | 25 | 0 | 8 | 0 |
 | `text` | 17 | 0 | 10 | 7 | 0 |
 | `models` | 32 | 0 | 0 | 32 | 0 |
 | `shaders` | 36 | 0 | 0 | 36 | 0 |
 | `audio` | 11 | 9 | 0 | 2 | 0 |
 | `others` | 4 | 2 | 0 | 0 | 2 |
-| **total** | **227** | **97** | **10** | **106** | **14** |
+| **total** | **227** | **101** | **10** | **102** | **14** |
 
 A `possible` row that says `G1` needs the Phase 8 input remap before it is interactive; the renderer and assets
 are already sufficient. A blocked row names the gate that has to close first (`G3` assets, `G4` render targets,
@@ -145,9 +145,9 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 | `textures_fog_of_war` | pending | blocked | G4 render target |
 | `textures_framebuffer_rendering` | pending | blocked | G4 render target |
 | `textures_gif_player` | ported | — | S2 |
-| `textures_image_channel` | pending | blocked | G3 asset/VRAM |
-| `textures_image_drawing` | pending | blocked | G3 asset/VRAM |
-| `textures_image_generation` | pending | blocked | G3 asset/VRAM |
+| `textures_image_channel` | ported | — | 2026-12-25 P13-S8 (fudesumi 0.5× 192×256 staged, channels GRAY_ALPHA→RGBA, 4444/5650, 786,432 B; captures `3036cadf…` ×2) |
+| `textures_image_drawing` | ported | — | 2026-12-25 P13-S8 (font atlas 4444 then unloaded, parrots 5650, peak 524,288 B; capture `62a5c1ec…` ×2) |
+| `textures_image_generation` | ported | — | 2026-12-25 P13-S8 (one-at-a-time rewrite, 5650 524,288 B, heap declared in source; all 9 textures cycled; capture `6a56cd6a…` ×2) |
 | `textures_image_kernel` | ported | — | S7 |
 | `textures_image_loading` | ported | — | S2 |
 | `textures_image_processing` | ported | — | S7 |
@@ -164,8 +164,8 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 | `textures_screen_buffer` | ported | — | S2 |
 | `textures_sprite_animation` | ported | — | S2 |
 | `textures_sprite_button` | ported | — | 2026-12-17 (nub pointer; hover/press/action exercised) |
-| `textures_sprite_explosion` | pending | blocked | G1 pointer + G3 asset |
-| `textures_sprite_stacking` | pending | blocked | G3 asset/VRAM |
+| `textures_sprite_explosion` | pending | blocked | G1 pointer (G3 asset prepared in P13-S8: 256×256 `explosion.png`, 262,144 B) |
+| `textures_sprite_stacking` | ported | — | 2026-12-25 P13-S8 (booth 0.5× repacked 3×512×256 atlases, 4444 786,432 B; capture `37771a0a…` ×2) |
 | `textures_srcrec_dstrec` | ported | — | S2 |
 | `textures_textured_curve` | ported | — | S2 |
 | `textures_tiled_drawing` | ported | — | S2 |
