@@ -271,5 +271,6 @@ nav:
           - psp/recipes/external-instruments.md
           - psp/recipes/2d-light-effects.md
           - psp/recipes/cooked-assets.md
+          - psp/recipes/vfpu-math.md
 
 strict: true

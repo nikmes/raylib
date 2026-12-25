@@ -61,19 +61,55 @@
 #if RLPSP_VFPU || RLPSP_VFPU_SINCOS
 void rlpsp_vfpu_init(void);
 void rlpsp_vfpu_shutdown(void);
+int rlpsp_vfpu_is_init(void);
 #else
 static inline void rlpsp_vfpu_init(void) { }
 static inline void rlpsp_vfpu_shutdown(void) { }
+static inline int rlpsp_vfpu_is_init(void) { return 0; }
 #endif
 
 //----------------------------------------------------------------------------------
 // Scalar
 //----------------------------------------------------------------------------------
+// P11-S15: VFPU trig needs the angle reduced before vrot.p/vfpu_sincos. Two terms
+// (6.28125 + 0.00193530717) left ~1e-6 at 1e5 and broke beyond that; the third
+// term keeps the reduction accurate to ~1e6 while |x| <= 100000, and larger or
+// non-finite inputs fall back to libm so the public helper stays well-behaved.
+#define RLPSP_TRIG_REDUCE_LIMIT 100000.0f
+#define RLPSP_TRIG_C1 6.28125f
+#define RLPSP_TRIG_C2 0.0019353071693331003f
+#define RLPSP_TRIG_C3 1.0253131677018246e-11f
+
+static inline int rlpsp_finitef(float x)
+{
+    union { float f; unsigned int u; } v;
+    v.f = x;
+    return (v.u & 0x7F800000u) != 0x7F800000u;
+}
+
+static inline float rlpsp_nanf(void)
+{
+    union { float f; unsigned int u; } v;
+    v.u = 0x7FC00000u;
+    return v.f;
+}
+
+static inline float rlpsp_reduce_rad(float x)
+{
+    if ((x > -3.14159265f) && (x < 3.14159265f)) return x;
+    float n = (x >= 0.0f)? (float)(int)(x*0.15915494309189535f + 0.5f)
+                        : (float)(int)(x*0.15915494309189535f - 0.5f);
+    return ((x - n*RLPSP_TRIG_C1) - n*RLPSP_TRIG_C2) - n*RLPSP_TRIG_C3;
+}
+
 static inline float rlpsp_sinf(float x)
 {
 #if RLPSP_VFPU
-    return vfpu_sinf(x);
+    if (!rlpsp_finitef(x)) return rlpsp_nanf();
+    if ((x > RLPSP_TRIG_REDUCE_LIMIT) || (x < -RLPSP_TRIG_REDUCE_LIMIT)) return sinf(x);
+    return vfpu_sinf(rlpsp_reduce_rad(x));
 #else
+    if (!rlpsp_finitef(x)) return rlpsp_nanf();
     return sinf(x);
 #endif
 }
@@ -81,8 +117,11 @@ static inline float rlpsp_sinf(float x)
 static inline float rlpsp_cosf(float x)
 {
 #if RLPSP_VFPU
-    return vfpu_cosf(x);
+    if (!rlpsp_finitef(x)) return rlpsp_nanf();
+    if ((x > RLPSP_TRIG_REDUCE_LIMIT) || (x < -RLPSP_TRIG_REDUCE_LIMIT)) return cosf(x);
+    return vfpu_cosf(rlpsp_reduce_rad(x));
 #else
+    if (!rlpsp_finitef(x)) return rlpsp_nanf();
     return cosf(x);
 #endif
 }
@@ -104,6 +143,12 @@ static inline void rlpsp_sincosf(float x, float *s, float *c)
         "mfv %1, S601\n"
         : "=r"(*s), "=r"(*c) : "r"(&xv) : "memory");
 #else
+    if (!rlpsp_finitef(x))
+    {
+        if (s != NULL) *s = rlpsp_nanf();
+        if (c != NULL) *c = rlpsp_nanf();
+        return;
+    }
     if (s != NULL) *s = sinf(x);
     if (c != NULL) *c = cosf(x);
 #endif
@@ -112,8 +157,21 @@ static inline void rlpsp_sincosf(float x, float *s, float *c)
 static inline float rlpsp_atan2f(float y, float x)
 {
 #if RLPSP_VFPU
+    if (!rlpsp_finitef(y) || !rlpsp_finitef(x))
+    {
+        union { float f; unsigned int u; } a = { y }, b = { x };
+        if (((a.u & 0x7FFFFFFFu) > 0x7F800000u) || ((b.u & 0x7FFFFFFFu) > 0x7F800000u)) return rlpsp_nanf();
+        return atan2f(y, x);
+    }
+    if ((x == 0.0f) || (y == 0.0f)) return atan2f(y, x);
     return vfpu_atan2f(y, x);
 #else
+    if (!rlpsp_finitef(y) || !rlpsp_finitef(x))
+    {
+        union { float f; unsigned int u; } a = { y }, b = { x };
+        if (((a.u & 0x7FFFFFFFu) > 0x7F800000u) || ((b.u & 0x7FFFFFFFu) > 0x7F800000u)) return rlpsp_nanf();
+        return atan2f(y, x);
+    }
     return atan2f(y, x);
 #endif
 }

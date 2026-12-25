@@ -12,6 +12,8 @@
 #include "arm.h"
 #include "psp_raymath.h"
 
+extern void PSP_SinCos(float angle, float *sinValue, float *cosValue);
+
 PSP_MODULE_INFO("psp_raymath_probe", 0, 1, 1);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 
@@ -57,6 +59,7 @@ static unsigned currentAttr(void)
 }
 
 static volatile unsigned thread_attr_before, thread_attr_after;
+static volatile int thread_math_ok;
 
 static int attrWorker(SceSize args, void *argp)
 {
@@ -64,7 +67,131 @@ static int attrWorker(SceSize args, void *argp)
     thread_attr_before = currentAttr();
     PSP_RaymathInit();
     thread_attr_after = currentAttr();
+    float s = psp_rm_sinf(0.7f), c = psp_rm_cosf(0.7f);
+    Vector2 r = Vector2Rotate((Vector2){ 1.0f, 0.0f }, 0.5f);
+    float ss, cc;
+    PSP_SinCos(0.7f, &ss, &cc);
+    float es = (float)sin(0.7), ec = (float)cos(0.7);
+    int ok = finiteBits(s) && finiteBits(c) && finiteBits(r.x) && finiteBits(r.y) &&
+             finiteBits(ss) && finiteBits(cc) &&
+             (fabsf(s - es) < 1e-5f) && (fabsf(c - ec) < 1e-5f) &&
+             (fabsf(ss - es) < 1e-5f) && (fabsf(cc - ec) < 1e-5f) &&
+             (r.x > 0.8f && r.x < 0.9f && r.y > 0.4f && r.y < 0.6f);
+    int vi = (int)(s * 1000.0f) + (int)(c * 1000.0f) + (int)(r.x * 1000.0f) +
+             (int)(ss * 1000.0f) + (int)(cc * 1000.0f);
+    if (vi == 0x7FFFFFFF) thread_math_ok = 2;
+    thread_math_ok = ok;
     return 0;
+}
+
+static volatile int vfpu_worker_ok;
+
+static int vfpuWorker(SceSize args, void *argp)
+{
+    (void)args; (void)argp;
+    float s = psp_rm_sinf(0.7f), c = psp_rm_cosf(0.7f);
+    Vector2 r = Vector2Rotate((Vector2){ 1.0f, 0.0f }, 0.5f);
+    float es = (float)sin(0.7), ec = (float)cos(0.7);
+    vfpu_worker_ok = finiteBits(s) && finiteBits(c) && finiteBits(r.x) && finiteBits(r.y) &&
+                     (fabsf(s - es) < 1e-5f) && (fabsf(c - ec) < 1e-5f) &&
+                     (r.x > 0.8f && r.x < 0.9f && r.y > 0.4f && r.y < 0.6f);
+    return 0;
+}
+
+/* T1: full-range trig/sincos/atan2 accuracy and edge checks (reference: double libm). */
+static int trigAccuracy(void)
+{
+    static const float ranges[][3] = {
+        { -6.2831853f, 6.2831853f, 8192.0f },
+        { -314.15927f, 314.15927f, 8192.0f },
+        { -3141.5927f, 3141.5927f, 8192.0f },
+        { -100000.0f, 100000.0f, 8192.0f },
+        { -1000000.0f, 1000000.0f, 4096.0f },
+        { -10000000.0f, 10000000.0f, 4096.0f }
+    };
+    int fails = 0;
+    for (unsigned ri = 0; ri < sizeof(ranges)/sizeof(ranges[0]); ri++)
+    {
+        float lo = ranges[ri][0], hi = ranges[ri][1];
+        int n = (int)ranges[ri][2];
+        float e_s = 0.0f, e_c = 0.0f, e_ss = 0.0f, e_sc = 0.0f;
+        for (int i = 0; i < n; i++)
+        {
+            float x = lo + (hi - lo)*(float)i/(float)(n - 1);
+            float rs = (float)sin((double)x), rc = (float)cos((double)x);
+            float a = fabsf(psp_rm_sinf(x) - rs);
+            float b = fabsf(psp_rm_cosf(x) - rc);
+            float ss, cc;
+            PSP_SinCos(x, &ss, &cc);
+            float c = fabsf(ss - rs);
+            float d = fabsf(cc - rc);
+            if (a > e_s) e_s = a;
+            if (b > e_c) e_c = b;
+            if (c > e_ss) e_ss = c;
+            if (d > e_sc) e_sc = d;
+        }
+        int ok = (e_s <= 1e-5f) && (e_c <= 1e-5f) && (e_ss <= 1e-5f) && (e_sc <= 1e-5f);
+        if (!ok) fails++;
+        printf("TRIG_RANGE [%.7g,%.7g] n=%d rm_s=%.3g rm_c=%.3g sc_s=%.3g sc_c=%.3g %s\n",
+               (double)lo, (double)hi, n, (double)e_s, (double)e_c, (double)e_ss, (double)e_sc,
+               ok ? "OK" : "FAIL");
+    }
+
+    static const float edges[] = {
+        0.0f, -0.0f, 1.57079633f, -1.57079633f, 3.14159265f, -3.14159265f,
+        6.28318531f, -6.28318531f, 3141.59265f, -3141.59265f
+    };
+    int edge_ok = 1;
+    for (unsigned i = 0; i < sizeof(edges)/sizeof(edges[0]); i++)
+    {
+        float x = edges[i];
+        float es = (float)sin((double)x), ec = (float)cos((double)x);
+        float rst = psp_rm_sinf(x), rct = psp_rm_cosf(x), ss, cc;
+        PSP_SinCos(x, &ss, &cc);
+        if (!finiteBits(rst) || !finiteBits(rct) || !finiteBits(ss) || !finiteBits(cc)) edge_ok = 0;
+        else if (fabsf(rst - es) > 1e-5f || fabsf(rct - ec) > 1e-5f ||
+                 fabsf(ss - es) > 1e-5f || fabsf(cc - ec) > 1e-5f) edge_ok = 0;
+        if (x == 0.0f)
+        {
+            union { float f; unsigned int u; } a = { rst }, b = { x };
+            if ((a.u ^ b.u) & 0x80000000u) edge_ok = 0;
+        }
+    }
+    /* NaN/Inf must return non-finite, never an FPU compare on an unsanitized value. */
+    union { float f; unsigned int u; } nanv, infv;
+    nanv.u = 0x7FC00000u; infv.u = 0x7F800000u;
+    int nonfinite_ok = 1;
+    {
+        float s1, c1, s2, c2, s3, c3, s4, c4;
+        PSP_SinCos(nanv.f, &s1, &c1);
+        PSP_SinCos(infv.f, &s2, &c2);
+        s3 = psp_rm_sinf(nanv.f); c3 = psp_rm_cosf(nanv.f);
+        s4 = psp_rm_sinf(infv.f); c4 = psp_rm_cosf(infv.f);
+        if (finiteBits(s1) || finiteBits(c1) || finiteBits(s2) || finiteBits(c2) ||
+            finiteBits(s3) || finiteBits(c3) || finiteBits(s4) || finiteBits(c4)) nonfinite_ok = 0;
+    }
+    if (!edge_ok) fails++;
+    if (!nonfinite_ok) fails++;
+    printf("TRIG_EDGE edge=%d naninf=%d %s\n", edge_ok, nonfinite_ok,
+           (edge_ok && nonfinite_ok) ? "OK" : "FAIL");
+
+    /* atan2 full grid + signed zeros + non-finite (vfpu_atan2f faults on zero denom). */
+    static const float av[] = { -1000.0f, -1.0f, -0.1f, -0.0f, 0.0f, 0.1f, 1.0f, 1000.0f, 1e30f };
+    float amax = 0.0f;
+    int a_ok = 1;
+    for (unsigned yi = 0; yi < sizeof(av)/sizeof(av[0]); yi++)
+        for (unsigned xi = 0; xi < sizeof(av)/sizeof(av[0]); xi++)
+        {
+            float y = av[yi], x = av[xi];
+            float r = psp_rm_atan2f(y, x), ref = atan2f(y, x);
+            if (!finiteBits(r)) { a_ok = 0; continue; }
+            float e = fabsf(r - ref);
+            if (e > amax) amax = e;
+            if (e > 1e-5f) a_ok = 0;
+        }
+    if (!a_ok) fails++;
+    printf("TRIG_ATAN2 grid=81 max_err=%.3g %s\n", (double)amax, a_ok ? "OK" : "FAIL");
+    return fails;
 }
 
 static void contractTests(void)
@@ -84,6 +211,26 @@ static void contractTests(void)
                    (unsigned)thread_attr_before, (unsigned)thread_attr_after, ok ? "PASS" : "FAIL");
         }
         else printf("CONTRACT init create_fail %d FAIL\n", th);
+        thread_math_ok = 0;
+        SceUID th2 = sceKernelCreateThread("rm_math", attrWorker, 0x20, 0x4000, THREAD_ATTR_USER, NULL);
+        if (th2 >= 0)
+        {
+            sceKernelStartThread(th2, 0, NULL);
+            sceKernelWaitThreadEnd(th2, NULL);
+            sceKernelDeleteThread(th2);
+            printf("CONTRACT worker_math psp_rm=%d %s\n", (int)thread_math_ok, thread_math_ok ? "PASS" : "FAIL");
+        }
+        else printf("CONTRACT worker_math create_fail FAIL\n");
+        vfpu_worker_ok = 0;
+        SceUID th3 = sceKernelCreateThread("rm_vfpu", vfpuWorker, 0x20, 0x4000, THREAD_ATTR_USER | THREAD_ATTR_VFPU, NULL);
+        if (th3 >= 0)
+        {
+            sceKernelStartThread(th3, 0, NULL);
+            sceKernelWaitThreadEnd(th3, NULL);
+            sceKernelDeleteThread(th3);
+            printf("CONTRACT worker_vfpu_attr %s\n", vfpu_worker_ok ? "PASS" : "FAIL");
+        }
+        else printf("CONTRACT worker_vfpu_attr create_fail FAIL\n");
     }
     /* VFPU result visible to the FPU */
     {
@@ -128,6 +275,11 @@ static void contractTests(void)
 int main(void)
 {
     PSP_RaymathInit();
+    {
+        float ms, mc;
+        PSP_SinCos(0.7f, &ms, &mc);   /* establish the library context on main before workers */
+        (void)ms; (void)mc;
+    }
     for (int i = 0; i < 16; i++)
         for (int k = 0; k < 8; k++)
             jit[i][k] = 0.1f + (float)((i * 13 + k * 7) % 23) * 0.05f;
@@ -209,6 +361,10 @@ int main(void)
         if (!ok) fails++;
         printf("RM %-28s n=%d scalar=%.4f psp=%.4f ratio=%.2f err=%.3g rel=%.3g %s\n",
                fn_names[i], n, ms, mp, ratio, maxabs, maxrel, ok ? "OK" : "FAIL");
+    }
+    {
+        int tf = trigAccuracy();
+        if (tf) fails += tf;
     }
     printf("PARITY %s fails=%d\n", fails ? "FAIL" : "PASS", fails);
     printf("DONE sink=%f\n", (double)sink);

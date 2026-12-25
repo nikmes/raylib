@@ -798,8 +798,10 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     # P10-S12 T3: measured 4.703 -> 4.651 ms on bunnymark ROTATE_ODD, 0 pixel diff.
     PSP_VFPU_SINCOS ?= 1
     CUSTOM_CFLAGS += -DPSP_VFPU_SINCOS=$(PSP_VFPU_SINCOS)
-    # P11-S14: compile core math TUs against psp_raymath.h (default 0 until measured).
-    PSP_RAYMATH_CORE ?= 0
+    # P11-S14/P11-S15: compile core math TUs against psp_raymath.h. Adopted default 1
+    # in P11-S15: 3D showcase work 14.52 -> 9.33 ms with identical hashes/captures;
+    # =0 keeps the scalar core control/fallback.
+    PSP_RAYMATH_CORE ?= 1
     CUSTOM_CFLAGS += -DPSP_RAYMATH_CORE=$(PSP_RAYMATH_CORE)
     # Sprint 041 (P8-S1): the gamepad contract, plus a test-only failure hook.
     PSP_PAD_STRICT ?= 1
@@ -1145,6 +1147,7 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     OBJS += platforms/rlpsp_light2d.o
     OBJS += platforms/rlpsp_asset.o
     OBJS += platforms/rlpsp_mem.o
+    OBJS += platforms/rlpsp_sincos.o
     ifeq ($(PSP_RAYMATH_CORE),1)
         OBJS += platforms/psp_raymath_abi.o
     endif
@@ -1306,6 +1309,10 @@ platforms/rlpsp_asset.o : platforms/rlpsp_asset.c platforms/rlpsp_asset.h raylib
 
 # P11-S16: allocator layer and scoped arenas (sprint 153).
 platforms/rlpsp_mem.o : platforms/rlpsp_mem.c platforms/rlpsp_mem.h
+	$(CC) -c $< $(CFLAGS) $(INCLUDE_PATHS) -o $@
+
+# P11-S15: public trig entry is a separate object so default apps keep their layout.
+platforms/rlpsp_sincos.o : platforms/rlpsp_sincos.c rlpsp_math.h
 	$(CC) -c $< $(CFLAGS) $(INCLUDE_PATHS) -o $@
 
 # P10-S30: the batched entry is NOT linked. Its first build crashed on device (EPC inside

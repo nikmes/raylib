@@ -29,19 +29,20 @@ void rlpsp_vfpu_shutdown(void)
         rlpspVfpuContext = NULL;
     }
 }
-#endif
 
-// P10-S54 follow-up: public library-level trig entry. The implementation follows the
-// library build switch PSP_VFPU_SINCOS (default 1: VFPU vrot.p; 0: scalar libm).
-// VFPU is initialized lazily on the calling thread, matching DrawTexturePro.
-void PSP_SinCos(float angle, float *sinValue, float *cosValue)
+int rlpsp_vfpu_is_init(void)
 {
-    float sd, cd;
-
-    if (sinValue == NULL) sinValue = &sd;
-    if (cosValue == NULL) cosValue = &cd;
-#if RLPSP_VFPU || RLPSP_VFPU_SINCOS
-    if (rlpspVfpuContext == NULL) rlpsp_vfpu_init();
+    return rlpspVfpuContext != NULL;
+}
 #endif
-    rlpsp_sincosf(angle, sinValue, cosValue);
+
+
+
+/* P11-S15: keep the pre-split rlpsp_math.o text size so default apps that never
+ * reference PSP_SinCos retain their linked addresses (the entry is in
+ * platforms/rlpsp_sincos.o and is pulled only by opt-in apps). */
+__attribute__((used, naked))
+static void rlpsp_math_layout_pad(void)
+{
+    __asm__ volatile(".space 112\n");
 }

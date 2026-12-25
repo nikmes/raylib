@@ -183,6 +183,34 @@ typedef struct float16 {
     #endif
 #endif
 
+    // P11-S15: non-finite checks use bit patterns (never an FPU compare on NaN).
+    // |x| > 100000 falls back to libm so the opt-in header covers the full domain.
+    #define PSP_RM_TRIG_LIMIT 100000.0f
+    #define PSP_RM_TRIG_C1 6.28125f
+    #define PSP_RM_TRIG_C2 0.0019353071693331003f
+    #define PSP_RM_TRIG_C3 1.0253131677018246e-11f
+
+    static inline int psp_rm_finitef(float x)
+    {
+        union { float f; unsigned int u; } v;
+        v.f = x;
+        return (v.u & 0x7F800000u) != 0x7F800000u;
+    }
+
+    static inline float psp_rm_nanf(void)
+    {
+        union { float f; unsigned int u; } v;
+        v.u = 0x7FC00000u;
+        return v.f;
+    }
+
+    static inline int psp_rm_is_nanf(float x)
+    {
+        union { float f; unsigned int u; } v;
+        v.f = x;
+        return (v.u & 0x7FFFFFFFu) > 0x7F800000u;
+    }
+
 #if defined(PLATFORM_PSP) && PSP_RAYMATH_VFPU
     #include <pspkernel.h>
     #include <pspthreadman.h>
@@ -195,19 +223,53 @@ typedef struct float16 {
 
     static inline float psp_rm_reduce(float x)
     {
+        if ((x > -3.14159265f) && (x < 3.14159265f)) return x;
         float n = (x >= 0.0f)? (float)(int)(x*0.15915494309189535f + 0.5f)
                             : (float)(int)(x*0.15915494309189535f - 0.5f);
-        return (x - n*6.28125f) - n*1.9353071795864769e-3f;
+        return ((x - n*PSP_RM_TRIG_C1) - n*PSP_RM_TRIG_C2) - n*PSP_RM_TRIG_C3;
     }
 
-    static inline float psp_rm_sinf(float x) { return vfpu_sinf(psp_rm_reduce(x)); }
-    static inline float psp_rm_cosf(float x) { return vfpu_cosf(psp_rm_reduce(x)); }
-    static inline float psp_rm_atan2f(float y, float x) { return vfpu_atan2f(y, x); }
+    static inline float psp_rm_sinf(float x)
+    {
+        if (!psp_rm_finitef(x)) return psp_rm_nanf();
+        if ((x > PSP_RM_TRIG_LIMIT) || (x < -PSP_RM_TRIG_LIMIT)) return sinf(x);
+        return vfpu_sinf(psp_rm_reduce(x));
+    }
+    static inline float psp_rm_cosf(float x)
+    {
+        if (!psp_rm_finitef(x)) return psp_rm_nanf();
+        if ((x > PSP_RM_TRIG_LIMIT) || (x < -PSP_RM_TRIG_LIMIT)) return cosf(x);
+        return vfpu_cosf(psp_rm_reduce(x));
+    }
+    static inline float psp_rm_atan2f(float y, float x)
+    {
+        // P11-S15: vfpu_atan2f divides internally and faults (FPU exception) on a
+        // zero denominator; non-finite and zero operands use libm for exact edges.
+        if (!psp_rm_finitef(y) || !psp_rm_finitef(x))
+        {
+            if (psp_rm_is_nanf(y) || psp_rm_is_nanf(x)) return psp_rm_nanf();
+            return atan2f(y, x);
+        }
+        if ((x == 0.0f) || (y == 0.0f)) return atan2f(y, x);
+        return vfpu_atan2f(y, x);
+    }
 #else
     static inline void PSP_RaymathInit(void) { }
-    static inline float psp_rm_sinf(float x) { return sinf(x); }
-    static inline float psp_rm_cosf(float x) { return cosf(x); }
-    static inline float psp_rm_atan2f(float y, float x) { return atan2f(y, x); }
+    static inline float psp_rm_sinf(float x)
+    {
+        if (!psp_rm_finitef(x)) return psp_rm_nanf();
+        return sinf(x);
+    }
+    static inline float psp_rm_cosf(float x)
+    {
+        if (!psp_rm_finitef(x)) return psp_rm_nanf();
+        return cosf(x);
+    }
+    static inline float psp_rm_atan2f(float y, float x)
+    {
+        if (psp_rm_is_nanf(y) || psp_rm_is_nanf(x)) return psp_rm_nanf();
+        return atan2f(y, x);
+    }
 #endif
 
 #if RAYMATH_USE_SIMD_INTRINSICS
