@@ -401,12 +401,14 @@ void SwapScreenBuffer(void)
 // P10-S32: the format lives in the driver; these wrap its exports so the app never
 // includes a driver header. Mapping is explicit so the public numbers do not depend on
 // GU_PSM_* happening to line up.
+#if defined(RLPSP_NATIVE)
 extern void pspguSetTextureFormat(int format);
 extern void pspguSetDepthBias(float metres, float distance);
 extern unsigned int pspguLoadCookedTexture(const void *blob, unsigned int bytes);
 typedef struct { unsigned int resident, shadow, evictions, reloads, failed, coalesced; } PspResidencyStats;
 extern void pspguResidencyStats(PspResidencyStats *out);
 extern int pspguGetTextureFormat(void);
+#endif
 
 static int pspToGuFormat(int format)
 {
@@ -434,7 +436,11 @@ static const char *pspFormatName(int format)
 
 void PSP_SetTextureFormat(int format)
 {
+#if defined(RLPSP_NATIVE)
     pspguSetTextureFormat(pspToGuFormat(format));
+#else
+    (void)format;
+#endif
 }
 
 // P10-S37: bias the next draw in depth units derived from a physical offset. rlgl batches,
@@ -442,7 +448,12 @@ void PSP_SetTextureFormat(int format)
 void PSP_SetDepthBias(float metres, float distance)
 {
     rlDrawRenderBatchActive();
+#if defined(RLPSP_NATIVE)
     pspguSetDepthBias(metres, distance);
+#else
+    (void)metres;
+    (void)distance;
+#endif
 }
 
 // P10-S39: clear depth only inside a screen rectangle. raylib's clear is colour+depth
@@ -469,14 +480,23 @@ void PSP_ClearDepthRegion(int x, int y, int width, int height)
 
 int PSP_GetTextureFormat(void)
 {
+#if defined(RLPSP_NATIVE)
     int gu = pspguGetTextureFormat();
     return (gu < 0)? PSP_TEXTURE_AUTO : gu;   // 0..3 map back one-to-one
+#else
+    return PSP_TEXTURE_8888;                  // GL control always uploads 8888
+#endif
 }
 
 // P10-S35: a cooked texture arrives as one blob (header + palette + pre-swizzled levels).
 Texture2D PSP_LoadTextureCooked(const char *path)
 {
     Texture2D texture = { 0 };
+#if !defined(RLPSP_NATIVE)
+    (void)path;
+    TRACELOG(LOG_WARNING, "PSP_LoadTextureCooked: cooked textures require the native backend");
+    return texture;
+#else
     int size = 0;
     unsigned char *data = LoadFileData(path, &size);
 
@@ -515,18 +535,23 @@ Texture2D PSP_LoadTextureCooked(const char *path)
 
     UnloadFileData(data);
     return texture;
+#endif
 }
 
 // P10-S35 T4: residency counters for the probe (and any app that wants them).
 void PSP_GetResidencyStats(int *resident, int *evictions, int *reloads, int *failed)
 {
+    int r = 0, e = 0, rl = 0, f = 0;
+#if defined(RLPSP_NATIVE)
     PspResidencyStats st;
     memset(&st, 0, sizeof(st));
     pspguResidencyStats(&st);
-    if (resident) *resident = (int)st.resident;
-    if (evictions) *evictions = (int)st.evictions;
-    if (reloads) *reloads = (int)st.reloads;
-    if (failed) *failed = (int)st.failed;
+    r = (int)st.resident; e = (int)st.evictions; rl = (int)st.reloads; f = (int)st.failed;
+#endif
+    if (resident) *resident = r;
+    if (evictions) *evictions = e;
+    if (reloads) *reloads = rl;
+    if (failed) *failed = f;
 }
 
 void PSP_SetVsync(int enable)
@@ -1241,7 +1266,7 @@ int InitPlatform(void)
 #endif
     TRACELOG(LOG_INFO, "BUILD id=%s opt=%s batch=%d merge=%d direct=%d fastquad=%d cull=%d sincos=%d texfmt=%s gcc=%s",
              PSP_BUILD_ID, PSP_OPT_STR, PSP_BATCH, PSP_MERGE_DRAWS, PSP_MERGE_DIRECT, RLPSP_FAST_QUAD,
-             PSP_CULL, PSP_VFPU_SINCOS, pspFormatName(pspguGetTextureFormat()), __VERSION__);
+             PSP_CULL, PSP_VFPU_SINCOS, pspFormatName(PSP_GetTextureFormat()), __VERSION__);
     if (PSP_CONFIG_STR[0] != '?') TRACELOG(LOG_INFO, "BUILD config=%s", PSP_CONFIG_STR);
 
     TRACELOG(LOG_INFO, "PAD contract=%d fail=%d", PSP_PAD_STRICT, PSP_PAD_FAIL);

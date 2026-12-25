@@ -66,12 +66,14 @@ ifeq ($(WRAP),1)
     CFLAGS += -DWRAP_COUNTERS
 ifeq ($(NATIVE),1)
     CFLAGS += -DWRAP_GU_ONLY
-    LDFLAGS += -Wl,--wrap=sceGuDrawArray -Wl,--wrap=eglSwapBuffers
+    LDFLAGS += -Wl,--wrap=sceGuDrawArray -Wl,--wrap=eglSwapBuffers \
+               -Wl,--wrap=pspguNativeTexImage2D -Wl,--wrap=pspguNativeTexSubImage2D
 else
     LDFLAGS += -Wl,--wrap=glBegin -Wl,--wrap=glEnd \
                -Wl,--wrap=glVertex2f -Wl,--wrap=glVertex2i \
                -Wl,--wrap=glBindTexture \
                -Wl,--wrap=glDrawArrays -Wl,--wrap=glDrawElements \
+               -Wl,--wrap=glTexImage2D -Wl,--wrap=glTexSubImage2D \
                -Wl,--wrap=sceGuDrawArray \
                -Wl,--wrap=eglSwapBuffers
 endif

@@ -1,3 +1,6 @@
+#if defined(WRAP_COUNTERS) && !defined(WRAP_GU_ONLY)
+#define GL_GLEXT_PROTOTYPES
+#endif
 #include <string.h>
 
 #include "raylib.h"
@@ -12,13 +15,27 @@ static unsigned int swapCalls;
 // driver exports these from libGL.a in both modes. Weak so host builds still link.
 extern void pspguTextureBindStats(unsigned int *binds, unsigned int *unbinds) __attribute__((weak));
 extern void pspguTextureBindReset(void) __attribute__((weak));
+#if defined(WRAP_COUNTERS) && !defined(WRAP_GU_ONLY)
+// pspGL exports these in both the shipped 2022 and fork builds. Weak so a non-pspGL
+// link still compiles; the stats lines are emitted only when the backend provides them.
+extern unsigned int __pspgl_vidmem_avail(void) __attribute__((weak));
+#endif
 
 void PspCountersReset(void)
 {
+    unsigned int keepUploads = pspCounters.uploadsTotal;
+    unsigned int keepUploadPixels = pspCounters.uploadPixelsTotal;
     memset(&pspCounters, 0, sizeof(pspCounters));
+    pspCounters.uploadsTotal = keepUploads;
+    pspCounters.uploadPixelsTotal = keepUploadPixels;
     swapSeconds = 0.0;
     swapCalls = 0;
     if (pspguTextureBindReset != NULL) pspguTextureBindReset();
+#if defined(WRAP_COUNTERS) && !defined(WRAP_GU_ONLY)
+    glEnableStatsPSP(GL_STATS_TIMING_PSP);
+    glResetStatsPSP(GL_STATS_CMDISSUES_PSP);
+    glResetStatsPSP(GL_STATS_QUEUEWAITTIME_PSP);
+#endif
 }
 
 #include <pspgu.h>
@@ -98,6 +115,78 @@ void __wrap_glDrawElements(GLenum mode, GLsizei count, GLenum type, const GLvoid
     __real_glDrawElements(mode, count, type, indices);
 }
 
+extern void __real_glTexImage2D(GLenum target, GLint level, GLint internalFormat, GLsizei width,
+                                GLsizei height, GLint border, GLenum format, GLenum type, const GLvoid *data);
+extern void __real_glTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint yoffset,
+                                   GLsizei width, GLsizei height, GLenum format, GLenum type, const GLvoid *data);
+
+void __wrap_glTexImage2D(GLenum target, GLint level, GLint internalFormat, GLsizei width,
+                         GLsizei height, GLint border, GLenum format, GLenum type, const GLvoid *data)
+{
+    pspCounters.uploads++;
+    pspCounters.uploadsTotal++;
+    if ((width > 0) && (height > 0))
+    {
+        unsigned int px = (unsigned int)width * (unsigned int)height;
+        pspCounters.uploadPixels += px;
+        pspCounters.uploadPixelsTotal += px;
+    }
+    __real_glTexImage2D(target, level, internalFormat, width, height, border, format, type, data);
+}
+
+void __wrap_glTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint yoffset,
+                            GLsizei width, GLsizei height, GLenum format, GLenum type, const GLvoid *data)
+{
+    pspCounters.uploads++;
+    pspCounters.uploadsTotal++;
+    if ((width > 0) && (height > 0))
+    {
+        unsigned int px = (unsigned int)width * (unsigned int)height;
+        pspCounters.uploadPixels += px;
+        pspCounters.uploadPixelsTotal += px;
+    }
+    __real_glTexSubImage2D(target, level, xoffset, yoffset, width, height, format, type, data);
+}
+
+#else // WRAP_GU_ONLY: native arm uploads through pspguNativeTexImage2D/SubImage2D
+
+extern void __real_pspguNativeTexImage2D(GLenum target, GLint level, GLint internalformat, GLsizei width,
+                                         GLsizei height, GLint border, GLenum format, GLenum type,
+                                         const GLvoid *pixels);
+extern void __real_pspguNativeTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint yoffset,
+                                            GLsizei width, GLsizei height, GLenum format, GLenum type,
+                                            const GLvoid *pixels);
+
+void __wrap_pspguNativeTexImage2D(GLenum target, GLint level, GLint internalformat, GLsizei width,
+                                  GLsizei height, GLint border, GLenum format, GLenum type,
+                                  const GLvoid *pixels)
+{
+    pspCounters.uploads++;
+    pspCounters.uploadsTotal++;
+    if ((width > 0) && (height > 0))
+    {
+        unsigned int px = (unsigned int)width * (unsigned int)height;
+        pspCounters.uploadPixels += px;
+        pspCounters.uploadPixelsTotal += px;
+    }
+    __real_pspguNativeTexImage2D(target, level, internalformat, width, height, border, format, type, pixels);
+}
+
+void __wrap_pspguNativeTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint yoffset,
+                                     GLsizei width, GLsizei height, GLenum format, GLenum type,
+                                     const GLvoid *pixels)
+{
+    pspCounters.uploads++;
+    pspCounters.uploadsTotal++;
+    if ((width > 0) && (height > 0))
+    {
+        unsigned int px = (unsigned int)width * (unsigned int)height;
+        pspCounters.uploadPixels += px;
+        pspCounters.uploadPixelsTotal += px;
+    }
+    __real_pspguNativeTexSubImage2D(target, level, xoffset, yoffset, width, height, format, type, pixels);
+}
+
 #endif // !WRAP_GU_ONLY
 
 // eglSwapBuffers is wrapped with opaque pointer types on purpose: including
@@ -124,9 +213,22 @@ void PspCountersDump(const char *tag, int frames)
 {
     if (pspguTextureBindStats != NULL)
         pspguTextureBindStats(&pspCounters.driverBinds, &pspCounters.driverUnbinds);
-    TraceLog(LOG_INFO, "COUNT %s frames=%d begins=%u ends=%u verts=%u binds=%u unbinds=%u arrays=%u arrayVerts=%u gudraws=%u driver_binds=%u driver_unbinds=%u",
+    TraceLog(LOG_INFO, "COUNT %s frames=%d begins=%u ends=%u verts=%u binds=%u unbinds=%u arrays=%u arrayVerts=%u gudraws=%u driver_binds=%u driver_unbinds=%u uploads=%u uploadPixels=%u uploadsAll=%u uploadPixelsAll=%u",
              tag, frames, pspCounters.begins, pspCounters.ends, pspCounters.vertices,
              pspCounters.binds, pspCounters.unbinds,
              pspCounters.drawArrays + pspCounters.drawElements, pspCounters.arrayVertices,
-             pspCounters.guDraws, pspCounters.driverBinds, pspCounters.driverUnbinds);
+             pspCounters.guDraws, pspCounters.driverBinds, pspCounters.driverUnbinds,
+             pspCounters.uploads, pspCounters.uploadPixels,
+             pspCounters.uploadsTotal, pspCounters.uploadPixelsTotal);
+#if defined(WRAP_COUNTERS) && !defined(WRAP_GU_ONLY)
+    {
+        GLuint waitUs = 0, issues = 0;
+        int vramFree = -1;
+        glGetStatisticsuivPSP(GL_STATS_QUEUEWAITTIME_PSP, &waitUs);
+        glGetStatisticsuivPSP(GL_STATS_CMDISSUES_PSP, &issues);
+        if (__pspgl_vidmem_avail != NULL) vramFree = (int)__pspgl_vidmem_avail();
+        TraceLog(LOG_INFO, "PSPGLSTATS queue_wait_us=%u cmd_issues=%u vram_free=%d",
+                 (unsigned)waitUs, (unsigned)issues, vramFree);
+    }
+#endif
 }

@@ -29,6 +29,10 @@ typedef struct {
     unsigned int guDraws;       // sceGuDrawArray calls: every GE submission, either backend
     unsigned int driverBinds;   // pspgu driver glBindTexture(non-zero): visible in both backends
     unsigned int driverUnbinds; // pspgu driver glBindTexture(0)
+    unsigned int uploads;       // texture upload calls since Reset()
+    unsigned int uploadPixels;  // sum of width*height over uploads since Reset()
+    unsigned int uploadsTotal;  // texture upload calls since process start (survives Reset)
+    unsigned int uploadPixelsTotal;
 } PspCounters;
 
 extern PspCounters pspCounters;
