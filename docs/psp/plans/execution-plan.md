@@ -198,9 +198,9 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
 
 ### Stage 7 — Cooked corpus and 480×272 launcher
 
-- [ ] **28 — 163 (P16-S1)** — Revisit all 184 ported samples: cooked assets and 480×272 launcher — [sprint](../sprints/163-phase16-corpus-cooked-480p.md)
+- [ ] **28 — 163 (P16-S1)** — Revisit all 181 ported samples: cooked assets and 480×272 launcher — [sprint](../sprints/163-phase16-corpus-cooked-480p.md)
   - New Phase 16; depends on Phase 13 ledger, Phase 15 cookers/loaders and Phase 12 native PSPGU.
-  - One-by-one review of 184 ported rows: cook/verify assets, 480×272 display and native-PSPGU budget,
+  - One-by-one review of 181 ported rows: cook/verify assets, 480×272 display and native-PSPGU budget,
     extend the single launcher EBOOT to the full native corpus, evidence and gates; closes Phase 16.
 
 ## Parallel tracks
@@ -311,3 +311,8 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
   rows one by one for cooked assets (PSPA1), 480×272 display quality, native PSPGU performance/memory and
   full single-EBOOT launcher coverage; current launcher has 77 entries (74 native; 72 ledger + 2 benchmarks) of 184 ported rows and no
   `.pspa` files; open sprints 1 (163); next is step 28.
+- 2026-12-25 — **Sprint 163 scope trim: 3 direct-GL-only rows removed**: deleted `shapes_rectangle_advanced`,
+  `textures_polygon_drawing`, `textures_textured_curve` from `psp-tests/samples/` and the launcher; ledger
+  reclassified them `drop` (totals **181 ported / 0 possible / 0 blocked / 46 drop**); launcher now **74
+  entries = 72 ledger rows + 2 benchmarks**, all native, rebuilt PRX 2,749,770 B / EBOOT 2,750,134 B;
+  Sprint 163 target is **181/181** rows with 109 ledger rows missing from the launcher; open sprints 1 (163).

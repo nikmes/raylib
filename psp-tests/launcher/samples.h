@@ -48,9 +48,6 @@ void sample_shapes_logo_raylib(void);
 void sample_shapes_math_angle_rotation(void);
 void sample_shapes_math_sine_cosine(void);
 void sample_shapes_outlines_thickness(void);
-#if !defined(LAUNCHER_NATIVE)
-void sample_shapes_rectangle_advanced(void);
-#endif
 void sample_textures_background_scrolling(void);
 void sample_textures_blend_modes(void);
 void sample_textures_bunnymark(void);
@@ -64,16 +61,10 @@ void sample_textures_image_text(void);
 void sample_textures_logo_raylib(void);
 void sample_textures_npatch_drawing(void);
 void sample_textures_particles_blending(void);
-#if !defined(LAUNCHER_NATIVE)
-void sample_textures_polygon_drawing(void);
-#endif
 void sample_textures_raw_data(void);
 void sample_textures_screen_buffer(void);
 void sample_textures_sprite_animation(void);
 void sample_textures_srcrec_dstrec(void);
-#if !defined(LAUNCHER_NATIVE)
-void sample_textures_textured_curve(void);
-#endif
 void sample_textures_tiled_drawing(void);
 void sample_audio_amp_envelope(void);
 void sample_audio_mixed_processor(void);
@@ -133,9 +124,6 @@ static Sample samples[] = {
     { "shapes", "math_angle_rotation", sample_shapes_math_angle_rotation },
     { "shapes", "math_sine_cosine", sample_shapes_math_sine_cosine },
     { "shapes", "outlines_thickness", sample_shapes_outlines_thickness },
-#if !defined(LAUNCHER_NATIVE)
-    { "shapes", "rectangle_advanced", sample_shapes_rectangle_advanced },
-#endif
     { "textures", "background_scrolling", sample_textures_background_scrolling },
     { "textures", "blend_modes", sample_textures_blend_modes },
     { "textures", "bunnymark", sample_textures_bunnymark },
@@ -149,16 +137,10 @@ static Sample samples[] = {
     { "textures", "logo_raylib", sample_textures_logo_raylib },
     { "textures", "npatch_drawing", sample_textures_npatch_drawing },
     { "textures", "particles_blending", sample_textures_particles_blending },
-#if !defined(LAUNCHER_NATIVE)
-    { "textures", "polygon_drawing", sample_textures_polygon_drawing },
-#endif
     { "textures", "raw_data", sample_textures_raw_data },
     { "textures", "screen_buffer", sample_textures_screen_buffer },
     { "textures", "sprite_animation", sample_textures_sprite_animation },
     { "textures", "srcrec_dstrec", sample_textures_srcrec_dstrec },
-#if !defined(LAUNCHER_NATIVE)
-    { "textures", "textured_curve", sample_textures_textured_curve },
-#endif
     { "textures", "tiled_drawing", sample_textures_tiled_drawing },
     { "audio", "amp_envelope", sample_audio_amp_envelope },
     { "audio", "mixed_processor", sample_audio_mixed_processor },

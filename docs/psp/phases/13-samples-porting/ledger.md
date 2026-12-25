@@ -11,19 +11,19 @@ sample's state and portability are recorded; every porting sprint updates its ro
   - `drop` — no PSP equivalent (touch-only, desktop-only).
   - `—` — already ported.
 
-**Totals: 227 samples — 184 ported, 0 possible, 0 blocked, 43 drop.**
+**Totals: 227 samples — 181 ported, 0 possible, 0 blocked, 46 drop.** (2026-12-25 scope trim: the three direct-GL-only rows `shapes_rectangle_advanced`, `textures_polygon_drawing`, `textures_textured_curve` were removed from the native PSPGU corpus and reclassified `drop`.)
 
 | Category | Samples | Ported | Possible | Blocked | Drop |
 |---|---:|---:|---:|---:|---:|
 | `core` | 49 | 35 | 0 | 0 | 14 |
-| `shapes` | 45 | 44 | 0 | 0 | 1 |
-| `textures` | 33 | 32 | 0 | 0 | 1 |
+| `shapes` | 45 | 43 | 0 | 0 | 2 |
+| `textures` | 33 | 30 | 0 | 0 | 3 |
 | `text` | 17 | 13 | 0 | 0 | 4 |
 | `models` | 32 | 28 | 0 | 0 | 4 |
 | `shaders` | 36 | 19 | 0 | 0 | 17 |
 | `audio` | 11 | 11 | 0 | 0 | 0 |
 | `others` | 4 | 2 | 0 | 0 | 2 |
-| **total** | **227** | **184** | **0** | **0** | **43** |
+| **total** | **227** | **181** | **0** | **0** | **46** |
 
 A `possible` row that says `G1` needs the Phase 8 input remap before it is interactive; the renderer and assets
 are already sufficient. A blocked row names the gate that has to close first (`G3` assets, `G4` render targets,
@@ -119,7 +119,7 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 | `shapes_penrose_tile` | ported | — | 2026-12-18 (pad/nub; two captures) |
 | `shapes_pie_chart` | ported | — | 2026-12-18 (pad/nub; two captures) |
 | `shapes_polygon_lines` | ported | — | 2026-12-18 (pad/nub; two captures) |
-| `shapes_rectangle_advanced` | ported | — | S1 |
+| `shapes_rectangle_advanced` | pending | drop | 2026-12-25 removed from native corpus: direct-GL-only sample (P16 scope trim) |
 | `shapes_rectangle_scaling` | ported | — | 2026-12-18 (pad/nub; two captures) |
 | `shapes_recursive_tree` | ported | — | 2026-12-18 (pad/nub; two captures) |
 | `shapes_ring_drawing` | ported | — | 2026-12-18 (pad/nub; two captures) |
@@ -158,7 +158,7 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 | `textures_mouse_painting` | ported | — | 2026-12-25 P13-S10 (320×180 5650 canvas, paint/clear/colour/erase schedule; save via glReadPixels + ExportImage, host0 PNG OK; capture `69fe51c4…` ×2) |
 | `textures_npatch_drawing` | ported | — | S2 |
 | `textures_particles_blending` | ported | — | S2 |
-| `textures_polygon_drawing` | ported | — | S7 |
+| `textures_polygon_drawing` | pending | drop | 2026-12-25 removed from native corpus: direct-GL-only sample (P16 scope trim) |
 | `textures_portal_window` | ported | — | 2026-12-25 P13-S10 (240×320 5650 target 524,288 B, oblique frustum via rlFrustum, DrawMesh + analytic sphere, v-swapped portal quad; capture `9789e9d3…` ×2) |
 | `textures_raw_data` | ported | — | S7 |
 | `textures_screen_buffer` | ported | — | S2 |
@@ -167,7 +167,7 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 | `textures_sprite_explosion` | ported | — | 2026-12-25 P13-S11 (staged 256×256 explosion sheet at 8888 262,144 B, `boom.wav`; nub pointer + clicks at frames 60/560, mid-explosion frame 3,2 at capture; capture `2bf3067f…` ×2) |
 | `textures_sprite_stacking` | ported | — | 2026-12-25 P13-S8 (booth 0.5× repacked 3×512×256 atlases, 4444 786,432 B; capture `37771a0a…` ×2) |
 | `textures_srcrec_dstrec` | ported | — | S2 |
-| `textures_textured_curve` | ported | — | S2 |
+| `textures_textured_curve` | pending | drop | 2026-12-25 removed from native corpus: direct-GL-only sample (P16 scope trim) |
 | `textures_tiled_drawing` | ported | — | S2 |
 | `textures_to_image` | ported | — | 2026-12-25 P13-S11 (sample-local readback: 256×256 8888 target + `glReadPixels`, 5650 textures 131,072 B; `G7` API still blank; capture `0544df11…` ×2) |
 

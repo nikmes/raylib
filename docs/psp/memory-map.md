@@ -17,7 +17,7 @@ comes next.
 6. Use the templates in §13 for every sprint, feature and recipe. The method is not paperwork — it is what
    makes a change attributable and a measurement repeatable.
 
-Last verified: 2026-12-25 against `master` @ `c831db890` (Phase 12 closed + optional cleanup; Phase 16 opened, Sprint 163 written/not started) with current default build `bc08fe61…` (Lane B, clean build of `98a32fd50`) / `1d3e63ca…` (Lane A, P13-S18 follow-up); installed driver `b64` (`4903f2d0…`). Branch `psp-6.2` (tag `6.2`, `02566453`) is the historical baseline.
+Last verified: 2026-12-25 against `master` @ `1f26f2a75` (Phase 12 closed + optional cleanup; Phase 16 opened, Sprint 163 written/not started) with current default build `bc08fe61…` (Lane B, clean build of `98a32fd50`) / `1d3e63ca…` (Lane A, P13-S18 follow-up); installed driver `b64` (`4903f2d0…`). Branch `psp-6.2` (tag `6.2`, `02566453`) is the historical baseline.
 
 ---
 
@@ -637,9 +637,10 @@ exact 3901fc49…); cooked music streaming stays standard; evidence `/home/psp/e
 
 ### Phase 13 — Samples porting — **done** (closed 2026-12-25)
 The whole upstream example corpus is the regression suite: **227 samples in eight categories** — core 49,
-shapes 45, textures 33, text 17, models 32, shaders 36, audio 11, others 4. The ledger records
-**184/227 ported** (core 35, shapes 44, textures 32, text 13, models 28, shaders 19, audio 11, others 2),
-**0 possible**, **0 blocked**, **43 drop**. Latest updates (2026-12-25): **P13-S18 post-close follow-up**
+shapes 45, textures 33, text 17, models 32, shaders 36, audio 11, others 4. The current ledger records
+**181/227 ported** (core 35, shapes 43, textures 30, text 13, models 28, shaders 19, audio 11, others 2),
+**0 possible**, **0 blocked**, **46 drop** (2026-12-25 scope trim: 3 direct-GL-only rows removed:
+`shapes_rectangle_advanced`, `textures_polygon_drawing`, `textures_textured_curve`). Latest updates (2026-12-25): **P13-S18 post-close follow-up**
 resolved all 8 blocked rows — 5 core input testbeds ported with the sample-local remap (`core_input_keys`
 `edaec72e…`, `core_input_mouse` `63c6f841…`, `core_input_mouse_wheel` `2163b987…`,
 `core_keyboard_testbed` `d201deef…`, `core_undo_redo` `f20df1c1…`), `text_font_loading` G3 rewrite
@@ -649,7 +650,7 @@ resolved all 8 blocked rows — 5 core input testbeds ported with the sample-loc
 0 underruns/clips); libraries rebuilt for the M3D fix (Lane B `e09fa584…`, Lane A `1d3e63ca…`, driver
 `b64` `4903f2d0…` unchanged), gates re-verified exact (`basic_shapes` `16e3726d…` 284 colours,
 `batch_check` `b69830b8…` 613, `blend_gate PASS`, `scene_3d` `DONE frames 120 scene=both`, Lane A 32 MB
-`16e3726d…`); 184/184 ported rows verified (`t1-verify.tsv`); P13-S18 (160) closed Phase 13 at
+`16e3726d…`); 184/184 ported rows verified at follow-up (`t1-verify.tsv`; 181 after the 2026-12-25 GL-only trim); P13-S18 (160) closed Phase 13 at
 176/0/8/43 (227-row audit: 2 bring-up shapes rows re-homed, `core_input_gamepad` re-captured, gates exact,
 docs reconciled); P13-S15 (157) closed the models corpus (27 ported, 1 blocked at the time, 4 drop);
 P13-S14 (156) closed the text corpus (12 ported, 1 blocked at the time, 4 drop); P13-S11 (034) resolved
@@ -703,11 +704,12 @@ The PSP-Forge micro-engine (`libpspforge`) is not imported. Full phase:
 [Phase 15](phases/15-asset-pipeline/index.md). Recipe: [cooked assets](recipes/cooked-assets.md).
 
 ### Phase 16 — Cooked corpus and 480×272 launcher — **open** (Sprint 163 written, not started)
-Revisit **all 184 ported rows** from the Phase 13 ledger one by one for cooked assets (PSPA1), 480×272
+Revisit **all 181 ported rows** from the Phase 13 ledger one by one for cooked assets (PSPA1), 480×272
 display quality and native-PSPGU budget, and make the single launcher EBOOT cover the full ported native
-set. Baseline facts: `psp-tests/launcher` has **77 entries in 5 categories** (74 native = 72 ledger + 2
-benchmarks after excluding 3 direct-GL entries; 112 ledger rows missing), while the ledger has 184 ported rows across 8 categories (core 35, shapes 44, textures
-32, text 13, models 28, shaders 19, audio 11, others 2); there are **0 `*.pspa` files** under
+set. Baseline facts: `psp-tests/launcher` has **74 entries in 5 categories** (72 ledger rows + 2
+benchmarks; all native after the 2026-12-25 removal of the 3 direct-GL-only rows; 109 ledger rows missing),
+while the ledger has 181 ported rows across 8 categories (core 35, shapes 43, textures 30, text 13,
+models 28, shaders 19, audio 11, others 2); there are **0 `*.pspa` files** under
 `psp-tests/samples` or `psp-tests/launcher`; standard `PSP_COOKED_ASSETS=0`. Sprint 163 (P16-S1) tasks:
 inventory, cooked-asset policy/manifest, full launcher dispatch, 480×272 display audit, per-category review
 (T4–T11), cooked-only/load validation, gates/evidence, docs/close. Full phase:
@@ -875,6 +877,7 @@ the techniques clean-room if they are to enter this tree. `3D-PSP-Tutorials` has
 | 2026-12-25 | **P12-S1/S2 (Sprint 161/162) close: four configurations measured; decision — native GU is the final configuration** | Lane B 333/166: base `2356b6037`, `-O3`, psp-gcc 15.2.0; libraries GL unbatched `a70a185a…`, GL batched `a04a21e4…`, native `c85f7c55…`; shipped pspGL `37cccafc…` (runtime Oct 30 2026), upgraded pspGL `ae9a668` @ 8192 built under Lane B content hash `ae8398e7…` (Lane A prefix reproduces recorded `2ab7378e…`), pspgu `b64` `4903f2d0…`; bunnymark N=1000 300f: vsync 0 work/median P50 56.98/57.05 (C1), 35.39/35.61 (C2), 6.33/8.53 (C3), 3.20/3.21 (C4); vsync 1 P50 66.734 / 50.050 / 16.683 / 16.683 ms; r1/r2 ≤0.007 %; 1003 prims → 2 arrays (C3) / 3 gudraws (C4), 2 binds/frame; C4 exact all recorded native hashes (`16e3726d…`, `42c4f13f…`, `cf4eb72a…`, `3901fc49…`, `b69830b8…`), C3 byte-identical on all 2D gates, C1≡C2; C4 VRAM assets used 1,184,256 free 912,896, heap all arms 782,336/524,288; GL control needs five-symbol pspgu-hook shim; gaps: C1 GE waits, pspGL VRAM, profile-only C2/C3 waits, cubicmap 3D driver diff; report `docs/psp/phases/12-release-gate/report.md`; gates PASS, decision finish at config 4; evidence `/home/psp/evidence/p12s1/`, `p12s2/`; open sprints 0, Phase 12 done | Sprint 161/162 §9; `/home/psp/evidence/p12s1/` |
 | 2026-12-25 | **P12 optional follow-up: pspgu hooks guarded, upload/pspGL stats counters added; native gates exact** | `src/platforms/rcore_psp.c` guards the five pspgu-only hooks under `RLPSP_NATIVE` (GL control returns 8888/no-op/zeroed; `RLPSP_NATIVE=0` links without the P12-S1 shim; C1/C2/C3 build+run verified, C3 2D captures unchanged); `psp_counters` adds `uploads/uploadPixels/uploadsAll/uploadPixelsAll` (`glTexImage2D/SubImage` or `pspguNativeTexImage2D/SubImage`) and `PSPGLSTATS queue_wait_us/cmd_issues/vram_free` via existing pspGL `glGetStatisticsuivPSP` + `__pspgl_vidmem_avail` (C1/C2/C3 vram_free 1,191,936; C3 bunnymark 1 submit/frame, queue wait 649,011 µs total); native library rebuilt clean at `98a32fd50` -> `bc08fe61…`; five-sample + batch_check + bunnymark gates exact on native (`16e3726d…`, `42c4f13f…`, `cf4eb72a…`, `3901fc49…`, `b69830b8…`, `ae8132dd…`), bunnymark 16.683 ms / work 3.127 ms; uploaded `bunnymark.prx` refreshed; cubicmap 3D remains pspGL-vs-native difference and cooked music streaming stays standard; evidence `/home/psp/evidence/p12opt/` | P12 follow-up; `/home/psp/evidence/p12opt/README.md` |
 | 2026-12-25 | **Phase 16 opened; Sprint 163 (P16-S1) written, not started** | Revisit all 184 ported sample rows one by one: cooked PSPA1 assets (currently 0 `.pspa` in `psp-tests/samples`/`psp-tests/launcher`), 480×272 display audit, native PSPGU performance/memory, and extend the single launcher EBOOT (currently 77 entries / 74 native in 5 categories of 184 ported rows across 8 categories) to the full ported native set; tasks T0 inventory → T14 docs; evidence `/home/psp/evidence/p16s1/`; 1 open sprint (163); Phase 16 page + sprint 163 in nav/plan | Phase 16 page; Sprint 163 |
+| 2026-12-25 | **Sprint 163 scope trim: 3 direct-GL-only samples removed from corpus/launcher** | Deleted `shapes_rectangle_advanced`, `textures_polygon_drawing`, `textures_textured_curve` sample dirs and launcher sources; removed launcher `LAUNCHER_NATIVE` conditionals/filter; launcher rebuilt native: **74 entries** (72 ledger + 2 benchmarks), PRX 2,749,770 B / EBOOT 2,750,134 B; ledger reclassified the 3 rows `drop` → **181 ported / 0 possible / 0 blocked / 46 drop** (core 35, shapes 43, textures 30, text 13, models 28, shaders 19, audio 11, others 2); Sprint 163 target 181/181 rows, 109 ledger rows missing from launcher; open sprints 1 (163) | Sprint 163; ledger; `/home/psp/raylib-psp/psp-tests/launcher/` |
 
 ## 9. Traps that will bite here
 
@@ -1758,7 +1761,7 @@ installed on both lanes (content hash `4903f2d0…`).
 | `psp_3d_storm_street` / `psp_3d_storm_street_ortho` `FRAMES` / `VSYNC` | storm demo Makefiles | `600` / `1` | Bounded 3D storm demos; isolation flags `NO_2D_BG`, `NO_2D_OVERLAY`, `NO_3D`, `NO_ADDITIVE`, `NO_DYN`, `NO_UNLIT`, `NO_BLDG`, `NO_TREE`, `NO_MISC`, `UNLIT_ONLY`/`LIT_ONLY`; `PSP_PROFILE_SELF` guarded |
 | `light2d_probe` `FALLBACK` / `NATIVE` | probe Makefile | `0` / `1` | `FALLBACK=1` forces the no-FBO additive fallback arm; `NATIVE=0` GL-control link; logs `LIGHT2D_GATE PASS/FAIL` |
 | `psp_raymath_probe` `PSP_RAYMATH_VFPU` / `OPT` | probe Makefile | `1` / `-O2` | Two-arm raymath parity/timing/contract probe; `=0` scalar baseline |
-| `launcher` `NATIVE` | launcher Makefile | `1` | Native sample set; excludes the 3 direct-GL samples under `LAUNCHER_NATIVE=1` |
+| `launcher` `NATIVE` | launcher Makefile | `1` | Native sample set; the 3 direct-GL-only samples were removed from the launcher 2026-12-25 (all 74 entries native) |
 | `launcher` `TRIG_VFPU` | launcher Makefile | `0` | `1` passes `PSP_TRIG_VFPU=1` to the 3D and 2D benchmark forks, using library `PSP_SinCos()` |
 | `launcher` `AUTOLAUNCH` / `AUTO_INDEX` | launcher Makefile | off / `0` | Auto-start a named sample index for automated launcher tests |
 | launcher 3D benchmark fork | `bench_showcase_3d.c` | `SHOWCASE_FRAMES=400`, instanced 20×35=`700 cubes`, `HUD_CACHE=1` | In-launcher 3D showcase/benchmark config |
