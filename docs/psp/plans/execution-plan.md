@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Snapshot | 2026-12-25 (Phase 12 closed) |
-| Baseline | `master` @ `98a32fd50` (Phase 12 + optional cleanup); driver pspgu `b64` content hash `4903f2d0…`; final library native `bc08fe61…` (Lane B, clean build of `98a32fd50`) |
-| Open sprints | **0** — all 27 planned sprints closed; Phase 12 closed 2026-12-25 |
+| Snapshot | 2026-12-25 (Phase 12 closed; Phase 16 opened) |
+| Baseline | `master` @ `c831db890` (Phase 12 + optional cleanup); driver pspgu `b64` content hash `4903f2d0…`; final library native `bc08fe61…` (Lane B, clean build of `98a32fd50`) |
+| Open sprints | **1** — 0 in progress, 1 written not started (163); Phase 12 closed, Phase 16 opened |
 | Source of truth | Each sprint doc under `docs/psp/sprints/` and its phase page; this page records the agreed **order** and progress checklist |
 
 This page is the working order of the remaining work. It complements the sprint docs, the
@@ -23,7 +23,8 @@ if the order changes, record the reason in the update log at the bottom.
 | [13 — Samples porting](../phases/13-samples-porting/index.md) | — | 0 |
 | [15 — Asset pipeline](../phases/15-asset-pipeline/index.md) | — | 0 |
 | [12 — Release gate](../phases/12-release-gate/index.md) | — | 0 |
-| **Total** | | **0** |
+| [16 — Cooked corpus and 480×272 launcher](../phases/16-corpus-cooked-480p/index.md) | 163 | 1 |
+| **Total** | | **1** |
 
 ## Ordered execution plan
 
@@ -195,6 +196,13 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
     `docs/psp/phases/12-release-gate/report.md`, all gates PASS, decision: finish at configuration 4 (native
     GU; 3.20 vs 6.33 ms work vs pspGL+batcher; 35.39 ms unbatched upgraded; 56.95 ms shipped); no follow-up sprint needed; open sprints 0; evidence `/home/psp/evidence/p12s2/`.
 
+### Stage 7 — Cooked corpus and 480×272 launcher
+
+- [ ] **28 — 163 (P16-S1)** — Revisit all 184 ported samples: cooked assets and 480×272 launcher — [sprint](../sprints/163-phase16-corpus-cooked-480p.md)
+  - New Phase 16; depends on Phase 13 ledger, Phase 15 cookers/loaders and Phase 12 native PSPGU.
+  - One-by-one review of 184 ported rows: cook/verify assets, 480×272 display and native-PSPGU budget,
+    extend the single launcher EBOOT to the full native corpus, evidence and gates; closes Phase 16.
+
 ## Parallel tracks
 
 - **P15 chain 137 → 138 → 139 → 142 → 152** can run beside **148/149/150/151** on a second
@@ -299,3 +307,7 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
   `cf4eb72a…`, `3901fc49…`, `b69830b8…`, `ae8132dd…`), bunnymark 16.683 / work 3.127 ms; fresh native
   `bunnymark.prx` staged; cubicmap 3D remains pspGL-vs-native, cooked music streaming stays standard;
   evidence `/home/psp/evidence/p12opt/`; open sprints 0.
+- 2026-12-25 — **Phase 16 opened; Sprint 163 (P16-S1) written, not started**: revisit all 184 ported
+  rows one by one for cooked assets (PSPA1), 480×272 display quality, native PSPGU performance/memory and
+  full single-EBOOT launcher coverage; current launcher has 78 entries (75 native) of 184 ported rows and no
+  `.pspa` files; open sprints 1 (163); next is step 28.

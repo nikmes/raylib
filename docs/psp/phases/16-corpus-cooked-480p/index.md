@@ -1,0 +1,69 @@
+# Phase 16 — Cooked corpus and 480×272 launcher
+
+| | |
+|---|---|
+| State | **open** — P16-S1 (Sprint 163) written, not started |
+| Depends on | Phase 13 (184-row ported corpus + ledger), Phase 15 (PSPA1 cookers/loaders and cooked-only profile), Phase 12 (native PSPGU final configuration), Phase 7/10/11 (2D/3D/memory policies) |
+| Exit criterion | every one of the 184 ported sample rows is re-reviewed on device with its required assets PSPA1-cooked (or explicitly justified as non-cookable) and rendering at full 480×272 on the native PSPGU backend; the single native launcher EBOOT contains and launches the full ported native set across all eight categories and returns cleanly after each sample |
+
+## What this phase is about
+
+Phase 13 answered *can the sample render?* — 184 of 227 upstream examples are ported with two identical
+captures each, 0 possible, 0 blocked, 43 drop. Phase 15 then built the host cookers (PSPA1 kinds 1–6), the
+runtime cooked loaders and the opt-in `PSP_COOKED_ONLY` profile. Phase 12 settled the runtime on the native
+PSPGU backend (`RLPSP_NATIVE=1`, `PSP_BATCH=1`, pspgu `b64`).
+
+None of that has yet been swept back across the corpus as a whole:
+
+- **The single EBOOT is partial.** `psp-tests/launcher` currently has **78 entries in 5 categories**
+  (core 25, shapes 22, textures 20, audio 9, benchmarks 2); `LAUNCHER_NATIVE=1` excludes three direct-GL
+  entries, leaving **75 native entries**. The ledger has **184 ported rows** across 8 categories (core 35,
+  shapes 44, textures 32, text 13, models 28, shaders 19, audio 11, others 2). The newer ports — text,
+  models, shaders, others and the newer core/shapes/textures waves — are not in the launcher.
+- **No corpus asset is cooked yet.** There are **0 `*.pspa` files** under `psp-tests/samples` or
+  `psp-tests/launcher`; samples still load raw PNG/WAV/TTF/OBJ/glTF/GIF/MP3 files and the standard build keeps
+  `PSP_COOKED_ASSETS=0`.
+- **480×272 and per-frame quality were verified as "renders", not as a display/performance pass.** Some ports
+  carry desktop-sized layout assumptions, custom viewports, HUD/UI placement or font scales tuned for a
+  capture rather than for the 480×272 handheld screen.
+
+This phase re-opens every ported example one by one for three outcomes: **cooked assets**, **480×272 display
+quality**, and **native PSPGU performance/memory**, all reachable from a **single launcher EBOOT** that mirrors
+the ledger.
+
+## What has to be true before starting
+
+- [x] Native PSPGU is the final default (`RLPSP_NATIVE=1`, `PSP_BATCH=1`, pspgu `b64`, library `bc08fe61…`)
+- [x] Phase 13 ledger is closed at 184 ported / 0 possible / 0 blocked / 43 drop, 184/184 verified
+- [x] Phase 15 cookers/loaders cover PSPA1 kinds 1–6 and `PSP_COOKED_ONLY` exists
+- [x] Capture/measurement protocol and lane discipline are documented (memory map §6, environment page)
+- [ ] A per-sample review matrix (ledger × launcher × assets × display × capture) exists — P16-S1 T0
+- [ ] Cooked asset policy for the corpus is written and host-verified — P16-S1 T1
+- [ ] Launcher dispatch is generated/checked against the ledger — P16-S1 T2
+
+## Scope
+
+**In:** the 184 ported sample rows under `psp-tests/samples/`; the single `psp-tests/launcher` EBOOT;
+`samples.h`/launcher sample wrappers; sample-local asset staging and cooked manifests; the corpus-level
+`psp-cook` rules/manifest; sample-local 480×272 layout/font/HUD fixes; the phase-16 evidence archive; the
+ledger/docs/index/nav updates.
+
+**Out:** changing renderer/driver defaults or adding engine features (library/driver bugs go back to their
+owning phase); re-porting the 43 dropped samples; committing the local-only Galaga port or Namco assets;
+touching upstream `examples/` sources; changing existing gate pixel hashes except where a sample-local fix is
+explicitly recorded and re-gated.
+
+## Sprints
+
+| sprint | scope | state |
+|---|---|---|
+| [P16-S1 — 163 — Corpus revisit, cooked assets and 480×272 single-EBOOT launcher](../../sprints/163-phase16-corpus-cooked-480p.md) | inventory all 184 ported rows; cooked-asset policy + manifest; full-corpus launcher dispatch; per-sample review of core/shapes/textures/text/models/shaders/audio/others; 480×272 display fixes; cooked-only/performance validation; gates/evidence/docs | written, not started |
+
+Use the [sprint template](../../templates/sprint.md) for follow-up work.
+
+## Non-goals
+
+- No new renderer feature, no driver bump, no library API change for convenience.
+- Not converting the 43 dropped rows; not revisiting phase 13 capability verdicts.
+- Not embedding non-redistributable third-party game assets or the Galaga port.
+- Not forcing streaming/compressed audio onto a cooked reader in this phase; gaps are recorded as follow-ups.

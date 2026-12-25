@@ -258,6 +258,9 @@ nav:
               - P15-S3 — Audio and font cookers: psp/sprints/139-phase15-audio-font-cookers.md
               - P15-S4 — Cooked tilemaps, model materials and glTF: psp/sprints/142-phase15-materials-and-glTF.md
               - P15-S5 — PSP cooked-only build profile and load budget: psp/sprints/152-phase15-cooked-only-profile.md
+          - 16 — Cooked corpus and 480×272 launcher:
+              - psp/phases/16-corpus-cooked-480p/index.md
+              - P16-S1 — Corpus revisit, cooked assets and 480×272 launcher: psp/sprints/163-phase16-corpus-cooked-480p.md
       - Specs:
           - PSPA1 cooked asset container: psp/specs/psp-cooked-assets.md
       - Templates:
