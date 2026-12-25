@@ -15,17 +15,20 @@ PSPGU backend (`RLPSP_NATIVE=1`, `PSP_BATCH=1`, pspgu `b64`).
 
 None of that has yet been swept back across the corpus as a whole:
 
-- **The single EBOOT is partial.** `psp-tests/launcher` currently has **78 entries in 5 categories**
-  (core 25, shapes 22, textures 20, audio 9, benchmarks 2); `LAUNCHER_NATIVE=1` excludes three direct-GL
-  entries, leaving **75 native entries**. The ledger has **184 ported rows** across 8 categories (core 35,
-  shapes 44, textures 32, text 13, models 28, shaders 19, audio 11, others 2). The newer ports — text,
-  models, shaders, others and the newer core/shapes/textures waves — are not in the launcher.
+- **The single EBOOT is partial.** `psp-tests/launcher` currently has **77 entries in 5 categories**
+  (77 array entries; `LAUNCHER_NATIVE=1` excludes three direct-GL entries, leaving **74 native entries** =
+  72 ledger rows + 2 benchmarks). The ledger has **184 ported rows** across 8 categories (core 35, shapes 44,
+  textures 32, text 13, models 28, shaders 19, audio 11, others 2); **112 ledger rows are absent from the
+  native launcher**. The newer ports — text, models, shaders, others and the newer core/shapes/textures
+  waves — are not in the launcher.
 - **No corpus asset is cooked yet.** There are **0 `*.pspa` files** under `psp-tests/samples` or
   `psp-tests/launcher`; samples still load raw PNG/WAV/TTF/OBJ/glTF/GIF/MP3 files and the standard build keeps
   `PSP_COOKED_ASSETS=0`.
-- **480×272 and per-frame quality were verified as "renders", not as a display/performance pass.** Some ports
-  carry desktop-sized layout assumptions, custom viewports, HUD/UI placement or font scales tuned for a
-  capture rather than for the 480×272 handheld screen.
+- **480×272 and per-frame quality were verified as "renders", not as a display/performance pass.** A
+  readiness scan found **55/184 ported rows still carry desktop 800×450/800×440 layout constants while
+  opening a 480×272 window** (shapes 32, core 12, textures 6, text 4, shaders 1), 20 rows use dynamic
+  sizes, and 24 existing launcher sample copies have the same desktop constants. Some ports thus rely on
+  clipped/offscreen layout rather than a 480×272 design.
 
 This phase re-opens every ported example one by one for three outcomes: **cooked assets**, **480×272 display
 quality**, and **native PSPGU performance/memory**, all reachable from a **single launcher EBOOT** that mirrors

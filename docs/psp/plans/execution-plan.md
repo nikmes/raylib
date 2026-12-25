@@ -309,5 +309,5 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
   evidence `/home/psp/evidence/p12opt/`; open sprints 0.
 - 2026-12-25 — **Phase 16 opened; Sprint 163 (P16-S1) written, not started**: revisit all 184 ported
   rows one by one for cooked assets (PSPA1), 480×272 display quality, native PSPGU performance/memory and
-  full single-EBOOT launcher coverage; current launcher has 78 entries (75 native) of 184 ported rows and no
+  full single-EBOOT launcher coverage; current launcher has 77 entries (74 native; 72 ledger + 2 benchmarks) of 184 ported rows and no
   `.pspa` files; open sprints 1 (163); next is step 28.
