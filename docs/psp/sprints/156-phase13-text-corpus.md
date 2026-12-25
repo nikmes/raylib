@@ -4,11 +4,11 @@
 |---|---|
 | Roadmap phase | [Phase 13 — Samples porting](../phases/13-samples-porting/index.md) |
 | Sprint | P13-S14 |
-| Branch / base commit | `master` @ `5e7cd0afe` (034 closed; 033/032/031/158/159 closed; `examples/plants/` untracked — leave); driver pspgu `b64` content hash `4903f2d0a1c14edf…`, unchanged; libmeaudio `main` @ `595b84f` leave; default libraries Lane B `d61e1e8a…`, Lane A `cf75fa50…` |
-| Started / closed | 2026-12-23 (written) / — (readiness 2026-12-25) |
-| Build number(s) | sample builds only; library unchanged (`d61e1e8a…` Lane B / `cf75fa50…` Lane A); driver `b64` `4903f2d0…` unchanged |
-| Tasks | 0/5 done |
-| Status | **Ready for implementation** — readiness review 2026-12-25: all 17 text rows audited from source/resources (12 port, 1 blocked, 4 drop); font facts pinned (TTF/FNT enabled; `LoadFontFromMemory` rejects atlases >512×512 and falls back to the default font; atlases upload 8888 by default, `PSP_TEXTURE_4444` halves; free VRAM 916,992 B; no mipmaps, TRILINEAR→GU_LINEAR; `GetCharPressed`/`IsFileDropped` empty on PSP); `text_font_filters` = G3 atlas rewrite (32px atlas drawn 3×), `text_3d_drawing` = G9 rewrite (world-space quads + blend, no shader), `text_codepoints_loading` ported; Lane B harness corrections; evidence `/home/psp/evidence/p13s14/readiness-summary.md` |
+| Branch / base commit | `master` @ `ed8b081f8` (readiness; 034 closed; 033/032/031/158/159 closed; `examples/plants/` untracked — leave); driver pspgu `b64` content hash `4903f2d0a1c14edf…`, unchanged; libmeaudio `main` @ `595b84f` leave; default libraries Lane B `d61e1e8a…`, Lane A `cf75fa50…` |
+| Started / closed | 2026-12-23 (written) / 2026-12-25 (closed) |
+| Build number(s) | sample builds only; library unchanged (`d61e1e8a…` Lane B / `cf75fa50…` Lane A); driver `b64` `4903f2d0…` unchanged; 12 port PRXs built (`NATIVE=1`) and run 600 frames on Lane B (plus one measured `text_font_loading` probe) |
+| Tasks | 5/5 done |
+| Status | **Closed** — 2026-12-25. All 17 text rows resolved: 12 ported with two identical 391,734 B captures each (60 fps): `text_animations` (`7fcdcc90…`), `text_codepoints_loading` (`1db9a549…`), `text_font_filters` (G3 rewrite, `58ff424d…`), `text_format_text` (`2217412b…`), `text_inline_styling` (`5e1ad25e…`), `text_input_box` (`c6568bd8…`), `text_rectangle_bounds` (`cd987c86…`), `text_sprite_fonts` (`b206b5f5…`), `text_strings_management` (`becb85ba…`), `text_words_alignment` (`81339b88…`), `text_writing_anim` (`690b4501…`), `text_3d_drawing` (G9 rewrite, `b9568fe3…`); 1 blocked (`text_font_loading` G3 — measured both atlases 512×512); 4 drop (`text_font_sdf` G9; `text_font_spritefont`, `text_unicode_emojis`, `text_unicode_ranges` G3); ledger 149/227 ported, 0 possible, 39 blocked, 39 drop (text 12/0/1/4); no library/driver change; evidence `/home/psp/evidence/p13s14/` |
 
 ## 0. Handover
 
@@ -226,11 +226,11 @@ font formats or shader support, non-text categories, `examples/plants/`.
 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
-| T0 | **Audit all 17 text samples.** Source-scan APIs/resources/input; record font format, atlas dimensions/VRAM estimate, expected output/gate, and a port/block/drop candidate verdict per sample into a table. Include `text_3d_drawing`, `text_codepoints_loading`, `text_font_filters`, `text_font_loading`, `text_font_sdf`, `text_font_spritefont`, `text_unicode_*` gate checks. | `todo` | audit table with all 17 rows and file:line/capability evidence; no code change | `/home/psp/evidence/p13s14/t0-audit.md` |
-| T1 | **Port non-input `possible` samples.** Port the samples that need no pointer input under the standard harness (e.g. `text_format_text`, `text_inline_styling`, `text_sprite_fonts`, `text_words_alignment`, `text_writing_anim` as classified by T0); stage assets, build, run to `DONE`, capture twice, add build/provenance notes. | `todo` | two identical captures per ported sample; build marker/logs; ledger rows set `ported` | captures, logs |
-| T2 | **Port input-dependent `possible` samples.** Port the remaining `possible` samples using the sample-local pad/nub remap layer (e.g. `text_animations`, `text_font_filters`, `text_input_box`, `text_rectangle_bounds`, `text_strings_management`); if a sample cannot be made interactive within current support, mark `blocked` with gate `G1` and exact needed input. | `todo` | interactive samples run/capture with input path; two identical captures; unresolved rows have gate + trigger | captures, notes |
-| T3 | **Resolve blocked/drop rows.** For `G3` font/atlas/VRAM samples record exact dimensions/VRAM budget against the 913,344 B post-corpus free figure; for `G9` shader samples (`text_3d_drawing`, `text_font_sdf`) record policy dependency; mark `blocked` or `drop` (with reason/trigger) and update ledger. | `todo` | every remaining row has one of `ported`/`blocked`/`drop` with reason; no `possible` left unaccounted | ledger |
-| T4 | **Gates, ledger and docs close.** Verify ledger totals/category tables and Phase 13 page consistency; spot-check representative captures/samples; confirm no renderer/driver diff; `mkdocs build --strict`; archive evidence; unlock lanes. | `todo` | ledger totals match; docs strict; evidence archived; lanes free | docs log, commit sha |
+| T0 | **Audit all 17 text samples.** Source-scan APIs/resources/input; record font format, atlas dimensions/VRAM estimate, expected output/gate, and a port/block/drop candidate verdict per sample into a table. Include `text_3d_drawing`, `text_codepoints_loading`, `text_font_filters`, `text_font_loading`, `text_font_sdf`, `text_font_spritefont`, `text_unicode_*` gate checks. | `done` | audit table for all 17 rows; measured atlas results (KAISG @32 512×256, DotGothic 48/49 glyphs 512×256, sprite fonts 8×65,536 B, font_loading 512×512×2) | `/home/psp/evidence/p13s14/t0-audit.md`, `readiness-summary.md` |
+| T1 | **Port non-input `possible` samples.** Port the samples that need no pointer input under the standard harness (e.g. `text_format_text`, `text_inline_styling`, `text_sprite_fonts`, `text_words_alignment`, `text_writing_anim` as classified by T0); stage assets, build, run to `DONE`, capture twice, add build/provenance notes. | `done` | 5 non-input samples ported (`text_format_text` `2217412b…`, `text_inline_styling` `5e1ad25e…`, `text_sprite_fonts` `b206b5f5…`, `text_words_alignment` `81339b88…`, `text_writing_anim` `690b4501…`) — each 60 fps, `DONE frames 600`, two identical 391,734 B captures | `psp-tests/samples/text/{format_text,inline_styling,sprite_fonts,words_alignment,writing_anim}/`; `/home/psp/evidence/p13s14/` |
+| T2 | **Port input-dependent `possible` samples.** Port the remaining `possible` samples using the sample-local pad/nub remap layer (e.g. `text_animations`, `text_font_filters`, `text_input_box`, `text_rectangle_bounds`, `text_strings_management`); if a sample cannot be made interactive within current support, mark `blocked` with gate `G1` and exact needed input. | `done` | 7 input/rewrite samples ported: `text_animations` `7fcdcc90…`, `text_input_box` `c6568bd8…` (final "raylib P", 8 chars), `text_rectangle_bounds` `cd987c86…`, `text_strings_management` `becb85ba…`, `text_font_filters` G3 rewrite `58ff424d…`, `text_codepoints_loading` `1db9a549…` (48/49 glyphs, 512×256 atlas), `text_3d_drawing` G9 rewrite `b9568fe3…` (2 layers, 351 quads, size 0.8) — all 60 fps, two identical captures, frame schedules for keys/mouse/typing | `psp-tests/samples/text/`; `/home/psp/evidence/p13s14/` |
+| T3 | **Resolve blocked/drop rows.** For `G3` font/atlas/VRAM samples record exact dimensions/VRAM budget against the 913,344 B post-corpus free figure; for `G9` shader samples (`text_3d_drawing`, `text_font_sdf`) record policy dependency; mark `blocked` or `drop` (with reason/trigger) and update ledger. | `done` | `text_font_loading` blocked (measured: BMFont 512×512 + TTF 184-glyph 512×512; at 8888 the BMFont upload fails `out of VRAM`; at 4444 2×524,288 = 1,048,576 > 916,992); 4 drops with reasons (`text_font_sdf` G9; `text_font_spritefont` 3×512² atlases; `text_unicode_emojis` 3 atlases incl. symbola 1024²; `text_unicode_ranges` 7.1 MB TTF + range atlases); `text_codepoints_loading` measured 512×256 → ported; 0 possible left | `t0-audit.md`, ledger |
+| T4 | **Gates, ledger and docs close.** Verify ledger totals/category tables and Phase 13 page consistency; spot-check representative captures/samples; confirm no renderer/driver diff; `mkdocs build --strict`; archive evidence; unlock lanes. | `done` | ledger 149+0+39+39 = 227 (text 12/0/1/4); Phase 13 page updated; `mkdocs build --strict` PASS; no library/driver diff; lanes A/B free; evidence `/home/psp/evidence/p13s14/` | docs log, commit sha |
 
 ### Task log (append-only)
 
@@ -250,38 +250,98 @@ font formats or shader support, non-text categories, `examples/plants/`.
   `/home/psp/evidence/p13s14/readiness-summary.md`; preconditions checked;
   Status → ready for implementation; no code change.
 
+- 2026-12-25 — implementation on `ed8b081f8` + driver `b64` (`4903f2d0…`)
+  + libmeaudio `595b84f`; default libraries unchanged; `psp-tests/samples/text/`
+  created (12 samples + shared `reasings.h`); 12 ports built `NATIVE=1` with zero
+  warnings and run 600 frames on Lane B at 60 fps, each with two identical
+  391,734 B captures:
+  - `text_format_text` `2217412b…`, `text_inline_styling` `5e1ad25e…`,
+    `text_writing_anim` `690b4501…`, `text_words_alignment` `81339b88…`,
+    `text_sprite_fonts` `b206b5f5…` (8×128×128 at 8888 = 524,288 B, free
+    392,704), `text_animations` `7fcdcc90…`, `text_input_box` `c6568bd8…`
+    (scheduled "raylib PS" 9 chars, BACKSPACE at 220 → "raylib P"),
+    `text_rectangle_bounds` `cd987c86…`, `text_strings_management`
+    `becb85ba…`.
+  - `text_font_filters` `58ff424d…` (G3 rewrite: KAISG @32 atlas 512×256
+    8888 524,288 B, drawn 3× at 96; filter keys 1/2/3 at 60/120/180 and 240;
+    TRILINEAR logs "No mipmaps" and collapses to LINEAR).
+  - `text_codepoints_loading` `1db9a549…` (DotGothic16 2,026,816 B TTF, heap
+    4096 KB; 54 codepoints, 49 unique, 48 glyphs found; atlas 512×256;
+    SPACE/LEFT/RIGHT schedule).
+  - `text_3d_drawing` `b9568fe3…` (G9 rewrite: baked world-space glyph quads +
+    alpha blend with depth test off and the batch flushed while off;
+    GenMeshCube+DrawMesh cube; manual 1/60 orbit; frame/60; seeded; scheduled
+    BACKSPACE 220, ENTER 250, `!` 270, END 300/360 → 2 layers, TAB 420
+    multicolor; 351 quads at frame 600).
+  - `text_font_loading` measured, not shipped: BMFont pixantiqua 512×512
+    (184 glyphs) + TTF @32/250 → 184 glyphs, atlas 512×512; 8888 upload fails
+    (`out of VRAM for 512x512 (1048576 bytes)`); 4444 pair 1,048,576 B >
+    916,992 → **blocked** (probe dir removed).
+  - 4 drops recorded: `text_font_sdf` (G9), `text_font_spritefont`,
+    `text_unicode_emojis`, `text_unicode_ranges` (G3).
+  Ledger 149/0/39/39; Phase 13 page updated; `mkdocs build --strict` PASS;
+  evidence `/home/psp/evidence/p13s14/final-summary.md`; lanes unlocked;
+  Status → closed.
+
 ## 6. Budgets
 
 | budget | limit | measured | tag |
 |---|---|---|---|
-| corpus rows | all 17 text rows resolved; every ported row has 2 identical captures | — | — |
-| parity | no renderer/library/driver change; other gates unaffected | — | — |
-| memory | assets fit VRAM/PAL budgets; no new runtime heap beyond harness baseline | — | — |
-| docs | ledger totals/category tables consistent; `mkdocs --strict` | — | — |
+| corpus rows | all 17 text rows resolved; every ported row has 2 identical captures | 12 ported (each 60 fps, 2 identical captures), 1 blocked, 4 drop | T0–T4 |
+| parity | no renderer/library/driver change; other gates unaffected | no platform/driver/library diff; only sample dirs + docs (+ staged fonts) | T4 |
+| memory | assets fit VRAM/PAL budgets; no new runtime heap beyond harness baseline | `text_font_filters` 524,288 B (free 392,704); `text_sprite_fonts` 524,288 B (free 392,704); `text_codepoints_loading` 524,288 B (free 916,992) + heap 4096 KB (2 MB TTF); default-font samples 916,992 free; `text_font_loading` blocked: 2×512×512 = 1,048,576 B at 4444 | T0/T3 |
+| docs | ledger totals/category tables consistent; `mkdocs --strict` | 149+0+39+39 = 227; `mkdocs build --strict` PASS | T4 |
 
 ## 7. Measurements
 
 | run | build | workload | metric | value | notes |
 |---|---|---|---|---|---|
-| audit | — | 17 text samples | rows classified | — | T0 |
-| port | | each ported text sample | frames/captures/hash | — | two identical |
-| close | | ledger | ported/blocked/drop total | — | 17 rows |
+| audit | — | 17 text samples | rows classified | 12 port / 1 blocked / 4 drop (measured `font_loading` 512² ×2, `codepoints` 48/49, `font_filters` 512×256) | T0 `t0-audit.md` |
+| port | `NATIVE=1`, b64 | 12 text samples | capture/hash, fps | 391,734 B ×2 each; `2217412b…`, `5e1ad25e…`, `690b4501…`, `81339b88…`, `b206b5f5…`, `7fcdcc90…`, `c6568bd8…`, `cd987c86…`, `becb85ba…`, `58ff424d…`, `1db9a549…`, `b9568fe3…`; 60 fps | T1/T2 |
+| close | — | ledger | resolved rows | 149 ported / 0 possible / 39 blocked / 39 drop (text 12/0/1/4) | T4 |
 
 ## 8. Exit criteria
 
-- [ ] All 17 `text` samples are audited; every row is `ported` with build
+- [x] All 17 `text` samples are audited; every row is `ported` with build
       marker + two identical captures or `blocked`/`drop` with gate/reason.
-- [ ] No `possible` rows remain unattributed; ledger and Phase 13 totals
+- [x] No `possible` rows remain unattributed; ledger and Phase 13 totals
       updated.
-- [ ] No renderer/driver/library change; evidence archived, docs strict,
+- [x] No renderer/driver/library change; evidence archived, docs strict,
       lanes free.
 
 ## 9. Result
 
-Pending — not started.
+**12 ported, 1 blocked, 4 drop; 17/17 rows resolved; 0 possible remain.**
+`text` 12 ported / 0 possible / 1 blocked / 4 drop → corpus **149 ported,
+0 possible, 39 blocked, 39 drop** (149+0+39+39 = 227). Every ported sample
+builds clean `NATIVE=1`, runs 600 frames at 60 fps on Lane B and ends with
+`DONE frames 600`; two identical 391,734 B captures per sample are archived
+in `/home/psp/evidence/p13s14/`.
+
+Highlights and corrections to the readiness projections:
+- `text_font_filters` (G3 rewrite) and `text_3d_drawing` (G9 rewrite) ported
+  as planned: KAISG @32 atlas 512×256 (524,288 B) drawn 3× at 96;
+  world-space glyph quads + alpha blend with depth test off (batch flushed
+  while off — no depth-mask API), `GenMeshCube`+`DrawMesh` cube, manual orbit.
+- `text_codepoints_loading`: DotGothic16 supports 48 of the 49 unique
+  codepoints (the ideographic space is missing); atlas 512×256, heap 4096 KB.
+- `text_font_loading` measured: the TTF 250-codepoint request finds 184
+  glyphs and, like the BMFont, builds a 512×512 atlas; the 8888 upload fails
+  (`out of VRAM for 512x512 (1048576 bytes)`) and the 4444 pair is
+  1,048,576 B > 916,992 → stays **blocked** (G3).
+- 4 drops: `text_font_sdf` (G9 shader), `text_font_spritefont` (3×512²
+  atlases = 1,572,864 B at 4444), `text_unicode_emojis` (3 atlases incl.
+  symbola 1024²), `text_unicode_ranges` (7.1 MB TTF; range atlases >512×512).
+
+Evidence: `/home/psp/evidence/p13s14/` (`t0-audit.md`, `readiness-summary.md`,
+`final-summary.md`, 12 logs + two raw captures each).
 
 ## 10. Follow-ups
 
-- Any capability gap becomes a sprint in its owning phase (text/font: Phase 7;
-  shaders: P13-S16 policy; assets/VRAM: Phase 15).
+- `text_font_loading` stays blocked (G3): needs ≥1.05 MB free VRAM for the
+  two 512×512 atlases at 4444, or a single-font reload rewrite. No owning
+  sprint is open; revisit with P13-S18 if the gate list changes.
+- The 4 drops are final verdicts: `text_font_sdf` (G9 shader),
+  `text_font_spritefont`, `text_unicode_emojis`, `text_unicode_ranges`
+  (G3 atlas/VRAM).
 - All-corpus audit/close is P13-S18 (Sprint 160).

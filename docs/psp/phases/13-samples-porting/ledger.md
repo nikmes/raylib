@@ -11,19 +11,19 @@ sample's state and portability are recorded; every porting sprint updates its ro
   - `drop` — no PSP equivalent (touch-only, desktop-only).
   - `—` — already ported.
 
-**Totals: 227 samples — 137 ported, 10 possible, 45 blocked, 35 drop.**
+**Totals: 227 samples — 149 ported, 0 possible, 39 blocked, 39 drop.**
 
 | Category | Samples | Ported | Possible | Blocked | Drop |
 |---|---:|---:|---:|---:|---:|
 | `core` | 49 | 30 | 0 | 5 | 14 |
 | `shapes` | 45 | 44 | 0 | 0 | 1 |
 | `textures` | 33 | 32 | 0 | 0 | 1 |
-| `text` | 17 | 0 | 10 | 7 | 0 |
+| `text` | 17 | 12 | 0 | 1 | 4 |
 | `models` | 32 | 0 | 0 | 32 | 0 |
 | `shaders` | 36 | 19 | 0 | 0 | 17 |
 | `audio` | 11 | 10 | 0 | 1 | 0 |
 | `others` | 4 | 2 | 0 | 0 | 2 |
-| **total** | **227** | **137** | **10** | **45** | **35** |
+| **total** | **227** | **149** | **0** | **39** | **39** |
 
 A `possible` row that says `G1` needs the Phase 8 input remap before it is interactive; the renderer and assets
 are already sufficient. A blocked row names the gate that has to close first (`G3` assets, `G4` render targets,
@@ -175,23 +175,23 @@ are already sufficient. A blocked row names the gate that has to close first (`G
 
 | Sample | Status | Portability | Note |
 |---|---|---|---|
-| `text_3d_drawing` | pending | blocked | G9 policy (P13-S16): 3D glyphs need a shader/3D font path — P13-S14 (156) decides drop or 2D fallback |
-| `text_animations` | pending | possible | pad remap |
-| `text_codepoints_loading` | pending | blocked | font atlas size unmeasured |
-| `text_font_filters` | pending | possible | G1 pointer |
-| `text_font_loading` | pending | blocked | G3 512x512 atlas/VRAM |
-| `text_font_sdf` | pending | blocked | G9 policy (P13-S16): SDF glyphs need a fragment shader — P13-S14 (156) decides drop or bitmap fallback |
-| `text_font_spritefont` | pending | blocked | G3 three 512-wide atlases |
-| `text_format_text` | pending | possible | no input |
-| `text_inline_styling` | pending | possible | no input |
-| `text_input_box` | pending | possible | G1 pointer |
-| `text_rectangle_bounds` | pending | possible | G1 pointer |
-| `text_sprite_fonts` | pending | possible | small assets |
-| `text_strings_management` | pending | possible | G1 pointer |
-| `text_unicode_emojis` | pending | blocked | G3 three atlases/VRAM |
-| `text_unicode_ranges` | pending | blocked | G3 CJK atlas/VRAM |
-| `text_words_alignment` | pending | possible | pad remap |
-| `text_writing_anim` | pending | possible | pad remap |
+| `text_3d_drawing` | ported | — | 2026-12-25 P13-S14 (G9 rewrite: baked world-space glyph quads + alpha blend/depth off, GenMeshCube+DrawMesh, manual 1/60 orbit, scheduled typing/keys; capture `b9568fe3…` ×2) |
+| `text_animations` | ported | — | 2026-12-25 P13-S14 (default font, key schedule S/W/A/D/Z/X/Q/E, seeded shake; capture `7fcdcc90…` ×2) |
+| `text_codepoints_loading` | ported | — | 2026-12-25 P13-S14 (DotGothic16 2 MB TTF, 49 unique codepoints → 48 glyphs, atlas 512×256 8888 524,288 B, heap 4096 KB; capture `1db9a549…` ×2) |
+| `text_font_filters` | ported | — | 2026-12-25 P13-S14 (G3 rewrite: KAISG @32 atlas 512×256 8888 524,288 B drawn 3× at 96; POINT/BILINEAR + TRILINEAR≡BILINEAR; capture `58ff424d…` ×2) |
+| `text_font_loading` | pending | blocked | G3: measured BMFont 512×512 + TTF (250 requested, 184 glyphs) 512×512 = 2×1,048,576 B at 8888 (2×524,288 at 4444 = 1,048,576 > 916,992); needs ≥1.05 MB free VRAM or a single-font reload rewrite |
+| `text_font_sdf` | pending | drop | G9: SDF glyph rendering requires the `sdf.fs` fragment shader; a bitmap fallback removes the SDF effect |
+| `text_font_spritefont` | pending | drop | G3: three sprite atlases pad to 512×512 (4444 524,288 each = 1,572,864 B; 8888 3,145,728 B) > 916,992 B; all three drawn at once |
+| `text_format_text` | ported | — | 2026-12-25 P13-S14 (default font, fixed 1/60 timer; capture `2217412b…` ×2) |
+| `text_inline_styling` | ported | — | 2026-12-25 P13-S14 (default font, seeded inline color, no input; capture `5e1ad25e…` ×2) |
+| `text_input_box` | ported | — | 2026-12-25 P13-S14 (default font; nub pointer over box, scheduled "raylib PS" char queue + BACKSPACE at 220; capture `c6568bd8…` ×2) |
+| `text_rectangle_bounds` | ported | — | 2026-12-25 P13-S14 (default font; pointer hover/resizer drag 100–220 + SPACE wrap toggle; capture `cd987c86…` ×2) |
+| `text_sprite_fonts` | ported | — | 2026-12-25 P13-S14 (8×128×128 sprite PNGs at 8888 = 524,288 B, free 392,704; capture `b206b5f5…` ×2) |
+| `text_strings_management` | ported | — | 2026-12-25 P13-S14 (default font; grab/drag/release, right-slice, shake, keys 1–6 transforms, seeded; capture `becb85ba…` ×2) |
+| `text_unicode_emojis` | pending | drop | G3: dejavu 512² + noto_cjk 512² + symbola 1024² atlases (4444 3,145,728 B; symbola alone 2,097,152 B > 916,992 and >512 sampling) |
+| `text_unicode_ranges` | pending | drop | G3: 7.1 MB NotoSansTC; `AddCodepointRange` reloads 95+N glyphs (range 1 +400, range 4 ~40k CJK) → atlas >512×512 guard rejects; no faithful downscale |
+| `text_words_alignment` | ported | — | 2026-12-25 P13-S14 (default font; arrow schedule, frame/60 word cycle; capture `81339b88…` ×2) |
+| `text_writing_anim` | ported | — | 2026-12-25 P13-S14 (default font; SPACE hold windows, ENTER restart at 300; capture `690b4501…` ×2) |
 
 ## models (32)
 
