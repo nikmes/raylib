@@ -4,11 +4,11 @@
 |---|---|
 | Roadmap phase | [Phase 13 — Samples porting](../phases/13-samples-porting/index.md) |
 | Sprint | P13-S9 |
-| Branch / base commit | `master` @ `d1a211ca9` (upstream sync merged; `examples/plants/` untracked — leave); driver pspgu `b63` content hash `0fc304b3…`, unchanged; library default native build |
+| Branch / base commit | `master` @ `796514331` (158 closed; 031/159/155/145/153/154 closed; `examples/plants/` untracked — leave); driver pspgu `b64` content hash `4903f2d0…`, unchanged; libmeaudio `main` @ `595b84f` leave; default libraries Lane B `d61e1e8a…`, Lane A `cf75fa50…` (text 1,792,088 / data 103,522 / bss 4,909,444 B) |
 | Started / closed | 2026-12-23 (written) / — |
-| Build number(s) | sample builds only; library unchanged |
+| Build number(s) | sample builds only; library unchanged (`d61e1e8a…` Lane B / `cf75fa50…` Lane A); `rtt_probe` MODE=rtt build PASS; harness probe builds |
 | Tasks | 0/5 done |
-| Status | **Written — not started** |
+| Status | **Ready for implementation** — readiness review 2026-12-25 on `796514331`/b64: RTT re-verified on device (`rtt_probe` 256×256 target upright, `free=515,584`), target VRAM limits measured (`rtt_budget` — two 256² 5650 targets PASS, one 320×240 5650 PASS, two colour-only 256² 8888 PASS, 512-px 8888 targets FAIL), 11 rows classified (9 port/fidelity plan, 2 drop: `core_vr_simulator` G9 shader, `shapes_top_down_lights` blend/alpha/RT count); orientation/sync/alpha traps pinned; harness commands corrected to Lane B (`run_sample.sh` hardcodes Lane A) |
 
 ## 0. Handover
 
@@ -40,6 +40,69 @@ consumer) on Lane B; confirm the target is not blank, orientation/blend and
 sampling are correct, and record the exact supported target formats/limits
 before porting `core_render_texture` first.
 
+**Readiness audit (2026-12-25).** Verified on `796514331` + driver `b64`
+(`4903f2d0…`) + libmeaudio `595b84f`; evidence
+`/home/psp/evidence/p13s9/readiness-summary.md`, `rtt_probe_rtt.{log,raw}`,
+`rtt_budget.{log,raw}`. Keep these pinned while implementing:
+
+- **RTT is live on b64.** `rtt_probe` MODE=rtt: 256×256 target
+  `FBO id=1 tex=3 depth=1`, `free=916,992 → 515,584`, pattern upright
+  (RED/GREEN/BLUE/YELLOW quadrants, BLACK centre), `DONE`. `rtt_probe` builds;
+  `pspgu-build.sh --check` reports `b64` (`4903f2d0…`), not `b63`.
+- **Orientation:** GE targets and their sampler are top-down — sample with a
+  POSITIVE source height. Upstream's negative-height flip
+  (`(Rectangle){0,0,w,-h}`, `sourceRect->height = -h`) must be dropped or the
+  image is upside down. `DrawTexture(target.texture,0,0)` is upright (verified).
+- **Sync:** driver marks the target dirty on unbind and does
+  `sceGuTexSync()` + `sceGuTexFlush()` in `applyTexture`
+  (`tools/pspgu/gl_texture.c:743-757`) on the next bind; no app-level sync, no
+  `sceGuSync` at unbind. Targets are pinned, linear, shadowless.
+- **Alpha:** targets sample as opaque RGB (`GU_TCC_RGB`); the GE draw buffer
+  retains no alpha in 4444/5551/8888 (p7s7 alpha probe UNSUPPORTED). No
+  transparent-background render textures.
+- **Formats:** 5650 targets work (`PSP_SetTextureFormat(PSP_TEXTURE_5650)` +
+  `LoadRenderTextureEx(w,h, PIXELFORMAT_UNCOMPRESSED_R5G6B5)`), including with
+  3D depth and depth test (phase D PASS). Colour-only FBO (no depth) works via
+  `rlLoadFramebuffer()` + `rlLoadTexture(NULL,w,h,R8G8B8A8,1)` +
+  `rlFramebufferAttach(..., COLOR_CHANNEL0, TEXTURE2D, 0)` into a
+  `RenderTexture2D` (phase C PASS). Tiny targets (24×24 → stride 64) and
+  bilinear sampling of targets work; custom MIN/MAX blend equations do not.
+- **VRAM budget** (free after default font = 916,992 B; colour =
+  padW×padH×bpp; depth = padW×max(272,padH)×2; attach promotion peak =
+  2×colour + depth):
+  - pad 256×256 (180×180, 180×204, 200×220, 240×136, 160×90→256×128): 8888
+    colour 262,144 / 5650 131,072, depth 139,264 → 8888 peak 663,552, 5650 peak
+    401,408 — fits.
+  - pad 512×256 (240×272, 320×240, 320×180): 8888 peak 1,327,104 **FAIL**
+    (device-verified), 5650 peak 802,816 **PASS** (device-verified), depth
+    278,528; 240×272 5650 depth 262,144.
+  - pad 512×512 (480×272, 300×300, 3840×2160): **FAIL both** (peak ≥1,572,864;
+    3840 also >1024 GE limit).
+  - two targets: two 256² 8888 **FAIL** (second promotion needs 262,144 with
+    253,440 free, device-verified); two 256² 5650 **PASS** (free 376,320);
+    two colour-only 256² 8888 **PASS** (free 392,704); two 240×272 5650 with
+    depth fail by budget, colour-only 240×272 5650 fits by budget.
+- **11-row classification:** 9 port + 2 drop. Ports: `core_render_texture`
+  (RT 180×180 8888), `core_2d_camera_split_screen` (2× 200×220 5650 or
+  colour-only 8888), `core_3d_camera_split_screen` (2× 180×204 5650 with
+  depth), `core_smooth_pixelperfect` (160×90 8888), `core_viewport_scaling`
+  (64×64, 256×240 5650, 320×180 5650; replace the 3840×2160 entry),
+  `core_window_letterbox` (game 320×240 5650, bilinear letterbox),
+  `shapes_bullet_hell` (CPU 24×24 bullet sprite — target alpha unsupported;
+  reduce `MAX_BULLETS` from 500000, ~12 MB heap), `shapes_double_pendulum`
+  (240×136 target 2×, fixed dt, alpha fade into target to verify),
+  `shapes_lines_drawing` (240×136 canvas 2×, nub mouse + stroke schedule).
+  Drops: `core_vr_simulator` (G9: fragment distortion shader; 2160×1200 target
+  pads 4096×2048 > 1024), `shapes_top_down_lights` (needs MIN/MAX blend
+  equations, alpha targets and up to 16 full-screen mask RTs).
+- **Harness traps:** `run_sample.sh` hardcodes Lane A (`PSPDEV=/home/psp/pspdev`,
+  `HOSTFS=/tmp/s3`) — use the Lane B command block below (never pipe `lock`);
+  no sample needs staged assets (do not stage `distortion.fs`); held keys /
+  mouse paths need a deterministic frame schedule (`psp_input.h` only schedules
+  `IsKeyPressed`/`IsMousePressed`); replace `GetTime()`/`GetFrameTime()` with
+  `frame/60` and seed `GetRandomValue` (`core_window_letterbox`); omit
+  `DrawFPS`; scale text/font sizes when a target is downscaled.
+
 **Hard rules.**
 
 - **Never edit `examples/`.** Copy sources/resources into
@@ -69,18 +132,31 @@ cd /home/psp/raylib-psp
 export PSP_LANE_OWNER=studio-1
 eval "$(./tools/psp-lane.sh --lane b env)"
 export PATH="$PSPDEV/bin:$PATH"
-./tools/pspgu-build.sh --check                  # b63 content 0fc304b3…, no rebuild
-make -C psp-tests/rtt_probe clean && make -C psp-tests/rtt_probe NATIVE=1
+./tools/pspgu-build.sh --check                  # b64 content 4903f2d0…, no rebuild
+mkdir -p /home/psp/evidence/p13s9
+make -C psp-tests/rtt_probe clean && make -C psp-tests/rtt_probe MODE=rtt NATIVE=1
 
-make -C psp-tests/samples/core/<name> clean
-make -C psp-tests/samples/core/<name> NATIVE=1
-./tools/psp-lane.sh --lane b lock --purpose "P13-S9 render targets core/shapes"
+# after creating a port under psp-tests/samples/core/<name>/ or shapes/<name>/:
+make -C psp-tests/samples/<cat>/<name> clean
+make -C psp-tests/samples/<cat>/<name> NATIVE=1
+cp psp-tests/samples/<cat>/<name>/<name>.prx "$HOSTFS/<name>.prx"
+
+# do NOT pipe `lock` into tail/head (the lock-holder subshell inherits the pipe)
+./tools/psp-lane.sh --lane b lock --purpose "P13-S9 render targets" > /home/psp/evidence/p13s9/lane-lock.log 2>&1
 ./tools/psp-lane.sh --lane b up
-PSP_DEVICE_APPROVED=1 ./psp-tests/samples/run_sample.sh core/<name> 25 /home/psp/evidence/p13s9/<name>
+./tools/psp-lane.sh --lane b run <name>.prx 25 > /home/psp/evidence/p13s9/<name>.log 2>&1
+# capture after DONE (app sleeps): wait 3 s, require 391,734 B, repeat and cmp
+timeout 15 pspsh -p 10000 -e "scrshot host0:/<name>_1.raw"; sleep 3
+timeout 15 pspsh -p 10000 -e "scrshot host0:/<name>_2.raw"; sleep 3
+cmp "$HOSTFS/<name>_1.raw" "$HOSTFS/<name>_2.raw" && sha256sum "$HOSTFS"/<name>_*.raw
+cp "$HOSTFS"/<name>_*.raw /home/psp/evidence/p13s9/
 ./tools/psp-lane.sh --lane b unlock
-./tools/psp-lane.sh --lane b down
 mkdocs build --strict
 ```
+
+`psp-tests/samples/run_sample.sh` is **not** used on Lane B (hardcodes
+`PSPDEV=/home/psp/pspdev`, `HOSTFS=/tmp/s3`); the block above is the verified
+Lane B procedure. Sample pattern: `TARGET = <name>`; `include ../../Makefile.inc`.
 
 **Do not touch.** `examples/`, driver `tools/pspgu/*`, RTT/library/platform
 internals, other categories, `examples/plants/`.
@@ -113,14 +189,15 @@ shaders, other categories, `examples/plants/`.
 
 ## 4. Preconditions
 
-- [ ] Lane A/B free; driver `b63` verified; `rtt_probe` and sample harness
+- [x] Lane A/B free; driver `b64` verified; `rtt_probe` and sample harness
       build.
-- [ ] Current native RTT support/capabilities verified from code/probe and
-      recorded (target formats, flip, filter, sync rule).
-- [ ] Ledger render-target rows archived; `examples/core`/`shapes` sources
-      and resources available.
-- [ ] P13-S16 (158) shader policy available (preferred), or current
-      shader-absence facts recorded before deciding `core_vr_simulator`.
+- [x] Current native RTT support/capabilities verified from code and on device
+      and recorded (target formats, orientation, filter, colour-only FBO, sync
+      rule, VRAM limits) in `/home/psp/evidence/p13s9/readiness-summary.md`.
+- [x] Ledger render-target rows archived (11 rows blocked `G4`);
+      `examples/core`/`shapes` sources present; no assets required.
+- [x] P13-S16 (158) shader policy published (`G9` closed);
+      `core_vr_simulator` verdict is `drop` under G9.
 
 ## 5. Tasks
 
@@ -135,12 +212,13 @@ shaders, other categories, `examples/plants/`.
 ### Task log (append-only)
 
 - 2026-12-23 — placeholder replaced with full sprint; all tasks `todo`.
+- 2026-12-25 — readiness review on `796514331` + driver `b64` + libmeaudio `595b84f`: lanes free; libs `d61e1e8a…`/`cf75fa50…`; `rtt_probe` MODE=rtt PASS on device (256×256 target upright, `free=515,584`, capture archived); RTT budget probe PASS (two 256² 5650 targets, one 320×240 5650, two colour-only 256² 8888, 3D depth in 180×204 5650) and FAIL cases reproduced (320×240 8888, two 256² 8888); orientation (positive source height), driver sync rule, opaque-RGB target sampling, 5650 targets and colour-only FBO pinned; 11 rows classified 9 port / 2 drop (`core_vr_simulator` G9 shader + over-size target, `shapes_top_down_lights` MIN/MAX blend + alpha targets + RT count); VRAM budget table and per-sample target sizes recorded; commands corrected to the Lane B procedure (`run_sample.sh` hardcodes Lane A; driver is `b64` `4903f2d0…`); determinism/input traps (schedules, `GetTime`, `GetRandomValue`, `DrawFPS`, text scaling, `MAX_BULLETS`) pinned. Evidence `/home/psp/evidence/p13s9/readiness-summary.md`. Status → ready for implementation.
 
 ## 6. Budgets
 
 | budget | limit | measured | tag |
 |---|---|---|---|
-| capability | RTT verified on native/driver b63 before porting; limits recorded | — | — |
+| capability | RTT verified on native/driver b64 before porting; limits recorded | `rtt_probe` PASS; `rtt_budget` PASS/FAIL matrix; budget table in readiness-summary (free 916,992 B; pad ≤256² or 5650) | T0 |
 | corpus rows | all 11 core/shapes `G4` rows resolved with evidence | — | — |
 | parity | no renderer/driver/library change; other gates unaffected | — | — |
 | docs | ledger/totals consistent; `mkdocs --strict` | — | — |
@@ -149,7 +227,7 @@ shaders, other categories, `examples/plants/`.
 
 | run | build | workload | metric | value | notes |
 |---|---|---|---|---|---|
-| verify | | `rtt_probe` + minimal target | pass/fail, target/capture | — | T0 |
+| verify | `b64` | `rtt_probe` 256×256 + `rtt_budget` | pass/fail, target/capture | target upright, free 515,584; two 256² 5650 PASS (free 376,320); 320×240 5650 PASS; two colour-only 256² 8888 PASS (free 392,704); 320×240 8888 and two 256² 8888 FAIL | T0 |
 | port | | each ported sample | captures/hash | — | two identical |
 | close | | ledger | resolved rows | — | 11 rows |
 

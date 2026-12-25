@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| State | **in progress** — scope is the whole upstream corpus (227 samples, 8 categories); ledger totals **120/227 ported** (core 24, shapes 41, textures 25, shaders 19, audio 9, others 2, text 0, models 0), **11 possible** (10 text + `audio_spectrum_visualizer`), **65 blocked**, **31 drop**; **no blocked gates** — P13-S7 T1b closed as superseded 2026-12-04 (`batch_check` 613 on pspgu and pspGL). P13-S16 (158) **closed** 2026-12-25: 36 `shaders` rows resolved — 19 rewritten with two identical captures, 17 dropped with reasons, `G9` shader policy published below (`audio_spectrum_visualizer` possible → 034); P13-S17 (159) **closed** 2026-12-25 (others: 2 ported, 2 drop); P13-S8 (031) **closed** 2026-12-25 (G3 texture rows: 4 ported, `explosion.png` prepped for 034; text `G3` rows remain with 156); remaining waves P13-S9..S11 (032–034, replacing the old placeholders) and P13-S14/S15/S18 (156, 157, 160) are written, not started |
+| State | **in progress** — scope is the whole upstream corpus (227 samples, 8 categories); ledger totals **120/227 ported** (core 24, shapes 41, textures 25, shaders 19, audio 9, others 2, text 0, models 0), **11 possible** (10 text + `audio_spectrum_visualizer`), **65 blocked**, **31 drop**; **no blocked gates** — P13-S7 T1b closed as superseded 2026-12-04 (`batch_check` 613 on pspgu and pspGL). P13-S16 (158) **closed** 2026-12-25: 36 `shaders` rows resolved — 19 rewritten with two identical captures, 17 dropped with reasons, `G9` shader policy published below (`audio_spectrum_visualizer` possible → 034); P13-S17 (159) **closed** 2026-12-25 (others: 2 ported, 2 drop); P13-S8 (031) **closed** 2026-12-25 (G3 texture rows: 4 ported, `explosion.png` prepped for 034; text `G3` rows remain with 156); P13-S9 (032) readiness reviewed 2026-12-25 — RTT re-verified on device (`rtt_probe` upright, `rtt_budget` limits: two 256² 5650 / 320×240 5650 / colour-only 8888 PASS, 512-px 8888 FAIL), 11 rows classified 9 port / 2 drop (`core_vr_simulator` G9, `shapes_top_down_lights` blend/alpha/RT count); remaining waves P13-S9..S11 (032–034, replacing the old placeholders) and P13-S14/S15/S18 (156, 157, 160) are written, not started |
 | Depends on | nothing for wave 0; later waves consume Phase 6 (texture budget), Phase 7 (oversize assets), Phase 8 (input), Phase 9 (audio), Phase 10 (3D/models) |
 | Exit criterion | every sample in every upstream category — `core`, `shapes`, `textures`, `text`, `models`, `shaders`, `audio`, `others` — is either ported with a build marker and two identical captures, or marked `dropped`/deferred with a reason; the per-category tables match the device runs |
 
@@ -509,7 +509,10 @@ on `G4` with P13-S9 (032).
   `image_generation`, `sprite_stacking`) and `explosion.png` (256×256, 262,144 B) prepared for 034;
   evidence `/home/psp/evidence/p13s8/`; four `text_*` G3 rows remain with P13-S14
 - [P13-S9 — 032 — Render targets: core and shapes](../../sprints/032-phase13-render-targets-core-shapes.md) —
-  **written, not started**; gate `G4` re-verified with Phase 10 closed; 11 samples
+  **ready for implementation** (readiness 2026-12-25); gate `G4` re-verified on device with Phase 10 closed;
+  11 samples classified 9 port / 2 drop (`core_vr_simulator` G9 shader, `shapes_top_down_lights` blend/alpha/RT
+  count); target VRAM limits measured (pad ≤256² 8888, 5650 up to 512×256, colour-only FBO for two 8888
+  targets); orientation (positive source height) and sync traps pinned
 - [P13-S10 — 033 — Render targets: textures](../../sprints/033-phase13-render-targets-textures.md) —
   **written, not started**; gate `G4` (+ `G1`/`G7` for mouse painting); 5 samples
 - [P13-S11 — 034 — Remaining features and drop list](../../sprints/034-phase13-remaining-features.md) —
