@@ -785,7 +785,7 @@ static void clipEmitClean(int t0, int t1, unsigned int prim, unsigned int fmt,
 
         pspguWriteback(rb, bytes);
         applyGlobalColor(fmt);
-        sceGuDrawArray(prim, fmt, n, rb, base);
+        sceGuDrawArray(prim, fmt | GU_INDEX_16BIT, n, rb, base);
         return;
     }
 
@@ -820,7 +820,7 @@ static void clipEmitClean(int t0, int t1, unsigned int prim, unsigned int fmt,
         pspguWriteback(verts, vbytes);
         pspguWriteback(rb, ibytes);
         applyGlobalColor(fmt);
-        sceGuDrawArray(prim, fmt, n, rb, verts);
+        sceGuDrawArray(prim, fmt | GU_INDEX_16BIT, n, rb, verts);
     }
 }
 

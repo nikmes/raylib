@@ -727,6 +727,7 @@ RLAPI void rlpspTexEnv(int mode, unsigned int color);   // GL_MODULATE/REPLACE/D
 RLAPI void rlpspSetPerspective(float fovy, float aspect, float znear, float zfar); // native 3D camera
 RLAPI void rlpspNativeMathFlush(void);             // native: push GUM projection/view to GE
 RLAPI void rlpspEnableCulling(int enable);              // object frustum culling in DrawMesh
+RLAPI void rlpspSetForceCleanHint(int on);              // caller guarantees the next DrawMesh is inside the guard band
 RLAPI void pspguSetCleanHint(int on) __attribute__((weak)); // P10-S20: driver-side clip hint (absent on pspGL)
 #endif
 RLAPI void rlEnableScissorTest(void);                   // Enable scissor test

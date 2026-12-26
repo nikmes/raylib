@@ -60,6 +60,7 @@ typedef struct {
 #endif
 
 void rlpspEnableCulling(int enable);
+extern int rlpspForceCleanHint;
 int rlpspDrawThinBaked(PspGeMesh *pg, unsigned int color);
 int rlpspDrawThinBakedM(PspGeMesh *pg, const float *model, unsigned int color);
 int rlpspDrawBakedBatch(Mesh *mesh, Material *material, const Matrix *transforms, int instances);

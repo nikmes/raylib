@@ -1,0 +1,2011 @@
+/*******************************************************************************************
+*
+*   psp_3d_pirate_seas - a 3D showpiece written for this port, not an upstream sample.
+*
+*   Pirate galleons and sloops sail across an open sunset sea. The scene combines the
+*   native PSPGU feature set:
+*     - Sculta-authored low-poly models (models/<name>.sculta -> gen_models.py -> models_data.h)
+*       drawn through the baked/merged and instanced GE batch paths
+*     - an animated, textured 3D ocean mesh updated every frame with VFPU PSP_SinCos
+*     - GE fixed-function lighting (sun + sky fill), material specular, linear fog
+*     - procedural 5650/8888 textures, textured/rippling Jolly Roger flags, 2D sky gradient,
+*       drifting clouds, sun halo, distant birds, additive lantern/beacon glows
+*     - cannon broadside particles (muzzle flash, smoke, foam wake billboards)
+*     - procedural ocean/wind/cannon audio on the libmeaudio ME stream
+*     - PSP_TextCache HUD labels, pad camera orbit/zoom, X/SQUARE fire, TRIANGLE reset
+*
+*   Build:
+*       make                 600-frame capture run (deterministic frame-indexed animation)
+*       make FRAMES=0        run until power-off
+*       make VSYNC=0         uncapped (CPU work attribution)
+*       make TRIG_VFPU=0     libm trig control
+*       make USE_PSP_RAYMATH=0  raymath scalar control
+*       make AUDIO=0         no ME audio stream
+*       make PROF=1          per-pass microsecond profile in the STATS block
+*
+*   Controls:
+*       D-pad / analog nub   orbit camera (left/right, up/down)
+*       L / R triggers       zoom out / in
+*       X (cross)            fire the lead galleon's broadside
+*       SQUARE               fire the nearest sloop's broadside
+*       TRIANGLE             reset camera
+*
+********************************************************************************************/
+
+#include <pspkernel.h>
+#include <psppower.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+#include <stdint.h>
+
+#include "raylib.h"
+#include "rlgl.h"
+#if defined(USE_PSP_RAYMATH)
+    #include "psp_raymath.h"
+#else
+    #include "raymath.h"
+#endif
+#include "models_data.h"
+#include "psp_counters.h"
+#include "psp_selfreport.h"
+
+PSP_MODULE_INFO("psp_3d_pirate_seas", 0, 1, 1);
+PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
+
+// PSP mesh bake path (rlpsp_mesh.c).
+extern void pspGePack(Mesh *mesh, bool dynamic);
+extern void *pspGeFind(unsigned int *key);
+
+#ifndef FRAMES
+    #define FRAMES 600
+#endif
+#ifndef VSYNC
+    #define VSYNC 1
+#endif
+#ifndef PSP_TRIG_VFPU
+    #define PSP_TRIG_VFPU 1
+#endif
+#ifndef AUDIO_ENABLE
+    #define AUDIO_ENABLE 1
+#endif
+
+#if defined(PSP_PROFILE_PASSES)
+static unsigned long long profAcc[16];
+static double profT0;
+static double profNow(void) { return (double)sceKernelGetSystemTimeWide()/1000000.0; }
+#define PROF_T0() do { profT0 = profNow(); } while (0)
+#define PROF_ADD(i) do { profAcc[i] += (unsigned long long)((profNow() - profT0)*1000000.0); } while (0)
+#else
+#define PROF_T0() ((void)0)
+#define PROF_ADD(i) ((void)0)
+#endif
+
+#define VW 480
+#define VH 272
+#define PI_ 3.14159265358979f
+
+// GE colours are 0xAABBGGRR, not raylib's RGBA.
+#define GE_RGBA(r, g, b, a) (((unsigned int)(a) << 24) | ((unsigned int)(b) << 16) | \
+                             ((unsigned int)(g) << 8) | (unsigned int)(r))
+
+#define AUDIO_RATE 44100
+#define AUDIO_BUF  4096
+
+// World: +Y up, +Z forward (camera looks toward +Z), +X screen-right.
+#define SUN_DIR_X (-0.46f)
+#define SUN_DIR_Y ( 0.17f)
+#define SUN_DIR_Z ( 0.87f)
+
+static inline float clampf(float x, float a, float b) { return (x < a)? a : ((x > b)? b : x); }
+static inline float mixf(float a, float b, float t) { return a + (b - a)*t; }
+static inline float smoothf(float e0, float e1, float x)
+{
+    float t = clampf((x - e0)/(e1 - e0), 0.0f, 1.0f);
+    return t*t*(3.0f - 2.0f*t);
+}
+
+static inline void ast_sincos(float a, float *s, float *c)
+{
+#if PSP_TRIG_VFPU
+    PSP_SinCos(a, s, c);
+#else
+    *s = sinf(a);
+    *c = cosf(a);
+#endif
+}
+
+static inline float ast_rsqrt(float x)
+{
+#if PSP_TRIG_VFPU
+    float r;
+    __asm__ volatile(
+        "lv.s S000, 0(%1)\n"
+        "vsqrt.s S000, S000\n"
+        "vrcp.s S000, S000\n"
+        "sv.s S000, 0(%0)\n"
+        : : "r"(&r), "r"(&x) : "memory");
+    return r;
+#else
+    return 1.0f/sqrtf(x);
+#endif
+}
+
+static inline unsigned int hash32(unsigned int x)
+{
+    x ^= x >> 16;
+    x *= 0x7feb352du;
+    x ^= x >> 15;
+    x *= 0x846ca68bu;
+    x ^= x >> 16;
+    return x;
+}
+
+static inline float hf(unsigned int a, unsigned int b)
+{
+    return (float)(hash32(a*2654435761u + b*2246822519u) & 0xFFFFFFu)/16777215.0f;
+}
+
+static inline Color mixc(Color a, Color b, float t)
+{
+    t = clampf(t, 0.0f, 1.0f);
+    return (Color){
+        (unsigned char)(a.r + (b.r - a.r)*t),
+        (unsigned char)(a.g + (b.g - a.g)*t),
+        (unsigned char)(a.b + (b.b - a.b)*t),
+        (unsigned char)(a.a + (b.a - a.a)*t)
+    };
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Generated textures
+ * ---------------------------------------------------------------------------------------- */
+
+static Texture2D texClouds;
+static Texture2D texWater;
+static Texture2D texGlow;
+static Texture2D texSmoke;
+static Texture2D texFoam;
+static Texture2D texFlag;
+
+static Texture2D texFromRGBA(unsigned char *px, int w, int h, int pspFormat, int filter)
+{
+    Texture2D t = { 0 };
+    if (px == NULL) return t;
+
+    Image img = { 0 };
+    img.data = px;
+    img.width = w;
+    img.height = h;
+    img.mipmaps = 1;
+    img.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+
+    PSP_SetTextureFormat(pspFormat);
+    t = LoadTextureFromImage(img);
+    PSP_SetTextureFormat(PSP_TEXTURE_8888);
+    free(px);
+
+    if (t.id != 0)
+    {
+        SetTextureFilter(t, filter);
+        SetTextureWrap(t, TEXTURE_WRAP_CLAMP);
+    }
+    return t;
+}
+
+// Horizontally tileable soft cloud band (alpha).
+static Texture2D buildCloudTexture(void)
+{
+    const int W = 256, H = 64;
+    unsigned char *px = (unsigned char *)calloc((size_t)W*H*4, 1);
+    if (px == NULL) return (Texture2D){ 0 };
+
+    for (int y = 0; y < H; y++)
+    {
+        float v = ((float)y + 0.5f)/(float)H;
+        float band = sinf(PI_*v);
+        band *= band*(0.45f + 0.55f*band);
+        for (int x = 0; x < W; x++)
+        {
+            float u = ((float)x + 0.5f)/(float)W;
+            float f = 0.80f*sinf(2.0f*PI_*((float)1*u + 0.10f*v) + 0.2f)
+                    + 0.55f*sinf(2.0f*PI_*((float)2*u - 0.35f*v) + 1.7f)
+                    + 0.40f*sinf(2.0f*PI_*((float)3*u + 0.65f*v) + 4.1f)
+                    + 0.28f*sinf(2.0f*PI_*((float)5*u - 0.90f*v) + 2.3f)
+                    + 0.20f*sinf(2.0f*PI_*((float)8*u + 1.30f*v) + 5.1f);
+            float a = smoothf(0.22f, 0.92f, f*band*1.25f + 0.12f*band);
+            if (a < 0.02f) a = 0.0f;
+
+            Color top = { 112, 98, 146, 255 };
+            Color low = { 252, 178, 126, 255 };
+            float t = smoothf(0.20f, 0.95f, v);
+            float r = mixf((float)top.r, (float)low.r, t);
+            float g = mixf((float)top.g, (float)low.g, t);
+            float b = mixf((float)top.b, (float)low.b, t);
+            r = mixf(r, 255.0f, 0.32f*a);
+            g = mixf(g, 228.0f, 0.28f*a);
+            b = mixf(b, 196.0f, 0.22f*a);
+
+            int o = (y*W + x)*4;
+            px[o + 0] = (unsigned char)r;
+            px[o + 1] = (unsigned char)g;
+            px[o + 2] = (unsigned char)b;
+            px[o + 3] = (unsigned char)(a*255.0f);
+        }
+    }
+    return texFromRGBA(px, W, H, PSP_TEXTURE_8888, TEXTURE_FILTER_BILINEAR);
+}
+
+// Tileable sunlit ocean texture.
+static Texture2D buildWaterTexture(void)
+{
+    const int W = 128, H = 128;
+    unsigned char *px = (unsigned char *)malloc((size_t)W*H*4);
+    if (px == NULL) return (Texture2D){ 0 };
+
+    const Color deep = { 12, 50, 72, 255 };
+    const Color mid  = { 48, 126, 144, 255 };
+    const Color high = { 150, 208, 198, 255 };
+
+    for (int y = 0; y < H; y++)
+    {
+        float v = ((float)y + 0.5f)/(float)H;
+        for (int x = 0; x < W; x++)
+        {
+            float u = ((float)x + 0.5f)/(float)W;
+            float w = 0.50f
+                    + 0.22f*sinf(2.0f*PI_*((float)2*u + 1.0f*v))
+                    + 0.15f*sinf(2.0f*PI_*((float)4*u - 2.0f*v) + 1.3f)
+                    + 0.10f*sinf(2.0f*PI_*((float)6*u + 3.0f*v) + 2.4f)
+                    + 0.07f*sinf(2.0f*PI_*((float)9*u - 5.0f*v) + 0.5f)
+                    + 0.05f*sinf(2.0f*PI_*((float)13*u + 7.0f*v) + 4.0f);
+            float c = clampf(w, 0.0f, 1.0f);
+            Color col;
+            if (c < 0.5f) col = mixc(deep, mid, c*2.0f);
+            else col = mixc(mid, high, (c - 0.5f)*2.0f);
+
+            // fine crest streaks
+            float crest = sinf(2.0f*PI_*((float)11*u + (float)4*v) + 0.9f)
+                        * sinf(2.0f*PI_*((float)3*u - (float)2*v) + 2.1f);
+            if (crest > 0.72f)
+            {
+                float k = (crest - 0.72f)/0.28f;
+                col = mixc(col, (Color){ 214, 232, 218, 255 }, 0.45f*k);
+            }
+            int o = (y*W + x)*4;
+            px[o + 0] = col.r;
+            px[o + 1] = col.g;
+            px[o + 2] = col.b;
+            px[o + 3] = 255;
+        }
+    }
+
+    Texture2D t = texFromRGBA(px, W, H, PSP_TEXTURE_5650, TEXTURE_FILTER_BILINEAR);
+    if (t.id != 0) SetTextureWrap(t, TEXTURE_WRAP_REPEAT);
+    return t;
+}
+
+static Texture2D buildGlowTexture(void)
+{
+    const int W = 64, H = 64;
+    unsigned char *px = (unsigned char *)malloc((size_t)W*H*4);
+    if (px == NULL) return (Texture2D){ 0 };
+    for (int y = 0; y < H; y++)
+    {
+        for (int x = 0; x < W; x++)
+        {
+            float dx = ((float)x + 0.5f)/(float)W*2.0f - 1.0f;
+            float dy = ((float)y + 0.5f)/(float)H*2.0f - 1.0f;
+            float d = sqrtf(dx*dx + dy*dy);
+            float a = (d >= 1.0f)? 0.0f : (1.0f - d);
+            a = a*a*(0.35f + 0.65f*a);
+            int o = (y*W + x)*4;
+            px[o + 0] = 255;
+            px[o + 1] = 255;
+            px[o + 2] = 255;
+            px[o + 3] = (unsigned char)(clampf(a*1.35f, 0.0f, 1.0f)*255.0f);
+        }
+    }
+    return texFromRGBA(px, W, H, PSP_TEXTURE_8888, TEXTURE_FILTER_BILINEAR);
+}
+
+static Texture2D buildPuffTexture(int seed, int foam)
+{
+    const int W = 64, H = 64;
+    unsigned char *px = (unsigned char *)calloc((size_t)W*H*4, 1);
+    if (px == NULL) return (Texture2D){ 0 };
+    for (int y = 0; y < H; y++)
+    {
+        for (int x = 0; x < W; x++)
+        {
+            float dx = ((float)x + 0.5f)/(float)W*2.0f - 1.0f;
+            float dy = ((float)y + 0.5f)/(float)H*2.0f - 1.0f;
+            float d = sqrtf(dx*dx + dy*dy);
+            float n = 0.55f
+                    + 0.25f*sinf((float)x*0.35f + (float)y*0.13f + (float)seed*1.7f)
+                    + 0.20f*sinf((float)x*0.11f - (float)y*0.39f + 1.3f + (float)seed)
+                    + 0.12f*sinf((float)x*0.63f + (float)y*0.57f + 0.7f);
+            float a = clampf(1.0f - d/0.96f, 0.0f, 1.0f);
+            if (foam) a = powf(a, 0.70f) * smoothf(0.30f, 0.70f, d) * 1.6f;
+            else a = a*a*n;
+            a = clampf(a, 0.0f, 1.0f);
+            int o = (y*W + x)*4;
+            px[o + 0] = 255;
+            px[o + 1] = 255;
+            px[o + 2] = 255;
+            px[o + 3] = (unsigned char)(a*255.0f);
+        }
+    }
+    return texFromRGBA(px, W, H, PSP_TEXTURE_8888, TEXTURE_FILTER_BILINEAR);
+}
+
+static float segDist2(float px, float py, float ax, float ay, float bx, float by)
+{
+    float vx = bx - ax, vy = by - ay;
+    float wx = px - ax, wy = py - ay;
+    float t = clampf((wx*vx + wy*vy)/(vx*vx + vy*vy), 0.0f, 1.0f);
+    float dx = px - (ax + vx*t), dy = py - (ay + vy*t);
+    return sqrtf(dx*dx + dy*dy);
+}
+
+// Jolly Roger: black field, white skull and crossbones.
+static Texture2D buildFlagTexture(void)
+{
+    const int W = 64, H = 64;
+    unsigned char *px = (unsigned char *)malloc((size_t)W*H*4);
+    if (px == NULL) return (Texture2D){ 0 };
+    for (int y = 0; y < H; y++)
+    {
+        for (int x = 0; x < W; x++)
+        {
+            float fx = (float)x + 0.5f, fy = (float)y + 0.5f;
+            float r = 8.0f, g = 8.0f, b = 12.0f;
+
+            // subtle cloth weave
+            float weave = 0.5f + 0.5f*sinf(fy*0.9f + fx*0.12f);
+            r += 4.0f*weave; g += 4.0f*weave; b += 5.0f*weave;
+
+            float d1 = segDist2(fx, fy, 12.0f, 51.0f, 52.0f, 21.0f);
+            float d2 = segDist2(fx, fy, 12.0f, 21.0f, 52.0f, 51.0f);
+            float bd = (d1 < d2)? d1 : d2;
+            float bone = 1.0f - clampf(bd - 3.0f, 0.0f, 1.0f);
+            // round bone ends
+            {
+                float e0 = sqrtf((fx - 12.0f)*(fx - 12.0f) + (fy - 51.0f)*(fy - 51.0f));
+                float e1 = sqrtf((fx - 52.0f)*(fx - 52.0f) + (fy - 21.0f)*(fy - 21.0f));
+                float e2 = sqrtf((fx - 12.0f)*(fx - 12.0f) + (fy - 21.0f)*(fy - 21.0f));
+                float e3 = sqrtf((fx - 52.0f)*(fx - 52.0f) + (fy - 51.0f)*(fy - 51.0f));
+                float ed = e0; if (e1 < ed) ed = e1; if (e2 < ed) ed = e2; if (e3 < ed) ed = e3;
+                float endcap = clampf(5.2f - ed, 0.0f, 1.0f);
+                if (endcap > bone) bone = endcap;
+            }
+
+            float hd = sqrtf((fx - 32.0f)*(fx - 32.0f) + (fy - 21.0f)*(fy - 21.0f));
+            float head = clampf(12.5f - hd, 0.0f, 1.0f);
+            float jaw = ((fx > 25.0f) && (fx < 39.0f) && (fy > 28.0f) && (fy < 43.0f))? 1.0f : 0.0f;
+            float skull = (head > jaw)? head : jaw;
+            // eyes
+            float ed0 = sqrtf((fx - 27.0f)*(fx - 27.0f) + (fy - 20.0f)*(fy - 20.0f));
+            float ed1 = sqrtf((fx - 37.0f)*(fx - 37.0f) + (fy - 20.0f)*(fy - 20.0f));
+            if ((ed0 < 3.4f) || (ed1 < 3.4f)) skull = 0.0f;
+            // nose
+            if ((fy > 25.0f) && (fy < 29.0f) && (fabsf(fx - 32.0f) < (29.0f - fy)*0.55f)) skull = 0.0f;
+            // teeth gaps
+            if ((fy > 36.0f) && (fy < 43.5f) && ((fabsf(fx - 29.0f) < 1.0f) || (fabsf(fx - 32.0f) < 1.0f) || (fabsf(fx - 35.0f) < 1.0f))) skull = 0.0f;
+
+            float mask = (bone > skull)? bone : skull;
+            mask = clampf(mask, 0.0f, 1.0f);
+            if (mask > 0.0f)
+            {
+                r = mixf(r, 238.0f, mask);
+                g = mixf(g, 234.0f, mask);
+                b = mixf(b, 218.0f, mask);
+            }
+
+            int o = (y*W + x)*4;
+            px[o + 0] = (unsigned char)r;
+            px[o + 1] = (unsigned char)g;
+            px[o + 2] = (unsigned char)b;
+            px[o + 3] = 255;
+        }
+    }
+    return texFromRGBA(px, W, H, PSP_TEXTURE_5650, TEXTURE_FILTER_BILINEAR);
+}
+
+static void buildTextures(void)
+{
+    texClouds = buildCloudTexture();
+    if (texClouds.id != 0) SetTextureWrap(texClouds, TEXTURE_WRAP_REPEAT);
+    texWater = buildWaterTexture();
+    texGlow = buildGlowTexture();
+    texSmoke = buildPuffTexture(3, 0);
+    texFoam = buildPuffTexture(7, 1);
+    texFlag = buildFlagTexture();
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Mesh helper + Sculta model parts
+ * ---------------------------------------------------------------------------------------- */
+
+#define MB_MAX_VERTS 65000
+
+typedef struct {
+    float *v;
+    float *n;
+    float *uv;
+    unsigned short *idx;
+    int vc, ic;
+    int vcap, icap;
+} MeshBuf;
+
+static void mbGrowV(MeshBuf *b, int need)
+{
+    if (need <= b->vcap) return;
+    int cap = (b->vcap == 0)? 256 : b->vcap;
+    while (cap < need) cap *= 2;
+    b->v = (float *)realloc(b->v, (size_t)cap*3*sizeof(float));
+    b->n = (float *)realloc(b->n, (size_t)cap*3*sizeof(float));
+    b->uv = (float *)realloc(b->uv, (size_t)cap*2*sizeof(float));
+    b->vcap = cap;
+}
+
+static void mbGrowI(MeshBuf *b, int need)
+{
+    if (need <= b->icap) return;
+    int cap = (b->icap == 0)? 512 : b->icap;
+    while (cap < need) cap *= 2;
+    b->idx = (unsigned short *)realloc(b->idx, (size_t)cap*sizeof(unsigned short));
+    b->icap = cap;
+}
+
+static void mbVert(MeshBuf *b, float x, float y, float z,
+                   float nx, float ny, float nz, float u, float v)
+{
+    if (b->vc >= MB_MAX_VERTS) return;
+    mbGrowV(b, b->vc + 1);
+    b->v[b->vc*3 + 0] = x; b->v[b->vc*3 + 1] = y; b->v[b->vc*3 + 2] = z;
+    b->n[b->vc*3 + 0] = nx; b->n[b->vc*3 + 1] = ny; b->n[b->vc*3 + 2] = nz;
+    b->uv[b->vc*2 + 0] = u; b->uv[b->vc*2 + 1] = v;
+    b->vc++;
+}
+
+static Mesh mbFinish(MeshBuf *b)
+{
+    Mesh m = { 0 };
+    if (b->vc == 0) return m;
+    m.vertexCount = b->vc;
+    m.triangleCount = b->ic/3;
+    m.vertices = b->v;
+    m.normals = b->n;
+    m.texcoords = b->uv;
+    m.indices = b->idx;
+    b->v = NULL; b->n = NULL; b->uv = NULL; b->idx = NULL;
+    b->vc = b->ic = b->vcap = b->icap = 0;
+    return m;
+}
+
+static int bakeMesh(Mesh *mesh)
+{
+    if ((mesh == NULL) || (mesh->vertices == NULL)) return 0;
+    pspGePack(mesh, false);
+    unsigned int *key = (mesh->vboId != NULL)? mesh->vboId : (unsigned int *)mesh->vertices;
+    return pspGeFind(key) != NULL;
+}
+
+typedef struct {
+    const char *model;
+    const char *slot;
+    Mesh mesh;
+    Material mat;
+    Color color;
+    Vector3 center;
+    int unlit;
+    int baked;
+} ModelPart;
+
+static ModelPart mparts[SCULTA_MODEL_PART_COUNT];
+static int mpartCount;
+
+static void slotStyle(const char *slot, Color *c, int *unlit)
+{
+    *unlit = 0;
+    if (!strcmp(slot, "wood_dark"))       *c = (Color){  62,  36,  20, 255 };
+    else if (!strcmp(slot, "wood_mid"))   *c = (Color){ 106,  66,  36, 255 };
+    else if (!strcmp(slot, "trim_red"))   *c = (Color){ 172,  30,  24, 255 };
+    else if (!strcmp(slot, "gold"))       *c = (Color){ 228, 178,  62, 255 };
+    else if (!strcmp(slot, "sail_cream")) *c = (Color){ 240, 226, 190, 255 };
+    else if (!strcmp(slot, "sail_red"))   *c = (Color){ 170,  28,  22, 255 };
+    else if (!strcmp(slot, "iron"))       *c = (Color){  30,  32,  38, 255 };
+    else if (!strcmp(slot, "rope"))       *c = (Color){  38,  28,  20, 255 };
+    else if (!strcmp(slot, "glow"))       { *c = (Color){ 255, 198,  96, 255 }; *unlit = 1; }
+    else if (!strcmp(slot, "sand"))       *c = (Color){ 202, 172, 112, 255 };
+    else if (!strcmp(slot, "rock_dark"))  *c = (Color){  86,  80,  72, 255 };
+    else if (!strcmp(slot, "rock_light")) *c = (Color){ 116, 108,  94, 255 };
+    else if (!strcmp(slot, "foliage"))    *c = (Color){  50,  96,  42, 255 };
+    else if (!strcmp(slot, "tower_stone"))*c = (Color){ 124, 114, 100, 255 };
+    else if (!strcmp(slot, "roof_dark"))  *c = (Color){  54,  38,  30, 255 };
+    else if (!strcmp(slot, "palm_trunk")) *c = (Color){ 102,  70,  38, 255 };
+    else if (!strcmp(slot, "palm_leaf"))  *c = (Color){  52, 116,  46, 255 };
+    else if (!strcmp(slot, "palm_leaf_dark")) *c = (Color){ 34,  92,  38, 255 };
+    else if (!strcmp(slot, "float_red"))  *c = (Color){ 168,  30,  22, 255 };
+    else                                  *c = (Color){ 180, 180, 180, 255 };
+}
+
+static void loadScultaModels(void)
+{
+    for (int i = 0; i < SCULTA_MODEL_PART_COUNT; i++)
+    {
+        const ScultaModelPart *p = &scultaModelParts[i];
+        MeshBuf b;
+        memset(&b, 0, sizeof(b));
+        float minx = p->verts[0], maxx = minx;
+        float miny = p->verts[1], maxy = miny;
+        float minz = p->verts[2], maxz = minz;
+        for (int v = 1; v < p->vcount; v++)
+        {
+            float x = p->verts[v*3 + 0], y = p->verts[v*3 + 1], z = p->verts[v*3 + 2];
+            if (x < minx) minx = x; if (x > maxx) maxx = x;
+            if (y < miny) miny = y; if (y > maxy) maxy = y;
+            if (z < minz) minz = z; if (z > maxz) maxz = z;
+        }
+        float cx = (minx + maxx)*0.5f, cy = (miny + maxy)*0.5f, cz = (minz + maxz)*0.5f;
+        for (int v = 0; v < p->vcount; v++)
+            mbVert(&b, p->verts[v*3 + 0] - cx, p->verts[v*3 + 1] - cy, p->verts[v*3 + 2] - cz,
+                   p->norms[v*3 + 0], p->norms[v*3 + 1], p->norms[v*3 + 2], 0.0f, 0.0f);
+        for (int k = 0; k < p->icount; k++)
+        {
+            mbGrowI(&b, b.ic + 1);
+            b.idx[b.ic++] = p->indices[k];
+        }
+        ModelPart *mp = &mparts[mpartCount++];
+        mp->model = p->model;
+        mp->slot = p->slot;
+        mp->center = (Vector3){ cx, cy, cz };
+        mp->mesh = mbFinish(&b);
+        slotStyle(p->slot, &mp->color, &mp->unlit);
+        mp->mat = LoadMaterialDefault();
+        mp->mat.maps[MATERIAL_MAP_DIFFUSE].texture.id = 0;
+        mp->mat.maps[MATERIAL_MAP_DIFFUSE].color = mp->color;
+        mp->baked = bakeMesh(&mp->mesh);
+    }
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Animated ocean
+ *
+ * Camera-aligned trapezoid grid: each frame the vertices are placed in world space from the
+ * camera's horizontal forward/right basis, so every vertex stays inside the GE guard band
+ * at any orbit yaw/pitch/zoom. The caller proves that with rlpspSetForceCleanHint, which
+ * skips the driver's per-triangle software clip scan; nobody pays for clipping a mesh that
+ * is already inside the frustum. World-space x/z drive the wave phases and UVs, so the
+ * water does not swim when the camera turns.
+ * ---------------------------------------------------------------------------------------- */
+
+#define SEA_COLS 25
+#define SEA_ROWS 16
+#define SEA_N    (SEA_COLS*SEA_ROWS)
+#define SEA_I    ((SEA_COLS - 1)*(SEA_ROWS - 1)*6)
+#define WAVE_N   3
+
+static const float waveDirX[WAVE_N] = {  0.80f, -0.35f,  0.58f };
+static const float waveDirZ[WAVE_N] = {  0.60f,  0.94f, -0.81f };
+static const float waveAmp[WAVE_N]  = {  0.55f,  0.30f,  0.12f };
+static const float waveK[WAVE_N]    = {  0.3307f, 0.6614f, 1.3090f };
+static const float waveW[WAVE_N]    = {  0.85f,  1.45f,  2.35f };
+
+// Horizontal distances of the grid rows. Dense where the ships sail, geometric beyond.
+static const float seaDist[SEA_ROWS] = {
+    4.5f, 6.2f, 8.4f, 11.2f, 14.8f, 19.4f, 25.4f, 33.2f,
+    43.5f, 57.0f, 75.0f, 99.0f, 132.0f, 180.0f, 260.0f, 400.0f
+};
+
+static float seaVerts[SEA_N*3];
+static float seaNorms[SEA_N*3];
+static float seaUV[SEA_N*2];
+static unsigned short seaIdx[SEA_I];
+static Mesh seaMesh;
+static Material waterMat;
+
+static inline float seaFadeAt(float z)
+{
+    if (z <= 70.0f) return 1.0f;
+    if (z >= 210.0f) return 0.0f;
+    float t = (210.0f - z)*(1.0f/140.0f);
+    return t*t*(3.0f - 2.0f*t);
+}
+
+static float seaHeightAt(float x, float z, float t)
+{
+    float h = 0.0f;
+    float fade = seaFadeAt(z);
+    for (int w = 0; w < WAVE_N; w++)
+    {
+        float ph = waveK[w]*(waveDirX[w]*x + waveDirZ[w]*z) - waveW[w]*t;
+        float s, c;
+        ast_sincos(ph, &s, &c);
+        h += waveAmp[w]*s;
+    }
+    return h*fade;
+}
+
+static void seaInit(void)
+{
+    int k = 0;
+    for (int j = 0; j < SEA_ROWS - 1; j++)
+    {
+        for (int i = 0; i < SEA_COLS - 1; i++)
+        {
+            int a = j*SEA_COLS + i;
+            int b = a + 1;
+            int c = a + SEA_COLS;
+            int d = c + 1;
+            seaIdx[k++] = (unsigned short)a;
+            seaIdx[k++] = (unsigned short)c;
+            seaIdx[k++] = (unsigned short)b;
+            seaIdx[k++] = (unsigned short)b;
+            seaIdx[k++] = (unsigned short)c;
+            seaIdx[k++] = (unsigned short)d;
+        }
+    }
+
+    memset(&seaMesh, 0, sizeof(seaMesh));
+    seaMesh.vertexCount = SEA_N;
+    seaMesh.triangleCount = SEA_I/3;
+    seaMesh.vertices = seaVerts;
+    seaMesh.animVertices = seaVerts;
+    seaMesh.normals = seaNorms;
+    seaMesh.animNormals = seaNorms;
+    seaMesh.texcoords = seaUV;
+    seaMesh.indices = seaIdx;
+}
+
+static void seaUpdate(const Camera *cam, float t)
+{
+    float fx = cam->target.x - cam->position.x;
+    float fz = cam->target.z - cam->position.z;
+    float fl = fx*fx + fz*fz;
+    if (fl < 1e-8f) { fx = 0.0f; fz = 1.0f; }
+    else { fl = 1.0f/sqrtf(fl); fx *= fl; fz *= fl; }
+
+    float rx = -fz, rz = fx;                      // right-perpendicular basis
+    float cx = cam->position.x, cz = cam->position.z;
+    float uvOffU = t*0.020f, uvOffV = -t*0.015f;
+    const float invCols = 1.0f/(float)(SEA_COLS - 1);
+    const float inv12 = 1.0f/12.0f;
+
+    for (int j = 0; j < SEA_ROWS; j++)
+    {
+        float d = seaDist[j];
+        float bx = cx + fx*d;
+        float bz = cz + fz*d;
+        float hw = d*0.92f;
+        float rxw = rx*hw, rzw = rz*hw;
+        float fade = seaFadeAt(bz);
+
+        float basePh[WAVE_N], stepU[WAVE_N], ampF[WAVE_N], coefX[WAVE_N], coefZ[WAVE_N];
+        for (int w = 0; w < WAVE_N; w++)
+        {
+            float k = waveK[w], dx = waveDirX[w], dz = waveDirZ[w];
+            float a = waveAmp[w]*fade;
+            basePh[w] = k*(dx*bx + dz*bz) - waveW[w]*t;
+            stepU[w] = k*(dx*rxw + dz*rzw);
+            ampF[w] = a;
+            coefX[w] = a*k*dx;
+            coefZ[w] = a*k*dz;
+        }
+
+        for (int i = 0; i < SEA_COLS; i++)
+        {
+            int idx = j*SEA_COLS + i;
+            float u = (float)i*invCols*2.0f - 1.0f;
+            float x = bx + rxw*u;
+            float z = bz + rzw*u;
+
+            float h = 0.0f, ddx = 0.0f, ddz = 0.0f;
+            for (int w = 0; w < WAVE_N; w++)
+            {
+                float s, c;
+                ast_sincos(basePh[w] + u*stepU[w], &s, &c);
+                h += ampF[w]*s;
+                ddx += coefX[w]*c;
+                ddz += coefZ[w]*c;
+            }
+            float inv = ast_rsqrt(1.0f + ddx*ddx + ddz*ddz);
+
+            float *v = &seaVerts[idx*3];
+            v[0] = x;
+            v[1] = h;
+            v[2] = z;
+
+            float *n = &seaNorms[idx*3];
+            n[0] = -ddx*inv;
+            n[1] = inv;
+            n[2] = -ddz*inv;
+
+            float *uv = &seaUV[idx*2];
+            uv[0] = x*inv12 + uvOffU;
+            uv[1] = z*inv12 + uvOffV;
+        }
+    }
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Ships, palette, camera and world transforms
+ * ---------------------------------------------------------------------------------------- */
+
+#define SHIP_N 5
+
+typedef struct {
+    const char *model;
+    float x0, z0;
+    float dx, dz;       // unit heading (+Z forward, +X right)
+    float speed;
+    float scale;
+    float phase;
+    int fireFrames[3];
+} ShipDef;
+
+static ShipDef shipDefs[SHIP_N] = {
+    { "galleon",   -5.2f, 20.0f,  0.55f, -0.835f, 1.25f, 1.00f, 0.0f, { 140, 500, 574 } },
+    { "sloop",    -16.5f, 31.0f,  0.70f, -0.714f, 1.55f, 0.95f, 1.3f, { 300, 545, -1 } },
+    { "sloop",     13.0f, 27.5f,  0.30f, -0.954f, 1.15f, 0.90f, 2.1f, { 420, -1, -1 } },
+    { "ship_far",  14.0f, 100.0f, -0.05f, -0.999f, 1.00f, 1.05f, 3.0f, { -1, -1, -1 } },
+    { "ship_far", -81.0f, 96.0f,  0.30f, -0.950f, 1.00f, 0.85f, 4.0f, { -1, -1, -1 } },
+};
+
+static Matrix shipXf[SHIP_N];
+static Vector3 shipPos[SHIP_N];
+static float shipHeading[SHIP_N];
+static Matrix galleonXf[SHIP_N];
+static Matrix sloopXf[SHIP_N];
+static Matrix farXf[SHIP_N];
+static int galleonN, sloopN, farN;
+
+static const Vector3 ISLAND_POS = { 45.0f, 0.0f, 58.0f };
+#define ISLAND_SCALE 1.25f
+static Matrix islandXf;
+#define PALM_N 5
+#define ROCK_N 4
+#define BUOY_N 2
+static Matrix palmXf[PALM_N];
+static Matrix rockXf[ROCK_N];
+static Matrix buoyXf[BUOY_N];
+static float buoyX[BUOY_N] = { -9.0f, 7.5f };
+static float buoyZ[BUOY_N] = { 16.0f, 29.0f };
+static float buoyPhase[BUOY_N] = { 0.7f, 2.6f };
+
+static float shipPosAt(const ShipDef *s, float t, float *x, float *z)
+{
+    float d = s->speed*t;
+    *x = s->x0 + s->dx*d;
+    *z = s->z0 + s->dz*d;
+    return d;
+}
+
+static void updateWorldTransforms(float t)
+{
+    galleonN = 0;
+    sloopN = 0;
+    farN = 0;
+    for (int i = 0; i < SHIP_N; i++)
+    {
+        const ShipDef *s = &shipDefs[i];
+        float x, z;
+        shipPosAt(s, t, &x, &z);
+        shipPos[i] = (Vector3){ x, 0.0f, z };
+        float yaw = atan2f(s->dx, s->dz) + 0.035f*sinf(t*0.37f + s->phase);
+        shipHeading[i] = yaw;
+
+        // Sample the waves at bow/stern and port/starboard for pitch and roll.
+        float fx = s->dx, fz = s->dz;
+        float rx = fz, rz = -fx;                    // ship right (local -X for +Z forward)
+        float hBow = seaHeightAt(x + fx*4.6f, z + fz*4.6f, t);
+        float hStern = seaHeightAt(x - fx*5.2f, z - fz*5.2f, t);
+        float hRight = seaHeightAt(x + rx*1.9f, z + rz*1.9f, t);
+        float hLeft = seaHeightAt(x - rx*1.9f, z - rz*1.9f, t);
+        float hMid = seaHeightAt(x, z, t);
+        float bob = hMid*0.78f + 0.05f*sinf(t*1.35f + s->phase);
+        float pitch = atan2f(hBow - hStern, 9.8f)*0.85f + 0.018f*sinf(t*0.55f + s->phase);
+        float roll = atan2f(hLeft - hRight, 3.8f)*0.85f + 0.030f*sinf(t*0.80f + s->phase*1.7f);
+
+        Matrix m = MatrixScale(s->scale, s->scale, s->scale);
+        m = MatrixMultiply(m, MatrixRotateY(yaw));
+        m = MatrixMultiply(m, MatrixRotateX(pitch));
+        m = MatrixMultiply(m, MatrixRotateZ(roll));
+        m = MatrixMultiply(m, MatrixTranslate(x, bob, z));
+        shipXf[i] = m;
+
+        if (!strcmp(s->model, "galleon")) galleonXf[galleonN++] = m;
+        else if (!strcmp(s->model, "ship_far")) farXf[farN++] = m;
+        else sloopXf[sloopN++] = m;
+    }
+
+    // Island: fixed landmark on the right.
+    islandXf = MatrixMultiply(MatrixScale(ISLAND_SCALE, ISLAND_SCALE, ISLAND_SCALE),
+                              MatrixTranslate(ISLAND_POS.x, ISLAND_POS.y, ISLAND_POS.z));
+
+    // Palms on the island.
+    static const float palmOff[PALM_N][3] = {
+        { -4.4f, 0.30f,  2.0f }, { 4.2f, 0.30f,  1.5f }, { -1.0f, 0.30f,  4.6f },
+        {  3.0f, 0.35f, -3.2f }, { -3.4f, 0.35f, -3.0f },
+    };
+    static const float palmScale[PALM_N] = { 1.00f, 0.86f, 0.94f, 0.80f, 0.88f };
+    static const float palmYaw[PALM_N] = { 0.4f, 2.1f, 3.8f, 1.2f, 5.0f };
+    for (int i = 0; i < PALM_N; i++)
+    {
+        float wx = ISLAND_POS.x + palmOff[i][0]*ISLAND_SCALE;
+        float wy = palmOff[i][1]*ISLAND_SCALE;
+        float wz = ISLAND_POS.z + palmOff[i][2]*ISLAND_SCALE;
+        float sc = palmScale[i];
+        float sway = 0.018f*sinf(t*0.95f + (float)i*1.3f);
+        float sway2 = 0.012f*sinf(t*1.35f + (float)i*0.7f);
+        Matrix m = MatrixScale(sc, sc, sc);
+        m = MatrixMultiply(m, MatrixRotateY(palmYaw[i] + 0.06f*sinf(t*0.3f + (float)i)));
+        m = MatrixMultiply(m, MatrixRotateZ(sway));
+        m = MatrixMultiply(m, MatrixRotateX(sway2));
+        m = MatrixMultiply(m, MatrixTranslate(wx, wy, wz));
+        palmXf[i] = m;
+    }
+
+    // Sea rocks.
+    static const float rockPos[ROCK_N][4] = {
+        { -22.0f, 46.0f, 2.4f, 0.6f }, { -36.0f, 60.0f, 3.0f, 2.2f },
+        {  16.0f, 42.0f, 1.7f, 4.0f }, {  45.0f, 28.0f, 2.0f, 1.4f },
+    };
+    for (int i = 0; i < ROCK_N; i++)
+    {
+        float sc = rockPos[i][2];
+        float y = 0.10f*sinf(t*0.5f + (float)i);
+        rockXf[i] = MatrixMultiply(MatrixScale(sc, sc, sc),
+                                   MatrixMultiply(MatrixRotateY(rockPos[i][3]),
+                                                  MatrixTranslate(rockPos[i][0], y, rockPos[i][1])));
+    }
+
+    // Channel buoys.
+    for (int i = 0; i < BUOY_N; i++)
+    {
+        float x = buoyX[i], z = buoyZ[i];
+        float h = seaHeightAt(x, z, t);
+        float roll = 0.10f*sinf(t*1.4f + buoyPhase[i]);
+        float pitch = 0.07f*sinf(t*1.1f + buoyPhase[i]*1.7f);
+        Matrix m = MatrixRotateY(0.4f*(float)i);
+        m = MatrixMultiply(m, MatrixRotateX(pitch));
+        m = MatrixMultiply(m, MatrixRotateZ(roll));
+        m = MatrixMultiply(m, MatrixTranslate(x, h*0.85f, z));
+        buoyXf[i] = m;
+    }
+}
+
+// Draw all parts of a model with a given lit/unlit state.
+static void drawModel(const char *model, const Matrix *xf, int count, int wantUnlit)
+{
+    if (count <= 0) return;
+    for (int i = 0; i < mpartCount; i++)
+    {
+        ModelPart *mp = &mparts[i];
+        if (strcmp(mp->model, model) != 0) continue;
+        if (mp->unlit != wantUnlit) continue;
+        Matrix tmp[8];
+        if (count > 8) count = 8;
+        for (int k = 0; k < count; k++)
+            tmp[k] = MatrixMultiply(MatrixTranslate(mp->center.x, mp->center.y, mp->center.z), xf[k]);
+        DrawMeshInstanced(mp->mesh, mp->mat, tmp, count);
+    }
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Dynamic pirate flags (textured, rippling) - updated and drawn per ship
+ * ---------------------------------------------------------------------------------------- */
+
+#define FLAG_COLS 7
+#define FLAG_ROWS 3
+#define FLAG_N (FLAG_COLS*FLAG_ROWS)
+#define FLAG_I ((FLAG_COLS - 1)*(FLAG_ROWS - 1)*6)
+
+static float flagVerts[FLAG_N*3];
+static float flagNorms[FLAG_N*3];
+static float flagUV[FLAG_N*2];
+static unsigned short flagIdx[FLAG_I];
+static Mesh flagMesh;
+static Material flagMat;
+
+static void flagInit(void)
+{
+    int k = 0;
+    for (int r = 0; r < FLAG_ROWS; r++)
+    {
+        for (int c = 0; c < FLAG_COLS; c++)
+        {
+            int i = r*FLAG_COLS + c;
+            flagUV[i*2 + 0] = (float)c/(float)(FLAG_COLS - 1);
+            flagUV[i*2 + 1] = (float)r/(float)(FLAG_ROWS - 1);
+            flagNorms[i*3 + 0] = 0.0f;
+            flagNorms[i*3 + 1] = 0.0f;
+            flagNorms[i*3 + 2] = 1.0f;
+        }
+    }
+    for (int r = 0; r < FLAG_ROWS - 1; r++)
+    {
+        for (int c = 0; c < FLAG_COLS - 1; c++)
+        {
+            int a = r*FLAG_COLS + c;
+            int b = a + 1;
+            int d = a + FLAG_COLS;
+            int e = d + 1;
+            flagIdx[k++] = (unsigned short)a;
+            flagIdx[k++] = (unsigned short)d;
+            flagIdx[k++] = (unsigned short)b;
+            flagIdx[k++] = (unsigned short)b;
+            flagIdx[k++] = (unsigned short)d;
+            flagIdx[k++] = (unsigned short)e;
+        }
+    }
+    memset(&flagMesh, 0, sizeof(flagMesh));
+    flagMesh.vertexCount = FLAG_N;
+    flagMesh.triangleCount = FLAG_I/3;
+    flagMesh.vertices = flagVerts;
+    flagMesh.animVertices = flagVerts;
+    flagMesh.normals = flagNorms;
+    flagMesh.animNormals = flagNorms;
+    flagMesh.texcoords = flagUV;
+    flagMesh.indices = flagIdx;
+
+    flagMat = LoadMaterialDefault();
+    flagMat.maps[MATERIAL_MAP_DIFFUSE].texture.id = texFlag.id;
+    flagMat.maps[MATERIAL_MAP_DIFFUSE].color = (Color){ 255, 255, 255, 255 };
+}
+
+static void flagUpdate(float t, float phase)
+{
+    for (int r = 0; r < FLAG_ROWS; r++)
+    {
+        float v = (float)r/(float)(FLAG_ROWS - 1);
+        for (int c = 0; c < FLAG_COLS; c++)
+        {
+            float u = (float)c/(float)(FLAG_COLS - 1);
+            int i = r*FLAG_COLS + c;
+            float amp = 0.08f + 0.85f*u;
+            float s1, c1, s2, c2;
+            ast_sincos(u*5.4f - t*7.2f + phase, &s1, &c1);
+            ast_sincos(v*2.6f + u*3.8f - t*5.4f + phase*1.7f, &s2, &c2);
+            flagVerts[i*3 + 0] = 0.17f*s1*amp + 0.05f*s2;
+            flagVerts[i*3 + 1] = 0.0f - v*1.55f - 0.12f*u*u;
+            flagVerts[i*3 + 2] = 0.0f - u*2.25f + 0.08f*c1*amp;
+        }
+    }
+}
+
+/* ------------------------------------------------------------------------------------------
+ * FX: cannons, smoke, flashes, foam wake
+ * ---------------------------------------------------------------------------------------- */
+
+#define FX_MAX 192
+typedef enum { FX_SMOKE = 0, FX_FLASH = 1 } FxType;
+
+typedef struct {
+    int active;
+    int type;
+    Vector3 pos;
+    Vector3 vel;
+    float age, life;
+    float size0, size1;
+    float rot, rotVel;
+    Color color;
+} Fx;
+
+static Fx fx[FX_MAX];
+static int fxCount;
+
+static void fxSpawn(int type, Vector3 pos, Vector3 vel, float life, float size0, float size1, Color color)
+{
+    for (int i = 0; i < FX_MAX; i++)
+    {
+        if (fx[i].active) continue;
+        Fx *p = &fx[i];
+        memset(p, 0, sizeof(*p));
+        p->active = 1;
+        p->type = type;
+        p->pos = pos;
+        p->vel = vel;
+        p->age = 0.0f;
+        p->life = life;
+        p->size0 = size0;
+        p->size1 = size1;
+        p->color = color;
+        p->rot = hf((unsigned)i, 31)*6.283f;
+        p->rotVel = (hf((unsigned)i, 32) - 0.5f)*0.8f;
+        if (i >= fxCount) fxCount = i + 1;
+        return;
+    }
+}
+
+static void fxUpdate(float dt)
+{
+    for (int i = 0; i < fxCount; i++)
+    {
+        Fx *p = &fx[i];
+        if (!p->active) continue;
+        p->age += dt;
+        if (p->age >= p->life) { p->active = 0; continue; }
+        p->pos.x += p->vel.x*dt;
+        p->pos.y += p->vel.y*dt;
+        p->pos.z += p->vel.z*dt;
+        if (p->type == FX_SMOKE)
+        {
+            p->vel.x *= 0.985f;
+            p->vel.z *= 0.985f;
+            p->vel.y = p->vel.y*0.985f + 0.35f*dt;
+        }
+        p->rot += p->rotVel*dt;
+    }
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Procedural audio: ocean surf + wind + cannon booms on the ME stream
+ * ---------------------------------------------------------------------------------------- */
+
+static int16_t sinTab[256];
+
+static void initAudioTables(void)
+{
+    for (int i = 0; i < 256; i++)
+        sinTab[i] = (int16_t)(sinf(6.2831853f*(float)i/256.0f)*32767.0f);
+}
+
+#if AUDIO_ENABLE
+static int16_t audioBuf[AUDIO_BUF];
+static unsigned int audioSeed = 0x9e3779b9u;
+static int32_t surfLp1, surfLp2, surfLow;
+static int32_t windLp, boomLp;
+static uint32_t surfPh, swellPh, windPh, windPh2, boomPh, boomPh2;
+static int32_t boomEnvL, boomEnv2;
+static int pendingBooms, boomGap;
+
+#define AUDIO_PHASE_INC(f) ((uint32_t)((f)*(4294967296.0f/(float)AUDIO_RATE)))
+#define AUDIO_MULQ(a, b) ((int32_t)(((int64_t)(a)*(int64_t)(b)) >> 15))
+
+static inline int16_t audioSin(uint32_t ph)
+{
+    return sinTab[(ph >> 24) & 255u];
+}
+
+static void audioTriggerCannon(void)
+{
+    pendingBooms += 2;
+}
+
+// Fixed-point Q15 mixer: integer filters/oscillators keep the soft-float CPU out of the
+// inner loop, which measured ~6.9 ms per 4096-sample buffer as floats against <1 ms here.
+static void fillAudioBuffer(void)
+{
+    const uint32_t incSurf = AUDIO_PHASE_INC(0.13f);
+    const uint32_t incSwell = AUDIO_PHASE_INC(0.62f);
+    const uint32_t incWind = AUDIO_PHASE_INC(0.07f);
+    const uint32_t incWind2 = AUDIO_PHASE_INC(0.19f);
+    const uint32_t incHz = AUDIO_PHASE_INC(1.0f);
+    const int gapSamples = (int)(0.13f*(float)AUDIO_RATE);
+
+    for (int i = 0; i < AUDIO_BUF; i++)
+    {
+        audioSeed = audioSeed*1664525u + 1013904223u;
+        int32_t w = (int32_t)(audioSeed >> 16) - 32768;
+
+        // surf: two lowpass bands + slow low band, modulated by two table oscillators
+        surfLp1 += (w - surfLp1) >> 7;
+        surfLp2 += (w - surfLp2) >> 5;
+        surfLow += (w - surfLow) >> 10;
+        surfPh += incSurf;
+        swellPh += incSwell;
+        int32_t sw = 14746 + ((10813*audioSin(surfPh)) >> 15)
+                           + ((5243*audioSin(swellPh + (57u << 24))) >> 15);
+        int32_t s = (surfLp1 >> 1) + (surfLp1 >> 2)
+                  + (surfLp2 >> 1) + (surfLp2 >> 3)
+                  + surfLow + (surfLow >> 1);
+        s = AUDIO_MULQ(s, sw);
+        s -= s >> 5;
+
+        // wind: slow whoosh from high-passed noise
+        windLp += (w - windLp) >> 8;
+        int32_t hp = w - windLp;
+        windPh += incWind;
+        windPh2 += incWind2;
+        int32_t wm = 14746 + ((11469*audioSin(windPh)) >> 15)
+                           + ((6554*audioSin(windPh2)) >> 15);
+        int32_t wind = AUDIO_MULQ(hp, wm);
+        wind = (wind * 56) >> 8;
+
+        // cannons: two staggered low booms
+        if ((pendingBooms > 0) && (boomGap <= 0))
+        {
+            if (boomEnvL < 1000) { boomEnvL = 32768; boomPh = 0; boomLp = 0; }
+            else if (boomEnv2 < 1000) { boomEnv2 = 32768; boomPh2 = 0; }
+            pendingBooms--;
+            boomGap = gapSamples;
+        }
+        if (boomGap > 0) boomGap--;
+
+        int32_t boom = 0;
+        if (boomEnvL > 32)
+        {
+            uint32_t freq = 46u + ((uint32_t)((42*boomEnvL) >> 15));
+            boomPh += incHz*freq;
+            boomLp += (w - boomLp) >> 4;
+            int32_t term = ((audioSin(boomPh)*3) >> 2) + boomLp + (boomLp >> 3);
+            boom += AUDIO_MULQ(term, boomEnvL);
+            boomEnvL -= (boomEnvL >> 13) + (boomEnvL >> 14);
+        }
+        if (boomEnv2 > 32)
+        {
+            uint32_t freq = 40u + ((uint32_t)((38*boomEnv2) >> 15));
+            boomPh2 += incHz*freq;
+            int32_t osc = (audioSin(boomPh2)*563) >> 10;
+            boom += AUDIO_MULQ(osc, boomEnv2);
+            boomEnv2 -= boomEnv2 >> 13;
+        }
+
+        int32_t v = AUDIO_MULQ(s, 20316) + AUDIO_MULQ(wind, 18022) + AUDIO_MULQ(boom, 31130);
+        if (v > 32000) v = 32000;
+        if (v < -32000) v = -32000;
+        audioBuf[i] = (int16_t)v;
+    }
+}
+#else
+static void audioTriggerCannon(void) { }
+#endif
+
+/* ------------------------------------------------------------------------------------------
+ * Sky, glows, HUD
+ * ---------------------------------------------------------------------------------------- */
+
+static float gCloudScroll;
+
+static void drawSky(const Camera *cam, float t, int *horizonY)
+{
+    Vector3 fwd = Vector3Subtract(cam->target, cam->position);
+    fwd.y = 0.0f;
+    if ((fabsf(fwd.x) + fabsf(fwd.z)) < 1e-5f) { fwd.z = 1.0f; }
+    fwd = Vector3Normalize(fwd);
+    Vector3 hp = Vector3Add(cam->position, Vector3Scale(fwd, 400.0f));
+    Vector2 h = GetWorldToScreen(hp, *cam);
+    int hy = (int)(h.y + 0.5f);
+    if (hy < 0) hy = 0;
+    if (hy > VH) hy = VH;
+    *horizonY = hy;
+
+    Color cTop = {  16,  22,  62, 255 };
+    Color cHi  = {  64,  54, 112, 255 };
+    Color cMid = { 158,  82, 110, 255 };
+    Color cLow = { 246, 132,  86, 255 };
+    Color cHor = { 255, 190, 118, 255 };
+
+    int y1 = (int)((float)hy*0.42f);
+    int y2 = (int)((float)hy*0.72f);
+    int y3 = (int)((float)hy*0.88f);
+    DrawRectangleGradientV(0, 0, VW, y1, cTop, cHi);
+    DrawRectangleGradientV(0, y1, VW, y2 - y1, cHi, cMid);
+    DrawRectangleGradientV(0, y2, VW, y3 - y2, cMid, cLow);
+    DrawRectangleGradientV(0, y3, VW, hy - y3, cLow, cHor);
+    DrawRectangle(0, hy, VW, VH - hy, cHor);
+
+    // drifting clouds in two layers (tileable texture, wrapped horizontally)
+    gCloudScroll = t;
+    float swayX = -0.022f*sinf(t*0.20f);            // gentle camera drift compensation
+    if (texClouds.id != 0)
+    {
+        // One wrapped 512-wide quad per layer: the source window slides through the
+        // repeating 256x64 texture, so the cost is one alpha quad per cloud deck.
+        for (int layer = 0; layer < 2; layer++)
+        {
+            float speed = (layer == 0)? 5.0f : 8.5f;
+            float h = (layer == 0)? 112.0f : 78.0f;
+            float yTop = (float)hy - ((layer == 0)? 116.0f : 80.0f);
+            float scroll = gCloudScroll*speed + swayX*900.0f + (float)layer*140.0f;
+            float sx = fmodf(scroll, 256.0f);
+            if (sx < 0.0f) sx += 256.0f;
+            Color tint = (layer == 0)? (Color){ 210, 170, 190, 120 } : (Color){ 255, 206, 170, 150 };
+            Rectangle src = { sx, 0.0f, 256.0f, 64.0f };
+            Rectangle dst = { -16.0f, yTop, 512.0f, h };
+            DrawTexturePro(texClouds, src, dst, (Vector2){ 0.0f, 0.0f }, 0.0f, tint);
+        }
+    }
+
+    // sun halo + disc, projected from the world sun direction
+    Vector3 sunDir = { SUN_DIR_X, SUN_DIR_Y, SUN_DIR_Z };
+    sunDir = Vector3Normalize(sunDir);
+    Vector3 sunWorld = Vector3Add(cam->position, Vector3Scale(sunDir, 400.0f));
+    Vector2 sp = GetWorldToScreen(sunWorld, *cam);
+    if ((sp.x > -160.0f) && (sp.x < (float)VW + 160.0f) && (sp.y > -160.0f) && (sp.y < (float)VH + 160.0f))
+    {
+        if (texGlow.id != 0)
+        {
+            Rectangle src = { 0.0f, 0.0f, 64.0f, 64.0f };
+            BeginBlendMode(BLEND_ADDITIVE);
+            DrawTexturePro(texGlow, src, (Rectangle){ sp.x - 105.0f, sp.y - 105.0f, 210.0f, 210.0f },
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 148, 70, 76 });
+            DrawTexturePro(texGlow, src, (Rectangle){ sp.x - 52.0f, sp.y - 52.0f, 104.0f, 104.0f },
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 196, 120, 150 });
+            DrawTexturePro(texGlow, src, (Rectangle){ sp.x - 26.0f, sp.y - 26.0f, 52.0f, 52.0f },
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 238, 196, 230 });
+            EndBlendMode();
+        }
+        DrawCircle((int)sp.x, (int)sp.y, 11, (Color){ 255, 244, 214, 255 });
+        DrawCircle((int)sp.x, (int)sp.y, 7, (Color){ 255, 252, 236, 255 });
+    }
+
+    // distant birds near the horizon
+    for (int i = 0; i < 4; i++)
+    {
+        float bx = fmodf(hf((unsigned)i, 2101)*560.0f + t*(9.0f + 3.0f*hf((unsigned)i, 2102)), 560.0f) - 40.0f;
+        float by = (float)hy - 34.0f - 46.0f*hf((unsigned)i, 2103) + 6.0f*sinf(t*0.8f + (float)i*1.7f);
+        float flap = sinf(t*7.0f + (float)i*1.3f);
+        float span = 4.0f + 2.0f*hf((unsigned)i, 2105);
+        int bxI = (int)bx, byI = (int)by;
+        DrawLineEx((Vector2){ (float)bxI - span, byI - flap*2.0f }, (Vector2){ (float)bxI, byI }, 1.2f, (Color){ 42, 28, 42, 200 });
+        DrawLineEx((Vector2){ (float)bxI, byI }, (Vector2){ (float)bxI + span, byI - flap*2.0f }, 1.2f, (Color){ 42, 28, 42, 200 });
+    }
+}
+
+static void drawGlowSprite(float x, float y, float radiusPx, Color color)
+{
+    if ((texGlow.id == 0) || (radiusPx < 0.5f)) return;
+    DrawTexturePro(texGlow, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+                   (Rectangle){ x - radiusPx, y - radiusPx, radiusPx*2.0f, radiusPx*2.0f },
+                   (Vector2){ 0.0f, 0.0f }, 0.0f, color);
+}
+
+static void drawWorldGlows(const Camera *cam, float t)
+{
+    BeginBlendMode(BLEND_ADDITIVE);
+
+    // Ship lanterns and the beacon / buoys.
+    for (int i = 0; i < SHIP_N; i++)
+    {
+        const ShipDef *s = &shipDefs[i];
+        if (!strcmp(s->model, "ship_far")) continue;
+        float scale = s->scale;
+        int isGalleon = !strcmp(s->model, "galleon");
+        Vector3 local[3];
+        int glows = 0;
+        if (isGalleon)
+        {
+            local[glows++] = (Vector3){ 0.0f, 2.42f, -5.92f };
+            local[glows++] = (Vector3){ 1.12f, 2.08f, 3.10f };
+            local[glows++] = (Vector3){ -1.12f, 2.08f, 3.10f };
+        }
+        else
+        {
+            local[glows++] = (Vector3){ 0.0f, 1.86f, -4.06f };
+        }
+        for (int k = 0; k < glows; k++)
+        {
+            Vector3 l = Vector3Scale(local[k], scale);
+            Vector3 wp = Vector3Transform(l, shipXf[i]);
+            Vector2 sp = GetWorldToScreen(wp, *cam);
+            if ((sp.x < -40.0f) || (sp.x > (float)VW + 40.0f) || (sp.y < -40.0f) || (sp.y > (float)VH + 40.0f)) continue;
+            float dist = Vector3Distance(wp, cam->position);
+            float rpx = (291.7f/dist)*(isGalleon ? 2.6f : 1.9f);
+            if (rpx > 60.0f) rpx = 60.0f;
+            float flick = 0.85f + 0.15f*sinf(t*5.3f + (float)i*1.9f + (float)k);
+            drawGlowSprite(sp.x, sp.y, rpx*flick*1.5f, (Color){ 255, 162, 70, 42 });
+            drawGlowSprite(sp.x, sp.y, rpx*flick*0.8f, (Color){ 255, 206, 128, 135 });
+        }
+    }
+
+    // Island beacon.
+    {
+        Vector3 l = { 0.60f, 8.20f, -0.80f };
+        Vector3 wp = Vector3Transform(Vector3Scale(l, ISLAND_SCALE), islandXf);
+        Vector2 sp = GetWorldToScreen(wp, *cam);
+        if ((sp.x > -40.0f) && (sp.x < (float)VW + 40.0f) && (sp.y > -40.0f) && (sp.y < (float)VH + 40.0f))
+        {
+            float dist = Vector3Distance(wp, cam->position);
+            float rpx = (291.7f/dist)*2.2f;
+            if (rpx > 48.0f) rpx = 48.0f;
+            float flick = 0.88f + 0.12f*sinf(t*4.1f);
+            drawGlowSprite(sp.x, sp.y, rpx*flick*1.6f, (Color){ 255, 150, 60, 40 });
+            drawGlowSprite(sp.x, sp.y, rpx*flick*0.8f, (Color){ 255, 214, 140, 130 });
+        }
+    }
+
+    // Buoy lamps.
+    for (int i = 0; i < BUOY_N; i++)
+    {
+        Vector3 l = { 0.0f, 2.02f, 0.0f };
+        Vector3 wp = Vector3Transform(l, buoyXf[i]);
+        Vector2 sp = GetWorldToScreen(wp, *cam);
+        if ((sp.x > -40.0f) && (sp.x < (float)VW + 40.0f) && (sp.y > -40.0f) && (sp.y < (float)VH + 40.0f))
+        {
+            float dist = Vector3Distance(wp, cam->position);
+            float rpx = (291.7f/dist)*1.5f;
+            if (rpx > 40.0f) rpx = 40.0f;
+            float flick = 0.8f + 0.2f*sinf(t*6.2f + (float)i*2.1f);
+            drawGlowSprite(sp.x, sp.y, rpx*flick*1.5f, (Color){ 255, 140, 60, 42 });
+            drawGlowSprite(sp.x, sp.y, rpx*flick*0.8f, (Color){ 255, 200, 120, 120 });
+        }
+    }
+
+    // Muzzle flash bloom.
+    for (int i = 0; i < fxCount; i++)
+    {
+        Fx *p = &fx[i];
+        if (!p->active || (p->type != FX_FLASH)) continue;
+        float u = p->age/p->life;
+        Vector2 sp = GetWorldToScreen(p->pos, *cam);
+        if ((sp.x < -80.0f) || (sp.x > (float)VW + 80.0f) || (sp.y < -80.0f) || (sp.y > (float)VH + 80.0f)) continue;
+        float dist = Vector3Distance(p->pos, cam->position);
+        float rpx = (291.7f/dist)*mixf(p->size0, p->size1, u)*1.4f;
+        if (rpx > 130.0f) rpx = 130.0f;
+        int a = (int)(235.0f*(1.0f - u));
+        drawGlowSprite(sp.x, sp.y, rpx*1.5f, (Color){ 255, 130, 50, (unsigned char)(a/4) });
+        drawGlowSprite(sp.x, sp.y, rpx*0.85f, (Color){ 255, 228, 168, (unsigned char)a });
+    }
+
+    EndBlendMode();
+}
+
+/* ------------------------------------------------------------------------------------------
+ * HUD
+ * ---------------------------------------------------------------------------------------- */
+
+static int hudTitleId = -1;
+static int hudControlsId = -1;
+static int hudSubtitleId = -1;
+
+static void hudInit(void)
+{
+    Font font = GetFontDefault();
+    if (font.texture.id == 0) return;
+    hudTitleId = PSP_TextCacheCreate(font, "PIRATE SEAS", (Vector2){ 14.0f, 10.0f }, 22.0f, 2.5f,
+                                     (Color){ 255, 232, 188, 255 });
+    hudSubtitleId = PSP_TextCacheCreate(font, "OPEN SEA  ·  DUSK RUN", (Vector2){ 15.5f, 36.0f }, 10.0f, 1.5f,
+                                        (Color){ 246, 206, 156, 220 });
+    hudControlsId = PSP_TextCacheCreate(font, "D-PAD CAMERA   L/R ZOOM   X FIRE   TRI RESET", (Vector2){ 14.0f, 251.0f }, 10.0f, 0.5f,
+                                        (Color){ 238, 226, 200, 220 });
+}
+
+static void drawHud(const Camera *cam, float t, int frame)
+{
+    (void)cam;
+    (void)t;
+    (void)frame;
+    if (hudTitleId >= 0)
+    {
+        DrawRectangle(8, 7, 156, 48, (Color){ 8, 10, 22, 150 });
+        DrawRectangleLines(8, 7, 156, 48, (Color){ 214, 156, 92, 130 });
+    }
+    if (hudTitleId >= 0) PSP_TextCacheReplay(hudTitleId);
+    if (hudSubtitleId >= 0) PSP_TextCacheReplay(hudSubtitleId);
+
+    // dynamic status line (top-right)
+    DrawRectangle(VW - 132, 7, 122, 30, (Color){ 8, 10, 22, 140 });
+    DrawRectangleLines(VW - 132, 7, 122, 30, (Color){ 214, 156, 92, 110 });
+    DrawText(TextFormat("%d FPS", GetFPS()), VW - 124, 12, 10, (Color){ 255, 224, 172, 235 });
+    DrawText(TextFormat("SHIPS %d", SHIP_N), VW - 124, 24, 10, (Color){ 236, 212, 176, 215 });
+
+    // controls line (bottom-left)
+    DrawRectangle(8, 247, 312, 20, (Color){ 8, 10, 22, 150 });
+    DrawRectangleLines(8, 247, 312, 20, (Color){ 214, 156, 92, 100 });
+    if (hudControlsId >= 0) PSP_TextCacheReplay(hudControlsId);
+
+    // small compass at bottom-right
+    int cx = VW - 30, cy = VH - 30;
+    DrawCircleLines(cx, cy, 16, (Color){ 226, 194, 146, 160 });
+    DrawCircleLines(cx, cy, 1, (Color){ 226, 194, 146, 200 });
+    DrawLineEx((Vector2){ (float)cx, (float)cy - 13 }, (Vector2){ (float)cx, (float)cy + 13 }, 1.0f,
+               (Color){ 226, 194, 146, 130 });
+    DrawLineEx((Vector2){ (float)cx - 13, (float)cy }, (Vector2){ (float)cx + 13, (float)cy }, 1.0f,
+               (Color){ 226, 194, 146, 130 });
+    float heading = atan2f(cam->target.x - cam->position.x, cam->target.z - cam->position.z);
+    float hx = (float)cx + sinf(heading)*11.0f;
+    float hy = (float)cy - cosf(heading)*11.0f;
+    DrawLineEx((Vector2){ (float)cx - sinf(heading)*5.0f, (float)cy + cosf(heading)*5.0f }, (Vector2){ hx, hy }, 2.0f,
+               (Color){ 255, 190, 110, 230 });
+    DrawText("N", cx - 3, cy - 28, 10, (Color){ 236, 212, 176, 200 });
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Dynamic 3D sprite batches (camera-facing / flat-on-water textured billboards)
+ * ---------------------------------------------------------------------------------------- */
+
+#define SPR_MAX 256
+enum { SPR_FOAM = 0, SPR_SMOKE = 1, SPR_GLOW = 2, SPR_TYPE_N = 3 };
+
+static float sprV[SPR_TYPE_N][SPR_MAX*6*3];
+static float sprUV[SPR_TYPE_N][SPR_MAX*6*2];
+static unsigned char sprC[SPR_TYPE_N][SPR_MAX*6*4];
+static int sprN[SPR_TYPE_N];
+static Mesh sprMesh[SPR_TYPE_N];
+static Material sprMat[SPR_TYPE_N];
+static Vector3 sprRight, sprUp, sprUpCam;
+
+static void sprInit(void)
+{
+    memset(sprN, 0, sizeof(sprN));
+    for (int t = 0; t < SPR_TYPE_N; t++)
+    {
+        memset(&sprMesh[t], 0, sizeof(Mesh));
+        sprMesh[t].vertices = sprV[t];
+        sprMesh[t].texcoords = sprUV[t];
+        sprMesh[t].colors = sprC[t];
+        sprMat[t] = LoadMaterialDefault();
+        sprMat[t].maps[MATERIAL_MAP_DIFFUSE].texture.id =
+            (t == SPR_FOAM)? texFoam.id : ((t == SPR_SMOKE)? texSmoke.id : texGlow.id);
+        sprMat[t].maps[MATERIAL_MAP_DIFFUSE].color = (Color){ 255, 255, 255, 255 };
+    }
+}
+
+static void sprBegin(const Camera *cam)
+{
+    sprN[0] = sprN[1] = sprN[2] = 0;
+    Matrix view = MatrixLookAt(cam->position, cam->target, cam->up);
+    sprRight = (Vector3){ view.m0, view.m4, view.m8 };
+    float l = sqrtf(sprRight.x*sprRight.x + sprRight.y*sprRight.y + sprRight.z*sprRight.z);
+    if (l > 1e-6f) sprRight = Vector3Scale(sprRight, 1.0f/l);
+    sprUp = (Vector3){ 0.0f, 1.0f, 0.0f };
+    sprUpCam = (Vector3){ view.m1, view.m5, view.m9 };
+    float lu = sqrtf(sprUpCam.x*sprUpCam.x + sprUpCam.y*sprUpCam.y + sprUpCam.z*sprUpCam.z);
+    if (lu > 1e-6f) sprUpCam = Vector3Scale(sprUpCam, 1.0f/lu);
+}
+
+static void sprEmit(int type, const Vector3 p[4], Color col)
+{
+    static const float uvs[4][2] = { { 0, 1 }, { 1, 1 }, { 1, 0 }, { 0, 0 } };
+    static const int ord[6] = { 0, 1, 2, 0, 2, 3 };
+    if (sprN[type] >= SPR_MAX) return;
+    int base = sprN[type]*6;
+    for (int k = 0; k < 6; k++)
+    {
+        int c = ord[k];
+        float *v = &sprV[type][(base + k)*3];
+        v[0] = p[c].x; v[1] = p[c].y; v[2] = p[c].z;
+        float *uv = &sprUV[type][(base + k)*2];
+        uv[0] = uvs[c][0]; uv[1] = uvs[c][1];
+        unsigned char *cl = &sprC[type][(base + k)*4];
+        cl[0] = col.r; cl[1] = col.g; cl[2] = col.b; cl[3] = col.a;
+    }
+    sprN[type]++;
+}
+
+static void sprAddBillboard(int type, Vector3 pos, float w, float h, float rot, Color col)
+{
+    float cr = cosf(rot), sr = sinf(rot);
+    Vector3 uy = (type == SPR_GLOW)? sprUpCam : sprUp;
+    Vector3 ax = Vector3Add(Vector3Scale(sprRight, cr), Vector3Scale(uy, sr));
+    Vector3 ay = Vector3Add(Vector3Scale(uy, cr), Vector3Scale(sprRight, -sr));
+    float hw = w*0.5f, hh = h*0.5f;
+    Vector3 p[4];
+    p[0] = Vector3Add(pos, Vector3Add(Vector3Scale(ax, -hw), Vector3Scale(ay, -hh)));
+    p[1] = Vector3Add(pos, Vector3Add(Vector3Scale(ax,  hw), Vector3Scale(ay, -hh)));
+    p[2] = Vector3Add(pos, Vector3Add(Vector3Scale(ax,  hw), Vector3Scale(ay,  hh)));
+    p[3] = Vector3Add(pos, Vector3Add(Vector3Scale(ax, -hw), Vector3Scale(ay,  hh)));
+    sprEmit(type, p, col);
+}
+
+static void sprAddFlat(int type, Vector3 pos, float w, float d, float yaw, Color col)
+{
+    float cr = cosf(yaw), sr = sinf(yaw);
+    Vector3 ax = { cr, 0.0f, sr };
+    Vector3 az = { -sr, 0.0f, cr };
+    float hw = w*0.5f, hd = d*0.5f;
+    Vector3 p[4];
+    p[0] = Vector3Add(pos, Vector3Add(Vector3Scale(ax, -hw), Vector3Scale(az, -hd)));
+    p[1] = Vector3Add(pos, Vector3Add(Vector3Scale(ax,  hw), Vector3Scale(az, -hd)));
+    p[2] = Vector3Add(pos, Vector3Add(Vector3Scale(ax,  hw), Vector3Scale(az,  hd)));
+    p[3] = Vector3Add(pos, Vector3Add(Vector3Scale(ax, -hw), Vector3Scale(az,  hd)));
+    sprEmit(type, p, col);
+}
+
+static void sprRender(void)
+{
+    for (int t = 0; t < SPR_TYPE_N; t++)
+    {
+        if (sprN[t] <= 0) continue;
+        sprMesh[t].vertexCount = sprN[t]*6;
+        sprMesh[t].triangleCount = sprN[t]*2;
+        Matrix id = MatrixIdentity();
+        if (t == SPR_FOAM)
+        {
+            BeginBlendMode(BLEND_ALPHA);
+            PSP_SetDepthBias(0.12f, 8.0f);
+            DrawMesh(sprMesh[t], sprMat[t], id);
+            PSP_SetDepthBias(0.0f, 0.0f);
+            EndBlendMode();
+        }
+        else if (t == SPR_SMOKE)
+        {
+            BeginBlendMode(BLEND_ALPHA);
+            DrawMesh(sprMesh[t], sprMat[t], id);
+            EndBlendMode();
+        }
+        else
+        {
+            BeginBlendMode(BLEND_ADDITIVE);
+            DrawMesh(sprMesh[t], sprMat[t], id);
+            EndBlendMode();
+        }
+    }
+}
+
+static void buildFxSprites(const Camera *cam, float t)
+{
+    sprBegin(cam);
+
+    // foam wakes and bow spray (flat-on-water decals with depth bias)
+    for (int i = 0; i < SHIP_N; i++)
+    {
+        const ShipDef *s = &shipDefs[i];
+        if (!strcmp(s->model, "ship_far")) continue;
+        int isGalleon = !strcmp(s->model, "galleon");
+        float sc = s->scale;
+        float sternLen = (isGalleon? 6.4f : 4.4f)*sc;
+        int puffs = isGalleon? 7 : 5;
+        for (int k = 0; k < puffs; k++)
+        {
+            float life = 1.9f;
+            float age = fmodf(t + (float)k*life/(float)puffs + s->phase*0.37f, life);
+            float past = t - age;
+            float px0, pz0;
+            shipPosAt(s, past, &px0, &pz0);
+            float u = age/life;
+            float bx = px0 - s->dx*(sternLen + age*(1.1f + 0.25f*s->speed));
+            float bz = pz0 - s->dz*(sternLen + age*(1.1f + 0.25f*s->speed));
+            float sideOff = (k & 1)? 1.0f : -1.0f;
+            bx += s->dz*sideOff*(0.9f + 1.4f*u)*sc;
+            bz -= s->dx*sideOff*(0.9f + 1.4f*u)*sc;
+            float wy = seaHeightAt(bx, bz, t) + 0.07f;
+            float size = (0.9f + 1.7f*u)*sc;
+            int a = (int)((1.0f - u)*(1.0f - u)*155.0f);
+            if (a < 6) continue;
+            Color tint = { 214, 232, 230, (unsigned char)a };
+            sprAddFlat(SPR_FOAM, (Vector3){ bx, wy, bz }, size*2.2f, size*1.4f,
+                       atan2f(s->dx, s->dz) + 0.25f*(float)k, tint);
+        }
+        for (int k = 0; k < 3; k++)
+        {
+            float life = 1.15f;
+            float age = fmodf(t + (float)k*life/3.0f + s->phase*0.53f, life);
+            float past = t - age;
+            float px0, pz0;
+            shipPosAt(s, past, &px0, &pz0);
+            float bowLen = (isGalleon? 5.2f : 3.5f)*sc;
+            float u = age/life;
+            float bx = px0 + s->dx*(bowLen + age*0.35f);
+            float bz = pz0 + s->dz*(bowLen + age*0.35f);
+            float sideOff = (k & 1)? 1.0f : -1.0f;
+            bx += s->dz*sideOff*(0.9f + 0.7f*u)*sc;
+            bz -= s->dx*sideOff*(0.9f + 0.7f*u)*sc;
+            float wy = seaHeightAt(bx, bz, t) + 0.08f;
+            float size = (0.65f + 0.95f*u)*sc;
+            int a = (int)((1.0f - u)*175.0f);
+            if (a < 8) continue;
+            Color tint = { 228, 242, 240, (unsigned char)a };
+            sprAddFlat(SPR_FOAM, (Vector3){ bx, wy, bz }, size*1.7f, size*1.15f,
+                       atan2f(s->dx, s->dz) + 0.5f*(float)k, tint);
+        }
+    }
+
+    // smoke puffs, sorted back to front
+    {
+        int order[FX_MAX];
+        float depth[FX_MAX];
+        int n = 0;
+        for (int i = 0; i < fxCount; i++)
+        {
+            Fx *p = &fx[i];
+            if (!p->active || (p->type != FX_SMOKE)) continue;
+            if ((p->age/p->life) < 0.06f) continue;
+            Vector3 d = Vector3Subtract(p->pos, cam->position);
+            order[n] = i;
+            depth[n] = d.x*d.x + d.y*d.y + d.z*d.z;
+            n++;
+        }
+        for (int i = 1; i < n; i++)
+        {
+            int idx = order[i];
+            float dep = depth[i];
+            int j = i - 1;
+            while ((j >= 0) && (depth[j] < dep))
+            {
+                order[j + 1] = order[j];
+                depth[j + 1] = depth[j];
+                j--;
+            }
+            order[j + 1] = idx;
+            depth[j + 1] = dep;
+        }
+        for (int k = 0; k < n; k++)
+        {
+            Fx *p = &fx[order[k]];
+            float u = p->age/p->life;
+            float size = mixf(p->size0, p->size1, u);
+            int a = (int)((1.0f - u)*(1.0f - u)*195.0f);
+            if (a < 5) continue;
+            Color tint = { p->color.r, p->color.g, p->color.b, (unsigned char)a };
+            sprAddBillboard(SPR_SMOKE, p->pos, size*1.7f, size*1.7f, p->rot, tint);
+        }
+    }
+
+    // additive muzzle flashes
+    for (int i = 0; i < fxCount; i++)
+    {
+        Fx *p = &fx[i];
+        if (!p->active || (p->type != FX_FLASH)) continue;
+        float u = p->age/p->life;
+        float size = mixf(p->size0, p->size1, u);
+        int a = (int)((1.0f - u)*245.0f);
+        Color tint = { 255, 210, 140, (unsigned char)a };
+        sprAddBillboard(SPR_GLOW, p->pos, size*2.6f, size*2.6f, 0.0f, tint);
+    }
+}
+
+/* ------------------------------------------------------------------------------------------
+ * main
+ * ---------------------------------------------------------------------------------------- */
+
+static void fireBroadside(int shipIndex, float t, int frameNo, const Camera *cam, int audioOk)
+{
+    if ((shipIndex < 0) || (shipIndex >= SHIP_N)) return;
+    const ShipDef *s = &shipDefs[shipIndex];
+    Matrix m = shipXf[shipIndex];
+    Vector3 pos = shipPos[shipIndex];
+    int isGalleon = !strcmp(s->model, "galleon");
+
+    // Choose the broadside side that faces the camera.
+    Vector3 sideP = Vector3Transform((Vector3){ 2.3f, 0.0f, 0.0f }, m);
+    Vector3 sideDir = Vector3Normalize(Vector3Subtract(sideP, pos));
+    Vector3 toCam = Vector3Subtract(cam->position, pos);
+    float side = (Vector3DotProduct(sideDir, toCam) >= 0.0f)? 1.0f : -1.0f;
+
+    float fwdX = s->dx, fwdZ = s->dz;
+    float sideX = fwdZ*side, sideZ = -fwdX*side;
+    float scale = s->scale;
+
+    float mz[3];
+    int nc = 0;
+    if (isGalleon) { mz[0] = 2.4f; mz[1] = 0.3f; mz[2] = -1.85f; nc = 3; }
+    else           { mz[0] = 1.15f; mz[1] = -1.15f; nc = 2; }
+
+    for (int k = 0; k < nc; k++)
+    {
+        Vector3 local = { side*2.2f*scale, 1.14f*scale, mz[k]*scale };
+        Vector3 wp = Vector3Transform(local, m);
+        Vector3 outDir = { sideX, 0.0f, sideZ };
+        Vector3 fwd = { fwdX, 0.0f, fwdZ };
+
+        // muzzle flash
+        fxSpawn(FX_FLASH,
+                (Vector3){ wp.x + outDir.x*0.35f, wp.y + 0.08f, wp.z + outDir.z*0.35f },
+                (Vector3){ outDir.x*(5.0f + (float)k), 0.4f, outDir.z*(5.0f + (float)k) },
+                0.13f, 1.05f, 1.9f, (Color){ 255, 220, 150, 255 });
+
+        // smoke puffs
+        for (int j = 0; j < 3; j++)
+        {
+            unsigned int id = (unsigned)(k*7 + j*13 + (unsigned)frameNo);
+            float jx = (hf(id, 301) - 0.5f)*0.5f;
+            float jz = (hf(id, 303) - 0.5f)*0.5f;
+            Vector3 sp = { wp.x + outDir.x*(0.35f + 0.25f*(float)j) + fwd.x*jx,
+                           wp.y + 0.10f + 0.25f*hf(id, 304) + 0.08f*(float)j,
+                           wp.z + outDir.z*(0.35f + 0.25f*(float)j) + fwd.z*jz };
+            Vector3 sv = { outDir.x*(2.6f + 1.8f*hf(id, 307)) + s->dx*s->speed,
+                           0.45f + 0.65f*hf(id, 308),
+                           outDir.z*(2.6f + 1.8f*hf(id, 309)) + s->dz*s->speed };
+            unsigned char g = (unsigned char)(150 + 50*hf(id, 310));
+            fxSpawn(FX_SMOKE, sp, sv, 1.7f + 0.9f*hf(id, 311), 0.55f, 2.9f + 1.0f*hf(id, 312),
+                    (Color){ g, g, (unsigned char)(g - 6), 255 });
+        }
+    }
+
+    // keep the event deterministic for scheduled fires; manual fires add a little jitter
+    if (audioOk) audioTriggerCannon();
+    TraceLog(LOG_INFO, "PIRATE fire ship=%d cannons=%d t=%.2f", shipIndex, nc, (double)t);
+}
+
+int main(void)
+{
+    InitWindow(VW, VH, "pirate seas");
+    PSP_PROFILE_SELF_REPORT("psp_3d_pirate_seas");
+#if defined(USE_PSP_RAYMATH)
+    PSP_RaymathInit();
+#endif
+    PSP_SetVsync(VSYNC);
+    SetTargetFPS(0);
+    rlDisableBackfaceCulling();
+    rlpspEnableCulling(0);
+
+    loadScultaModels();
+    buildTextures();
+    initAudioTables();
+    seaInit();
+    flagInit();
+    sprInit();
+    hudInit();
+
+    waterMat = LoadMaterialDefault();
+    waterMat.maps[MATERIAL_MAP_DIFFUSE].texture.id = texWater.id;
+    waterMat.maps[MATERIAL_MAP_DIFFUSE].color = (Color){ 255, 255, 255, 255 };
+
+    int audioOk = 0;
+#if AUDIO_ENABLE
+    InitAudioDevice();
+    AudioStream oceanStream = { 0 };
+    if (IsAudioDeviceReady())
+    {
+        SetAudioStreamBufferSizeDefault(AUDIO_BUF);
+        oceanStream = LoadAudioStream(AUDIO_RATE, 16, 1);
+        if (oceanStream.buffer != NULL)
+        {
+            PlayAudioStream(oceanStream);
+            audioOk = 1;
+            TraceLog(LOG_INFO, "PIRATE audio ready ocean+cannons stream=%dHz", AUDIO_RATE);
+        }
+        else TraceLog(LOG_WARNING, "PIRATE audio stream creation failed");
+    }
+    else TraceLog(LOG_WARNING, "PIRATE audio device unavailable");
+#endif
+
+    rlpspEnableLighting(1);
+    rlpspEnableFog(1);
+
+    TraceLog(LOG_INFO, "PIRATE init models=%d parts=%d tex clouds=%dx%d water=%dx%d glow=%u smoke=%u foam=%u flag=%u",
+             SCULTA_MODEL_PART_COUNT, mpartCount,
+             texClouds.width, texClouds.height, texWater.width, texWater.height,
+             (unsigned)texGlow.id, (unsigned)texSmoke.id, (unsigned)texFoam.id, (unsigned)texFlag.id);
+
+    Camera camera = { 0 };
+    camera.up = (Vector3){ 0.0f, 1.0f, 0.0f };
+    camera.fovy = 50.0f;
+    camera.projection = CAMERA_PERSPECTIVE;
+
+    Vector3 camTarget = { 0.4f, 3.2f, 9.0f };
+    const float camDist = 29.0f;
+    const float camElev = 0.0603f;      // atan(1.75 / 29)
+    float userYaw = 0.0f, userPitch = 0.0f, userZoom = 1.0f;
+
+    PspCountersReset();
+    double startTime = GetTime();
+    double sumFrame = 0.0;
+    int frame = 0;
+    int lastFireFrame[SHIP_N];
+    for (int i = 0; i < SHIP_N; i++) lastFireFrame[i] = -9999;
+
+    for (; (FRAMES <= 0) || (frame < FRAMES); frame++)
+    {
+        float t = (float)frame/60.0f;
+        const float dt = 1.0f/60.0f;
+
+        PROF_T0();
+        // ---- input ----
+        if (IsGamepadButtonDown(0, GAMEPAD_BUTTON_LEFT_FACE_LEFT)) userYaw -= 1.1f*dt;
+        if (IsGamepadButtonDown(0, GAMEPAD_BUTTON_LEFT_FACE_RIGHT)) userYaw += 1.1f*dt;
+        if (IsGamepadButtonDown(0, GAMEPAD_BUTTON_LEFT_FACE_UP)) userPitch += 0.55f*dt;
+        if (IsGamepadButtonDown(0, GAMEPAD_BUTTON_LEFT_FACE_DOWN)) userPitch -= 0.55f*dt;
+        float ax = GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_X);
+        float ay = GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_Y);
+        if (fabsf(ax) > 0.15f) userYaw += ax*1.4f*dt;
+        if (fabsf(ay) > 0.15f) userPitch -= ay*0.7f*dt;
+        if (IsGamepadButtonDown(0, GAMEPAD_BUTTON_LEFT_TRIGGER_1)) userZoom += 0.8f*dt;
+        if (IsGamepadButtonDown(0, GAMEPAD_BUTTON_RIGHT_TRIGGER_1)) userZoom -= 0.8f*dt;
+        if (IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_FACE_UP))
+        {
+            userYaw = 0.0f; userPitch = 0.0f; userZoom = 1.0f;
+        }
+        userYaw = clampf(userYaw, -0.75f, 0.75f);
+        userPitch = clampf(userPitch, -0.10f, 0.35f);
+        userZoom = clampf(userZoom, 0.62f, 1.55f);
+
+        float yaw = userYaw + 0.032f*sinf(t*0.20f);
+        float elev = camElev + userPitch + 0.010f*sinf(t*0.17f + 0.8f);
+        if (elev < 0.03f) elev = 0.03f;
+        float dist = camDist*userZoom*(1.0f + 0.015f*sinf(t*0.13f));
+        Vector3 camPos = {
+            camTarget.x + sinf(yaw)*dist*cosf(elev),
+            camTarget.y + sinf(elev)*dist,
+            camTarget.z - cosf(yaw)*dist*cosf(elev)
+        };
+        camera.position = camPos;
+        camera.target = camTarget;
+
+        PROF_ADD(0);
+        PROF_T0();
+        // ---- world / animation update ----
+        updateWorldTransforms(t);
+        PROF_ADD(14);
+        PROF_T0();
+        seaUpdate(&camera, t);
+        PROF_ADD(13);
+        PROF_T0();
+        fxUpdate(dt);
+
+        // scheduled broadsides (deterministic)
+        for (int i = 0; i < SHIP_N; i++)
+            for (int k = 0; k < 3; k++)
+            {
+                int ff = shipDefs[i].fireFrames[k];
+                if ((ff == frame) && (lastFireFrame[i] != frame))
+                {
+                    lastFireFrame[i] = frame;
+                    fireBroadside(i, t, frame, &camera, audioOk);
+                }
+            }
+        if (IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_FACE_DOWN))
+        {
+            lastFireFrame[0] = frame;
+            fireBroadside(0, t, frame, &camera, audioOk);
+        }
+        if (IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_FACE_LEFT))
+        {
+            lastFireFrame[1] = frame;
+            fireBroadside(1, t, frame, &camera, audioOk);
+        }
+
+#if AUDIO_ENABLE
+        if (audioOk && IsAudioStreamProcessed(oceanStream))
+        {
+            fillAudioBuffer();
+            UpdateAudioStream(oceanStream, audioBuf, AUDIO_BUF);
+        }
+#endif
+
+        PROF_ADD(1);
+        PROF_T0();
+        // ---- render ----
+        BeginDrawing();
+            rlDisableDepthTest();
+            ClearBackground((Color){ 10, 14, 32, 255 });
+            int horizonY = 110;
+            PROF_ADD(2);
+            PROF_T0();
+#if !defined(NO_SKY)
+            drawSky(&camera, t, &horizonY);
+#endif
+            PROF_ADD(3);
+            PROF_T0();
+#if defined(NO_3D)
+            if (1) { }
+            else
+#endif
+            BeginMode3D(camera);
+                rlDisableTexture();
+                rlpspLightAmbient(GE_RGBA(204, 186, 168, 255));
+                rlpspLight(0, 1, SUN_DIR_X, SUN_DIR_Y, SUN_DIR_Z,
+                           GE_RGBA(255, 198, 136, 255), GE_RGBA(255, 226, 180, 255), 1.0f, 0.0f, 0.0f);
+                rlpspLight(1, 1, 0.32f, 0.82f, -0.46f,
+                           GE_RGBA(70, 92, 128, 255), GE_RGBA(0, 0, 0, 255), 1.0f, 0.0f, 0.0f);
+                rlpspEnableLighting(1);
+                rlpspEnableFog(1);
+                rlpspFog(42.0f, 150.0f, GE_RGBA(255, 176, 112, 255));
+
+                PROF_ADD(15);
+                PROF_T0();
+                // ocean (lit, textured, special specular material)
+                rlpspMaterial(GE_RGBA(0, 0, 0, 255), GE_RGBA(74, 92, 96, 255), GE_RGBA(255, 230, 190, 255), GE_RGBA(0, 0, 0, 255), 34.0f);
+#if !defined(NO_WATER)
+                rlpspSetForceCleanHint(1);
+                DrawMesh(seaMesh, waterMat, MatrixIdentity());
+                rlpspSetForceCleanHint(0);
+                rlDisableTexture();
+                PROF_ADD(8);
+                PROF_T0();
+#endif
+
+                // ships, island, palms, buoys, rocks (lit)
+                rlpspMaterial(GE_RGBA(0, 0, 0, 255), GE_RGBA(132, 114, 94, 255), GE_RGBA(50, 42, 34, 255), GE_RGBA(0, 0, 0, 255), 9.0f);
+#if !defined(NO_MODELS)
+                drawModel("galleon", galleonXf, galleonN, 0);
+                drawModel("sloop", sloopXf, sloopN, 0);
+                drawModel("ship_far", farXf, farN, 0);
+                drawModel("island", &islandXf, 1, 0);
+                drawModel("palm", palmXf, PALM_N, 0);
+                drawModel("buoy", buoyXf, BUOY_N, 0);
+                drawModel("rock", rockXf, ROCK_N, 0);
+#endif
+                PROF_ADD(9);
+                PROF_T0();
+
+                // unlit emissive bits (lanterns, windows, beacon)
+                rlpspEnableLighting(0);
+#if !defined(NO_MODELS)
+                drawModel("galleon", galleonXf, galleonN, 1);
+                drawModel("sloop", sloopXf, sloopN, 1);
+                drawModel("island", &islandXf, 1, 1);
+                drawModel("buoy", buoyXf, BUOY_N, 1);
+#endif
+
+                PROF_ADD(10);
+                PROF_T0();
+                // rippling Jolly Roger flags
+#if !defined(NO_FLAGS)
+                for (int i = 0; i < SHIP_N; i++)
+                {
+                    const ShipDef *s = &shipDefs[i];
+                    if (!strcmp(s->model, "ship_far")) continue;
+                    int isGalleon = !strcmp(s->model, "galleon");
+                    float fs = isGalleon? 1.0f : 0.72f;
+                    flagUpdate(t, s->phase*1.3f);
+                    Vector3 mast = isGalleon? (Vector3){ 0.0f, 12.15f, -0.25f }
+                                            : (Vector3){ 0.0f, 9.05f, -0.85f };
+                    Matrix local = MatrixMultiply(MatrixScale(fs, fs, fs),
+                                                  MatrixTranslate(mast.x, mast.y, mast.z));
+                    Matrix fm = MatrixMultiply(local, shipXf[i]);
+                    DrawMesh(flagMesh, flagMat, fm);
+                }
+#endif
+
+                PROF_ADD(11);
+                PROF_T0();
+                // foam wakes, smoke puffs, muzzle flashes
+#if !defined(NO_FX)
+                buildFxSprites(&camera, t);
+                sprRender();
+#endif
+                PROF_ADD(12);
+                PROF_T0();
+
+                rlpspEnableLighting(1);
+            EndMode3D();
+
+            PROF_ADD(4);
+            PROF_T0();
+#if !defined(NO_SKY)
+            drawWorldGlows(&camera, t);
+#endif
+            PROF_ADD(5);
+            PROF_T0();
+#if !defined(NO_HUD)
+            drawHud(&camera, t, frame);
+#endif
+            PROF_ADD(6);
+            PROF_T0();
+        EndDrawing();
+            PROF_ADD(7);
+        sumFrame += GetFrameTime();
+
+        if ((frame % 60) == 59)
+        {
+            if (FRAMES <= 0) TraceLog(LOG_INFO, "FRAME %d fps %d", frame + 1, GetFPS());
+            scePowerTick(PSP_POWER_TICK_ALL);
+        }
+    }
+
+    double elapsed = GetTime() - startTime;
+    double avgMs = (frame > 0)? (elapsed*1000.0)/(double)frame : 0.0;
+    double frameAvg = (frame > 0)? (sumFrame/(double)frame)*1000.0 : 0.0;
+    double swapAvg = (PspCountersSwapCalls() > 0)?
+                     (PspCountersSwapSeconds()/(double)PspCountersSwapCalls())*1000.0 : 0.0;
+#if defined(PSP_PROFILE_PASSES)
+    {
+        const char *pn[16] = { "input", "upd_rest", "begin", "sky", "3d", "glows", "hud", "enddraw",
+                               "water", "models_lit", "models_unl", "flags", "fx", "sea_upd", "world", "lights" };
+        char line[512]; int off = 0;
+        off += snprintf(line + off, sizeof(line) - (size_t)off, "PROF us/frame:");
+        for (int i = 0; i < 16; i++)
+            off += snprintf(line + off, sizeof(line) - (size_t)off, " %s=%llu", pn[i], profAcc[i]/(unsigned long long)((frame > 0)? frame : 1));
+        TraceLog(LOG_INFO, "%s", line);
+    }
+#endif
+    TraceLog(LOG_INFO, "STATS frames=%d vsync=%d avg_ms=%.3f fps=%.2f",
+             frame, VSYNC, avgMs, (avgMs > 0.0001)? 1000.0/avgMs : 0.0);
+    TraceLog(LOG_INFO, "STAT n=%d avg=%.3f fps=%.1f", frame, frameAvg,
+             (frameAvg > 0.0)? 1000.0/frameAvg : 0.0);
+    TraceLog(LOG_INFO, "SPLIT n=%d work=%.3f swap=%.3f", frame, frameAvg - swapAvg, swapAvg);
+    PspCountersDump("PIRATE", frame);
+    TraceLog(LOG_INFO, "DONE frames %d", frame);
+
+#if AUDIO_ENABLE
+    if (audioOk)
+    {
+        UnloadAudioStream(oceanStream);
+        CloseAudioDevice();
+    }
+#endif
+
+    while (1)
+    {
+        scePowerTick(PSP_POWER_TICK_ALL);
+        sceKernelDelayThread(500000);
+    }
+
+    return 0;
+}

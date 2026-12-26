@@ -139,8 +139,20 @@ int rlpspDrawBakedBatch(Mesh *mesh, Material *material, const Matrix *transforms
 
     rlPspBatchFlush();
 
-    if ((mesh->texcoords != NULL) && (material->maps[MATERIAL_MAP_DIFFUSE].texture.id > 0))
-        rlEnableTexture(material->maps[MATERIAL_MAP_DIFFUSE].texture.id);
+    {
+        unsigned int pspTex = ((mesh->texcoords != NULL) && (material->maps[MATERIAL_MAP_DIFFUSE].texture.id > 0))?
+                              material->maps[MATERIAL_MAP_DIFFUSE].texture.id : 0;
+#if defined(RLPSP_BATCH_ENABLED)
+        if (rlpsp.boundTex != pspTex)
+        {
+            if (pspTex > 0) rlEnableTexture(pspTex);
+            else rlDisableTexture();
+        }
+#else
+        if (pspTex > 0) rlEnableTexture(pspTex);
+        else rlDisableTexture();
+#endif
+    }
 
     Color col = material->maps[MATERIAL_MAP_DIFFUSE].color;
     unsigned int packedCol = ((unsigned int)col.a << 24) | ((unsigned int)col.b << 16) |
@@ -242,6 +254,9 @@ typedef struct {
 } PspGeBounds;
 
 int rlpspCulling = 1;
+int rlpspForceCleanHint = 0;
+
+void rlpspSetForceCleanHint(int on) { rlpspForceCleanHint = (on != 0); }
 
 // P10-S20: the driver exports this as a weak symbol, so a raylib built once links against
 // pspgu (which honours it) and pspGL (which does not have it).

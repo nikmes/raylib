@@ -1682,7 +1682,7 @@ void DrawMesh(Mesh mesh, Material material, Matrix transform)
 #endif
 
             PSP_DRIVER_BEGIN();
-            pspSetCleanHint(pspClass == 1);
+            pspSetCleanHint((pspClass == 1) || rlpspForceCleanHint);
             if (mesh.indices != NULL) rlDrawVertexArrayElements(0, mesh.triangleCount*3, mesh.indices);
             else rlDrawVertexArray(0, mesh.vertexCount);
             pspSetCleanHint(0);
@@ -1695,7 +1695,7 @@ void DrawMesh(Mesh mesh, Material material, Matrix transform)
 #endif
         {
         PSP_DRIVER_BEGIN();
-        pspSetCleanHint(pspClass == 1);
+        pspSetCleanHint((pspClass == 1) || rlpspForceCleanHint);
         if (mesh.indices != NULL) rlDrawVertexArrayElements(0, mesh.triangleCount*3, mesh.indices);
         else rlDrawVertexArray(0, mesh.vertexCount);
         pspSetCleanHint(0);

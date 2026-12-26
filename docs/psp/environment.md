@@ -167,14 +167,14 @@ cp -r src/platforms $PSPDEV/psp/include/     # rlgl.h includes platforms/rlpsp_b
   `/home/psp/libraylib-pspdev-5.5-headers/`, and the 6.2-validated archive
   `/home/psp/libraylib-psp62-validated.a.bak`.
 - Staged at the time of writing: the default **native `-O3`** 6.5-dev cooked-default build — Lane B
-  `sha256 55d1ef03…` (3,706,994 B), Lane A `db1e557a…` (3,705,978 B), headers `RAYLIB_VERSION "6.5-dev"`.
+  `sha256 1908d153…` (4,089,948 B), Lane A `e977d7be…` (4,088,932 B), headers `RAYLIB_VERSION "6.5-dev"`.
   `PSP_COOKED_ASSETS=1` is the standard default since P17-S1 (Sprint 164); raw-default archives
   `bc08fe61…` (Lane B) / `1d3e63ca…` (Lane A) are kept in `/home/psp/evidence/p17s1/` as the `=0` control.
-- **pspgu is the installed `libGL.a` / `libpspgu_native.a`.** The in-tree driver (`tools/pspgu`, version **b64**)
+- **pspgu is the installed `libGL.a` / `libpspgu_native.a`.** The in-tree driver (`tools/pspgu`, version **b65**)
   is installed with `tools/pspgu-build.sh`; `PSPGU_VFPU` defaults to `1` (`PSPGU_VFPU=0` restores the scalar
   clip/matrix path), `PSPGU_QUEUE` defaults to `1` (P10-S53: zero-copy merged runs in the per-list arena plus
   async `GU_SEND` submission; `PSPGU_QUEUE=0` restores the direct control), and the final install verifies clean
-  with content hash `4903f2d0…`. `--check` reports a **content hash over the archive's object bytes** and, on a
+  with content hash `ec4f7f79…` (b65 fixes the software-clip clean-run emitter to keep `GU_INDEX_16BIT` on indexed draws). `--check` reports a **content hash over the archive's object bytes** and, on a
   second line, the **legacy symbol hash** that b43–b48 records quote — the two are not comparable.
   `--verify-install` compares the installed objects with a fresh build. pspGL is kept at
   `$PSPDEV/psp/lib/libGL.a.pspgl-backup`; `--restore` puts it back. Another session can switch this library: run
@@ -187,7 +187,9 @@ cp -r src/platforms $PSPDEV/psp/include/     # rlgl.h includes platforms/rlpsp_b
   `pspguSetTextureFormat`, `pspguSetDepthBias`, `pspguLoadCookedTexture`, `pspguResidencyStats`) are guarded
   by `RLPSP_NATIVE` since the P12 follow-up (`98a32fd50`): the GL control archive returns 8888 for the format
   query, no-ops the setters, returns a zeroed cooked texture and zeroes residency, so it links against pspGL
-  without the P12-S1 shim.
+  without the P12-S1 shim. `rlpspSetForceCleanHint(1)` marks the next `DrawMesh` as inside the guard band so the
+  driver skips its per-triangle clip scan (used by the camera-aligned ocean in `psp_3d_pirate_seas`); the baked
+  `DrawMeshInstanced` batch now also restores the texture binding for untextured materials.
 - **Sample link (`PSP_GC_LINK`, default `1`, P18-S4 / Sprint 168).** `psp-tests/samples/Makefile.inc`
   appends `-Wl,--gc-sections`; the library is compiled with `-ffunction-sections -fdata-sections`
   (`PSP_GC_SECTIONS=1`), so unused library functions are dropped (sample PRX 1.79→0.50 MB, 0 px
