@@ -1137,14 +1137,14 @@ static void addLight(int gc, int gr, int type, int facing)
         th->chain = (gr <= 1)? 18.0f : 10.0f;
         th->wx = th->ax;
         th->wy = th->ay + th->chain;
-        th->radius = 300.0f*rvar;
+        th->radius = 265.0f*rvar;
     }
     else
     {
         th->ax = 0.0f; th->ay = 0.0f; th->chain = 0.0f;
         th->wx = th->cx + 5.5f;
         th->wy = th->cy + 3.0f;
-        th->radius = 270.0f*rvar;
+        th->radius = 235.0f*rvar;
     }
 }
 
@@ -2420,8 +2420,8 @@ static int buildFrameLights(float t, PspLight2D *lights)
         float sy = (ly - camTY)*ZOOM + (VH*S*0.5f);
         float r = th->radius*flick;
         float k = clampf(flick, 0.80f, 1.06f);
-        unsigned char gc = (unsigned char)clampf(180.0f*k, 0.0f, 255.0f);
-        unsigned char bc = (unsigned char)clampf(96.0f*k, 0.0f, 255.0f);
+        unsigned char gc = (unsigned char)clampf(168.0f*k, 0.0f, 255.0f);
+        unsigned char bc = (unsigned char)clampf(90.0f*k, 0.0f, 255.0f);
 #if defined(CAVE_TEST)
         if (i == 0) { dbgLightR = r; dbgLightG = gc; dbgLightB = bc; }
 #endif
@@ -2452,15 +2452,15 @@ static void drawLighting(float t)
         for (int i = 0; i < n; i++)
         {
             float r = lights[i].radius;
-            unsigned char ga = (unsigned char)clampf(110.0f + (float)lights[i].color.g*0.35f, 0.0f, 190.0f);
-            float gr = r*0.42f;
+            unsigned char ga = (unsigned char)clampf(70.0f + (float)lights[i].color.g*0.27f, 0.0f, 145.0f);
+            float gr = r*0.40f;
             DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
                            (Rectangle){ lights[i].position.x - gr, lights[i].position.y - gr, gr*2.0f, gr*2.0f },
                            (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, ga });
-            gr = r*0.78f;
+            gr = r*0.74f;
             DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
                            (Rectangle){ lights[i].position.x - gr, lights[i].position.y - gr, gr*2.0f, gr*2.0f },
-                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(ga*0.38f) });
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(ga*0.34f) });
         }
         EndBlendMode();
     }
@@ -2559,7 +2559,7 @@ static void drawHud(float t, int frame)
     if ((levelMsgT < 1.2f) && !levelComplete)
     {
         int a = (int)(255.0f*clampf(levelMsgT/0.2f, 0.0f, 1.0f));
-        DrawText(TextFormat("CAVE %d", levelNo), 188, 112, 20, (Color){ 255, 240, 190, (unsigned char)a });
+        DrawText(TextFormat("CAVE %d", levelNo), 200, 60, 18, (Color){ 255, 240, 190, (unsigned char)a });
     }
 
     // completion overlay

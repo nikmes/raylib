@@ -271,14 +271,16 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   lamp chosen from rock-adjacent cells (31–36 lights per level); the start room has a fixed
   left-wall torch at col 1 row 3 and a ceiling lamp at col 6 row 1. Every light feeds a warm
   `PspLight2D` into a 240×136 downscale-2 colour lightmap (`rlpspBeginLight2D` ambient
-  `(78, 84, 108)` + additive warm falloffs `(255, 180·k, 96·k)`, radius 270 px torches / 300 px lamps
-  × 0.90–1.10 × flicker, multiplied over backdrop + world by `rlpspEndLight2D`). On top of the
-  lightmap a 64×64 warm radial gradient (`buildGlowTexture`) is drawn twice per light with
-  `BLEND_ADDITIVE` (inner 0.42×radius at α≈166, outer 0.78×radius at ≈0.38×α) so the round light
-  pool visibly blooms on the dark backdrop and tiles — measured brightness through a torch falls
-  from luma ≈169 at 40 px to 98 at 80 px and 30 at 120 px. Torches tremble with a per-light seed
+  `(78, 84, 108)` + additive warm falloffs `(255, 168·k, 90·k)`, radius 235 px torches / 265 px
+  lamps × 0.90–1.10 × flicker, multiplied over backdrop + world by `rlpspEndLight2D`). On top of
+  the lightmap a 64×64 warm radial gradient (`buildGlowTexture`) is drawn twice per light with
+  `BLEND_ADDITIVE` (inner 0.40×radius at α≈110, outer 0.74×radius at ≈0.34×α) so the round light
+  pool blooms on the dark backdrop and tiles at a calmer level — measured brightness through a
+  torch falls from luma ≈162 near the flame to 50 at 80 px and 31 at 100 px, and the start-room
+  capture mean luma is ≈48 (≈74 with the earlier full-strength glow/radius). Torches tremble
+  with a per-light seed
   phase (9.7 / 21.3 / 4.1 Hz radius+brightness sines, ±3/±2 px centre jitter; CAVE_TEST logs
-  `l0=radius/g,b`, 241–299 px, g 149–185 across frames). Lights cull to the visible screen;
+  `l0=radius/g,b`, 205–240 px, g 143–167 across frames). Lights cull to the visible screen;
   `LIGHTS=0` disables the pass and `LIGHT_DOWNSCALE=3` picks a coarser target. Cost on the PSP-1000:
   the lightmap is +0.66 ms (measured before), the additive glow adds ≈+0.58 ms (work 2.849 → 3.434 ms
   with lights+glow), still 60 fps.
@@ -288,9 +290,9 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   into room 2 — logging `CAVE TEST frame=… pos=… ground=… rope=… chicks=… potions=… pots=… bullets=…
   level=… complete=…` every 60 frames and `CAVE pot broken / chick / potion / complete / next` events.
 It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.683 ms / 59.94 fps**
-(`work 3.515 ms` with torches + lamps + glow + autotile + backdrop + decoration, `2.051 ms` with
-`LIGHTS=0`, ~24 draws/frame, ME audio 0 underruns), the CAVE_TEST 600f run logs work 3.889 ms,
-and the playable build logs `FRAME 60…600 fps 60` on both the PSP-1000 (222 MHz default) and the
+(`work 3.668 ms` with torches + lamps + glow + autotile + backdrop + decoration, `2.051 ms` with
+`LIGHTS=0`, ~28 draws/frame, ME audio 0 underruns), the CAVE_TEST 600f run logs work 3.758 ms,
+and the playable build logs `FRAME 60…540 fps 60` on both the PSP-1000 (222 MHz default) and the
 PSP Street.
 
 Source: `psp-tests/samples/psp/psp_2d_jungle_cave/`. Build with `make` (FRAMES=600 VSYNC=1 capture
