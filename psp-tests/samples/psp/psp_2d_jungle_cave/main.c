@@ -1264,8 +1264,9 @@ static float completeT;
 static float levelMsgT;
 
 static int hudTitleId = -1;
+static int hudTitleShId = -1;
 static int hudSubId = -1;
-static int hudCtrlId = -1;
+static int hudSubShId = -1;
 
 static Sound sJump = { 0 };
 static Sound sCoin = { 0 };
@@ -1428,9 +1429,9 @@ static void addLight(int gc, int gr, int type, int facing)
     {
         th->ax = th->cx + 6.0f;
         th->ay = th->cy;
-        th->chain = (gr <= 1)? 18.0f : 10.0f;
+        th->chain = (gr <= 1)? 12.0f : 5.0f;
         th->wx = th->ax;
-        th->wy = th->ay + th->chain;
+        th->wy = th->ay + th->chain + 6.0f;
         th->radius = 265.0f*rvar;
     }
     else
@@ -2545,22 +2546,24 @@ static void drawWorld(float t)
         for (int i = 0; i < torchN; i++)
         {
             const Torch *th = &torches[i];
-            if ((th->cx + 12.0f < vx0) || (th->cx > vx1) || (th->cy + 12.0f < vy0) || (th->cy > vy1)) continue;
+            if ((th->cx + 12.0f < vx0) || (th->cx > vx1) || (th->cy + 28.0f < vy0) || (th->cy > vy1)) continue;
             if (th->type == LIGHT_LAMP)
             {
                 float ang = 0.30f*sinf(t*2.6f + th->phase) + 0.09f*sinf(t*5.6f + th->phase*1.7f);
                 float sax = sinf(ang), cay = cosf(ang);
-                float bx = th->ax + sax*th->chain;
-                float by = th->ay + cay*th->chain;
-                for (int k = 0; k < 6; k++)
+                // chain runs from the rock anchor down to the lamp's top ring; the lamp body
+                // hangs from that ring and swings about it
+                float tx = th->ax + sax*th->chain;
+                float ty = th->ay + cay*th->chain;
+                for (int k = 0; k <= 6; k++)
                 {
-                    float u = ((float)k + 0.5f)/6.0f;
+                    float u = (float)k/6.0f;
                     int px = (int)floorf(th->ax + sax*th->chain*u);
                     int py = (int)floorf(th->ay + cay*th->chain*u);
                     DrawRectangle(px, py, 1, 1, (Color){ 112, 118, 134, 255 });
                 }
-                DrawTexturePro(atlas, rcLamp, (Rectangle){ bx - 6.0f, by - 6.0f, 12.0f, 12.0f },
-                               (Vector2){ 6.0f, 6.0f }, ang*57.29578f, WHITE);
+                DrawTexturePro(atlas, rcLamp, (Rectangle){ tx - 6.0f, ty, 12.0f, 12.0f },
+                               (Vector2){ 6.0f, 0.0f }, ang*57.29578f, WHITE);
             }
             else
             {
@@ -2713,8 +2716,8 @@ static int buildFrameLights(float t, PspLight2D *lights)
         if (th->type == LIGHT_LAMP)
         {
             float ang = 0.30f*sinf(t*2.6f + th->phase) + 0.09f*sinf(t*5.6f + th->phase*1.7f);
-            lx = th->ax + sinf(ang)*th->chain;
-            ly = th->ay + cosf(ang)*th->chain;
+            lx = th->ax + sinf(ang)*(th->chain + 6.0f);
+            ly = th->ay + cosf(ang)*(th->chain + 6.0f);
             flick = 0.93f + 0.05f*sinf(t*10.3f + th->phase) + 0.035f*sinf(t*22.7f + th->phase*1.7f) +
                     0.025f*sinf(t*4.3f + th->phase*0.6f);
         }
@@ -2836,20 +2839,22 @@ static void hudInit(void)
 {
     Font font = GetFontDefault();
     if (font.texture.id == 0) return;
-    hudTitleId = PSP_TextCacheCreate(font, "JUNGLE CAVE", (Vector2){ 16.0f, 10.0f }, 22.0f, 2.2f,
-                                     (Color){ 255, 238, 184, 255 });
-    hudSubId = PSP_TextCacheCreate(font, "SPELUNKY CAVE EXPLORER", (Vector2){ 17.0f, 34.0f }, 9.0f, 0.8f,
-                                   (Color){ 224, 214, 170, 220 });
-    hudCtrlId = PSP_TextCacheCreate(font, "LEFT/RIGHT RUN   X JUMP   SQUARE SHOOT   UP/DOWN CLIMB ROPE",
-                                    (Vector2){ 16.0f, 255.0f }, 9.0f, 0.4f, (Color){ 236, 228, 196, 220 });
+    hudTitleShId = PSP_TextCacheCreate(font, "JUNGLE CAVE", (Vector2){ 11.0f, 9.0f }, 12.0f, 1.2f,
+                                       (Color){ 10, 12, 18, 150 });
+    hudTitleId = PSP_TextCacheCreate(font, "JUNGLE CAVE", (Vector2){ 10.0f, 8.0f }, 12.0f, 1.2f,
+                                     (Color){ 244, 230, 188, 205 });
+    hudSubShId = PSP_TextCacheCreate(font, "SPELUNKY CAVE EXPLORER", (Vector2){ 11.0f, 22.0f }, 7.0f, 0.5f,
+                                     (Color){ 10, 12, 18, 130 });
+    hudSubId = PSP_TextCacheCreate(font, "SPELUNKY CAVE EXPLORER", (Vector2){ 10.0f, 21.0f }, 7.0f, 0.5f,
+                                   (Color){ 218, 210, 182, 160 });
 }
 
 static void drawHud(float t, int frame)
 {
-    // title plate
-    DrawRectangle(10, 6, 190, 44, (Color){ 8, 12, 20, 160 });
-    DrawRectangleLines(10, 6, 190, 44, (Color){ 156, 142, 96, 150 });
+    // compact transparent title, top-left over the scene (no plate)
+    if (hudTitleShId >= 0) PSP_TextCacheReplay(hudTitleShId);
     if (hudTitleId >= 0) PSP_TextCacheReplay(hudTitleId);
+    if (hudSubShId >= 0) PSP_TextCacheReplay(hudSubShId);
     if (hudSubId >= 0) PSP_TextCacheReplay(hudSubId);
 
     // status panel
@@ -2859,11 +2864,6 @@ static void drawHud(float t, int frame)
     DrawText(TextFormat("CHICKS %02d/%02d", chicksGot, chicksTotal), 340, 25, 10, (Color){ 250, 226, 140, 240 });
     DrawText(TextFormat("POTIONS %02d", potionsGot), 340, 39, 10, (Color){ 222, 178, 248, 235 });
     DrawText(TextFormat("%d FPS", GetFPS()), 420, 11, 10, (Color){ 210, 196, 156, 210 });
-
-    // controls plate
-    DrawRectangle(10, 251, 460, 17, (Color){ 8, 12, 20, 160 });
-    DrawRectangleLines(10, 251, 460, 17, (Color){ 156, 142, 96, 100 });
-    if (hudCtrlId >= 0) PSP_TextCacheReplay(hudCtrlId);
 
     // cave intro
     if ((levelMsgT < 1.2f) && !levelComplete)

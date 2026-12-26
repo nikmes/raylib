@@ -253,7 +253,11 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   adds a foreground rock lip and big hanging stalactite teeth. Each layer has a lit rim edge
   along its top silhouette, hash speckles and a vertical gradient over a cool cave-haze
   gradient (30,42,68 → 8,11,20) with gentle vertical parallax, so the dark interior of every
-  room shows layered blue cave shapes that light up under torches.
+  room shows layered blue cave shapes that light up under torches. **HUD**: a compact transparent
+  title top-left (12 px `JUNGLE CAVE` + 7 px subtitle with 1 px dark shadow, no plate), the status
+  panel top-right (CAVE / CHICKS / POTIONS / FPS via `DrawText`), a fading `CAVE n` intro label at
+  the top centre, and the completion overlay; the bottom controls bar was removed and static
+  labels use `PSP_TextCache`.
 - **Audio**: CC0 rFXGen jump/collect sounds (`spring.wav`, `coin.wav`) and the royalty-free tracker
   module `mini1111.xm` (tPORt, Mod Archive Distribution license, with attribution) through the ME
   sequencer (`AUDIO: music fmt=xm path=me_seq`, 0 underruns / 0 clips).
@@ -271,9 +275,9 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
 - **Torch and oil-lamp lighting** (platform 2D lightmap + additive glow, `platforms/rlpsp_light2d.h`):
   lights are mounted on rock surfaces, never floating in the air or on the floor. **Wall torches**
   sit in free cells beside a rock wall (rows 2–4, facing the wall; left/right mounted sprites) and
-  **oil lamps** hang from rock ceilings/block undersides on a short chain — the lamp body swings as a
-  pendulum (`0.30 sin(2.6t+φ) + 0.09 sin(5.6t+1.7φ)` rad around the rock anchor, chain drawn as six
-  pixel segments, light centre travelling with the lamp body). Each room gets 1–2 torches and 0–1
+  **oil lamps** hang from rock ceilings/block undersides on a short chain — the chain runs from the
+  rock anchor down to the lamp's top ring and the lamp body swings as a pendulum about that ring
+  (`0.30 sin(2.6t+φ) + 0.09 sin(5.6t+1.7φ)` rad, light travelling with the body). Each room gets 1–2 torches and 0–1
   lamp chosen from rock-adjacent cells (31–36 lights per level); the start room has a fixed
   left-wall torch at col 1 row 3 and a ceiling lamp at col 6 row 1. Every light feeds a warm
   `PspLight2D` into a 240×136 downscale-2 colour lightmap (`rlpspBeginLight2D` ambient
@@ -295,10 +299,10 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   fall, re-attach/climb, jump off, forced completion, next cave, and walking through the doorway
   into room 2 — logging `CAVE TEST frame=… pos=… ground=… rope=… chicks=… potions=… pots=… bullets=…
   level=… complete=…` every 60 frames and `CAVE pot broken / chick / potion / complete / next` events.
-It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.682 ms / 59.95 fps**
-(`work 3.645 ms` with torches + lamps + glow + autotile + backdrop + decoration, `2.051 ms` with
-`LIGHTS=0`, ~22 draws/frame, ME audio 0 underruns), the CAVE_TEST 600f run logs work 3.947 ms,
-and the playable build logs `FRAME 60…540 fps 60` on both the PSP-1000 (222 MHz default) and the
+It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.681 ms / 59.95 fps**
+(`work 3.876 ms` with torches + lamps + glow + autotile + backdrop + decoration, `2.051 ms` with
+`LIGHTS=0`, ~23 draws/frame, ME audio 0 underruns), the CAVE_TEST 600f run logs work 3.947 ms,
+and the playable build logs `FRAME 60…600 fps 60` on both the PSP-1000 (222 MHz default) and the
 PSP Street. VRAM with the 1.5× art + 5551 backdrop: requested 884,740 B of the 982,528 B free at
 boot, 0 residency evictions / 0 reloads across 600 frames.
 
