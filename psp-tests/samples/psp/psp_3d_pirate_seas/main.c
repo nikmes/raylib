@@ -176,6 +176,7 @@ static Texture2D texSmoke;
 static Texture2D texFoam;
 static Texture2D texFlag;
 static Texture2D texCrest;
+static Texture2D texSand;
 
 static Texture2D texFromRGBA(unsigned char *px, int w, int h, int pspFormat, int filter)
 {
@@ -455,6 +456,43 @@ static Texture2D buildFlagTexture(void)
     return texFromRGBA(px, W, H, PSP_TEXTURE_5650, TEXTURE_FILTER_BILINEAR);
 }
 
+// Tileable sand / pebble seabed detail texture.
+static Texture2D buildSandTexture(void)
+{
+    const int W = 64, H = 64;
+    unsigned char *px = (unsigned char *)malloc((size_t)W*H*4);
+    if (px == NULL) return (Texture2D){ 0 };
+    for (int y = 0; y < H; y++)
+    {
+        float v = ((float)y + 0.5f)/(float)H;
+        for (int x = 0; x < W; x++)
+        {
+            float u = ((float)x + 0.5f)/(float)W;
+            float rip  = 0.5f + 0.5f*sinf(2.0f*PI_*(3.0f*u + 1.0f*v) + 0.8f);
+            float rip2 = 0.5f + 0.5f*sinf(2.0f*PI_*(7.0f*u - 4.0f*v) + 2.1f);
+            float tone = 0.84f + 0.17f*(rip - 0.5f) + 0.09f*(rip2 - 0.5f);
+            float sp = sinf(2.0f*PI_*(13.0f*u + 5.0f*v)) * sinf(2.0f*PI_*(11.0f*v - 3.0f*u));
+            float peb = smoothf(0.70f, 0.92f, sp);
+            float speck = smoothf(0.90f, 0.99f, -sp);
+            float r = 208.0f*tone, g = 190.0f*tone, b = 150.0f*tone;
+            r = mixf(r, 120.0f, peb*0.55f);
+            g = mixf(g, 112.0f, peb*0.55f);
+            b = mixf(b, 100.0f, peb*0.55f);
+            r = mixf(r, 240.0f, speck*0.5f);
+            g = mixf(g, 232.0f, speck*0.5f);
+            b = mixf(b, 205.0f, speck*0.5f);
+            int o = (y*W + x)*4;
+            px[o + 0] = (unsigned char)clampf(r, 0.0f, 255.0f);
+            px[o + 1] = (unsigned char)clampf(g, 0.0f, 255.0f);
+            px[o + 2] = (unsigned char)clampf(b, 0.0f, 255.0f);
+            px[o + 3] = 255;
+        }
+    }
+    Texture2D t = texFromRGBA(px, W, H, PSP_TEXTURE_5650, TEXTURE_FILTER_BILINEAR);
+    if (t.id != 0) SetTextureWrap(t, TEXTURE_WRAP_REPEAT);
+    return t;
+}
+
 static void buildTextures(void)
 {
     texClouds = buildCloudTexture();
@@ -464,6 +502,7 @@ static void buildTextures(void)
     texSmoke = buildPuffTexture(3, 0);
     texFoam = buildPuffTexture(7, 1);
     texCrest = buildCrestTexture();
+    texSand = buildSandTexture();
     texFlag = buildFlagTexture();
 }
 
@@ -670,8 +709,8 @@ static void loadScultaModels(void)
  * water does not swim when the camera turns.
  * ---------------------------------------------------------------------------------------- */
 
-#define SEA_COLS 25
-#define SEA_ROWS 16
+#define SEA_COLS 21
+#define SEA_ROWS 14
 #define SEA_N    (SEA_COLS*SEA_ROWS)
 #define SEA_I    ((SEA_COLS - 1)*(SEA_ROWS - 1)*6)
 #define WAVE_N   3
@@ -685,19 +724,37 @@ static const float waveW[WAVE_N]    = {  0.85f,  1.45f,  2.35f };
 static const float waveSteep[WAVE_N] = { 1.25f, 1.25f, 1.25f };
 
 #define SEA_HALF_K 0.97f
+#define SUN_NX (-0.803f)
+#define SUN_NY ( 0.171f)
+#define SUN_NZ (-0.572f)
 
 // Horizontal distances of the grid rows. Dense where the ships sail, geometric beyond.
 static const float seaDist[SEA_ROWS] = {
-    4.5f, 6.2f, 8.4f, 11.2f, 14.8f, 19.4f, 25.4f, 33.2f,
-    43.5f, 57.0f, 75.0f, 99.0f, 132.0f, 180.0f, 260.0f, 400.0f
+    4.5f, 6.4f, 9.0f, 12.5f, 17.0f, 23.0f, 31.0f, 42.0f,
+    56.0f, 75.0f, 100.0f, 140.0f, 220.0f, 400.0f
 };
 
 static float seaVerts[SEA_N*3];
-static float seaNorms[SEA_N*3];
 static float seaUV[SEA_N*2];
+static unsigned char seaColors[SEA_N*4];
 static unsigned short seaIdx[SEA_I];
 static Mesh seaMesh;
 static Material waterMat;
+
+// Sea floor: camera-aligned seabed grid (same first rows as the ocean grid) sampled from
+// seaBedAt(). Drawn opaque before the transparent, depth-absorbed water surface.
+#define FLR_COLS SEA_COLS
+#define FLR_ROWS 9
+#define FLR_N    (FLR_COLS*FLR_ROWS)
+#define FLR_I    ((FLR_COLS - 1)*(FLR_ROWS - 1)*6)
+static float flrVerts[FLR_N*3];
+static float flrUV[FLR_N*2];
+static unsigned char flrCol[FLR_N*4];
+static float flrH[FLR_N];
+static unsigned short flrIdx[FLR_I];
+static Mesh flrMesh;
+static Material flrMat;
+static int flrTriCount;
 
 // Jacobian crest foam: foam strength per vertex + a compacted overlay mesh that only
 // indexes the triangles where the surface compresses.
@@ -716,6 +773,32 @@ static inline float seaFadeAt(float z)
     if (z >= 210.0f) return 0.0f;
     float t = (210.0f - z)*(1.0f/140.0f);
     return t*t*(3.0f - 2.0f*t);
+}
+
+// Procedural sea floor: dunes plus shallow sandbars / reef shelves so the depth
+// absorption has clear turquoise shallows to show the sand through.
+static float seaBedAt(float x, float z)
+{
+    float y = -5.6f;
+    float s, c, sa;
+    ast_sincos(x*0.13f + 1.1f, &s, &c);
+    sa = s;
+    ast_sincos(z*0.11f - 0.5f, &s, &c);
+    y += 0.85f*sa*s;
+    ast_sincos(x*0.06f + z*0.09f + 2.3f, &s, &c);
+    y += 0.45f*s;
+
+    float q, ir;
+    q = ((x + 18.0f)*(x + 18.0f) + (z - 26.0f)*(z - 26.0f))*(1.0f/(9.0f*9.0f));
+    ir = ast_rsqrt(1.0f + q*q); y += 3.0f*ir*ir;
+    q = ((x + 46.0f)*(x + 46.0f) + (z - 40.0f)*(z - 40.0f))*(1.0f/(11.0f*11.0f));
+    ir = ast_rsqrt(1.0f + q*q); y += 2.6f*ir*ir;
+    q = ((x + 82.0f)*(x + 82.0f) + (z - 30.0f)*(z - 30.0f))*(1.0f/(12.0f*12.0f));
+    ir = ast_rsqrt(1.0f + q*q); y += 2.8f*ir*ir;
+    q = ((x + 45.0f)*(x + 45.0f) + (z + 58.0f)*(z + 58.0f))*(1.0f/(18.0f*18.0f));
+    ir = ast_rsqrt(1.0f + q*q); y += 2.2f*ir*ir;
+    if (y > -1.2f) y = -1.2f;
+    return y;
 }
 
 // Height and orbital displacement of the Gerstner surface at world (x,z). The horizontal
@@ -803,10 +886,8 @@ static void seaInit(void)
     seaMesh.vertexCount = SEA_N;
     seaMesh.triangleCount = SEA_I/3;
     seaMesh.vertices = seaVerts;
-    seaMesh.animVertices = seaVerts;
-    seaMesh.normals = seaNorms;
-    seaMesh.animNormals = seaNorms;
     seaMesh.texcoords = seaUV;
+    seaMesh.colors = seaColors;
     seaMesh.indices = seaIdx;
 
     memset(&foamMesh, 0, sizeof(foamMesh));
@@ -820,6 +901,18 @@ static void seaInit(void)
     foamMat.maps[MATERIAL_MAP_DIFFUSE].texture.id = texCrest.id;
     foamMat.maps[MATERIAL_MAP_DIFFUSE].color = (Color){ 255, 255, 255, 255 };
     foamTriCount = 0;
+
+    memset(&flrMesh, 0, sizeof(flrMesh));
+    flrMesh.vertexCount = FLR_N;
+    flrMesh.triangleCount = 0;
+    flrMesh.vertices = flrVerts;
+    flrMesh.texcoords = flrUV;
+    flrMesh.colors = flrCol;
+    flrMesh.indices = flrIdx;
+    flrMat = LoadMaterialDefault();
+    flrMat.maps[MATERIAL_MAP_DIFFUSE].texture.id = texSand.id;
+    flrMat.maps[MATERIAL_MAP_DIFFUSE].color = (Color){ 255, 255, 255, 255 };
+    flrTriCount = 0;
 }
 
 static void seaUpdate(const Camera *cam, float t)
@@ -846,6 +939,10 @@ static void seaUpdate(const Camera *cam, float t)
         float fade = seaFadeAt(bz);
         // Crest foam fades out before the fogged distance so no overdraw is spent there.
         float foamFade = (d <= 100.0f)? 1.0f : clampf((160.0f - d)/60.0f, 0.0f, 1.0f);
+        // Optical path per metre of depth along the view ray, from the row's ray slope.
+        float camH = cam->position.y - 0.3f;
+        if (camH < 1.5f) camH = 1.5f;
+        float invVf = sqrtf(d*d + camH*camH)/camH;
 
         // Per-wave row constants for the Gerstner displacement and its two partial
         // derivatives: phase(u) = basePh + u*stepU, S = sin, C = cos.
@@ -898,20 +995,66 @@ static void seaUpdate(const Camera *cam, float t)
             float ny = tzz*txx - txz*txz;
             float nz = txz*tyx - tyz*txx;
             float inv = ast_rsqrt(nx*nx + ny*ny + nz*nz);
+            float nxw = nx*inv, nyw = ny*inv, nzw = nz*inv;
 
             float *v = &seaVerts[idx*3];
             v[0] = x + ox;
             v[1] = h;
             v[2] = z + oz;
 
-            float *n = &seaNorms[idx*3];
-            n[0] = nx*inv;
-            n[1] = ny*inv;
-            n[2] = nz*inv;
-
             float *uv = &seaUV[idx*2];
             uv[0] = x*inv12 + uvOffU;
             uv[1] = z*inv12 + uvOffV;
+
+            // Sea floor + Beer-Lambert absorption along the view ray. The floor height is
+            // sampled on the undisplaced base grid (shared with the floor mesh below).
+            unsigned char *sc = &seaColors[idx*4];
+            if (j < FLR_ROWS)
+            {
+                float floorY = seaBedAt(x, z);
+                float depth = h - floorY;
+                if (depth < 0.25f) depth = 0.25f;
+                float path = depth*invVf;
+                float trans = 1.0f/(1.0f + 0.045f*path + 0.0016f*path*path);
+                float alpha = 1.0f - trans;
+                if (alpha > 0.985f) alpha = 0.985f;
+
+                float ndl = nxw*SUN_NX + nyw*SUN_NY + nzw*SUN_NZ;
+                if (ndl < 0.0f) ndl = 0.0f;
+                float shade = 0.82f + 0.46f*ndl;
+                float ab = clampf(path*0.028f, 0.0f, 1.0f);
+
+                sc[0] = (unsigned char)(clampf(shade*(1.00f - 0.48f*ab)*0.95f, 0.0f, 1.0f)*255.0f);
+                sc[1] = (unsigned char)(clampf(shade*(1.00f - 0.21f*ab)*0.98f, 0.0f, 1.0f)*255.0f);
+                sc[2] = (unsigned char)(clampf(shade*(1.00f - 0.04f*ab)*1.00f, 0.0f, 1.0f)*255.0f);
+                sc[3] = (unsigned char)(alpha*255.0f);
+
+                float *fv = &flrVerts[idx*3];
+                fv[0] = x;
+                fv[1] = floorY;
+                fv[2] = z;
+                flrH[idx] = floorY;
+                float *fuv = &flrUV[idx*2];
+                fuv[0] = x*(1.0f/4.0f);
+                fuv[1] = z*(1.0f/4.0f);
+                float fsh = 0.88f + 0.12f*clampf((floorY + 6.0f)*(1.0f/4.5f), 0.0f, 1.0f);
+                unsigned char *fc = &flrCol[idx*4];
+                fc[0] = (unsigned char)(fsh*245.0f);
+                fc[1] = (unsigned char)(fsh*245.0f);
+                fc[2] = (unsigned char)(fsh*245.0f);
+                fc[3] = 255;
+            }
+            else
+            {
+                // Deep/far rows: optically opaque; skip floor sampling and keep a deep tint.
+                float ndl = nxw*SUN_NX + nyw*SUN_NY + nzw*SUN_NZ;
+                if (ndl < 0.0f) ndl = 0.0f;
+                float shade = 0.82f + 0.46f*ndl;
+                sc[0] = (unsigned char)(clampf(shade*0.72f, 0.0f, 1.0f)*255.0f);
+                sc[1] = (unsigned char)(clampf(shade*0.90f, 0.0f, 1.0f)*255.0f);
+                sc[2] = (unsigned char)(clampf(shade*1.00f, 0.0f, 1.0f)*255.0f);
+                sc[3] = 251;
+            }
 
             // Jacobian of the horizontal displacement map: J = txx*tzz - txz^2.
             // The surface pinches at crests where J drops; foam gathers there.
@@ -937,8 +1080,8 @@ static void seaUpdate(const Camera *cam, float t)
     static unsigned short foamMap[SEA_N];
     int fk = 0, fvN = 0;
     memset(foamMap, 0xFF, sizeof(foamMap));
-    // Row-cells beyond 160 m have foamFade == 0 (rows 0..14 cover up to 260 m).
-    const int foamIdxMax = 14*(SEA_COLS - 1)*6;
+    // Row-cells beyond 140 m have (near-)zero foamFade.
+    const int foamIdxMax = 11*(SEA_COLS - 1)*6;
     for (int q = 0; q < foamIdxMax; q += 3)
     {
         unsigned short ids[3] = { seaIdx[q], seaIdx[q + 1], seaIdx[q + 2] };
@@ -975,6 +1118,32 @@ static void seaUpdate(const Camera *cam, float t)
     foamTriCount = fk/3;
     foamMesh.vertexCount = fvN;
     foamMesh.triangleCount = foamTriCount;
+
+    // Only draw seabed triangles that are shallow enough to show through the water.
+    int ft = 0;
+    for (int j = 0; j < FLR_ROWS - 1; j++)
+    {
+        for (int i = 0; i < FLR_COLS - 1; i++)
+        {
+            int a = j*FLR_COLS + i;
+            int b = a + 1;
+            int c = a + FLR_COLS;
+            int d = c + 1;
+            float mh = flrH[a];
+            if (flrH[b] > mh) mh = flrH[b];
+            if (flrH[c] > mh) mh = flrH[c];
+            if (flrH[d] > mh) mh = flrH[d];
+            if (mh < -4.8f) continue;
+            flrIdx[ft++] = (unsigned short)a;
+            flrIdx[ft++] = (unsigned short)c;
+            flrIdx[ft++] = (unsigned short)b;
+            flrIdx[ft++] = (unsigned short)b;
+            flrIdx[ft++] = (unsigned short)c;
+            flrIdx[ft++] = (unsigned short)d;
+        }
+    }
+    flrTriCount = ft/3;
+    flrMesh.triangleCount = flrTriCount;
 }
 
 /* ------------------------------------------------------------------------------------------
@@ -1562,7 +1731,16 @@ static void drawSky(const Camera *cam, float t, int *horizonY)
     DrawRectangleGradientV(0, y1, VW, y2 - y1, cHi, cMid);
     DrawRectangleGradientV(0, y2, VW, y3 - y2, cMid, cLow);
     DrawRectangleGradientV(0, y3, VW, hy - y3, cLow, cHor);
-    DrawRectangle(0, hy, VW, VH - hy, cHor);
+    {
+        // Below the horizon the 3D sea covers the frame; a deep-teal backdrop sits behind
+        // the transparent water so non-shallow areas read as deep ocean, not sky.
+        Color cDeep = { 24, 76, 98, 255 };
+        int hband = 16;
+        if (hy >= VH) hband = 0;
+        if ((hy + hband) > VH) hband = VH - hy;
+        if (hband > 0) DrawRectangleGradientV(0, hy, VW, hband, cHor, cDeep);
+        if ((VH - hy - hband) > 0) DrawRectangle(0, hy + hband, VW, VH - hy - hband, cDeep);
+    }
 
     // drifting clouds in two layers (tileable texture, wrapped horizontally)
     gCloudScroll = t;
@@ -2122,10 +2300,11 @@ int main(void)
     rlpspEnableLighting(1);
     rlpspEnableFog(1);
 
-    TraceLog(LOG_INFO, "PIRATE init models=%d parts=%d tex clouds=%dx%d water=%dx%d glow=%u smoke=%u foam=%u flag=%u crest=%u",
+    TraceLog(LOG_INFO, "PIRATE init models=%d parts=%d tex clouds=%dx%d water=%dx%d glow=%u smoke=%u foam=%u flag=%u crest=%u sand=%u",
              SCULTA_MODEL_PART_COUNT, mpartCount,
              texClouds.width, texClouds.height, texWater.width, texWater.height,
-             (unsigned)texGlow.id, (unsigned)texSmoke.id, (unsigned)texFoam.id, (unsigned)texFlag.id, (unsigned)texCrest.id);
+             (unsigned)texGlow.id, (unsigned)texSmoke.id, (unsigned)texFoam.id, (unsigned)texFlag.id,
+             (unsigned)texCrest.id, (unsigned)texSand.id);
 
     Camera camera = { 0 };
     camera.up = (Vector3){ 0.0f, 1.0f, 0.0f };
@@ -2249,28 +2428,32 @@ int main(void)
 
                 PROF_ADD(15);
                 PROF_T0();
-                // PBR-inspired water: low diffuse albedo, strong Fresnel-tinted warm specular
-                // (roughness ~0.2 mapped to a broad GU exponent so crest glints stay readable).
-                rlpspMaterial(GE_RGBA(0, 0, 0, 255), GE_RGBA(74, 92, 96, 255), GE_RGBA(255, 230, 190, 255), GE_RGBA(0, 0, 0, 255), 34.0f);
 #if !defined(NO_WATER)
+                // Unlit vertex-coloured passes: opaque seabed, then depth-absorbed
+                // transparent water over it, then the Jacobian crest foam.
+                rlpspEnableLighting(0);
+#if !defined(NO_FLOOR)
+                if (flrTriCount > 0)
+                {
+                    rlpspSetForceCleanHint(1);
+                    DrawMesh(flrMesh, flrMat, MatrixIdentity());
+                    rlpspSetForceCleanHint(0);
+                }
+#endif
+                BeginBlendMode(BLEND_ALPHA);
                 rlpspSetForceCleanHint(1);
                 DrawMesh(seaMesh, waterMat, MatrixIdentity());
                 rlpspSetForceCleanHint(0);
 #if !defined(NO_FOAM)
-                // Jacobian crest foam: unlit alpha-blended overlay, compacted to foaming tris.
                 if (foamTriCount > 0)
                 {
-                    rlpspEnableLighting(0);
-                    rlpspSetForceCleanHint(1);
-                    BeginBlendMode(BLEND_ALPHA);
                     PSP_SetDepthBias(0.05f, 4.0f);
                     DrawMesh(foamMesh, foamMat, MatrixIdentity());
                     PSP_SetDepthBias(0.0f, 0.0f);
-                    EndBlendMode();
-                    rlpspSetForceCleanHint(0);
-                    rlpspEnableLighting(1);
                 }
 #endif
+                EndBlendMode();
+                rlpspEnableLighting(1);
                 PROF_ADD(8);
                 PROF_T0();
 #endif
