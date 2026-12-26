@@ -187,7 +187,10 @@ Everything is generated at boot into one 256×128 RGBA atlas (128 KiB VRAM): fac
 rock, four seamless deep-rock **fill** variants, wooden one-way platform, braided rope, clay pot,
 two 12×12 torch frames (iron bracket/handle + two flame shapes), two 8×8 chick frames, 6×9 potion
 flask, six 12×16 player frames (four run, jump, rope climb) plus six mirrored left-facing copies
-with a 1-pixel dark outline, and two 128×32 cave silhouette parallax strips. Rock cells with open
+with a 1-pixel dark outline, two 128×32 cave silhouette parallax strips, and decoration sprites:
+two hanging vines (12×12), three floor plants (grass tuft, fern, red-spotted mushroom), two moss
+strips (12×4), two lying skeletons (16×10: skull + ribs/spine, skull + crossed bones) and two
+treasure chests (12×10: closed, open with gold glint). Rock cells with open
 air above (floors, ledges, the tops of blocks) draw the faceted surface tile with its top highlight
 and cracks; walls, ceilings, shaft rims and buried rock draw one of four seamless fill variants
 (periodic low-contrast mottling, no per-tile border, picked by cell hash with a brightness tint),
@@ -228,6 +231,17 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
 - **Audio**: CC0 rFXGen jump/collect sounds (`spring.wav`, `coin.wav`) and the royalty-free tracker
   module `mini1111.xm` (tPORt, Mod Archive Distribution license, with attribution) through the ME
   sequencer (`AUDIO: music fmt=xm path=me_seq`, 0 underruns / 0 clips).
+- **Cave decoration** (non-interactive, placed per level seed by hash): hanging vines under rock
+  ceilings (26 % of empty cells with rock above), floor plants (grass/fern/mushroom, 26 % of free
+  supported cells), moss strips (12×4) on a quarter of the top-facing rock tiles, and per room a
+  lying skeleton (~65 %) and treasure chest (~55 %, closed or open) placed on free floor cells —
+  the start room holds one fixed skeleton and one closed chest. Decoration cells are reserved so
+  pickups never overlap them. Water drips fall from exposed rock undersides: ~24 % of candidate
+  ceiling cells (23–35 drips per level) cycle every 1.2–2.2 s with a gravity-accelerated 2×3 px
+  drop that lands on the first rock/platform below (0.24 s expanding splash + two droplets); the
+  start room gets three fixed drips on a staggered 1.8 s cycle so at least one drop or splash is
+  always on screen there. Drips, vines, moss and plants are drawn between the tiles and the
+  pickups/player, so they sit behind the action and light up with the torches.
 - **Torch lighting** (platform 2D lightmap, `platforms/rlpsp_light2d.h`): each room template carries
   1–2 wall torches (`T`, 30–32 per level, non-solid cells with animated two-frame flames). Each torch
   is a warm point light (`PspLight2D`) in screen pixels feeding a 240×136 downscale-2 colour lightmap:
@@ -245,10 +259,10 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   fall, re-attach/climb, jump off, forced completion, next cave, and walking through the doorway
   into room 2 — logging `CAVE TEST frame=… pos=… ground=… rope=… chicks=… potions=… pots=… bullets=…
   level=… complete=…` every 60 frames and `CAVE pot broken / chick / potion / complete / next` events.
-It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.678 ms / 59.96 fps**
-(`work 2.649 ms` with torches, `2.051 ms` with `LIGHTS=0`, ~17 draws/frame, ME audio 0 underruns),
-the CAVE_TEST 600f run logs work 2.752 ms, and the playable build logs `FRAME 60…600 fps 60` on both
-the PSP-1000 (222 MHz default) and the PSP Street.
+It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.665 ms / 60.00 fps**
+(`work 2.849 ms` with torches + decoration, `2.051 ms` with `LIGHTS=0`, ~19 draws/frame, ME audio 0
+underruns), the CAVE_TEST 600f run logs work 2.956 ms, and the playable build logs
+`FRAME 60…540 fps 60` on both the PSP-1000 (222 MHz default) and the PSP Street.
 
 Source: `psp-tests/samples/psp/psp_2d_jungle_cave/`. Build with `make` (FRAMES=600 VSYNC=1 capture
 run) or `make FRAMES=0` for the playable build; `make DEBUG_FLAGS="-DCAVE_TEST"` enables the

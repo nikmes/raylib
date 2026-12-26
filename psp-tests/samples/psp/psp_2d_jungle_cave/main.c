@@ -33,6 +33,11 @@
 *       blue-grey cave ambient plus additive warm lights multiplied over the scene, with
 *       per-torch seed phases and radius/brightness/position tremble so the flame light
 *       shivers on the surrounding rock, platforms and sprites; animated two-frame flames
+*     - decoration (non-interactive, placed by level-seed hash): hanging vines under rock
+*       ceilings, moss strips on top-facing rock, grass tufts / ferns / mushrooms on floors,
+*       water drips falling from exposed rock undersides with landing splashes, lying
+*       skeletons and treasure chests (closed or open) in the rooms; the start room has one
+*       skeleton and one chest for onboarding
 *
 *   Build:
 *       make                 600-frame capture run (deterministic frame-indexed simulation)
@@ -120,6 +125,8 @@ enum { T_EMPTY = 0, T_ROCK = 1, T_PLAT = 2, T_ROPE = 3, T_POT = 4, T_TORCH = 5 }
 #define BULLET_MAX 8
 #define FX_MAX 32
 #define TORCH_MAX 48
+#define DECO_MAX 192
+#define DRIP_MAX 48
 
 static inline float clampf(float x, float a, float b) { return (x < a)? a : ((x > b)? b : x); }
 
@@ -469,6 +476,207 @@ static void genTiles(void)
     }
 }
 
+static void genDecor(void)
+{
+    // vines hanging from rock (12x12, top anchored) at (0,76) and (12,76)
+    {
+        const Color dk = { 34, 96, 52, 255 };
+        const Color md = { 58, 142, 68, 255 };
+        const Color lt = { 104, 190, 90, 255 };
+        {
+            const int ox = 0, oy = 76;
+            for (int y = 0; y < 9; y++)
+            {
+                int x = 5 + ((y/3) & 1);
+                apx(ox + x, oy + y, md);
+                apx(ox + x + 1, oy + y, dk);
+            }
+            apx(ox + 3, oy + 1, lt); apx(ox + 4, oy + 1, md); apx(ox + 3, oy + 2, md);
+            apx(ox + 7, oy + 3, md); apx(ox + 8, oy + 3, lt); apx(ox + 8, oy + 4, md);
+            apx(ox + 3, oy + 5, dk); apx(ox + 4, oy + 5, md); apx(ox + 4, oy + 6, lt);
+            apx(ox + 6, oy + 8, lt); apx(ox + 6, oy + 9, md); apx(ox + 7, oy + 9, dk);
+        }
+        {
+            const int ox = 12, oy = 76;
+            for (int y = 0; y < 11; y++)
+            {
+                int x = 6 - ((y/4) & 1);
+                apx(ox + x, oy + y, md);
+                apx(ox + x - 1, oy + y, dk);
+            }
+            apx(ox + 4, oy + 0, lt); apx(ox + 3, oy + 1, md); apx(ox + 2, oy + 2, lt);
+            apx(ox + 8, oy + 2, md); apx(ox + 9, oy + 2, lt); apx(ox + 9, oy + 3, md);
+            apx(ox + 3, oy + 5, md); apx(ox + 2, oy + 6, lt); apx(ox + 4, oy + 7, dk);
+            apx(ox + 5, oy + 8, lt); apx(ox + 5, oy + 9, md);
+            apx(ox + 9, oy + 9, md); apx(ox + 8, oy + 9, lt);
+            apx(ox + 5, oy + 10, lt);
+        }
+    }
+    // floor plants (12x12, bottom anchored) at (24,76), (36,76), (48,76)
+    {
+        const Color gLt = { 108, 194, 92, 255 };
+        const Color gMd = { 62, 144, 68, 255 };
+        const Color gDk = { 34, 96, 52, 255 };
+        {
+            const int ox = 24, oy = 76;
+            static const int bx[4] = { 3, 5, 7, 9 };
+            static const int bh[4] = { 4, 6, 3, 5 };
+            for (int k = 0; k < 4; k++)
+                for (int i = 0; i < bh[k]; i++)
+                    apx(ox + bx[k], oy + 11 - i, (i == bh[k] - 1)? gLt : ((k == 1)? gMd : gDk));
+            apx(ox + 2, oy + 11, gDk);
+            apx(ox + 10, oy + 11, gDk);
+        }
+        {
+            const int ox = 36, oy = 76;
+            for (int i = 0; i < 5; i++) apx(ox + 6, oy + 11 - i, gMd);
+            apx(ox + 5, oy + 10, gLt); apx(ox + 4, oy + 9, gMd); apx(ox + 3, oy + 8, gDk); apx(ox + 2, oy + 8, gMd);
+            apx(ox + 7, oy + 10, gLt); apx(ox + 8, oy + 9, gMd); apx(ox + 9, oy + 8, gDk); apx(ox + 10, oy + 8, gMd);
+            apx(ox + 5, oy + 8, gMd); apx(ox + 4, oy + 7, gLt); apx(ox + 7, oy + 8, gMd); apx(ox + 8, oy + 7, gLt);
+            apx(ox + 4, oy + 11, gDk); apx(ox + 7, oy + 11, gDk);
+        }
+        {
+            const int ox = 48, oy = 76;
+            const Color capD = { 190, 66, 52, 255 };
+            const Color capL = { 230, 96, 68, 255 };
+            const Color spot = { 252, 238, 220, 255 };
+            const Color stem = { 226, 212, 184, 255 };
+            for (int x = 4; x <= 7; x++) apx(ox + x, oy + 6, capL);
+            for (int x = 3; x <= 8; x++) apx(ox + x, oy + 7, capL);
+            for (int x = 2; x <= 9; x++) apx(ox + x, oy + 8, capD);
+            apx(ox + 4, oy + 7, spot); apx(ox + 7, oy + 7, spot); apx(ox + 5, oy + 6, spot);
+            for (int y = 9; y <= 11; y++) { apx(ox + 5, oy + y, stem); apx(ox + 6, oy + y, stem); }
+            apx(ox + 2, oy + 10, gMd); apx(ox + 2, oy + 11, gDk);
+            apx(ox + 9, oy + 9, gLt); apx(ox + 9, oy + 10, gMd); apx(ox + 9, oy + 11, gDk);
+        }
+    }
+    // moss strips 12x4 at (60,76) and (72,76)
+    {
+        const Color dk = { 34, 96, 52, 255 };
+        const Color md = { 58, 142, 68, 255 };
+        const Color lt = { 104, 190, 90, 255 };
+        const int offs[2] = { 60, 72 };
+        static const int dripA[5] = { 1, 2, 5, 8, 10 };
+        static const int dripB[6] = { 0, 3, 4, 7, 9, 11 };
+        for (int v = 0; v < 2; v++)
+        {
+            const int ox = offs[v], oy = 76;
+            for (int x = 0; x < 12; x++) apx(ox + x, oy + 0, ((x % 3) == 0)? lt : md);
+            for (int x = 0; x < 12; x++) apx(ox + x, oy + 1, ((x % 4) == 0)? dk : md);
+            int n = (v == 0)? 5 : 6;
+            for (int i = 0; i < n; i++)
+            {
+                int x = (v == 0)? dripA[i] : dripB[i];
+                apx(ox + x, oy + 2, md);
+                if ((i & 1)) apx(ox + x, oy + 3, dk);
+            }
+        }
+    }
+    // skeletons 16x10 boxes at (0,92) and (20,92), content inset 1, outlined
+    {
+        const Color bone  = { 224, 218, 200, 255 };
+        const Color boneD = { 168, 162, 144, 255 };
+        const Color bone2 = { 132, 126, 110, 255 };
+        const Color sock  = { 34, 32, 36, 255 };
+        const Color outl  = { 28, 26, 24, 255 };
+        { // variant 0: skull right, ribs + spine to the left
+            const int ox = 0, oy = 92;
+            for (int x = 3; x <= 5; x++) apx(ox + x, oy + 2, bone);
+            for (int x = 2; x <= 6; x++) apx(ox + x, oy + 3, bone);
+            for (int x = 2; x <= 6; x++) apx(ox + x, oy + 4, bone);
+            apx(ox + 3, oy + 4, sock); apx(ox + 5, oy + 4, sock);
+            for (int x = 2; x <= 6; x++) apx(ox + x, oy + 5, bone);
+            for (int x = 3; x <= 5; x++) apx(ox + x, oy + 6, boneD);
+            apx(ox + 4, oy + 6, bone2);
+            for (int x = 4; x <= 10; x++) apx(ox + x, oy + 6, ((x & 1) == 0)? bone : boneD);
+            apx(ox + 11, oy + 6, bone); // skull sits a little higher on the spine
+            for (int k = 0; k < 3; k++)
+            {
+                int x = 5 + k*2;
+                apx(ox + x, oy + 3, bone);
+                apx(ox + x, oy + 4, bone);
+                apx(ox + x, oy + 5, boneD);
+            }
+            apx(ox + 3, oy + 5, boneD);
+            apx(ox + 2, oy + 7, bone); apx(ox + 3, oy + 7, boneD); apx(ox + 1, oy + 6, boneD);
+            apx(ox + 13, oy + 7, bone); apx(ox + 14, oy + 7, boneD);
+            aOutline(0, 92, 16, 10, outl);
+        }
+        { // variant 1: skull left, crossed bones right
+            const int ox = 20, oy = 92;
+            for (int x = 3; x <= 5; x++) apx(ox + x, oy + 2, bone);
+            for (int x = 2; x <= 6; x++) apx(ox + x, oy + 3, bone);
+            for (int x = 2; x <= 6; x++) apx(ox + x, oy + 4, bone);
+            apx(ox + 3, oy + 4, sock); apx(ox + 5, oy + 4, sock);
+            for (int x = 2; x <= 6; x++) apx(ox + x, oy + 5, bone);
+            for (int x = 3; x <= 5; x++) apx(ox + x, oy + 6, boneD);
+            apx(ox + 4, oy + 6, bone2);
+            for (int i = 0; i < 6; i++)
+            {
+                apx(ox + 8 + i, oy + 6 - i, bone);
+                apx(ox + 9 + i, oy + 6 - i, boneD);
+                apx(ox + 8 + i, oy + 2 + i, bone);
+                apx(ox + 9 + i, oy + 2 + i, boneD);
+            }
+            apx(ox + 7, oy + 6, boneD); apx(ox + 14, oy + 1, bone);
+            apx(ox + 7, oy + 2, bone); apx(ox + 14, oy + 7, boneD);
+            aOutline(20, 92, 16, 10, outl);
+        }
+    }
+    // treasure chests 12x10 boxes at (40,92) and (54,92)
+    {
+        const Color wood  = { 152, 104, 56, 255 };
+        const Color woodL = { 198, 148, 82, 255 };
+        const Color woodD = { 104, 68, 34, 255 };
+        const Color iron  = { 84, 86, 98, 255 };
+        const Color ironL = { 122, 126, 140, 255 };
+        const Color gold  = { 244, 204, 92, 255 };
+        const Color goldL = { 255, 238, 162, 255 };
+        const Color dark  = { 26, 22, 24, 255 };
+        const Color outl  = { 30, 22, 16, 255 };
+        { // variant 0: closed
+            const int ox = 40, oy = 92;
+            for (int x = 3; x <= 8; x++) apx(ox + x, oy + 1, woodL);
+            for (int x = 2; x <= 9; x++) apx(ox + x, oy + 2, woodL);
+            for (int x = 1; x <= 10; x++) apx(ox + x, oy + 3, wood);
+            apx(ox + 2, oy + 3, ironL); apx(ox + 9, oy + 3, iron);
+            for (int x = 1; x <= 10; x++) apx(ox + x, oy + 4, woodD);
+            apx(ox + 5, oy + 4, gold); apx(ox + 6, oy + 4, goldL);
+            for (int x = 1; x <= 10; x++) apx(ox + x, oy + 5, wood);
+            apx(ox + 5, oy + 5, goldL); apx(ox + 6, oy + 5, gold);
+            for (int x = 1; x <= 10; x++) apx(ox + x, oy + 6, wood);
+            for (int x = 1; x <= 10; x++) apx(ox + x, oy + 7, wood);
+            apx(ox + 2, oy + 2, iron); apx(ox + 9, oy + 2, iron);
+            apx(ox + 2, oy + 6, iron); apx(ox + 9, oy + 6, iron);
+            apx(ox + 2, oy + 7, iron); apx(ox + 9, oy + 7, iron);
+            for (int x = 2; x <= 9; x++) apx(ox + x, oy + 8, woodD);
+            aOutline(40, 92, 12, 10, outl);
+        }
+        { // variant 1: open, gold glinting inside
+            const int ox = 54, oy = 92;
+            for (int x = 3; x <= 8; x++) apx(ox + x, oy + 1, woodL);
+            apx(ox + 2, oy + 2, woodD); apx(ox + 3, oy + 2, woodD);
+            apx(ox + 2, oy + 3, wood); apx(ox + 3, oy + 3, woodD);
+            for (int x = 4; x <= 7; x++) { apx(ox + x, oy + 2, dark); apx(ox + x, oy + 3, dark); }
+            apx(ox + 5, oy + 2, gold); apx(ox + 6, oy + 2, goldL); apx(ox + 5, oy + 3, goldL);
+            apx(ox + 6, oy + 3, gold); apx(ox + 7, oy + 3, gold);
+            apx(ox + 8, oy + 2, woodD); apx(ox + 9, oy + 2, woodD);
+            apx(ox + 8, oy + 3, woodD); apx(ox + 9, oy + 3, wood);
+            for (int x = 1; x <= 10; x++) apx(ox + x, oy + 4, woodD);
+            apx(ox + 5, oy + 4, gold); apx(ox + 6, oy + 4, goldL);
+            for (int x = 1; x <= 10; x++) apx(ox + x, oy + 5, wood);
+            for (int x = 1; x <= 10; x++) apx(ox + x, oy + 6, wood);
+            for (int x = 1; x <= 10; x++) apx(ox + x, oy + 7, wood);
+            apx(ox + 2, oy + 4, iron); apx(ox + 9, oy + 4, iron);
+            apx(ox + 2, oy + 5, ironL); apx(ox + 9, oy + 5, iron);
+            apx(ox + 2, oy + 6, iron); apx(ox + 9, oy + 6, iron);
+            apx(ox + 2, oy + 7, iron); apx(ox + 9, oy + 7, iron);
+            for (int x = 2; x <= 9; x++) apx(ox + x, oy + 8, woodD);
+            aOutline(54, 92, 12, 10, outl);
+        }
+    }
+}
+
 static void genCaveStrips(void)
 {
     // far cave silhouette (0,32,128,32)
@@ -515,6 +723,7 @@ static void buildAtlas(void)
 {
     atlasImg = GenImageColor(ATLW, ATLH, BLANK);
     genTiles();
+    genDecor();
     {
         const Color plOut = { 26, 20, 18, 255 };
         for (int f = 0; f < 6; f++)
@@ -545,6 +754,11 @@ static const Rectangle rcPlat   = { 12, 0, 12, 12 };
 static const Rectangle rcRope   = { 24, 0, 12, 12 };
 static const Rectangle rcPot    = { 36, 0, 12, 12 };
 static const Rectangle rcTorch[2] = { { 0, 64, 12, 12 }, { 12, 64, 12, 12 } };
+static const Rectangle rcVine[2]  = { { 0, 76, 12, 12 }, { 12, 76, 12, 12 } };
+static const Rectangle rcGrass[3] = { { 24, 76, 12, 12 }, { 36, 76, 12, 12 }, { 48, 76, 12, 12 } };
+static const Rectangle rcMoss[2]  = { { 60, 76, 12, 4 }, { 72, 76, 12, 4 } };
+static const Rectangle rcSkel[2]  = { { 0, 92, 16, 10 }, { 20, 92, 16, 10 } };
+static const Rectangle rcChest[2] = { { 40, 92, 12, 10 }, { 54, 92, 12, 10 } };
 static const Rectangle rcChick[2] = { { 48, 1, 8, 8 }, { 56, 1, 8, 8 } };
 static const Rectangle rcPotion = { 64, 1, 6, 9 };
 static const Rectangle rcCaveFar  = { 0, 32, 128, 32 };
@@ -655,6 +869,9 @@ static void validateTemplates(void)
 
 typedef struct { int a, b; unsigned char exitA, exitB; } Edge;
 typedef struct { float wx, wy; float phase; float radius; } Torch;
+typedef struct { float x, y; unsigned char type, variant; } Deco;
+enum { DECO_VINE = 0, DECO_GRASS, DECO_SKEL, DECO_CHEST };
+typedef struct { float x, y0, landY, fallT, period, phase; } Drip;
 typedef struct { float x, y; unsigned char taken; } Pickup;
 typedef struct { float x, y, vx; float life; int dir; unsigned char active; } Bullet;
 typedef struct { float x, y, vx, vy, age, life; Color col; } Fx;
@@ -683,6 +900,10 @@ static float shootCooldown, shootFlash;
 
 static Torch torches[TORCH_MAX];
 static int torchN;
+static Deco decos[DECO_MAX];
+static int decoN;
+static Drip drips[DRIP_MAX];
+static int dripN;
 
 static Pickup chicks[CHICK_MAX];
 static int chickN, chicksTotal, chicksGot;
@@ -838,6 +1059,16 @@ static void breakPot(int c, int r)
     }
 }
 
+static void addDeco(int gc, int gr, int type, int variant)
+{
+    if (decoN >= DECO_MAX) return;
+    Deco *d = &decos[decoN++];
+    d->x = (float)gc*TILE;
+    d->y = (float)gr*TILE;
+    d->type = (unsigned char)type;
+    d->variant = (unsigned char)variant;
+}
+
 static void caveGenerate(unsigned int seed)
 {
     lf = seed? seed : 1u;
@@ -845,6 +1076,8 @@ static void caveGenerate(unsigned int seed)
     memset(tiles, T_EMPTY, sizeof(tiles));
     memset(usedCells, 0, sizeof(usedCells));
     torchN = 0;
+    decoN = 0;
+    dripN = 0;
     chickN = 0; chicksTotal = 0; chicksGot = 0;
     potionN = 0; potionsGot = 0;
     potsBroken = 0;
@@ -1080,6 +1313,142 @@ static void caveGenerate(unsigned int seed)
         for (int c = 0; c < LEVEL_W; c++)
             if (tiles[r][c] == T_POT) potsTotal++;
 
+    // decoration (non-interactive): vines under rock, plants, skeletons, chests
+    {
+        unsigned char decoUsed[LEVEL_H][LEVEL_W];
+        memset(decoUsed, 0, sizeof(decoUsed));
+        for (int r = 1; r < LEVEL_H - 1; r++)
+            for (int c = 1; c < LEVEL_W - 1; c++)
+            {
+                if (tiles[r][c] != T_EMPTY) continue;
+                if (usedCells[r][c]) continue;
+                if (tileAt(c, r - 1) != T_ROCK) continue;
+                unsigned int h = hash32(lseed ^ ((unsigned int)c*2654435761u) ^
+                                        ((unsigned int)r*2246822519u) ^ 0x51u);
+                if ((h % 100u) < 26u)
+                {
+                    addDeco(c, r, DECO_VINE, (int)((h >> 8) & 1u));
+                    decoUsed[r][c] = 1;
+                }
+            }
+        for (int idx = 0; idx < ROOM_N; idx++)
+        {
+            int rx = idx % ROOMS_X, ry = idx / ROOMS_X;
+            int gx = rx*ROOM_W, gy = ry*ROOM_H;
+            int cc[40], cr[40], cn = 0;
+            for (int r = 1; r <= 5; r++)
+                for (int c = 1; c <= 8; c++)
+                {
+                    int gr = gy + r, gc = gx + c;
+                    if (tiles[gr][gc] != T_EMPTY) continue;
+                    if (usedCells[gr][gc] || decoUsed[gr][gc]) continue;
+                    unsigned char below = (gr + 1 < LEVEL_H)? tiles[gr + 1][gc] : T_ROCK;
+                    if ((below != T_ROCK) && (below != T_PLAT)) continue;
+                    cc[cn] = c; cr[cn] = r; cn++;
+                }
+            if (idx == 0)
+            {
+                for (int k = 0; k < cn; k++)
+                {
+                    if ((cc[k] == 4) && (cr[k] == 5))
+                    {
+                        addDeco(gx + 4, gy + 5, DECO_SKEL, 0);
+                        decoUsed[gy + 5][gx + 4] = 1;
+                        usedCells[gy + 5][gx + 4] = 1;
+                    }
+                    if ((cc[k] == 8) && (cr[k] == 5))
+                    {
+                        addDeco(gx + 8, gy + 5, DECO_CHEST, 0);
+                        decoUsed[gy + 5][gx + 8] = 1;
+                        usedCells[gy + 5][gx + 8] = 1;
+                    }
+                }
+            }
+            else
+            {
+                int wantSkel = (frnd() < 0.65f)? 1 : 0;
+                if ((wantSkel == 0) && (frnd() < 0.30f)) wantSkel = 1;
+                for (int w = 0; w < wantSkel; w++)
+                {
+                    int pick = -1;
+                    for (int tries = 0; (tries < 16) && (cn > 0) && (pick < 0); tries++)
+                    {
+                        int k = (int)(rnd32() % (unsigned)cn);
+                        if (!usedCells[gy + cr[k]][gx + cc[k]] && !decoUsed[gy + cr[k]][gx + cc[k]]) pick = k;
+                    }
+                    if (pick < 0) break;
+                    addDeco(gx + cc[pick], gy + cr[pick], DECO_SKEL, (int)(rnd32() & 1u));
+                    decoUsed[gy + cr[pick]][gx + cc[pick]] = 1;
+                    usedCells[gy + cr[pick]][gx + cc[pick]] = 1;
+                }
+                if (frnd() < 0.55f)
+                {
+                    int pick = -1;
+                    for (int tries = 0; (tries < 16) && (cn > 0) && (pick < 0); tries++)
+                    {
+                        int k = (int)(rnd32() % (unsigned)cn);
+                        if (!usedCells[gy + cr[k]][gx + cc[k]] && !decoUsed[gy + cr[k]][gx + cc[k]]) pick = k;
+                    }
+                    if (pick >= 0)
+                    {
+                        addDeco(gx + cc[pick], gy + cr[pick], DECO_CHEST, (int)(rnd32() & 1u));
+                        decoUsed[gy + cr[pick]][gx + cc[pick]] = 1;
+                        usedCells[gy + cr[pick]][gx + cc[pick]] = 1;
+                    }
+                }
+            }
+            for (int k = 0; k < cn; k++)
+            {
+                int gr = gy + cr[k], gc = gx + cc[k];
+                if (usedCells[gr][gc] || decoUsed[gr][gc]) continue;
+                unsigned int h = hash32(lseed ^ ((unsigned int)gc*2654435761u) ^
+                                        ((unsigned int)gr*2246822519u) ^ 0xA3u);
+                if ((h % 100u) < 26u)
+                {
+                    addDeco(gc, gr, DECO_GRASS, (int)((h >> 8) % 3u));
+                    decoUsed[gr][gc] = 1;
+                }
+            }
+        }
+    }
+
+    // water drips falling from exposed rock undersides (start room gets three fixed drips
+    // on a staggered 1.8 s cycle so at least one drop or splash is always visible there)
+    int forceIdx = 0;
+    for (int r = 0; r < LEVEL_H - 1; r++)
+        for (int c = 1; c < LEVEL_W - 1; c++)
+        {
+            if (tiles[r][c] != T_ROCK) continue;
+            if (tileAt(c, r + 1) != T_EMPTY) continue;
+            if (dripN >= DRIP_MAX) continue;
+            unsigned int h = hash32(lseed ^ ((unsigned int)c*2654435761u) ^
+                                    ((unsigned int)r*2246822519u) ^ 0x77u);
+            int force = (r == 0) && ((c == 1) || (c == 4) || (c == 5));
+            if (!force && ((h % 100u) >= 24u)) continue;
+            float y0 = (float)(r + 1)*TILE + 2.0f;
+            int lr = r + 1;
+            while ((lr < LEVEL_H) && (tiles[lr][c] != T_ROCK) && (tiles[lr][c] != T_PLAT)) lr++;
+            if (lr >= LEVEL_H) continue;
+            float landY = (float)lr*TILE;
+            if ((landY - y0) < 22.0f) continue;
+            Drip *d = &drips[dripN++];
+            d->x = (float)c*TILE + 2.0f + (float)((h >> 8) & 7u);
+            d->y0 = y0;
+            d->landY = landY;
+            d->fallT = sqrtf(2.0f*(landY - y0)/380.0f);
+            if (force)
+            {
+                d->period = 1.8f;
+                d->phase = 0.6f*(float)forceIdx;
+                forceIdx++;
+            }
+            else
+            {
+                d->period = 1.2f + 1.0f*((float)((h >> 12) & 0xFFu)/255.0f);
+                d->phase = (float)((h >> 20) & 0xFFu)/255.0f*d->period;
+            }
+        }
+
     for (int r = 0; r < LEVEL_H; r++)
         for (int c = 0; c < LEVEL_W; c++)
         {
@@ -1092,8 +1461,8 @@ static void caveGenerate(unsigned int seed)
             th->radius = 320.0f*(0.90f + 0.20f*((float)((h >> 16) & 0xFFu)/255.0f));
         }
 
-    TraceLog(LOG_INFO, "CAVE level=%d seed=%08x rooms=16 conn=%d chicks=%d pots=%d potions=%d torches=%d start=(%.0f,%.0f)",
-             levelNo, seed, connected, chicksTotal, potsTotal, potionN, torchN, plX, plY);
+    TraceLog(LOG_INFO, "CAVE level=%d seed=%08x rooms=16 conn=%d chicks=%d pots=%d potions=%d torches=%d deco=%d drips=%d start=(%.0f,%.0f)",
+             levelNo, seed, connected, chicksTotal, potsTotal, potionN, torchN, decoN, dripN, plX, plY);
 }
 
 static void nextLevel(void)
@@ -1511,6 +1880,9 @@ static void drawWorld(float t)
                         unsigned char v = (unsigned char)(214 + (n & 31u));
                         DrawTexturePro(atlas, rcRock, (Rectangle){ x, y, (float)TILE, (float)TILE },
                                        (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ v, v, v, 255 });
+                        if (((n >> 5) & 7u) < 2u)
+                            DrawTexturePro(atlas, rcMoss[(n >> 8) & 1u], (Rectangle){ x, y, 12.0f, 4.0f },
+                                           (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
                     }
                     else
                     {
@@ -1544,6 +1916,70 @@ static void drawWorld(float t)
                     break;
             }
         }
+
+    // decoration: vines, floor plants, moss (in tile loop), skeletons, chests
+    {
+        float vx0 = camTX - halfW - 12.0f, vx1 = camTX + halfW + 12.0f;
+        float vy0 = camTY - halfH - 12.0f, vy1 = camTY + halfH + 12.0f;
+        for (int i = 0; i < decoN; i++)
+        {
+            const Deco *d = &decos[i];
+            if ((d->x + 16.0f < vx0) || (d->x > vx1) || (d->y + 12.0f < vy0) || (d->y > vy1)) continue;
+            switch (d->type)
+            {
+                case DECO_VINE:
+                    DrawTexturePro(atlas, rcVine[d->variant & 1u], (Rectangle){ d->x, d->y, 12.0f, 12.0f },
+                                   (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+                    break;
+                case DECO_GRASS:
+                    DrawTexturePro(atlas, rcGrass[d->variant % 3u], (Rectangle){ d->x, d->y, 12.0f, 12.0f },
+                                   (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+                    break;
+                case DECO_SKEL:
+                    DrawTexturePro(atlas, rcSkel[d->variant & 1u],
+                                   (Rectangle){ d->x - 2.0f, d->y + 2.0f, 16.0f, 10.0f },
+                                   (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+                    break;
+                case DECO_CHEST:
+                    DrawTexturePro(atlas, rcChest[d->variant & 1u],
+                                   (Rectangle){ d->x, d->y + 2.0f, 12.0f, 10.0f },
+                                   (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+    // water drops falling from rock ceilings + landing splashes
+    {
+        float vx0 = camTX - halfW - 6.0f, vx1 = camTX + halfW + 6.0f;
+        for (int i = 0; i < dripN; i++)
+        {
+            const Drip *d = &drips[i];
+            if ((d->x < vx0) || (d->x > vx1)) continue;
+            float ph = fmodf(t + d->phase, d->period);
+            if (ph < d->fallT)
+            {
+                float u = ph/d->fallT;
+                float y = d->y0 + (d->landY - d->y0)*u*u;
+                DrawRectangle((int)floorf(d->x), (int)floorf(y), 2, 3, (Color){ 168, 212, 244, 220 });
+                DrawRectangle((int)floorf(d->x), (int)floorf(y), 1, 1, (Color){ 240, 250, 255, 255 });
+            }
+            else
+            {
+                float su = (ph - d->fallT)/0.24f;
+                if (su >= 1.0f) continue;
+                int a = (int)(220.0f*(1.0f - su));
+                int sp = 1 + (int)(5.0f*su);
+                int ly = (int)floorf(d->landY);
+                int lx = (int)floorf(d->x);
+                DrawRectangle(lx - 1, ly - 1, 3, 1, (Color){ 190, 226, 248, (unsigned char)a });
+                DrawRectangle(lx - sp, ly - 1 - (int)(3.0f*su), 2, 2, (Color){ 200, 232, 250, (unsigned char)a });
+                DrawRectangle(lx + sp, ly - 1 - (int)(3.0f*su), 2, 2, (Color){ 200, 232, 250, (unsigned char)a });
+            }
+        }
+    }
 
     for (int i = 0; i < potionN; i++)
     {
