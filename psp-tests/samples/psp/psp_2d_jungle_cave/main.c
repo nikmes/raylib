@@ -86,6 +86,8 @@
 *       strike every ~5.2 s (double flash that lifts the lightmap ambient to cool blue-white
 *       and reveals a jagged bolt behind the logo). Menu: START GAME, OPTIONS (music / sound FX toggles), CREDITS,
 *       HIGH SCORE (best score + best cave, saved to intothecaves.sav when writable).
+*       CREDITS hides the logo, torch and menu: only the storm backdrop stays and the
+*       credits roll up slowly from the bottom of the screen (16 px/s, looping).
 *       Score: chick +100, potion +50, cave clear +250; shown in the gameplay status panel.
 *
 *   Controls:
@@ -3309,10 +3311,13 @@ static void buildTitleTexture(void)
 
 #if !defined(CAVE_TEST)
 static int menuSel = 0, optSel = 0;
+static float creditsScroll = 0.0f;
 
 static void updateTitle(float dt, const CaveInput *in, float t)
 {
-    (void)dt; (void)t;
+    (void)t;
+    if (gameState == GS_CREDITS) creditsScroll += dt;
+    else creditsScroll = 0.0f;
     static int prevUp = 0, prevDown = 0, prevLeft = 0, prevRight = 0;
     int up = in->up && !prevUp;
     int down = in->down && !prevDown;
@@ -3330,7 +3335,7 @@ static void updateTitle(float dt, const CaveInput *in, float t)
         {
             if (menuSel == 0) { startNewRun(); return; }
             else if (menuSel == 1) { optSel = 0; gameState = GS_OPTIONS; }
-            else if (menuSel == 2) gameState = GS_CREDITS;
+            else if (menuSel == 2) { creditsScroll = 0.0f; gameState = GS_CREDITS; }
             else gameState = GS_HIGHSCORE;
             if (coinOk && sfxEnabled) PlaySound(sCoin);
         }
@@ -3484,6 +3489,63 @@ static void drawTitleScreen(float t, int frame)
         }
     }
 
+    // credits screen: no rock logo, torch or menu - the storm backdrop stays and the
+    // credits text rolls up from the bottom of the screen
+    if (gameState == GS_CREDITS)
+    {
+#if CAVE_LIGHTS
+        if (lightReady)
+        {
+            PspLight2D tl[1];
+            tl[0].position = (Vector2){ 190.0f, 86.0f };
+            tl[0].radius = 340.0f;
+            tl[0].color = (Color){ 150, 134, 128, 255 };
+            Color amb = {
+                (unsigned char)clampf(72.0f + 150.0f*flash, 0.0f, 255.0f),
+                (unsigned char)clampf(78.0f + 162.0f*flash, 0.0f, 255.0f),
+                (unsigned char)clampf(102.0f + 148.0f*flash, 0.0f, 255.0f), 255
+            };
+            rlpspBeginLight2D(&lightTarget, amb);
+            rlpspDrawLight2D(&lightTarget, tl, 1);
+            rlpspEndLight2D(&lightTarget);
+        }
+#endif
+        camTX = saveX; camTY = saveY;
+        static const char *clines[] = {
+            "INTO THE CAVES",
+            "",
+            "A PROCEDURAL 2D CAVE EXPLORER",
+            "BUILT ON RAYLIB-PSP - NATIVE PSPGU",
+            "",
+            "ALL ART, ROOMS, LIGHTING AND SFX",
+            "ARE GENERATED AT BOOT FROM CODE",
+            "",
+            "MUSIC: MINI1111.XM BY TPORT",
+            "(MOD ARCHIVE DISTRIBUTION LICENSE)",
+            "SFX: RFXGEN SPRING / COIN (CC0)",
+            "",
+            "THANKS FOR PLAYING!"
+        };
+        int cn = (int)(sizeof(clines)/sizeof(clines[0]));
+        const float lineH = 16.0f;
+        const float speed = 16.0f;
+        float travel = (float)cn*lineH + 272.0f + 40.0f;
+        float off = fmodf(creditsScroll*speed, travel);
+        for (int i = 0; i < cn; i++)
+        {
+            if (clines[i][0] == '\0') continue;
+            int sz = (i == 0)? 12 : 9;
+            int w = MeasureText(clines[i], sz);
+            float yy = 274.0f + (float)i*lineH - off;
+            if ((yy < -16.0f) || (yy > 286.0f)) continue;
+            int y = (int)floorf(yy);
+            DrawText(clines[i], 241 - w/2, y + 1, sz, (Color){ 8, 10, 16, 160 });
+            DrawText(clines[i], 240 - w/2, y, sz,
+                     (i == 0)? (Color){ 255, 236, 176, 255 } : (Color){ 226, 218, 196, 235 });
+        }
+        return;
+    }
+
     // line 1 of the rock logo: "INTO THE" - each rock letter tilted slightly at a random
     // angle / offset so the line reads as hand-stacked blocks
     if (titleTex.id != 0)
@@ -3631,35 +3693,6 @@ static void drawTitleScreen(float t, int frame)
             DrawText("NO RECORD YET - PLAY TO SET ONE", 138, 152, 9, (Color){ 214, 204, 180, 215 });
         DrawText("CHICK +100   POTION +50   CAVE CLEAR +250", 112, 196, 8, (Color){ 190, 182, 160, 180 });
         DrawText("X / CIRCLE  BACK", 190, 244, 8, (Color){ 200, 192, 168, 170 });
-    }
-    else if (gameState == GS_CREDITS)
-    {
-        static const char *lines[] = {
-            "INTO THE CAVES",
-            "",
-            "A PROCEDURAL 2D CAVE EXPLORER",
-            "BUILT ON RAYLIB-PSP - NATIVE PSPGU",
-            "",
-            "ALL ART, ROOMS, LIGHTING AND SFX",
-            "ARE GENERATED AT BOOT FROM CODE",
-            "",
-            "MUSIC: MINI1111.XM BY TPORT",
-            "(MOD ARCHIVE DISTRIBUTION LICENSE)",
-            "SFX: RFXGEN SPRING / COIN (CC0)",
-            "",
-            "THANKS FOR PLAYING!"
-        };
-        int n = (int)(sizeof(lines)/sizeof(lines[0]));
-        for (int i = 0; i < n; i++)
-        {
-            if (lines[i][0] == '\0') continue;
-            int sz = (i == 0)? 12 : 9;
-            int w = MeasureText(lines[i], sz);
-            DrawText(lines[i], 241 - w/2, 49 + i*14, sz, (Color){ 8, 10, 16, 160 });
-            DrawText(lines[i], 240 - w/2, 48 + i*14, sz,
-                     (i == 0)? (Color){ 255, 236, 176, 255 } : (Color){ 226, 218, 196, 235 });
-        }
-        DrawText("X / CIRCLE  BACK", 190, 248, 8, (Color){ 200, 192, 168, 170 });
     }
     else if (gameState == GS_OPTIONS)
     {

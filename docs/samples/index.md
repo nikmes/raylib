@@ -235,12 +235,16 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   through gaps) and a **lightning strike every ~5.2 s** (fast attack + decay double
   flash that lifts the lightmap ambient to cool blue-white and reveals a jagged bolt behind the
   logo). Menu: **START GAME**, **OPTIONS** (music ON/OFF, sound FX ON/OFF),
-  **CREDITS** (procedural art, rFXGen CC0 SFX, mini1111.xm by tPORt) and **HIGH SCORE** (best
+  **CREDITS** (the rock logo, torch, decorations and menu disappear; only the storm backdrop
+  stays and the credit lines - procedural art, rFXGen CC0 SFX, mini1111.xm by tPORt - scroll up
+  slowly from the bottom of the screen at 16 px/s, looping, with no fixed hint text) and
+  **HIGH SCORE** (best
   score + best cave, persisted to `intothecaves.sav` when writable); D-pad up/down moves,
   X/START selects, Circle goes back. Scoring: chick +100, potion +50, cave clear +250; the
   gameplay status panel shows CAVE / CHICKS / POTIONS / SCORE / FPS and the completion overlay
   shows the run score. A `DEBUG_FLAGS="-DTITLE_TEST"` build steps through every menu screen and
-  starts a run automatically (logged `TITLE TEST frame=… state=… menu=… opt=… music=… sfx=…`).
+  starts a run automatically (logged `TITLE TEST frame=… state=… menu=… opt=… music=… sfx=…`);
+  while CREDITS is open the credit lines move up 54 px in 200 frames (16 px/s measured).
 - **Level method (Spelunky rooms)**: a 4×4 grid of 10×8 tile rooms (40×32 tiles = 480×384 logical
   px, multiple screens). A randomized **Kruskal spanning tree** over the 16 rooms (24 grid edges,
   Fisher-Yates shuffled with a per-level xorshift RNG) picks 15 connecting edges, each setting exit
