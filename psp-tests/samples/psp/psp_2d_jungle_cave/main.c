@@ -867,29 +867,30 @@ static void genDecor(void)
             const Color stemL= { 244, 228, 198, 255 };
             const Color stem = { 228, 212, 182, 255 };
             const Color stemD= { 186, 166, 138, 255 };
-            for (int x = 7; x <= 11; x++) apx(ox + x, oy + 5, capL);
-            for (int x = 5; x <= 13; x++) apx(ox + x, oy + 6, ((x <= 6) || (x >= 12))? cap : capL);
-            for (int x = 4; x <= 14; x++) apx(ox + x, oy + 7, ((x <= 5) || (x >= 13))? capD : cap);
-            for (int x = 3; x <= 15; x++) apx(ox + x, oy + 8, ((x <= 4) || (x >= 14))? capD : cap);
-            for (int x = 2; x <= 16; x++) apx(ox + x, oy + 9, ((x & 1) == 0)? capD : (Color){ 150, 52, 42, 255 });
+            // cap lowered so the stem is half as tall (3 texels instead of 7)
+            for (int x = 7; x <= 11; x++) apx(ox + x, oy + 9, capL);
+            for (int x = 5; x <= 13; x++) apx(ox + x, oy + 10, ((x <= 6) || (x >= 12))? cap : capL);
+            for (int x = 4; x <= 14; x++) apx(ox + x, oy + 11, ((x <= 5) || (x >= 13))? capD : cap);
+            for (int x = 3; x <= 15; x++) apx(ox + x, oy + 12, ((x <= 4) || (x >= 14))? capD : cap);
+            for (int x = 2; x <= 16; x++) apx(ox + x, oy + 13, ((x & 1) == 0)? capD : (Color){ 150, 52, 42, 255 });
             // spots
-            apx(ox + 7, oy + 6, spot); apx(ox + 8, oy + 6, spot); apx(ox + 10, oy + 7, spot);
-            apx(ox + 11, oy + 7, spot); apx(ox + 6, oy + 8, spot); apx(ox + 13, oy + 8, spot);
-            apx(ox + 4, oy + 7, capL); apx(ox + 5, oy + 8, spot);
-            // stem
-            for (int y = 10; y <= 16; y++)
+            apx(ox + 7, oy + 10, spot); apx(ox + 8, oy + 10, spot); apx(ox + 10, oy + 11, spot);
+            apx(ox + 11, oy + 11, spot); apx(ox + 6, oy + 12, spot); apx(ox + 13, oy + 12, spot);
+            apx(ox + 4, oy + 11, capL); apx(ox + 5, oy + 12, spot);
+            // short stem (rows 14..16 = 3 texels)
+            for (int y = 14; y <= 16; y++)
             {
                 apx(ox + 8, oy + y, stemL);
                 apx(ox + 9, oy + y, stem);
                 apx(ox + 10, oy + y, stem);
                 apx(ox + 11, oy + y, stemD);
             }
-            apx(ox + 7, oy + 12, stemD); apx(ox + 12, oy + 12, stemD);
+            apx(ox + 7, oy + 15, stemD); apx(ox + 12, oy + 15, stemD);
             // grass + tiny flower
-            for (int i = 0; i < 4; i++) { apx(ox + 3, oy + 16 - i, (i == 3)? gLt : gMd); apx(ox + 4, oy + 16 - i, gDk); }
-            for (int i = 0; i < 5; i++) { apx(ox + 15, oy + 16 - i, (i == 4)? gHi : gMd); apx(ox + 16, oy + 16 - i, gDk); }
-            apx(ox + 14, oy + 12, gHi); apx(ox + 15, oy + 11, gHi); apx(ox + 16, oy + 12, gLt);
-            apx(ox + 14, oy + 13, gLt); apx(ox + 16, oy + 13, gMd); apx(ox + 15, oy + 12, (Color){ 250, 214, 90, 255 });
+            for (int i = 0; i < 3; i++) { apx(ox + 3, oy + 16 - i, (i == 2)? gLt : gMd); apx(ox + 4, oy + 16 - i, gDk); }
+            for (int i = 0; i < 3; i++) { apx(ox + 15, oy + 16 - i, (i == 2)? gHi : gMd); apx(ox + 16, oy + 16 - i, gDk); }
+            apx(ox + 13, oy + 14, gHi); apx(ox + 12, oy + 15, gHi); apx(ox + 14, oy + 15, gLt);
+            apx(ox + 13, oy + 16, gLt); apx(ox + 13, oy + 15, (Color){ 250, 214, 90, 255 });
             for (int x = 2; x <= 16; x++) if ((x & 1) == 0) apx(ox + x, oy + 17, gDk);
         }
     }
