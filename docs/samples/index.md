@@ -225,7 +225,9 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   left or right and sits higher or lower (hash-chosen per letter, e.g. R in CRAWL +5.1°,
   W −3.4°, V −4.2°, N +4.4°; line-1 offsets scaled by 17/22) so the words read as hand-stacked
   stone; the decorations on the letters (moss, vines, grass, ferns, mushrooms, skeletons) are
-  anchored to their letter and follow its tilt. **Idle hero**: the cave explorer stands at the bottom right of the title
+  anchored to their letter and follow its tilt — and the CRAWL quake translation too, so the
+  moss on C, mushroom on A, moss on W and vine over L shake together with the letters and the
+  torch. **Idle hero**: the cave explorer stands at the bottom right of the title
   screen (mirrored atlas idle frames at y=98, drawn 3× = 54×72 px, crisp after the lightmap)
   with a soft ground shadow under his boots and cycles postures every 11 s: stand (slow
   3.2 s breathing: exhale frame → inhale frame with the upper body 1 texel higher) → scratches

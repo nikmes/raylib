@@ -87,7 +87,8 @@
 *       256x64 texture, each block a randomly rounded stone with 2-4 corner texels cut and
 *       dark outline notches between stones, drawn 2x, each letter drawn separately with its
 *       own random tilt (+-2.0-5.5 deg lean left/right) and offset (up/down) so the words
-*       read as hand-stacked stone; decorations follow their letter's tilt): line 1
+*       read as hand-stacked stone; decorations follow their letter's tilt and quake
+*       translation): line 1
 *       "CREEPY CAVERN" uses 3x3-px stones (6x6 px on screen) to fit 13 letters and carries
 *       moss, a grass tuft, a mushroom, a skeleton, a hanging vine over the V, moss and a
 *       fern; line 2 "CRAWL" keeps the big 4x4-px stones (8x8 px) and shudders slowly and
@@ -3756,14 +3757,16 @@ static void titleLetter(int li, int ci, float xoff, float yoff)
 /* decoration anchored to a tilted logo letter: follows the letter's offset and rotation */
 static void titleSpriteOn(int li, int ci, Rectangle src, float x, float y, float xoff, float yoff)
 {
-    TitleLetterXf xf = titleLetterXf(li, ci, xoff, yoff);
+    // rotate the anchor around the letter's un-shaken centre, then apply the same
+    // translation as the letter/torch (xoff, yoff) so quaking words carry their decoration
+    TitleLetterXf xf = titleLetterXf(li, ci, 0.0f, 0.0f);
     float w = src.width*2.0f, h = src.height*2.0f;
     float ax = x + w*0.5f, ay = y + h;
     float a = xf.rot*0.01745329f;
     float s = sinf(a), c = cosf(a);
     float rx = ax - xf.cx, ry = ay - xf.cy;
-    float nx = xf.cx + rx*c - ry*s;
-    float ny = xf.cy + rx*s + ry*c;
+    float nx = xf.cx + rx*c - ry*s + xoff;
+    float ny = xf.cy + rx*s + ry*c + yoff;
     DrawTexturePro(atlas, src, (Rectangle){ nx, ny, w, h },
                    (Vector2){ w*0.5f, h }, xf.rot, WHITE);
 }
