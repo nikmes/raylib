@@ -2,7 +2,7 @@
 
 Line anchors in §1–§3 are from commit `a1728af23` (`main.c` = 4712 lines, the pre-Vita-port
 baseline). The current working tree adds the PS Vita port guards (§4) and a hero-sprite art
-redesign, so `main.c` is **4884 lines** and every anchor shifts; §4.3 carries fresh anchors for
+redesign, so `main.c` is **4980 lines** (4884 at the Vita port + gameplay animation frames) and every anchor shifts; §4.3 carries fresh anchors for
 the port itself. **Always re-check with `grep -n "<symbol>" main.c` before editing.**
 
 - **Build systems and the single-source PSP/PS Vita contract: §4** (one `main.c` → PSP
@@ -204,7 +204,8 @@ in the back hand and planted shovel in the front hand) → menu glow/tremble →
 | `(90,18)` / `(108,18)` / `(126,18)` | platform / rope / pot (18×18) |
 | `(144,162,180,198, 18)` | wall torch frames (left/right mount × 2 flame frames) |
 | `(216,18)` | hanging oil-lamp body |
-| `x=f*20, y=36` (+ mirrored `x=(6+f)*20`) | player frames 0–5 (run 0–3, jump 4, rope 5), 20×26 slots, 18×24 content |
+| `x=f*20, y=36` (+ mirrored `x=(6+f)*20`) | gameplay hero frames 0–5 (run 0–3 free-arm swing, jump 4 arms out, rope grip 5; no shovel; lantern on the pack), 20×26 slots, 18×24 content |
+| `(180,62)`, `(200,62)`, `(220,62)` | gameplay-only hero slots: standing idle exhale / inhale (no shovel) and alternate hand-over-hand rope/ladder climb frame; mirrored at draw time via negative source width |
 | `(0,62)/(18,62)` | vines; `(36/54/72,62)` grass/fern/mushroom; `(90/108,62)` moss 18×6 |
 | `(126/144,62)` campfires; `(162,62)` ladder | 18×18 |
 | `(90/108,68)` chests 18×15; `(0/24,80)` skeletons 24×15; `(48/60,80)` chicks 12×12; `(72,80)` potion 9×15 | sprites |
@@ -304,13 +305,13 @@ differ). PSP/Vita results in §4.6; the Vita runner commands are in §4.4.
 
 ### 3.4 Perf budget (measured, latest)
 
-- PSP-1000 (222 MHz default): CAVE_TEST 600f **16.686 ms / 59.93 fps**, work **5.542 ms**,
-  swap 12.494 ms; title capture 600f **16.683 ms / 59.94 fps**, work **5.545 ms**, swap 12.491
-  ms.
-- PSP Street: CAVE_TEST 600f **16.678 ms / 59.96 fps**, work **3.360 ms**, swap 14.207 ms.
+- PSP-1000 (222 MHz default): CAVE_TEST 600f **16.689 ms / 59.92 fps**, work **5.629 ms**,
+  swap 12.407 ms (a lights=50 seed run measured 16.743 ms / 59.73 fps, work 6.219 ms); title
+  capture 600f **16.683 ms / 59.94 fps**, work **5.485 ms**, swap 12.550 ms.
+- PSP Street: CAVE_TEST 600f **16.678 ms / 59.96 fps**, work **3.749 ms**, swap 13.816 ms.
 - Play build (`FRAMES=0`): `FRAME 60..840 fps 60` on both lanes; ME audio
   `backend=0 blocks=0 underruns=0 clips=0` with sound off by default.
-- Artifacts: capture PRX 1,450,738 B; play PRX 1,442,286 B; EBOOT 1,442,650 B.
+- Artifacts: capture PRX 1,452,698 B; play PRX 1,444,374 B; EBOOT 1,444,738 B.
 - New features must not break 60 fps on PSP-1000; watch `SPLIT work` and GE fill (full-screen
   quads are expensive — a 4-layer backdrop once dropped the game to 52 fps).
 
@@ -344,7 +345,7 @@ systems in the sample directory:
 
 | Path (relative to the sample dir) | Role | Built by |
 |---|---|---|
-| `main.c` | shared game (4884 lines in the ported tree; guards only) | PSP `make` and Vita `cmake` |
+| `main.c` | shared game (4980 lines in the current tree; guards + hero anim frames) | PSP `make` and Vita `cmake` |
 | `audio_data.h` | WAV byte arrays (both) + XM (PSP only) | shared header |
 | `psp_counters.c` | PSP `--wrap` GL/GU/swap counters | PSP only (`OBJS`) |
 | `psp_counters.h` | shared counter API; `<GL/gl.h>` guarded by `PLATFORM_PSP` (line 18) | both |
@@ -361,10 +362,10 @@ systems in the sample directory:
 | `build-vita*/` | CMake build trees (ignored by repo `.gitignore` `build-*/`): `build-vita` release interactive; `build-vita-capture` CAVE_TEST capture/soak; `build-vita-title` TITLE_TEST+shots; `build-vita-nolights` LIGHTS=0 | generated |
 | `docs/` | `index.md`, `memory-map.md` (this file), `sprint-001-psvita-port.md` | docs |
 
-### 4.3 Single-source guard map (`main.c` = 4884 lines, working tree 2026-12-26)
+### 4.3 Single-source guard map (`main.c` = 4980 lines, working tree 2026-12-26)
 
 Every shared-file Vita branch is `#if defined(CAVE_VITA)` (or `#if !defined(CAVE_VITA)` around
-PSP-only code). Anchors below were re-grepped on the 4884-line tree; re-grep before editing.
+PSP-only code). Anchors below were re-grepped on the 4980-line tree; re-grep before editing.
 `psp_counters.h` line 18 is the only guard in a shared header.
 
 | Concern | `main.c` anchor | PSP path (`CAVE_VITA` unset) | Vita path (`CAVE_VITA=1`) |
@@ -575,7 +576,9 @@ Evidence archive: `/home/psvita/vita-work/cave-vita-evidence/` (`README.md`, `*.
    (`tkz=3/ZOOM`) all assume the current value. Changing `ZOOM` without all of them breaks
    pixel stability, lighting scale or title framing.
 4. **Title screen is not Camera2D:** logo (2×), hero (3×), menu positions and lightmap are fixed
-   screen-space; only the backdrop uses the faked title camera. Backdrop layers are stretched to
+   screen-space; only the backdrop uses the faked title camera. Title/idle hero frames (y=98,
+   with lantern + shovel) and gameplay frames (y=36/62, free hands, lantern on pack) are
+   separate sprite sets — keep both intact. Backdrop layers are stretched to
    512×272 anchored y=0 with no vertical shift — do not revert to bottom-aligned 512×256.
 5. **DrawTexturePro semantics in this fork:** `dest.x/y` is the pivot and `origin` is the offset
    to the texture top-left at zero rotation (quad starts at `dest - origin`); positive rotation is

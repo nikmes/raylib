@@ -309,9 +309,13 @@ static void aOutline(int x0, int y0, int w, int h, Color oc)
 
 /* ---- hero sprite: 18x24 content inside 20x26 slots (1 art px = 1.5 screen px at ZOOM
        2.25). Redesigned after /tmp/explorer.png: wide-brim brown hat, long grey beard,
-       teal coat, belt with gold buckle, canvas backpack, brown boots, a glowing hanging
-       lantern in the back (left) hand and a planted shovel in the front (right) hand.
-       Frames 0-3 run, 4 jump, 5 rope climb. ---- */
+       teal coat, belt with gold buckle, canvas backpack, brown boots. The title/idle
+       frames also carry a glowing hanging lantern in the back (left) hand and a planted
+       shovel in the front (right) hand; gameplay frames have free hands (no shovel) with
+       the lantern hanging on the pack: frames 0-3 run cycle (arm/leg swing), 4 jump
+       (arms out, tucked legs), 5 rope/ladder grip; extra gameplay-only slots at
+       (180/200,62) are the standing idle breathing pair (no shovel) and (220,62) is the
+       alternate hand-over-hand rope/ladder climb frame. ---- */
 static const Color heroSkin   = { 232, 184, 128, 255 };
 static const Color heroSkinL  = { 248, 208, 156, 255 };
 static const Color heroSkinD  = { 192, 140, 94, 255 };
@@ -445,72 +449,97 @@ static void heroArmFrontShovel(int ox, int oy, int uy)
     apx(ox + 14, oy + uy + 14, heroSkin); apx(ox + 14, oy + uy + 15, heroSkinD);
 }
 
+static void heroHand(int ox, int oy, int x, int y)
+{
+    arect(ox + x, oy + y, 2, 2, heroSkin);
+    apx(ox + x, oy + y, heroSkinL);
+    apx(ox + x + 1, oy + y + 1, heroSkinD);
+}
+
+static void heroArmsSleeves(int ox, int oy, int uy)
+{
+    arect(ox + 4, oy + uy + 11, 2, 2, heroCoat);
+    apx(ox + 4, oy + uy + 11, heroCoatD); apx(ox + 5, oy + uy + 12, heroCoatD);
+    arect(ox + 12, oy + uy + 11, 2, 2, heroCoat);
+    apx(ox + 12, oy + uy + 11, heroCoatL); apx(ox + 13, oy + uy + 12, heroCoatD);
+}
+
 static void genPlayerFrame(int ox, int oy, int frame)
 {
     heroBodyUpper(ox, oy, 0);
+    if (frame == 4)
+    {
+        // jump: tucked legs, arms out for balance, lantern bouncing on the pack
+        arect(ox + 6, oy + 19, 3, 2, heroPantsD);
+        arect(ox + 5, oy + 21, 4, 2, heroBoot); apx(ox + 5, oy + 21, heroBootL);
+        arect(ox + 10, oy + 18, 3, 2, heroPants); apx(ox + 10, oy + 18, heroPantsL);
+        arect(ox + 11, oy + 20, 4, 2, heroBoot); apx(ox + 11, oy + 20, heroBootL);
+        arect(ox + 3, oy + 11, 2, 2, heroCoat); apx(ox + 3, oy + 11, heroCoatD);
+        heroHand(ox, oy, 1, 11);
+        arect(ox + 13, oy + 11, 2, 2, heroCoat); apx(ox + 13, oy + 11, heroCoatL);
+        heroHand(ox, oy, 14, 11);
+        heroLantern(ox, oy, -2);
+        return;
+    }
+    if (frame >= 5)
+    {
+        // rope / ladder climb grip pose: both arms up, lantern on the pack
+        arect(ox + 7, oy + 19, 3, 3, heroPants); arect(ox + 6, oy + 22, 4, 2, heroBoot);
+        arect(ox + 10, oy + 19, 2, 3, heroPantsD); arect(ox + 10, oy + 22, 4, 2, heroBoot);
+        apx(ox + 7, oy + 19, heroPantsL); apx(ox + 11, oy + 22, heroBootL);
+        arect(ox + 4, oy + 10, 2, 3, heroCoat); apx(ox + 4, oy + 10, heroCoatD);
+        arect(ox + 3, oy + 7, 3, 3, heroSkin); apx(ox + 3, oy + 7, heroSkinL); apx(ox + 5, oy + 9, heroSkinD);
+        arect(ox + 12, oy + 10, 2, 3, heroCoat); apx(ox + 13, oy + 10, heroCoatD);
+        arect(ox + 12, oy + 7, 3, 3, heroSkin); apx(ox + 12, oy + 7, heroSkinL); apx(ox + 14, oy + 9, heroSkinD);
+        heroLantern(ox, oy, 0);
+        return;
+    }
+
+    // run cycle: 4 frames, near leg forward / passing / far leg forward / passing
     switch (frame)
     {
-        case 0: // run contact, front leg forward
+        case 0: // contact, front leg forward, back arm forward / front arm back
             arect(ox + 10, oy + 19, 3, 2, heroPants); apx(ox + 10, oy + 19, heroPantsL);
             arect(ox + 11, oy + 21, 4, 3, heroBoot); apx(ox + 11, oy + 21, heroBootL); apx(ox + 14, oy + 21, heroBootL);
             arect(ox + 11, oy + 23, 4, 1, heroBootD);
-            arect(ox + 5, oy + 19, 3, 2, heroPantsD);
+            arect(ox + 6, oy + 19, 3, 2, heroPantsD);
             arect(ox + 4, oy + 21, 4, 3, heroBoot); apx(ox + 4, oy + 21, heroBootL);
             arect(ox + 4, oy + 23, 4, 1, heroBootD);
-            heroShovel(ox, oy, 1);
-            heroArmBackDown(ox, oy, 0);
-            heroArmFrontShovel(ox, oy, 0);
+            heroArmsSleeves(ox, oy, 0);
+            heroHand(ox, oy, 5, 12);
+            heroHand(ox, oy, 12, 14);
             break;
-        case 1: // run passing
-            arect(ox + 7, oy + 19, 3, 3, heroPants); apx(ox + 7, oy + 19, heroPantsL);
-            arect(ox + 7, oy + 22, 4, 2, heroBoot); apx(ox + 7, oy + 22, heroBootL);
-            arect(ox + 10, oy + 19, 2, 3, heroPantsD);
-            arect(ox + 10, oy + 22, 4, 2, heroBoot); apx(ox + 10, oy + 22, heroBootL); apx(ox + 13, oy + 23, heroBootD);
-            heroShovel(ox, oy, 0);
-            heroArmBackDown(ox, oy, 0);
-            heroArmFrontShovel(ox, oy, 0);
+        case 1: // passing: legs under body, far foot lifting, arms neutral
+            arect(ox + 8, oy + 19, 3, 3, heroPants); apx(ox + 8, oy + 19, heroPantsL);
+            arect(ox + 8, oy + 22, 4, 2, heroBoot); apx(ox + 8, oy + 22, heroBootL);
+            arect(ox + 10, oy + 19, 2, 2, heroPantsD);
+            arect(ox + 11, oy + 20, 3, 2, heroBoot); apx(ox + 11, oy + 20, heroBootL);
+            heroArmsSleeves(ox, oy, 0);
+            heroHand(ox, oy, 4, 13);
+            heroHand(ox, oy, 13, 13);
             break;
-        case 2: // run contact, back leg forward
-            arect(ox + 6, oy + 19, 3, 3, heroPants); apx(ox + 6, oy + 19, heroPantsL);
-            arect(ox + 5, oy + 22, 4, 2, heroBoot); apx(ox + 5, oy + 22, heroBootL);
+        case 2: // contact, far leg forward, front arm forward / back arm back
+            arect(ox + 6, oy + 19, 3, 2, heroPants); apx(ox + 6, oy + 19, heroPantsL);
+            arect(ox + 5, oy + 21, 4, 3, heroBoot); apx(ox + 5, oy + 21, heroBootL);
+            arect(ox + 5, oy + 23, 4, 1, heroBootD);
             arect(ox + 10, oy + 19, 3, 2, heroPantsD);
             arect(ox + 11, oy + 21, 4, 3, heroBoot); apx(ox + 11, oy + 21, heroBootL); apx(ox + 14, oy + 21, heroBootL);
             arect(ox + 11, oy + 23, 4, 1, heroBootD);
-            heroShovel(ox, oy, 0);
-            heroArmBackDown(ox, oy, 0);
-            heroArmFrontShovel(ox, oy, 0);
+            heroArmsSleeves(ox, oy, 0);
+            heroHand(ox, oy, 3, 14);
+            heroHand(ox, oy, 14, 12);
             break;
-        case 3: // run passing other
-            arect(ox + 8, oy + 19, 3, 3, heroPants); apx(ox + 8, oy + 19, heroPantsL);
-            arect(ox + 8, oy + 22, 4, 2, heroBoot); apx(ox + 8, oy + 22, heroBootL);
-            arect(ox + 6, oy + 20, 2, 2, heroPantsD);
-            arect(ox + 5, oy + 22, 3, 2, heroBoot);
-            heroShovel(ox, oy, 0);
-            heroArmBackDown(ox, oy, 0);
-            heroArmFrontShovel(ox, oy, 0);
-            break;
-        case 4: // jump: tucked legs, back arm out with lantern, shovel held forward
-            arect(ox + 6, oy + 19, 3, 2, heroPantsD);
-            arect(ox + 5, oy + 21, 4, 2, heroBoot); apx(ox + 5, oy + 21, heroBootL);
-            arect(ox + 10, oy + 19, 3, 2, heroPants); apx(ox + 10, oy + 19, heroPantsL);
-            arect(ox + 11, oy + 20, 4, 2, heroBoot); apx(ox + 11, oy + 20, heroBootL);
-            heroShovel(ox, oy, -1);
-            arect(ox + 4, oy + 11, 2, 2, heroCoat); apx(ox + 4, oy + 11, heroCoatD);
-            arect(ox + 2, oy + 12, 2, 2, heroSkin); apx(ox + 2, oy + 12, heroSkinL);
-            heroLantern(ox, oy, -2);
-            heroArmFrontShovel(ox, oy, -1);
-            break;
-        default: // frame 5: climbing rope, both arms up gripping, lantern on the pack
-            arect(ox + 7, oy + 19, 3, 3, heroPants); arect(ox + 6, oy + 22, 4, 2, heroBoot);
-            arect(ox + 10, oy + 19, 2, 3, heroPantsD); arect(ox + 10, oy + 22, 4, 2, heroBoot);
-            apx(ox + 7, oy + 19, heroPantsL); apx(ox + 11, oy + 22, heroBootL);
-            arect(ox + 4, oy + 10, 2, 3, heroCoat); apx(ox + 4, oy + 10, heroCoatD);
-            arect(ox + 3, oy + 7, 3, 3, heroSkin); apx(ox + 3, oy + 7, heroSkinL); apx(ox + 5, oy + 9, heroSkinD);
-            arect(ox + 12, oy + 10, 2, 3, heroCoat); apx(ox + 13, oy + 10, heroCoatD);
-            arect(ox + 12, oy + 7, 3, 3, heroSkin); apx(ox + 12, oy + 7, heroSkinL); apx(ox + 14, oy + 9, heroSkinD);
-            heroLantern(ox, oy, 0);
+        default: // frame 3: passing other way, near foot down, far foot swinging through
+            arect(ox + 7, oy + 19, 3, 3, heroPants); apx(ox + 7, oy + 19, heroPantsL);
+            arect(ox + 6, oy + 22, 4, 2, heroBoot); apx(ox + 6, oy + 22, heroBootL);
+            arect(ox + 10, oy + 19, 2, 2, heroPantsD);
+            arect(ox + 11, oy + 21, 3, 2, heroBoot); apx(ox + 11, oy + 21, heroBootL);
+            heroArmsSleeves(ox, oy, 0);
+            heroHand(ox, oy, 4, 13);
+            heroHand(ox, oy, 13, 13);
             break;
     }
+    heroLantern(ox, oy, ((frame == 1) || (frame == 3))? -1 : 0);
 }
 
 /* ---- hero idle frames (title screen and gameplay idle breathing): same 18x24 explorer.
@@ -579,6 +608,42 @@ static void genIdleFrame(int ox, int oy, int frame)
             apx(ox + 12, oy + 14, heroSkin); apx(ox + 13, oy + 15, heroSkin); apx(ox + 13, oy + 14, heroSkinL);
             break;
     }
+}
+
+/* ---- gameplay-only hero poses (no shovel): standing idle breathing pair and the
+       alternate hand-over-hand rope/ladder climb frame. Stored in the free atlas block
+       at (180..239, 62..87); mirrored at draw time with a negative source width. ---- */
+static void genPlayerIdleFrame(int ox, int oy, int frame)
+{
+    const int uy = (frame == 1)? -1 : 0;
+    heroBodyUpper(ox, oy, uy);
+    arect(ox + 6, oy + 19, 3, 2, heroPantsD);
+    arect(ox + 10, oy + 19, 3, 2, heroPants); apx(ox + 10, oy + 19, heroPantsL);
+    arect(ox + 5, oy + 21, 4, 3, heroBoot);
+    apx(ox + 5, oy + 21, heroBootL); apx(ox + 8, oy + 21, heroBootL);
+    arect(ox + 5, oy + 23, 4, 1, heroBootD);
+    arect(ox + 10, oy + 21, 5, 3, heroBoot);
+    apx(ox + 10, oy + 21, heroBootL); apx(ox + 14, oy + 21, heroBootL);
+    arect(ox + 10, oy + 23, 5, 1, heroBootD);
+    heroArmsSleeves(ox, oy, uy);
+    heroHand(ox, oy, 3, 13 + uy);
+    heroHand(ox, oy, 13, 13 + uy);
+    heroLantern(ox, oy, uy);
+}
+
+static void genPlayerClimbAlt(int ox, int oy)
+{
+    heroBodyUpper(ox, oy, 0);
+    // hand-over-hand alternate: back hand higher, front hand lower, knee raised
+    arect(ox + 7, oy + 18, 3, 3, heroPants); arect(ox + 6, oy + 21, 4, 2, heroBoot);
+    apx(ox + 7, oy + 18, heroPantsL);
+    arect(ox + 10, oy + 20, 2, 2, heroPantsD); arect(ox + 10, oy + 22, 4, 2, heroBoot);
+    apx(ox + 11, oy + 22, heroBootL);
+    arect(ox + 4, oy + 9, 2, 3, heroCoat); apx(ox + 4, oy + 9, heroCoatD);
+    arect(ox + 3, oy + 6, 3, 3, heroSkin); apx(ox + 3, oy + 6, heroSkinL); apx(ox + 5, oy + 8, heroSkinD);
+    arect(ox + 12, oy + 10, 2, 3, heroCoat); apx(ox + 13, oy + 10, heroCoatD);
+    arect(ox + 12, oy + 8, 3, 3, heroSkin); apx(ox + 12, oy + 8, heroSkinL); apx(ox + 14, oy + 10, heroSkinD);
+    heroLantern(ox, oy, 1);
 }
 
 /* ---- cave rock autotile (cave-tiles.png reference language) ----
@@ -1585,6 +1650,12 @@ static void buildAtlas(void)
                 for (int i = 0; i < 20; i++)
                     p[(36 + j)*ATLW + dx + i] = p[(36 + j)*ATLW + sx + (19 - i)];
         }
+        // gameplay-only hero poses in the free block at x=180..239, y=62..87:
+        // (180,62) and (200,62) = standing idle exhale/inhale (no shovel),
+        // (220,62) = alternate hand-over-hand climb frame; mirrored at draw time
+        genPlayerIdleFrame(181, 63, 0); aOutline(180, 62, 20, 26, plOut);
+        genPlayerIdleFrame(201, 63, 1); aOutline(200, 62, 20, 26, plOut);
+        genPlayerClimbAlt(221, 63);     aOutline(220, 62, 20, 26, plOut);
         // title hero idle postures in the free band at y=98 (0..5 right-facing, 6..11
         // mirrored left-facing copies used on the title screen)
         for (int f = 0; f < 6; f++)
@@ -3703,26 +3774,47 @@ static void drawWorld(float t)
     }
 
     {
-        int frame;
-        float srcY = 37.0f;
+        float srcX = 0.0f, srcY = 37.0f, srcW = 18.0f;
         if (onRope)
         {
             // climb cycle only while actually moving up/down (distance-driven, so the
-            // faster down climb animates faster); hanging still keeps pose 5
-            frame = (!ropeClimb)? 5 : ((((int)(ropeAnim*(1.0f/5.0f))) & 1)? 1 : 5);
+            // faster down climb animates faster); hanging still keeps the grip pose.
+            // Moving alternates grip (player frame 5, y=37) with the alternate
+            // hand-over-hand pose at (220,62), mirrored at draw time for face < 0.
+            int alt = (!ropeClimb)? 0 : ((((int)(ropeAnim*(1.0f/5.0f))) & 1)? 1 : 0);
+            if (alt)
+            {
+                srcX = 221.0f; srcY = 63.0f;
+                srcW = (face >= 0)? 18.0f : -18.0f;
+            }
+            else
+            {
+                int slot = (face >= 0)? 5 : (6 + 5);
+                srcX = (float)(1 + slot*20);
+            }
         }
-        else if (!grounded) frame = 4;
-        else if (fabsf(plVx) > 1.0f) frame = ((int)(animDist*(1.0f/9.0f))) & 3;
+        else if (!grounded)
+        {
+            int slot = (face >= 0)? 4 : (6 + 4);
+            srcX = (float)(1 + slot*20);
+        }
+        else if (fabsf(plVx) > 1.0f)
+        {
+            int rf = ((int)(animDist*(1.0f/9.0f))) & 3;
+            int slot = (face >= 0)? rf : (6 + rf);
+            srcX = (float)(1 + slot*20);
+        }
         else
         {
-            // standing idle: slow breathing - exhale (idle frame 0) for ~0.9 s, inhale
-            // (idle frame 1, upper body 1 texel higher) for ~1.4 s, 3.2 s cycle (~0.31 Hz)
+            // standing idle: slow breathing with gameplay-only poses (no shovel) at
+            // y=63: exhale 0 for ~0.9 s, inhale 1 (upper body 1 texel higher) ~1.4 s
             float bp = fmodf(animT, 3.2f);
-            frame = ((bp > 0.9f) && (bp < 2.3f))? 1 : 0;
-            srcY = 99.0f;
+            int idf = ((bp > 0.9f) && (bp < 2.3f))? 1 : 0;
+            srcX = 181.0f + (float)idf*20.0f;
+            srcY = 63.0f;
+            srcW = (face >= 0)? 18.0f : -18.0f;
         }
-        int slot = (face >= 0)? frame : (6 + frame);
-        Rectangle src = { (float)(1 + slot*20), srcY, 18.0f, 24.0f };
+        Rectangle src = { srcX, srcY, srcW, 24.0f };
         DrawTexturePro(atlas, src, (Rectangle){ floorf(plX - 6.0f), floorf(plY) - 16.0f, 12.0f, 16.0f },
                        (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
         if (shootFlash > 0.0f)

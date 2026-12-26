@@ -194,7 +194,9 @@ wooden one-way platform, braided
 rope, clay pot, four 18×18 wall-torch frames (left/right wall mount × two flame frames: iron
 wall plate + arm, angled wooden stick, cup, flame), an 18×18 hanging oil-lamp body, two 12×12
 chick frames, 9×15 potion flask, six 18×24 player frames (four run, jump, rope climb) in 20×26
-slots plus six mirrored left-facing copies with a 1-pixel dark outline, and decoration sprites:
+slots plus six mirrored left-facing copies with a 1-pixel dark outline, three gameplay-only
+hero slots at (180/200/220, 62) (idle exhale/inhale without shovel, alternate climb frame),
+and decoration sprites:
 two 18×18 hanging vines, three 18×18 floor plants (grass tuft + flower, fern, red-spotted
 mushroom), two 18×6 moss strips, two 24×15 lying skeletons (skull + ribs/spine, skull + crossed
 bones) and two 18×15 treasure chests (closed, open with gold glint).
@@ -233,16 +235,21 @@ bones) and two 18×15 treasure chests (closed, open with gold glint).
   torch. **Idle hero**: the lantern-and-shovel cave explorer (redrawn after the reference
   prospector: wide-brim brown hat, long grey beard, teal coat, gold-buckled belt, canvas
   backpack, brown boots, glowing hanging lantern in the back hand and a planted shovel in
-  the front hand — also the gameplay sprite) stands at the bottom right of the title
+  the front hand — the title/idle sprite) stands at the bottom right of the title
   screen (mirrored atlas idle frames at y=98, drawn 3× = 54×72 px, crisp after the lightmap)
   with a soft ground shadow under his boots and cycles postures every 11 s: stand (slow
   3.2 s breathing: exhale frame → inhale frame with the upper body 1 texel higher) → scratches
   his head (two hand-jitter frames with a squint, shovel planted) → hand on hip looking up →
   resting both hands on the shovel → stand. Six new 18×24 idle frames (+ mirrored copies) were added to the free atlas band
-  y=98..123; the BEST score label moved to the bottom left. **Gameplay idle breathing**: when
-  the player stands still on the ground the gameplay sprite switches to the same idle frames
-  (atlas y=99) and breathes slowly — exhale for ~0.9 s, inhale (upper body 1 texel up, legs and
-  boots planted) for ~1.4 s, 3.2 s cycle (~0.31 Hz); walking/jumping/rope frames are unchanged.
+  y=98..123; the BEST score label moved to the bottom left. **Gameplay sprite** keeps the same
+  explorer look but has **free hands (no shovel)** with the lantern hanging on the pack: the
+  4-frame run cycle (0-3) swings arms and legs naturally (front leg / passing / far leg /
+  passing, opposite arm swing, lantern bobbing), jump (4) has tucked legs and arms out, and
+  rope/ladder climb (5) grips with both hands; a dedicated **alternate hand-over-hand climb
+  frame** at atlas (220,62) toggles with frame 5 while climbing (distance-driven), and
+  **gameplay idle breathing** uses two gameplay-only poses at atlas (180,62)/(200,62) — exhale
+  ~0.9 s, inhale ~1.4 s (upper body 1 texel up, legs planted), 3.2 s cycle — mirrored at draw
+  time with a negative source width for left-facing poses.
   The first line carries moss on the first C, a grass tuft on the first E, a mushroom on the P,
   a skeleton lying across the Y, a hanging vine over the V, moss on the last R and a fern on the
   N; the second line "CRAWL" shudders slowly and smoothly like a small earthquake (gentle
@@ -439,9 +446,9 @@ bones) and two 18×15 treasure chests (closed, open with gold glint).
   rope=… chicks=… potions=… pots=… bullets=… level=… complete=…` every 60 frames and
   `CAVE pot broken / chick / potion / complete / next` events.
 It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.683 ms / 59.94 fps** on
-the title screen with rain + lightning (`work 5.545 ms`) and **16.686 ms / 59.93 fps**
-in the CAVE_TEST gameplay run (`work 5.542 ms`, lights ~40 with campfires; PSP Street 16.678 ms /
-59.96 fps, `work 3.360 ms`), ME audio with sound off `backend=0 blocks=0 underruns=0 clips=0`;
+the title screen with rain + lightning (`work 5.485 ms`) and **16.689 ms / 59.92 fps**
+in the CAVE_TEST gameplay run (`work 5.629 ms`, lights ~40-50 with campfires; PSP Street 16.678 ms /
+59.96 fps, `work 3.749 ms`), ME audio with sound off `backend=0 blocks=0 underruns=0 clips=0`;
 the playable build (lights ~40 per level, silent by default) logs `FRAME 60…840 fps 60` on
 both the PSP-1000 (222 MHz default) and the PSP Street. VRAM
 with 1.5× art + 256×256 RGBA atlas (256 KiB, was 128 KiB) + 3× 256×128 5551 backdrop textures +

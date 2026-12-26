@@ -3,11 +3,15 @@
 **Game:** *Creepy Cavern Crawl* (sample/internal name `psp_2d_jungle_cave`)
 **Target:** Sony PSP (PSP-1000 at 222 MHz and PSP Street), 480×272 @ 60 fps, native PSPGU via raylib-psp —
 **and PS Vita** (PCH-1000 fw 3.70, 960×544 @ 60 fps, native SceGxm via v2d 2.2.0) from the **same
-`main.c`** and the same checkout (memory map §4)
-**Source:** one file — `main.c` (4884 lines in the ported tree: 4712-line baseline + `CAVE_VITA`
-guards + hero-sprite redesign) plus `psp_counters.c`/`psp_counters.h` (PSP frame/GE counters),
-`audio_data.h` (embedded WAV/XM byte arrays) and `vita/` (Vita shims, lightmap, counters, OGG
-asset, CMake build). No external art assets.
+`main.c`** and the same checkout (memory map §4); **ROG Ally / PlayOS** (1920×1080, raylib 6.0
+`PLATFORM_PLAYOS` + PlayOS SDK) is specified in `sprint-002-rog-ally-playos.md` (**not implemented
+yet**)
+**Source:** one file — `main.c` (4980 lines at HEAD `d56ebcdbc`: 4712-line baseline + `CAVE_VITA`
+guards + hero-sprite redesign + sound-off default; a concurrent hero-sprite WIP may be ahead in
+the working tree) plus `psp_counters.c`/`psp_counters.h` (PSP frame/GE counters), `audio_data.h`
+(embedded WAV/XM byte arrays) and `vita/` (Vita shims, lightmap, counters, OGG asset, CMake
+build). The planned PlayOS build keeps everything in this same directory (root `CMakeLists.txt`,
+`manifest.json`, PlayOS shims). No external art assets.
 
 This folder's `docs/` is an **AI-first memory map**: dense, anchored and task-oriented so an AI
 agent can get oriented fast without reading all 4712 lines. Build it with:
@@ -24,16 +28,26 @@ mkdocs build --strict -f psp-tests/samples/psp/psp_2d_jungle_cave/mkdocs.yml -d 
    single-source PSP+Vita contract** (guard map, CMake options, shims, results, traps).
 3. **[PS Vita port sprint plan](sprint-001-psvita-port.md)** — closed sprint plan, evidence,
    commands and measured results for the Vita port (T10 PSP hardware log pending).
-4. Before editing, `grep` the symbol name in `main.c` and confirm its line anchor — memory-map
-   §1–§3 anchors are from commit `a1728af23` (`main.c` 4712 lines, pre-Vita); the ported tree is
-   4884 lines (guards + hero redesign), and memory-map §4.3 has current port guard anchors.
+4. **[ROG Ally / PlayOS port sprint plan](sprint-002-rog-ally-playos.md)** — open sprint plan
+   (all tasks `todo`) for the PlayOS SDK build of the same `main.c` in this same directory
+   (`CAVE_PLAYOS` guards, PlayOS shims, manifest, Ally verification).
+5. Before editing, `grep` the symbol name in `main.c` and confirm its line anchor — memory-map
+   §1–§3 anchors are from commit `a1728af23` (`main.c` 4712 lines, pre-Vita; current tree 4980 lines); the current tree is
+   4980 lines (Vita guards + hero redesign + sound-off default), and memory-map §4.3 has current
+   port guard anchors.
 
 ## Machine-readable summary
 
 ```yaml
 game: psp_2d_jungle_cave        # "Creepy Cavern Crawl"
-source: main.c                  # single translation unit, 4884 lines (4712 + CAVE_VITA guards + hero redesign); gcc 15.2
+source: main.c                  # single translation unit, 4980 lines (4712 + CAVE_VITA guards + hero redesign + sound-off default); gcc 15.2
 platform: psp                   # PSP-1000 222 MHz, PSP Street; always NATIVE=1 (PSP GU)
+playos_target: rog-ally         # PLANNED (sprint-002): PlayOS SDK, raylib 6.0 PLATFORM_PLAYOS, libplayos 0.7.0, 1920x1080 fullscreen
+playos_id: com.playos.sample-jungle-cave   # proposed id; build files at this sample root, no separate folder
+playos_build: playos build . --profile device --variant es3 --build-dir build-playos-device
+playos_music: XM                # embedded audio_creepy_cavern_xm (PlayOS raylib SUPPORT_FILEFORMAT_XM=1); OGG fallback
+playos_save: /data/profiles/<profile>/saves/com.playos.sample-jungle-cave/intothecaves.sav
+playos_tests: CAVE_TEST / TITLE_TEST + CAVE_FIXED_SEED shared; CMake options CAVE_TEST/TITLE_TEST/CAVE_FRAMES/CAVE_FIXED_SEED
 screen: 480x272                 # VW*S x VH*S = 240*2 x 136*2, VSYNC 1
 vita_target: psvita             # PCH-1000 fw 3.70, 960x544 = exact 2x logical, SceGxm via v2d 2.2.0
 vita_title: VJCV00001           # VPK build-vita/psp_2d_jungle_cave.vpk; data ux0:data/VJCV00001/
@@ -98,6 +112,20 @@ BUILD_DIR=$PWD/build-vita $V2D_DIR/scripts/deploy.sh --no-build \
 
 Vita controls: same as PSP, plus Circle or Select on the title screen quits (`v2d_request_close`).
 
+ROG Ally / **PlayOS — planned** (sprint-002, not implemented yet; same `main.c`, files stay in this
+sample directory — root `CMakeLists.txt` + `manifest.json` + PlayOS shims):
+
+```sh
+export PLAYOS_SDK=/home/nikmes/playos/playos-tools/sdk
+export PATH="$PLAYOS_SDK/bin:$PATH"
+cd psp-tests/samples/psp/psp_2d_jungle_cave
+playos validate .
+playos build . --profile device  --variant es3 --build-dir build-playos-device
+playos build . --profile desktop             --build-dir build-playos-desktop
+# scripted: -DCAVE_TEST=ON -DCAVE_FRAMES=600 -DCAVE_FIXED_SEED=0x5EED1234u (same TITLE_TEST/soak arms)
+playos deploy . --host "$ALLY" --json        # dev image with S94 playos-devd (S94 deploy loop)
+```
+
 Hardware run: copy the PRX into the PSPLink hostfs lane (`p1000` port 11000, `street` port 10000),
 reset with `pspsh -p <port> -e reset`, send `./<prx>`, then capture with
 `pspsh -p <port> -e "scrshot host0:/<name>.raw"` and convert with
@@ -118,6 +146,11 @@ reset with `pspsh -p <port> -e reset`, send `./<prx>`, then capture with
   `CAVE TEST frame=… pos=(18.0,72.0) …` at frame 0, `CAVE complete level=1 … score=450`,
   `STATS frames=600 … avg_ms≈16.65 fps≈60.04`, `COUNT CAVE … draws=14384 verts=996384 … audio_xruns=0`,
   `DONE frames 600`. Soak 18,000 f: `fps≈59.6`, `shutdown: complete`.
+- PlayOS (planned, sprint-002): `LIGHT2D target 240x136 downscale=2 ready=1 fallback=0`,
+  `CAVE audio jump=1 coin=1 music=1 xmBytes=180963`, `CAVE playos api=1 os=… device=… window=1920x1080`,
+  `CAVE lifecycle event=BACKGROUND`/`FOREGROUND`/`TERMINATE`, `STATS frames=600 … avg_ms≈16.7 fps≈60`,
+  `COUNT CAVE frames=600 playos=1`, `DONE frames 600` + `CAVE shutdown complete`; fixed-seed
+  `CAVE TEST`/`TITLE TEST` lines identical to PSP/Vita (`TITLE_TEST` now `music=0 sfx=1`, `state=4`).
 
 ## Routing table: "where do I change X?"
 
@@ -142,6 +175,7 @@ reset with `pspsh -p <port> -e reset`, send `./<prx>`, then capture with
 | PS Vita build / single source | memory-map §4; `vita/CMakeLists.txt`, `vita/vita_compat.*`, `vita/rlpsp_light2d_vita.c`, `vita/psp_counters_vita.c` | `CAVE_VITA` guards; exact 2x screen/world cameras; OGG music; `V2D_TITLE_ID` before `add_subdirectory(v2d)` |
 | Vita resolution / lighting | memory-map §4.3/§4.5; `makeCaveCam` 3094, draw-block guards 4759–4800 | 960x544 = 2x 480x272; 240x136 lightmap RT; re-apply screen camera after `EndTextureMode` |
 | Vita audio / saves | `vita/audio/creepy_cavern_crawl.ogg`; `main.c` 3890/3901 and 2714/2751 | OGG (v2d has no XM/MOD); save under `ux0:data/VJCV00001/` |
-| Docs / memory map | `docs/index.md`, `docs/memory-map.md`, `docs/sprint-001-psvita-port.md` | `mkdocs build --strict -f mkdocs.yml -d /tmp/jc-mkdocs` |
+| PlayOS / ROG Ally build (planned) | `docs/sprint-002-rog-ally-playos.md`; root `CMakeLists.txt`, `manifest.json`, `playos_compat.*`, `rlpsp_light2d_playos.c`, `psp_counters_playos.c` | `CAVE_PLAYOS` guards; PlayOS SDK raylib 6.0; camera-scaling letterbox 480×272→1920×1080; 240×136 lightmap RT; XM kept; lifecycle/storage; files stay in this sample directory |
+| Docs / memory map | `docs/index.md`, `docs/memory-map.md`, `docs/sprint-001-psvita-port.md`, `docs/sprint-002-rog-ally-playos.md` | `mkdocs build --strict -f mkdocs.yml -d /tmp/jc-mkdocs` |
 
 Full details, memory layout, state machine, tests and traps: **[memory-map.md](memory-map.md)**.
