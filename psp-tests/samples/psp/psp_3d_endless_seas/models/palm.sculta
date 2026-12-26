@@ -1,0 +1,16 @@
+# Palm tree - origin at trunk base.
+smooth(45)
+bx = 0.72
+by = 0.22
+bz = 3.90
+trunk = tube([(0, 0, -0.15), (0.28, 0.10, 2.40), (0.72, 0.22, 3.90)], r=0.135) | mat("palm_trunk", color=(0.36,0.25,0.14))
+def frond(a, L, droop, halfw) = sheet([
+  [ ( bx + cos(a*pi/180)*t*L - sin(a*pi/180)*(c-1)*halfw*sin(pi*t),
+      by + sin(a*pi/180)*t*L + cos(a*pi/180)*(c-1)*halfw*sin(pi*t),
+      bz + 0.65*sin(pi*t) - droop*t*t )
+    for c in range(3) ] for t in [0.0, 0.5, 1.0]
+], t=0.035)
+leaf_0 = frond(12, 3.05, 1.9, 0.50) | mat("palm_leaf", color=(0.18,0.44,0.16))
+leaf_1 = frond(102, 2.75, 2.1, 0.46) | mat("palm_leaf_dark", color=(0.12,0.34,0.13))
+leaf_2 = frond(192, 3.15, 1.8, 0.48) | mat("palm_leaf", color=(0.18,0.44,0.16))
+leaf_3 = frond(282, 2.85, 2.0, 0.47) | mat("palm_leaf_dark", color=(0.12,0.34,0.13))

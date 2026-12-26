@@ -14,6 +14,7 @@ Samples written for this port rather than ported from upstream raylib.
 | `psp_showcase` | ![psp_showcase](images/psp_showcase.png) |
 | `psp_2d_showcase` | ![psp_2d_showcase](images/psp_2d_showcase.png) |
 | `psp_3d_pirate_seas` | ![psp_3d_pirate_seas](images/psp_3d_pirate_seas.png) |
+| `psp_3d_endless_seas` | ![psp_3d_endless_seas](images/psp_3d_endless_seas.png) |
 
 **`psp_showcase`** — a stress demo for the 3D path as it stands after sprint 078. 400 lit, textured cubes ride a
 sine wave under an orbiting camera, split into two merged colour runs (cool/warm), over a fogged checker ground,
@@ -81,6 +82,51 @@ fire, TRIANGLE resets.
 Source: `psp-tests/samples/psp/psp_3d_pirate_seas/`. Build with `make` (FRAMES=600 VSYNC=1 capture run) or
 `make FRAMES=0` for the continuous playable build; `make AUDIO=0`, `make TRIG_VFPU=0`, `make USE_PSP_RAYMATH=0`
 and `make PROF=1` select the control/profile arms.
+
+**`psp_3d_endless_seas`** — an **endless procedural ocean** you steer yourself, built on the same native PSPGU
+pipeline. You drive a galleon with the analog nub (or D-pad): up/down is throttle (up to 11 m/s, slow reverse),
+left/right is rudder (yaw rate scales with boatspeed), and the **chase camera stays locked directly behind the
+stern** — 29 m back and 0.34 rad above the horizon, position and look target sprung so turns swing the view while
+the bow stays centred; X fires the broadside and TRIANGLE drops speed. Everything ahead streams around the ship
+with no world edge:
+- **Ocean**: the camera-aligned 21×13 Gerstner-wave grid with analytic normals, horizontal orbital
+  displacement, Jacobian crest foam and depth-absorbed water over a procedural sea floor, all evaluated from
+  world coordinates so sailing forever never repeats or ends. The swell is a real open-ocean set — a 40 m
+  primary swell, an 18 m cross sea and 8 m chop (amplitudes 1.55 / 0.85 / 0.38 m, steepness sum 0.92, 3.2 m
+  orbital displacement inverted with 3 fixed-point steps for buoyancy). The floor sits at ~10–14 m so deep
+  water is solid blue instead of showing sand everywhere; every island in the 115 m near list raises a shelf
+  into the shallows (clamped −1.2 m), so only approaches show turquoise water and sand, and the floor mesh
+  compacts out the deep triangles. Water fog is disabled for the water pass (it turned the mid sea into a
+  brown haze); instead the per-vertex colour blends deep blue → magenta dusk → horizon gold following the sky's
+  own sunset gradient, brightness-modulated by wave facets, over a neutral grey ripple map (a coloured ripple
+  map skewed the warm reflection brown). Waves never fade with world position, so the sea stays alive in every
+  direction.
+- **Procedural islands**: a deterministic hash of each 120 m world cell decides whether an island exists
+  (36 % of cells), whether it is a **big rocky island with watchtower/foliage** or a **low-poly islet**, and its
+  position (inside 30–70 % of the cell), yaw and scale. A pool (up to 48 islands within 400 m) is sorted
+  near→far and rebuilt whenever the ship has moved 32 m; each frame it is culled by 320 m range and the
+  horizontal FOV cone and split into two instanced draws. Palms and a broadleaf tree are merged into the
+  island models at bake time (`gen_models.py` composites `islet_grove` 348 v and `island_grove` 1,214 v, from
+  `island_low`/`island` plus `palm_low`/`tree_low`), so vegetation adds no per-tree draws.
+- **Streaming ships**: the player galleon plus two cloth-sailed sloops and two distant `ship_far` sails live in
+  the same unbounded world. NPC ships sail hashed crossing headings, arc gently, steer away from islands and
+  each other, and respawn deterministically ahead of the player when they fall more than 260 m away or 120 m
+  behind. A start picker searches cell centres for a big island 65–115 m ahead with 40 m clearance and aims the
+  bow slightly off it, so the first view opens on a palm-lined island beside a sloop.
+- **Feel**: hulls heave/pitch/roll on wave samples at bow/stern/port/starboard, scrape and slide along island
+  shores (heading deflects off the inward normal), and separate from each other; cloth sails are repacked per
+  update via `rlpspBakedUpdate`, storm cycle (raymarched cloud deck, fractal lightning, rain, ripples, thunder)
+  and procedural ME audio carry over from `psp_3d_pirate_seas`.
+It holds **60 fps** at 480×272: the 600-frame VSYNC=1 capture averages **16.716 ms / 59.82 fps**
+(`work 12.949 ms`, ~100 GE draws/frame), a driven autopilot run averages 16.723 ms / 59.80 fps (heave −2.2…+0.4 m,
+pitch ±0.31 rad, roll ±0.22 rad), the uncapped 420-frame profile runs at 15.27 ms, and a continuous playable run
+logged 39/41 FPS samples at 60 fps with two 59 fps samples at the storm-transition windows.
+
+Source: `psp-tests/samples/psp/psp_3d_endless_seas/`. Build with `make` (FRAMES=600 VSYNC=1 capture run) or
+`make FRAMES=0` for the continuous playable build; `make AUDIO=0`, `make TRIG_VFPU=0`, `make USE_PSP_RAYMATH=0`
+and `make PROF=1` select the control/profile arms; `make DEBUG_FLAGS="-DAUTOPILOT"` turns on the scripted helm
+test arm (`AUTODBG` / `AUTOCAM` / `AUTOISL` / `SLOW` logs) and `make DEBUG_FLAGS="-DTEST_SHELF"` parks the ship
+beside the first big island for inspecting the shallow shelf.
 
 ## Core
 

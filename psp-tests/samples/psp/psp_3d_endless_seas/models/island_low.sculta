@@ -1,0 +1,8 @@
+# Low-poly island silhouette for distant background islands (cheaper than island.sculta).
+smooth(45)
+sand = cone(7.2, 5.6, 1.1, segs=8, at=(0, 0, 0.10)) | mat("sand", color=(0.74, 0.62, 0.42))
+rock_a = icosphere(4.4, subdiv=0) | scale(1.10, 1.30, 0.85) | move(0.4, 0.6, 1.50) | mat("rock_dark", color=(0.30, 0.29, 0.27))
+rock_b = icosphere(1.9, subdiv=0) | scale(1.10, 0.95, 0.90) | move(-4.0, 2.2, 0.70) | mat("rock_light", color=(0.41, 0.38, 0.34))
+tower_body = cone(1.40, 1.08, 3.2, segs=6, at=(0.6, 0.8, 5.90)) | mat("tower_stone", color=(0.44, 0.41, 0.37))
+beacon_cap = cone(0.78, 0.06, 1.05, segs=6, at=(0.6, 0.8, 8.95)) | mat("roof_dark", color=(0.15, 0.11, 0.10))
+beacon_glow = box(0.42, 0.42, 0.48, at=(0.6, 0.8, 8.20)) | mat("glow", color=(1.0, 0.76, 0.36))

@@ -1,0 +1,5 @@
+# Low-poly palm (umbrella crown) for plantation rows.
+smooth(45)
+trunk = cyl(0.14, 3.40, segs=4, at=(0.22, 0.08, 1.70)) | mat("palm_trunk", color=(0.36, 0.25, 0.14))
+crown = cone(2.25, 0.12, 0.95, segs=7, at=(0.22, 0.08, 3.55)) | mat("palm_leaf", color=(0.18, 0.44, 0.16))
+crown2 = cone(1.55, 0.05, 0.55, segs=5, at=(0.22, 0.08, 4.05)) | mat("palm_leaf_dark", color=(0.12, 0.34, 0.13))
