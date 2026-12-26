@@ -367,8 +367,8 @@ static Texture2D buildCrestTexture(void)
                     + 0.10f*sinf(2.0f*PI_*(13.0f*u + 7.0f*v) + 5.0f);
             float f = 0.5f + n*0.5f;
             float streak = 0.5f + 0.5f*sinf(2.0f*PI_*(4.0f*u + 0.35f*sinf(2.0f*PI_*2.0f*v)));
-            float a = smoothf(0.30f, 0.78f, f*0.80f + 0.20f*streak);
-            a *= 0.55f + 0.45f*smoothf(0.10f, 0.55f, f);
+            float a = smoothf(0.18f, 0.70f, f*0.82f + 0.18f*streak);
+            a *= 0.70f + 0.30f*smoothf(0.08f, 0.48f, f);
             if (a < 0.03f) a = 0.0f;
             int o = (y*W + x)*4;
             px[o + 0] = 236;
@@ -845,7 +845,7 @@ static void seaUpdate(const Camera *cam, float t)
         float rxw = rx*hw, rzw = rz*hw;
         float fade = seaFadeAt(bz);
         // Crest foam fades out before the fogged distance so no overdraw is spent there.
-        float foamFade = (d <= 80.0f)? 1.0f : clampf((140.0f - d)/60.0f, 0.0f, 1.0f);
+        float foamFade = (d <= 100.0f)? 1.0f : clampf((160.0f - d)/60.0f, 0.0f, 1.0f);
 
         // Per-wave row constants for the Gerstner displacement and its two partial
         // derivatives: phase(u) = basePh + u*stepU, S = sin, C = cos.
@@ -919,10 +919,12 @@ static void seaUpdate(const Camera *cam, float t)
             if (foamFade > 0.0f)
             {
                 float jac = txx*tzz - txz*txz;
-                if (jac < 0.76f)
+                if (jac < 0.86f)
                 {
-                    float foam = smoothf(0.76f, 0.42f, jac)*foamFade;
-                    if (foam >= 0.02f) fa = (unsigned char)(foam*235.0f);
+                    float foam = smoothf(0.86f, 0.45f, jac)*foamFade;
+                    foam *= 1.35f;
+                    if (foam > 1.0f) foam = 1.0f;
+                    if (foam >= 0.02f) fa = (unsigned char)(foam*255.0f);
                 }
             }
             seaFoam[idx] = fa;
@@ -935,15 +937,15 @@ static void seaUpdate(const Camera *cam, float t)
     static unsigned short foamMap[SEA_N];
     int fk = 0, fvN = 0;
     memset(foamMap, 0xFF, sizeof(foamMap));
-    // Only the first 13 row-cells can carry foam (foamFade reaches 0 beyond 140 m).
-    const int foamIdxMax = 13*(SEA_COLS - 1)*6;
+    // Row-cells beyond 160 m have foamFade == 0 (rows 0..14 cover up to 260 m).
+    const int foamIdxMax = 14*(SEA_COLS - 1)*6;
     for (int q = 0; q < foamIdxMax; q += 3)
     {
         unsigned short ids[3] = { seaIdx[q], seaIdx[q + 1], seaIdx[q + 2] };
         unsigned char f = seaFoam[ids[0]];
         if (seaFoam[ids[1]] > f) f = seaFoam[ids[1]];
         if (seaFoam[ids[2]] > f) f = seaFoam[ids[2]];
-        if (f <= 34) continue;
+        if (f <= 26) continue;
 
         for (int c = 0; c < 3; c++)
         {
@@ -956,15 +958,15 @@ static void seaUpdate(const Camera *cam, float t)
                 const float *v = &seaVerts[id*3];
                 float *fv = &foamVerts[m*3];
                 fv[0] = v[0];
-                fv[1] = v[1] + 0.06f;
+                fv[1] = v[1] + 0.10f;
                 fv[2] = v[2];
                 float *fuv = &foamUV[m*2];
                 fuv[0] = v[0]*(1.0f/9.0f) + t*0.012f;
                 fuv[1] = v[2]*(1.0f/9.0f) - t*0.010f;
                 unsigned char *cl = &foamCol[m*4];
-                cl[0] = 238;
-                cl[1] = 247;
-                cl[2] = 245;
+                cl[0] = 248;
+                cl[1] = 254;
+                cl[2] = 252;
                 cl[3] = seaFoam[id];
             }
             foamIdx[fk++] = (unsigned short)m;
