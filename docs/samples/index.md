@@ -291,9 +291,12 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   (touch or bullet) checks a hash of `(levelSeed, col, row)` for a 70 % potion drop, so the layout is
   deterministic for a level seed while each new cave or boot differs (boot seed from `GetTime()` +
   address).
-- **Platformer physics**: foot-centred 8×14 box; run 90 logical px/s; jump 255 with gravity 620
-  (≈52 px apex, 4.3 tiles), jump-cut to −120 on release; one-way platforms only land from above;
-  rock blocks X and Y; falling caps at 360 px/s. Ropes: box overlap + up/down attaches (snapping x
+- **Platformer physics**: foot-centred 8×14 box; run 90 logical px/s with **acceleration
+  600 px/s² (0→90 in 0.15 s) and deceleration 900 px/s² (0.10 s stop, also used when reversing
+  direction)**; the **analog nub** scales run speed (0.30 deadzone, rescaled to full range outside
+  it, D-pad overrides at full speed, `GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_X)`); jump 255
+  with gravity 620 (≈52 px apex, 4.3 tiles), jump-cut to −120 on release; one-way platforms only
+  land from above; rock blocks X and Y; falling caps at 360 px/s. Ropes: box overlap + up/down attaches (snapping x
   to rope centre), climb up 60 px/s and down 75 px/s (1.25× faster), clamped to the contiguous rope run (top clamped below the
   ceiling); jump (X) detaches with a 0.9× jump and 12-frame re-grab lock; left/right detaches;
   holding down at the bottom steps off. The rope-climb animation (frames 5/1) only advances while
@@ -314,7 +317,13 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   X/START or 4 s auto-advance generates the next cave from a hash of the previous seed and the
   level number (`CAVE level=… seed=… rooms=16 conn=16 chicks=… pots=… potions=…`).
 - **Camera and background**: `Camera2D` on a 240×136 canvas, **zoom 3** (1.5× sprites), offset
-  centred, target clamped to the level and rounded to integer logical pixels; the visible area is
+  centred, **smooth dead-zone window camera**: the target stays put while the player moves inside
+  a 55..88 px horizontal / 16..76 px vertical window of the ~160×90.7 logical px view (60 px tall
+  > the 52 px jump height, so normal jumps don't scroll vertically), is pushed when the player
+  leaves the window and clamped to the level; the displayed camera eases exponentially toward
+  that target (12 Hz horizontal / 16 Hz vertical, ~95 % settled in 0.25 s), is held inside the
+  view while catching up (slack 8 px horizontal, 6 px at the bottom / 20 px from the top) and
+  rounded to integer logical pixels; the visible area is
   ~160×90.7 logical px (13×8 tiles) and only that tile window is drawn, with per-tile rock
   brightness tint from a cell hash. The parallax backdrop is three **256×128** POT silhouette
   textures (point filtered, drawn at 2× = 512×256 from the bottom of the screen, periodic in x,
@@ -338,9 +347,9 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   (2 / 4 / 7 px/s in camera units, ×3 screen px/s at ZOOM 3); gameplay layers have no time
   drift. In
   gameplay the parallax is
-  driven only by the camera target (camTX/camTY), which is clamped and rounded to the player, so
-  the backdrop stays completely still while the player stands idle and only scrolls when the
-  player moves left/right or up/down. **HUD**: a compact transparent
+  driven only by the camera centre (camTX/camTY, the eased dead-zone camera), so the backdrop
+  stays completely still while the player stands idle (or moves within the camera dead zone) and
+  only scrolls when the camera pans with the player, eased along with it. **HUD**: a compact transparent
   title top-left (12 px `JUNGLE CAVE` + 7 px subtitle with 1 px dark shadow, no plate), the status
   panel top-right (CAVE / CHICKS / POTIONS / FPS via `DrawText`), a fading `CAVE n` intro label at
   the top centre, and the completion overlay; the bottom controls bar was removed and static
@@ -406,11 +415,18 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   into room 2 — logging `CAVE TEST frame=… pos=… ground=… rope=… chicks=… potions=… pots=… bullets=…
   level=… complete=…` every 60 frames and `CAVE pot broken / chick / potion / complete / next` events.
 It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.672 ms / 59.98 fps** on
-the title screen with rain + lightning (`work 4.688 ms`, ~20 draws/frame) and **16.680 ms / 59.95 fps**
-in the CAVE_TEST gameplay run (`work 4.195 ms`, ~21 draws/frame, lights ~40 with campfires), ME audio
-0 underruns / 0 clips; the playable build (lights ~40 per level) logs `FRAME 60…1020 fps 60` on the
-PSP-1000 (222 MHz default) and `FRAME 60…840 fps 60` on the PSP Street. VRAM with 1.5× art + 3× 256×128 5551 backdrop textures + 5551 rock title: requested
+the title screen with rain + lightning (`work 4.680 ms`, ~20 draws/frame) and **16.679 ms / 59.95 fps**
+in the CAVE_TEST gameplay run (`work 4.154 ms`, ~21 draws/frame, lights ~40 with campfires), ME audio
+0 underruns / 0 clips; the playable build (lights ~40 per level) logs `FRAME 60…840 fps 60` on
+the PSP Street and reaches `FRAME 1140 fps 60` on the PSP-1000 (222 MHz default; the first
+GetFPS windows report 57–59 while the title capture averages 59.98 fps). VRAM with 1.5× art + 3× 256×128 5551 backdrop textures + 5551 rock title: requested
 720,900 B of the 982,528 B free at boot (261,632 B left), 0 residency evictions / 0 reloads across 600 frames.
+Camera smoothing and acceleration were verified on hardware: the scripted run now reads
+`frame=60 pos=(73.5,72.0)` (was 79.5 before acceleration) and `frame=420 pos=(43.5,72.0)`
+(was 49.5) while still completing level 1 (score 450, level 2 loads); a temporary CAVE CAM trace
+shows the level-2 doorway walk pushing the camera target 0 → 19.25 logical px while the displayed
+camera steps 0,0,1,2,…,19 over ~40 frames (0.67 s) and holds at 19 (dead-zone target held at 16
+in level 1 while on the ledge).
 
 Source: `psp-tests/samples/psp/psp_2d_jungle_cave/`. Build with `make` (FRAMES=600 VSYNC=1 capture
 run) or `make FRAMES=0` for the playable build; `make DEBUG_FLAGS="-DCAVE_TEST"` enables the
@@ -418,8 +434,8 @@ scripted test arm; `make LIGHTS=0` disables the torch light pass (control arm);
 `make LIGHT_DOWNSCALE=3` uses a coarser lightmap target; `make VSYNC=0` uncapped;
 `make CLOCK=333` for a PSP-1000 clock bump.
 
-Controls: D-pad left/right run, up/down grabs and climbs ropes, X jumps, Square shoots, START
-advances after a completed cave.
+Controls: D-pad left/right or the analog nub run (nub scales speed), up/down grabs and climbs
+ropes/ladders, X jumps, Square shoots, START advances after a completed cave.
 
 
 ## Core

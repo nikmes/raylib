@@ -38,8 +38,12 @@
 *     - platformer: run, jump with height cut, one-way platforms, ladders (ropes) that span
 *       room boundaries, pistol with 0.22 s cooldown and 8 live bullets, pots break on touch
 *       or bullet hit; collecting every chick completes the cave -> next cave (new seed)
-*     - camera: Camera2D on a 240x136 canvas, zoom 3 (1.5x sprites), target clamped to the
-*       level and rounded to integer logical pixels, visible area ~160x90.7 logical px
+*     - camera: Camera2D on a 240x136 canvas, zoom 3 (1.5x sprites), smooth dead-zone window
+*       camera (stays still inside a 55..88 px horizontal / 16..76 px vertical window of the
+*       ~160x90.7 logical px view, target pushed when the player leaves the window, displayed
+*       camera eased toward the target (exp ease, ~0.25 s settle, 12/16 Hz horizontal/vertical),
+*       held inside the view while it catches up, clamped to the level bounds, rounded to
+*       integer logical pixels), visible area ~160x90.7 logical px
 *       (13x8 tiles); screen-space cave gradient + three cave-rock parallax textures
 *       (far+mid curtains/columns baked together, cave frame with stalactites/pillars,
 *       foreground lip/floor drawn as two strips)
@@ -176,6 +180,9 @@ enum { T_EMPTY = 0, T_ROCK = 1, T_PLAT = 2, T_ROPE = 3, T_POT = 4, T_LADDER = 5 
 #define PHW 4.0f
 #define PH  14.0f
 #define RUN_SPEED 90.0f
+#define RUN_ACCEL 600.0f          // 0 -> 90 px/s in 0.15 s
+#define RUN_DECEL 900.0f          // 90 -> 0 px/s in 0.10 s
+#define STICK_DEADZONE 0.30f      // analog nub deadzone, rescaled past it
 #define ROPE_SPEED 60.0f          // climbing up speed (px/s)
 #define ROPE_DOWN_SPEED 1.25f     // climbing down multiplier (75 px/s, slightly faster)
 #define GRAV 620.0f
@@ -1529,7 +1536,7 @@ typedef struct { float x, y0, landY, fallT, period, phase; } Drip;
 typedef struct { float x, y; unsigned char taken; } Pickup;
 typedef struct { float x, y, vx; float life; int dir; unsigned char active; } Bullet;
 typedef struct { float x, y, vx, vy, age, life; Color col; } Fx;
-typedef struct { int left, right, up, down, jumpPressed, jumpHeld, shootHeld, nextPressed, backPressed; } CaveInput;
+typedef struct { int left, right, up, down, jumpPressed, jumpHeld, shootHeld, nextPressed, backPressed; float analogX; } CaveInput;
 
 static unsigned char tiles[LEVEL_H][LEVEL_W];
 static unsigned char usedCells[LEVEL_H][LEVEL_W];
@@ -1553,6 +1560,7 @@ static float animDist, animT;
 static float ropeAnim;
 static int ropeClimb;
 static float runDustAcc;
+static int camInit;
 static float shootCooldown, shootFlash;
 
 static Torch torches[TORCH_MAX];
@@ -1794,6 +1802,7 @@ static void caveGenerate(unsigned int seed)
     plVx = 0.0f; plVy = 0.0f;
     face = 1;
     animDist = 0.0f; animT = 0.0f; ropeAnim = 0.0f; ropeClimb = 0; runDustAcc = 0.0f;
+    camInit = 0;
 
     // randomized spanning tree over the 16 rooms (Kruskal) + optional loops
     buildEdges();
@@ -2545,6 +2554,8 @@ static void startNewRun(void)
 }
 #endif
 
+static void updateCamera(float dt);
+
 static void updateGame(float dt, const CaveInput *in)
 {
     levelMsgT += dt;
@@ -2569,7 +2580,9 @@ static void updateGame(float dt, const CaveInput *in)
         shootFlash = 0.06f;
     }
 
-    int move = (in->right? 1 : 0) - (in->left? 1 : 0);
+    float moveAxis = (in->right? 1.0f : 0.0f) - (in->left? 1.0f : 0.0f);
+    if (moveAxis == 0.0f) moveAxis = clampf(in->analogX, -1.0f, 1.0f);
+    int move = (moveAxis > 0.0f)? 1 : ((moveAxis < 0.0f)? -1 : 0);
     int wasGrounded = grounded;
 
     if (onRope)
@@ -2632,12 +2645,19 @@ static void updateGame(float dt, const CaveInput *in)
 
     if (!onRope)
     {
-        plVx = (float)move*RUN_SPEED;
-        if (move != 0)
+        float targetVx = clampf(moveAxis, -1.0f, 1.0f)*RUN_SPEED;
+        float rate = (targetVx == 0.0f)? RUN_DECEL
+                   : ((plVx*targetVx < 0.0f)? RUN_DECEL : RUN_ACCEL);
+        float dv = rate*dt;
+        if (plVx < targetVx - dv) plVx += dv;
+        else if (plVx > targetVx + dv) plVx -= dv;
+        else plVx = targetVx;
+        if ((targetVx == 0.0f) && (fabsf(plVx) < 0.5f)) plVx = 0.0f;
+        if (moveAxis != 0.0f)
         {
-            face = (move > 0)? 1 : -1;
-            moveX(plVx*dt);
+            face = (moveAxis > 0.0f)? 1 : -1;
         }
+        if (plVx != 0.0f) moveX(plVx*dt);
         if (in->jumpPressed && grounded && !levelComplete)
         {
             plVy = -JUMP_V;
@@ -2749,23 +2769,83 @@ static void updateGame(float dt, const CaveInput *in)
                  levelNo, chicksGot, chicksTotal, potionsGot, runScore);
     }
 
-    if ((move != 0) && grounded) animDist += fabsf(plVx)*dt;
+    if (grounded && (fabsf(plVx) > 1.0f)) animDist += fabsf(plVx)*dt;
     animT += dt;
+    updateCamera(dt);
 }
 
 /* ------------------------------------------------------------------------------------------
  * Rendering
  * ---------------------------------------------------------------------------------------- */
 
-static float camTX, camTY;
+static float camTX, camTY;          // displayed camera centre (feeds Camera2D + backdrop)
+static float camTargetL, camTargetT; // dead-zone target top-left (logical px)
+static float camSmoothL, camSmoothT; // eased camera top-left (logical px)
+
+/* Smooth dead-zone ("window") camera, classic arcade platformer style: the target stays put
+ * while the player moves inside a window of the screen, is pushed once the player crosses a
+ * window edge, then clamped to the level bounds; the displayed camera eases exponentially
+ * toward that target instead of snapping.
+ *   horizontal window: 55..88 logical px from the left of the 160-px-wide view
+ *                      (slightly more lookahead in front to the right);
+ *   vertical window:   16..76 logical px from the top of the ~90.7-px-tall view
+ *                      (60 px tall > the 52-px max jump height, so normal jumps never
+ *                      scroll vertically).
+ * The displayed top-left is held inside the view while catching up (slack 8 px horizontal,
+ * 6 px at the bottom / 20 px from the top) and rounded to whole logical pixels so
+ * world-to-screen mapping stays pixel-exact (CAM_MARGIN_* measured with plX = player centre
+ * x, plY = player feet y). */
+#define CAM_MARGIN_L 55.0f
+#define CAM_MARGIN_R 88.0f
+#define CAM_MARGIN_T 16.0f
+#define CAM_MARGIN_B 76.0f
+#define CAM_EASE_X 12.0f          // horizontal ease rate (95% in ~0.25 s)
+#define CAM_EASE_Y 16.0f          // vertical ease rate (95% in ~0.19 s)
+
+static void updateCamera(float dt)
+{
+    const float halfW = (VW*S*0.5f)/ZOOM;
+    const float halfH = (VH*S*0.5f)/ZOOM;
+    const float viewW = halfW*2.0f, viewH = halfH*2.0f;
+    const float levelW = (float)(LEVEL_W*TILE), levelH = (float)(LEVEL_H*TILE);
+    if (!camInit)
+    {
+        // first frame of a level: place the window so the player starts at its bottom edge
+        camTargetL = clampf(plX - CAM_MARGIN_L, 0.0f, levelW - viewW);
+        camTargetT = clampf(plY - CAM_MARGIN_B, 0.0f, levelH - viewH);
+        camSmoothL = camTargetL;
+        camSmoothT = camTargetT;
+        camInit = 1;
+    }
+    else
+    {
+        float sx = plX - camTargetL, sy = plY - camTargetT;
+        if (sx < CAM_MARGIN_L) camTargetL = plX - CAM_MARGIN_L;
+        else if (sx > CAM_MARGIN_R) camTargetL = plX - CAM_MARGIN_R;
+        if (sy < CAM_MARGIN_T) camTargetT = plY - CAM_MARGIN_T;
+        else if (sy > CAM_MARGIN_B) camTargetT = plY - CAM_MARGIN_B;
+        camTargetL = clampf(camTargetL, 0.0f, levelW - viewW);
+        camTargetT = clampf(camTargetT, 0.0f, levelH - viewH);
+
+        float kx = 1.0f - expf(-CAM_EASE_X*dt);
+        float ky = 1.0f - expf(-CAM_EASE_Y*dt);
+        camSmoothL += (camTargetL - camSmoothL)*kx;
+        camSmoothT += (camTargetT - camSmoothT)*ky;
+        if (fabsf(camTargetL - camSmoothL) < 0.02f) camSmoothL = camTargetL;
+        if (fabsf(camTargetT - camSmoothT) < 0.02f) camSmoothT = camTargetT;
+    }
+    // keep the player inside the view even while the eased camera catches up
+    camSmoothL = clampf(camSmoothL, plX - (viewW - 8.0f), plX - 8.0f);
+    camSmoothT = clampf(camSmoothT, plY - (viewH - 6.0f), plY - 20.0f);
+    camSmoothL = clampf(camSmoothL, 0.0f, levelW - viewW);
+    camSmoothT = clampf(camSmoothT, 0.0f, levelH - viewH);
+    camTX = floorf(camSmoothL + 0.5f) + halfW;
+    camTY = floorf(camSmoothT + 0.5f) + halfH;
+}
 
 static Camera2D makeCaveCam(void)
 {
     Camera2D c = { 0 };
-    const float halfW = (VW*S*0.5f)/ZOOM;
-    const float halfH = (VH*S*0.5f)/ZOOM;
-    camTX = clampf(floorf(plX + 0.5f), halfW, (float)(LEVEL_W*TILE) - halfW);
-    camTY = clampf(floorf(plY - 7.0f + 0.5f), halfH, (float)(LEVEL_H*TILE) - halfH);
     c.target = (Vector2){ camTX, camTY };
     c.offset = (Vector2){ VW*S*0.5f, VH*S*0.5f };
     c.rotation = 0.0f;
@@ -4230,6 +4310,10 @@ static CaveInput readInput(void)
                      IsGamepadButtonPressed(0, GAMEPAD_BUTTON_MIDDLE_LEFT);
     in.backPressed = IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_FACE_RIGHT) ||
                      IsGamepadButtonPressed(0, GAMEPAD_BUTTON_MIDDLE_LEFT);
+    float ax = GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_X);
+    if (fabsf(ax) < STICK_DEADZONE) ax = 0.0f;
+    else ax = ((ax > 0.0f)? 1.0f : -1.0f)*(fabsf(ax) - STICK_DEADZONE)/(1.0f - STICK_DEADZONE);
+    in.analogX = clampf(ax, -1.0f, 1.0f);
     return in;
 }
 #endif
@@ -4350,6 +4434,7 @@ int main(void)
         in = testInput(frame);
         if (frame == 340) testForceCollectAll();
         updateGame(dt, &in);
+        if (!camInit) updateCamera(dt);
 #else
 #if defined(TITLE_TEST)
         in = titleTestInput(frame);
@@ -4358,6 +4443,7 @@ int main(void)
 #endif
         if (gameState == GS_PLAY) updateGame(dt, &in);
         else updateTitle(dt, &in, t);
+        if ((gameState == GS_PLAY) && !camInit) updateCamera(dt);
         if (((frame % 10) == 9) || (frame == 0))
         {
 #if defined(TITLE_TEST)
@@ -4371,7 +4457,6 @@ int main(void)
         BeginDrawing();
             ClearBackground((Color){ 5, 7, 12, 255 });
 #if defined(CAVE_TEST)
-            (void)makeCaveCam();
             drawBackdrop();
             drawWorld(t);
             drawLighting(t);
@@ -4379,7 +4464,6 @@ int main(void)
 #else
             if (gameState == GS_PLAY)
             {
-                (void)makeCaveCam();
                 drawBackdrop();
                 drawWorld(t);
                 drawLighting(t);
