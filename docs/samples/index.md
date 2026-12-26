@@ -297,17 +297,25 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   start room gets three fixed drips on a staggered 1.8 s cycle so at least one drop or splash is
   always on screen there. Drips, vines, moss and plants are drawn between the tiles and the
   pickups/player, so they sit behind the action and light up with the torches.
+- **Campsite campfires** (non-blocking light sources): the start room has a fixed campfire on the
+  floor (col 2 row 5) and ~55 % of the other rooms get one on a random free supported cell. Each
+  is drawn from two 18×18 frames (stone ring, crossed logs, glowing coals, two flame shapes; 12×12
+  logical, alternating at 9 Hz) with 4 rising ember pixels, and feeds its own warm `LIGHT_FIRE`
+  light (radius 230 px, colour (255, 146·k, 54·k), stronger 12.7/27.3/5.1 Hz flicker and ±2 px
+  jitter) into the same lightmap + additive glow. Lights per level are now 39–47 (torches, lamps,
+  campfires); the start-room campfire sits inside the fixed tutorial room beside the
+  skeleton/chest and under the ceiling drip line.
 - **Torch and oil-lamp lighting** (platform 2D lightmap + additive glow, `platforms/rlpsp_light2d.h`):
   lights are mounted on rock surfaces, never floating in the air or on the floor. **Wall torches**
   sit in free cells beside a rock wall (rows 2–4, facing the wall; left/right mounted sprites) and
   **oil lamps** hang from rock ceilings/block undersides on a short chain — the chain runs from the
   rock anchor down to the lamp's top ring and the lamp body swings as a pendulum about that ring
   (`0.30 sin(2.6t+φ) + 0.09 sin(5.6t+1.7φ)` rad, light travelling with the body). Each room gets 1–2 torches and 0–1
-  lamp chosen from rock-adjacent cells (31–36 lights per level); the start room has a fixed
+  lamp chosen from rock-adjacent cells, plus campfires (above; 39–47 lights per level); the start room has a fixed
   left-wall torch at col 1 row 3 and a ceiling lamp at col 6 row 1. Every light feeds a warm
   `PspLight2D` into a 240×136 downscale-2 colour lightmap (`rlpspBeginLight2D` ambient
   `(78, 84, 108)` + additive warm falloffs `(255, 168·k, 90·k)`, radius 235 px torches / 265 px
-  lamps × 0.90–1.10 × flicker, multiplied over backdrop + world by `rlpspEndLight2D`). On top of
+  lamps / 230 px campfires × 0.90–1.10 × flicker, multiplied over backdrop + world by `rlpspEndLight2D`). On top of
   the lightmap a 64×64 warm radial gradient (`buildGlowTexture`) is drawn twice per light with
   `BLEND_ADDITIVE` (inner 0.40×radius at α≈100, outer 0.74×radius at ≈0.34×α; orange fire gradient
   core (255,194,86) → edge (255,132,44)) with warm light colour (255, 150·k, 62·k) capped at
@@ -326,11 +334,11 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   fall, re-attach/climb, jump off, forced completion, next cave, and walking through the doorway
   into room 2 — logging `CAVE TEST frame=… pos=… ground=… rope=… chicks=… potions=… pots=… bullets=…
   level=… complete=…` every 60 frames and `CAVE pot broken / chick / potion / complete / next` events.
-It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.681 ms / 59.95 fps** on
-the title screen with rain + lightning (`work 3.787 ms`, ~17 draws/frame) and **16.692 ms / 59.91 fps**
-in the CAVE_TEST gameplay run (`work 3.786 ms`, ~21 draws/frame, `2.051 ms` with `LIGHTS=0`), ME audio
-0 underruns / 0 clips; the playable build logs `FRAME 60…540 fps 60` on both the PSP-1000 (222 MHz
-default) and the PSP Street. VRAM with 1.5× art + 256×128 5551 backdrop + 5551 rock title: requested
+It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.684 ms / 59.94 fps** on
+the title screen with rain + lightning (`work 3.782 ms`, ~17 draws/frame) and **16.686 ms / 59.93 fps**
+in the CAVE_TEST gameplay run (`work 4.398 ms`, ~22.6 draws/frame, 47 lights with campfires), ME audio
+0 underruns / 0 clips; the playable build (lights 40–42 per level) logs `FRAME 60…1140 fps 60` on the
+PSP-1000 (222 MHz default) and `FRAME 60…900 fps 60` on the PSP Street. VRAM with 1.5× art + 256×128 5551 backdrop + 5551 rock title: requested
 720,900 B of the 982,528 B free at boot, 0 residency evictions / 0 reloads across 600 frames.
 
 Source: `psp-tests/samples/psp/psp_2d_jungle_cave/`. Build with `make` (FRAMES=600 VSYNC=1 capture

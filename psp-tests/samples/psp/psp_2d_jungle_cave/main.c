@@ -49,6 +49,9 @@
 *       openings + foothill ridge (factor 0.10), mid rock pillars + ceiling stalactites
 *       (0.22), dark near rock lip + big hanging stalactite teeth (0.42), each with lit rim
 *       edges and hash speckles, plus gentle vertical parallax and far-layer drift
+*     - campsite campfire spots: 1 fixed campfire in the start room plus a ~55 % chance per
+*       other room of one on a free low floor cell; each has a stone ring, crossed logs, coals,
+*       two-frame flame and its own trembling orange fire light (radius 230 px) with rising embers
 *     - decoration (non-interactive, placed by level-seed hash): hanging vines under rock
 *       ceilings, moss strips on top-facing rock, grass tufts / ferns / mushrooms on floors,
 *       water drips falling from exposed rock undersides with landing splashes, lying
@@ -156,7 +159,7 @@ enum { T_EMPTY = 0, T_ROCK = 1, T_PLAT = 2, T_ROPE = 3, T_POT = 4 };
 #define POTION_MAX 64
 #define BULLET_MAX 8
 #define FX_MAX 32
-#define TORCH_MAX 64
+#define TORCH_MAX 80
 #define DECO_MAX 192
 #define DRIP_MAX 48
 
@@ -894,6 +897,82 @@ static void genDecor(void)
             for (int x = 2; x <= 16; x++) if ((x & 1) == 0) apx(ox + x, oy + 17, gDk);
         }
     }
+    // campsite campfire spots: two 18x18 frames at (126,62) and (144,62) (stone ring, crossed
+    // logs, glowing coals, two flame shapes; bottom anchored)
+    {
+        const Color stoneL = { 172, 176, 190, 255 };
+        const Color stone  = { 126, 130, 144, 255 };
+        const Color stoneD = { 82, 86, 100, 255 };
+        const Color wood   = { 144, 100, 56, 255 };
+        const Color woodL  = { 188, 140, 84, 255 };
+        const Color woodD  = { 104, 70, 36, 255 };
+        const Color coalD  = { 118, 46, 26, 255 };
+        const Color coal   = { 214, 92, 34, 255 };
+        const Color ember  = { 255, 150, 44, 255 };
+        const Color flO    = { 255, 146, 38, 255 };
+        const Color flR    = { 236, 96, 28, 255 };
+        const Color flY    = { 255, 192, 72, 255 };
+        const Color flW    = { 255, 226, 134, 255 };
+        for (int f = 0; f < 2; f++)
+        {
+            const int ox = 126 + f*18, oy = 62;
+            // stone ring
+            arect(ox + 1, oy + 15, 3, 2, stone);
+            apx(ox + 1, oy + 15, stoneL); apx(ox + 2, oy + 16, stoneD);
+            arect(ox + 4, oy + 16, 4, 1, stone);
+            apx(ox + 4, oy + 16, stoneL);
+            arect(ox + 10, oy + 16, 4, 1, stone);
+            apx(ox + 10, oy + 16, stoneL);
+            arect(ox + 14, oy + 15, 3, 2, stone);
+            apx(ox + 15, oy + 15, stoneL); apx(ox + 14, oy + 16, stoneD);
+            apx(ox + 0, oy + 16, stoneD); apx(ox + 17, oy + 16, stoneD);
+            // crossed logs
+            for (int i = 0; i < 7; i++)
+            {
+                apx(ox + 4 + i, oy + 14 - i/2, wood);
+                apx(ox + 4 + i, oy + 15 - i/2, woodD);
+                apx(ox + 13 - i, oy + 14 - i/2, wood);
+                apx(ox + 13 - i, oy + 15 - i/2, woodD);
+            }
+            apx(ox + 4, oy + 14, woodL); apx(ox + 13, oy + 14, woodL);
+            apx(ox + 8, oy + 11, woodD); apx(ox + 9, oy + 11, woodD);
+            // coals
+            arect(ox + 6, oy + 12, 5, 2, coalD);
+            apx(ox + 7, oy + 12, coal); apx(ox + 8, oy + 12, ember);
+            apx(ox + 9, oy + 12, coal); apx(ox + 10, oy + 12, coalD);
+            apx(ox + 8, oy + 13, coal); apx(ox + 9, oy + 13, ember);
+            apx(ox + 7, oy + 13, coalD); apx(ox + 10, oy + 13, coalD);
+            // flame (two shapes)
+            if (f == 0)
+            {
+                apx(ox + 8, oy + 2, flR); apx(ox + 9, oy + 2, flR);
+                apx(ox + 7, oy + 3, flO); apx(ox + 8, oy + 3, flY); apx(ox + 9, oy + 3, flO); apx(ox + 10, oy + 3, flR);
+                apx(ox + 6, oy + 4, flR); apx(ox + 7, oy + 4, flO); apx(ox + 8, oy + 4, flY); apx(ox + 9, oy + 4, flW); apx(ox + 10, oy + 4, flY); apx(ox + 11, oy + 4, flO);
+                apx(ox + 6, oy + 5, flO); apx(ox + 7, oy + 5, flY); apx(ox + 8, oy + 5, flW); apx(ox + 9, oy + 5, flY); apx(ox + 10, oy + 5, flO); apx(ox + 11, oy + 5, flR);
+                apx(ox + 6, oy + 6, flR); apx(ox + 7, oy + 6, flO); apx(ox + 8, oy + 6, flW); apx(ox + 9, oy + 6, flY); apx(ox + 10, oy + 6, flO); apx(ox + 11, oy + 6, flO);
+                apx(ox + 5, oy + 7, flR); apx(ox + 6, oy + 7, flO); apx(ox + 7, oy + 7, flY); apx(ox + 8, oy + 7, flW); apx(ox + 9, oy + 7, flY); apx(ox + 10, oy + 7, flY); apx(ox + 11, oy + 7, flO); apx(ox + 12, oy + 7, flR);
+                apx(ox + 5, oy + 8, flR); apx(ox + 6, oy + 8, flO); apx(ox + 7, oy + 8, flY); apx(ox + 8, oy + 8, flW); apx(ox + 9, oy + 8, flW); apx(ox + 10, oy + 8, flY); apx(ox + 11, oy + 8, flO); apx(ox + 12, oy + 8, flR);
+                apx(ox + 6, oy + 9, flR); apx(ox + 7, oy + 9, flO); apx(ox + 8, oy + 9, flY); apx(ox + 9, oy + 9, flY); apx(ox + 10, oy + 9, flO); apx(ox + 11, oy + 9, flR);
+                apx(ox + 6, oy + 10, flR); apx(ox + 7, oy + 10, flO); apx(ox + 8, oy + 10, flO); apx(ox + 9, oy + 10, flO); apx(ox + 10, oy + 10, flO); apx(ox + 11, oy + 10, flR);
+                apx(ox + 7, oy + 11, flR); apx(ox + 8, oy + 11, flR); apx(ox + 9, oy + 11, flR); apx(ox + 10, oy + 11, flR);
+                apx(ox + 10, oy + 1, ember);
+            }
+            else
+            {
+                apx(ox + 9, oy + 1, flR); apx(ox + 10, oy + 2, flR);
+                apx(ox + 8, oy + 3, flO); apx(ox + 9, oy + 3, flY); apx(ox + 10, oy + 3, flO); apx(ox + 11, oy + 3, flR);
+                apx(ox + 6, oy + 4, flR); apx(ox + 7, oy + 4, flO); apx(ox + 8, oy + 4, flY); apx(ox + 9, oy + 4, flW); apx(ox + 10, oy + 4, flY); apx(ox + 11, oy + 4, flO);
+                apx(ox + 6, oy + 5, flO); apx(ox + 7, oy + 5, flO); apx(ox + 8, oy + 5, flY); apx(ox + 9, oy + 5, flW); apx(ox + 10, oy + 5, flY); apx(ox + 11, oy + 5, flO); apx(ox + 12, oy + 5, flR);
+                apx(ox + 6, oy + 6, flR); apx(ox + 7, oy + 6, flO); apx(ox + 8, oy + 6, flY); apx(ox + 9, oy + 6, flW); apx(ox + 10, oy + 6, flW); apx(ox + 11, oy + 6, flO); apx(ox + 12, oy + 6, flR);
+                apx(ox + 5, oy + 7, flR); apx(ox + 6, oy + 7, flO); apx(ox + 7, oy + 7, flY); apx(ox + 8, oy + 7, flW); apx(ox + 9, oy + 7, flW); apx(ox + 10, oy + 7, flY); apx(ox + 11, oy + 7, flO); apx(ox + 12, oy + 7, flR);
+                apx(ox + 5, oy + 8, flR); apx(ox + 6, oy + 8, flO); apx(ox + 7, oy + 8, flY); apx(ox + 8, oy + 8, flW); apx(ox + 9, oy + 8, flY); apx(ox + 10, oy + 8, flY); apx(ox + 11, oy + 8, flO); apx(ox + 12, oy + 8, flR);
+                apx(ox + 6, oy + 9, flR); apx(ox + 7, oy + 9, flO); apx(ox + 8, oy + 9, flY); apx(ox + 9, oy + 9, flO); apx(ox + 10, oy + 9, flO); apx(ox + 11, oy + 9, flR);
+                apx(ox + 6, oy + 10, flR); apx(ox + 7, oy + 10, flO); apx(ox + 8, oy + 10, flO); apx(ox + 9, oy + 10, flR); apx(ox + 10, oy + 10, flR); apx(ox + 11, oy + 10, flR);
+                apx(ox + 7, oy + 11, flR); apx(ox + 8, oy + 11, flR); apx(ox + 9, oy + 11, flR); apx(ox + 10, oy + 11, flR);
+                apx(ox + 6, oy + 2, ember); apx(ox + 12, oy + 1, flO);
+            }
+        }
+    }
     // moss strips 18x6 at (90,62) and (108,62)
     {
         const Color dk = { 30, 88, 48, 255 };
@@ -1114,6 +1193,7 @@ static const Rectangle rcRockFill[4] = { { 18, 18, 18, 18 }, { 36, 18, 18, 18 },
 static const Rectangle rcPlat   = { 90, 18, 18, 18 };
 static const Rectangle rcRope   = { 108, 18, 18, 18 };
 static const Rectangle rcPot    = { 126, 18, 18, 18 };
+static const Rectangle rcCamp[2] = { { 126, 62, 18, 18 }, { 144, 62, 18, 18 } };
 static const Rectangle rcWallTorch[4] = { { 144, 18, 18, 18 }, { 162, 18, 18, 18 },
                                           { 180, 18, 18, 18 }, { 198, 18, 18, 18 } };
 static const Rectangle rcLamp = { 216, 18, 18, 18 };
@@ -1230,7 +1310,7 @@ static void validateTemplates(void)
 
 typedef struct { int a, b; unsigned char exitA, exitB; } Edge;
 typedef struct { float cx, cy, ax, ay, wx, wy, phase, radius, chain; int facing; unsigned char type; } Torch;
-enum { LIGHT_TORCH = 0, LIGHT_LAMP = 1 };
+enum { LIGHT_TORCH = 0, LIGHT_LAMP = 1, LIGHT_FIRE = 2 };
 typedef struct { float x, y; unsigned char type, variant; } Deco;
 enum { DECO_VINE = 0, DECO_GRASS, DECO_SKEL, DECO_CHEST };
 typedef struct { float x, y0, landY, fallT, period, phase; } Drip;
@@ -1455,6 +1535,13 @@ static void addLight(int gc, int gr, int type, int facing)
         th->wx = th->ax;
         th->wy = th->ay + th->chain + 6.0f;
         th->radius = 265.0f*rvar;
+    }
+    else if (type == LIGHT_FIRE)
+    {
+        th->ax = 0.0f; th->ay = 0.0f; th->chain = 0.0f;
+        th->wx = th->cx + 6.0f;
+        th->wy = th->cy + 4.0f;
+        th->radius = 230.0f*rvar;
     }
     else
     {
@@ -1722,6 +1809,12 @@ static void caveGenerate(unsigned int seed)
             usedCells[gy + 3][gx + 1] = 1;
             addLight(gx + 6, gy + 1, LIGHT_LAMP, 0);
             usedCells[gy + 1][gx + 6] = 1;
+            if ((tiles[gy + 5][gx + 2] == T_EMPTY) && !usedCells[gy + 5][gx + 2] &&
+                (tileAt(gx + 2, gy + 6) == T_ROCK))
+            {
+                addLight(gx + 2, gy + 5, LIGHT_FIRE, 0);
+                usedCells[gy + 5][gx + 2] = 1;
+            }
             continue;
         }
         int tc[32], tr[32], tn = 0;
@@ -1772,6 +1865,27 @@ static void caveGenerate(unsigned int seed)
             int gc = gx + lc[pick], gr = gy + lr[pick];
             addLight(gc, gr, LIGHT_LAMP, 0);
             usedCells[gr][gc] = 1;
+        }
+        // campsite campfire spot on a free low floor cell (~55 % of rooms)
+        if (frnd() < 0.55f)
+        {
+            int fc2[32], fr2[32], fn2 = 0;
+            for (int r = 3; r <= 5; r++)
+                for (int c = 1; c <= 8; c++)
+                {
+                    int gr = gy + r, gc = gx + c;
+                    if (tiles[gr][gc] != T_EMPTY) continue;
+                    if (usedCells[gr][gc]) continue;
+                    unsigned char below = (gr + 1 < LEVEL_H)? tiles[gr + 1][gc] : T_ROCK;
+                    if ((below != T_ROCK) && (below != T_PLAT)) continue;
+                    fc2[fn2] = c; fr2[fn2] = r; fn2++;
+                }
+            if (fn2 > 0)
+            {
+                int pick = (int)(rnd32() % (unsigned)fn2);
+                addLight(gx + fc2[pick], gy + fr2[pick], LIGHT_FIRE, 0);
+                usedCells[gy + fr2[pick]][gx + fc2[pick]] = 1;
+            }
         }
     }
 
@@ -2654,6 +2768,23 @@ static void drawWorld(float t)
                 DrawTexturePro(atlas, rcLamp, (Rectangle){ tx - 6.0f, ty, 12.0f, 12.0f },
                                (Vector2){ 6.0f, 0.0f }, ang*57.29578f, WHITE);
             }
+            else if (th->type == LIGHT_FIRE)
+            {
+                int fr = ((int)(t*9.0f + th->phase) & 1);
+                DrawTexturePro(atlas, rcCamp[fr], (Rectangle){ th->cx, th->cy, 12.0f, 12.0f },
+                               (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+                // rising embers / sparks from the campfire
+                for (int k = 0; k < 4; k++)
+                {
+                    float ph = fmodf(t*0.6f + th->phase + (float)k*0.23f, 1.0f);
+                    if (ph < 0.05f) continue;
+                    int ex = (int)floorf(th->cx + 6.0f + sinf((float)k*2.3f + t*2.0f + ph*4.0f)*(2.0f + 3.0f*ph));
+                    int ey = (int)floorf(th->cy + 4.0f - ph*11.0f);
+                    int ea = (int)(220.0f*(1.0f - ph));
+                    if (ea > 20)
+                        DrawRectangle(ex, ey, 1, 1, (Color){ 255, (unsigned char)(196 - (int)(70.0f*ph)), 70, (unsigned char)ea });
+                }
+            }
             else
             {
                 int fr = ((int)(t*9.0f + th->phase) & 1);
@@ -2802,6 +2933,7 @@ static int buildFrameLights(float t, PspLight2D *lights)
         const Torch *th = &torches[i];
         float lx, ly, flick;
         float jx = 0.0f, jy = 0.0f;
+        float gbase = 150.0f, bbase = 62.0f;
         if (th->type == LIGHT_LAMP)
         {
             float ang = 0.30f*sinf(t*2.6f + th->phase) + 0.09f*sinf(t*5.6f + th->phase*1.7f);
@@ -2809,6 +2941,15 @@ static int buildFrameLights(float t, PspLight2D *lights)
             ly = th->ay + cosf(ang)*(th->chain + 6.0f);
             flick = 0.93f + 0.05f*sinf(t*10.3f + th->phase) + 0.035f*sinf(t*22.7f + th->phase*1.7f) +
                     0.025f*sinf(t*4.3f + th->phase*0.6f);
+        }
+        else if (th->type == LIGHT_FIRE)
+        {
+            lx = th->wx; ly = th->wy;
+            flick = 0.90f + 0.06f*sinf(t*12.7f + th->phase) + 0.04f*sinf(t*27.3f + th->phase*1.7f) +
+                    0.03f*sinf(t*5.1f + th->phase*0.6f);
+            jx = 2.5f*sinf(t*15.0f + th->phase*2.1f) + 1.2f*sinf(t*33.0f + th->phase);
+            jy = 1.8f*sinf(t*12.0f + th->phase*1.3f);
+            gbase = 146.0f; bbase = 54.0f;
         }
         else
         {
@@ -2822,8 +2963,8 @@ static int buildFrameLights(float t, PspLight2D *lights)
         float sy = (ly - camTY)*ZOOM + (VH*S*0.5f);
         float r = th->radius*flick;
         float k = clampf(flick, 0.78f, 1.00f);
-        unsigned char gc = (unsigned char)clampf(150.0f*k, 0.0f, 255.0f);
-        unsigned char bc = (unsigned char)clampf(62.0f*k, 0.0f, 255.0f);
+        unsigned char gc = (unsigned char)clampf(gbase*k, 0.0f, 255.0f);
+        unsigned char bc = (unsigned char)clampf(bbase*k, 0.0f, 255.0f);
 #if defined(CAVE_TEST)
         if (i == 0) { dbgLightR = r; dbgLightG = gc; dbgLightB = bc; }
 #endif
