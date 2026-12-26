@@ -35,6 +35,13 @@ PSP_LARGE_MEMORY = 0
 PSPSDK = $(shell psp-config --pspsdk-path)
 include $(PSPSDK)/lib/build.mak
 
+# P18-S4 T3: drop unused code from the function-sectioned library (samples shrink from
+# ~1.8 MB to ~0.5 MB PRX with exact captures). PSP_GC_LINK=0 keeps every section.
+PSP_GC_LINK ?= 1
+ifeq ($(PSP_GC_LINK),1)
+LDFLAGS += -Wl,--gc-sections
+endif
+
 # Optional app link flags, appended after build.mak (same convention as bunnymark).
 APP_LDFLAGS ?=
 LDFLAGS += $(APP_LDFLAGS)

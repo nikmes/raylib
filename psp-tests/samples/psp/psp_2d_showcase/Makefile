@@ -24,7 +24,9 @@ LDFLAGS += -Wl,--wrap=glBegin -Wl,--wrap=glEnd \
            -Wl,--wrap=eglSwapBuffers
 endif
 
-TRIG_VFPU ?= 0
+# P18-S4: fast app trig is the default (PSP_SinCos, VFPU-backed; InitWindow() sets the
+# calling thread's VFPU attribute). TRIG_VFPU=0 restores the libm sinf/cosf control.
+TRIG_VFPU ?= 1
 CFLAGS += -DPSP_TRIG_VFPU=$(TRIG_VFPU)
 
 ifdef PSP_PROFILE_SELF

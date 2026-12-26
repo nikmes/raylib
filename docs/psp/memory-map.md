@@ -17,7 +17,7 @@ comes next.
 6. Use the templates in §13 for every sprint, feature and recipe. The method is not paperwork — it is what
    makes a change attributable and a measurement repeatable.
 
-Last verified: 2026-12-25 against `master` @ `785b842d0` (Phase 17 closed) with current cooked-default libraries `55d1ef03…` (Lane B, 3,706,994 B) / `db1e557a…` (Lane A, 3,705,978 B), `PSP_COOKED_ASSETS=1` standard; installed driver `b64` (`4903f2d0…`). Branch `psp-6.2` (tag `6.2`, `02566453`) is the historical baseline.
+Last verified: 2026-12-26 against `master` @ `37e1e0999` (Phase 18 closed) with final cooked-default libraries `d56986c3…` (Lane B, 4,089,354 B) / `da740906…` (Lane A, 4,088,338 B), `PSP_COOKED_ASSETS=1`, `PSP_CULL_FAST=3`, `PSP_GC_SECTIONS=1`; installed driver `b64` (`4903f2d0…`). Branch `psp-6.2` (tag `6.2`, `02566453`) is the historical baseline.
 
 ---
 
@@ -366,13 +366,17 @@ MODE=1, ~9,500 MODE=6.
   VSYNC=1 700 30→57 fps, 800 30→40 fps; all gates byte-identical. Profile classifier family
   37.8→22.6 % user (box helpers 8.9 %, wrapper 4.2 %); `PSP_CULL_FAST=2` trust-clip ceiling
   7.475/15.183/17.695 ms at 400/700/800, measurement-only. Details/evidence Sprint 141 §7/§9.
-- **Guard-band interior hybrid cull (P10-S60 / Sprint 144, opt-in `PSP_CULL_FAST=3`, default stays `1`, 2026-12-23):**
+- **Guard-band interior hybrid cull (P10-S60 / Sprint 144; `PSP_CULL_FAST=3` adopted default in P18-S4 / Sprint 168, 2026-12-26):**
   the `=3` arm runs the visible-frustum interior test (`1.0*w` xy, exact near/far margins) before
   the exact cull/clean/dirty fallback; probe `CLASSHASH a4b76078` and `CLASSEDGE d9c48ef6` identical
-  to `=1`, pointer entry `pspGeClassifyMeshRef` cut isolated `=1` 2.855→2.452 µs/call. `=3` is
-  faster at 400 cubes VSYNC=0 (7.90 vs 9.17 ms) but slower at 700/800 (13.94 vs 13.79; 16.10 vs
-  15.17 ms), so default stays `=1`; `=2` ceiling measured 14.852 ms at 700 (slower than `=1` 13.79).
-  All Lane B gates byte-identical on both arms; `.text` `=1` +36 B, `=3` +408 B, anchors and pad
+  to `=1`, pointer entry `pspGeClassifyMeshRef` cut isolated `=1` 2.855→2.452 µs/call. Sprint 144
+  held default `=1` because `=3` was faster only at 400 cubes (7.90 vs 9.17 ms) and slower at
+  700/800; Sprint 168 re-measured with the direct `transform`/`xf` read in `rlpsp_mesh.c`
+  (matrix-copy removal) and adopted `=3`: 3D showcase 10.696/15.174/16.715→**8.005/13.677/14.961 ms**
+  at 400/700/800 with all hashes, `scene_3d` 9/9, `clip_probe` 4/4, `classifier_probe` (`a4b76078`,
+  `2.903/3.662/2.949/2.833`, `d9c48ef6`) and `drawmesh_batch_probe` (17/0, `52/80/8`) exact;
+  `=1` remains the exact control; `=2` ceiling measured 14.852 ms at 700.
+  `.text` `=1` +36 B, `=3` +408 B, anchors and pad
   unchanged. Filtered 7.9 guard-band clean-first and VFPU mat4mul arms rejected. Details/evidence
   Sprint 144 §7/§9.
 - **2D lightmap (P7-S7 / Sprint 133 + P7-S9 / Sprint 146 + P7-S13 / Sprint 151, opt-in `platforms/rlpsp_light2d.h`):** half-res
@@ -591,9 +595,10 @@ P10-S59 (Sprint 141, closed 2026-12-18) added the fast exact classifier (`PSP_CU
 default): probe parity exact, isolated 9.94→2.86 µs/call, 400-cube work 11.99→10.01 ms, 700
 21.39→16.05 ms (57 fps VSYNC=1), 800 23.39→17.45 ms (40 fps), all gates byte-identical; trust-clip
 `=2` measurement arm recorded and opt-in. P10-S60 (Sprint 144, closed 2026-12-23) added the
-opt-in `PSP_CULL_FAST=3` visible-frustum interior hybrid and pointer entry; default stays `=1`
-(`=1` 59.7 fps VSYNC=1 at 400/700/800, 700 work 13.79 ms VSYNC=0; `=3` helps 400 cubes only),
-all Lane B gates byte-identical, Lane A 32 MB probe/showcase boot exact. See
+`PSP_CULL_FAST=3` visible-frustum interior hybrid and pointer entry; Sprint 168 (P18-S4,
+closed 2026-12-26) adopted `=3` as default together with direct `transform`/`xf` reads in
+`rlpsp_mesh.c`: 3D showcase work 10.696/15.174/16.715→8.005/13.677/14.961 ms with all gates
+exact; `=1` stays the exact control. See
 [Phase 10](phases/10-3d-advanced/index.md).
 
 ### Phase 11 — General optimisation outside the renderer — **done** (2026-12-06; follow-ons 135/136)
@@ -929,9 +934,19 @@ the techniques clean-room if they are to enter this tree. `3D-PSP-Tutorials` has
 | 2026-12-26 | **P18-S1 (Sprint 165) closes: cull/rect fast paths, public bulk APIs, combined-PSP_SinCos shape trig; no FPS gate** | Lane A/B b64 (`4903f2d0…`), libmeaudio untouched; final libs Lane B `3f1baa32…` / Lane A `ceb7a914…` (text 1,802,412/data 103,542/bss 4,909,428; +7,676/+20/−16 vs 164), headers staged both toolchains; T1 `rlpspCull2DState` inline + identity + `pspTryDrawSolidRect` in `DrawRectangle*`; T2 `rlpspDrawSolidQuadsEx` + `PSP_DrawTextureBatch`/`PSP_DrawSolidRects`, pending-batch flush before pinned write (mixed-order bug fixed; earlier FAIL was stale probe binary), parity PASS(0) at 2050, 7k sprites call/bulk 8.894/4.354 ms (2.04×), rects 7.981/4.505 ms (1.77×); T3 combined polar helpers (236 sites) call one `PSP_SinCos` per vertex, raw pair 1.614→0.604 µs (2.67×), shape-heavy 9.598→7.870 ms/f (−18 %), `PSP_VFPU_SINCOS=0` control builds/runs, quarter-wave table prototype rejected (slower scalar FPU + +2.7 ms rect-call layout shift); T4 bunnymark MODE=6 `QB_ARM=1` uses public bulk (work 7.745/avg 11.765 ms, 360 draws), storm rewrite optional; CPU results: bunnymark M1 work 13.377→11.694 ms (−12.6 %), avg 13.455→11.971, storm 9.148→7.588 ms (−17.1 %), lights vsync 16.650, showcase 6.478→6.419; gates `16e3726d…`, `b69830b8…`, blend PASS, lights `4fcf7049…`, storm `4c091358…`, scene_2d text `1124a11b…`, shapes PASS; Lane A device unreachable (build/install only); docs strict; 3 open sprints (166–168) | Sprint 165 §7/§9; `/home/psp/evidence/p18s1/final-summary.md` |
 | 2026-12-26 | **P18-S2 (Sprint 166) closes: TextFormat/DrawFPS fast paths, text cache last-used, per-frame FPS + direct timer, lazy default font/glyph images; no FPS gate** | Lane A/B b64 (`4903f2d0…`), libmeaudio untouched; final libs Lane B `36009afd…` / Lane A `0e26a13a…` (text 1,810,277/data 103,542/bss 4,909,448; +7,865/+20 vs 165); T1 TextFormat drops 1 KB memset, fast subset `d/i/u/x/X/c/s/%` flags `-+0`/space width + `%s` precision with exact truncation and `va_copy`/`vsnprintf` fallback (55-case parity PASS incl NULL `%s`), manual `DrawFPS`; textFormat 36.18→5.22 µs / FPS 29.82→1.69 µs / DrawFPS 39.15→10.23 µs; T2 last-used pointers in `textGlyphCacheEnsure`/`glyphIndexCacheEnsure`/`textScaledCacheEnsure`, `psp_2d_lights` static `"2D lights"` via `PSP_TextCacheCreate/Replay` (`text_cache_probe PASS`, hash `c0fc3866`, 160.58→139.78 µs; DrawText 4.192→4.056, MeasureTextEx 1.512→1.497, GetGlyphIndex 0.877→0.864 µs); T3 GetFPS once per `frameCounter` + integer round (13.33→0.564 µs), GetTime/InitTimer direct `sceKernelGetSystemTimeWide` (9.48→3.209 µs; raw 0.837 vs 7.04–7.57 µs); T4 lazy PSP default font + lazy glyph images (`LoadFontDefaultGlyphImages`), boot zone 5491→0 µs, unused heap −98,144 B / VRAM −65,536 B, loaded heap −20,912 B, explicit load 4,396 µs, ImageDrawText `1975e0ec` exact; `text_stress` VSYNC=0 0.952→0.801 ms (−15.9 %), bunnymark M1 work 11.694→11.538 ms; gates `16e3726d…`, `b69830b8…`, blend PASS, scene_2d text `1124a11b…` / font `4298c836…` (mismatches=0), lights `4fcf7049…` exact; Lane A device unreachable (build/install only); docs strict; 2 open sprints (167–168) | Sprint 166 §7/§9; `/home/psp/evidence/p18s2/final-summary.md` |
 | 2026-12-26 | **P18-S3 (Sprint 167) closes: single-open cooked probe, BSS slots 8,192 default, allocator/arena and index/pack decisions; no FPS gate** | Lane A/B b64 (`4903f2d0…`), libmeaudio untouched; final libs Lane B `a869c13a…` / Lane A `7262ff31…` (text 1,811,057/data 103,542/bss **4,516,232**; +780/−393,216 vs 166); T1 `pspReadFileStatus` + `pspTextureFromCookedData`/`pspMeshFromCookedData`/`pspLoadCookedWaveEx` remove `FileExists`+reopen from texture/mesh/wave/font/model hooks (missing→raw, invalid→warning+zero, `PSP_COOKED_ONLY` preserved): Galaga 25-asset cooked boot **1,919→1,566 ms (−352.6 ms, −18.4 %)**, 25 cooked/0 raw/6 music; loader F tex64 3370→2793, tex128 9949→8423, tex256 32621→31981, mesh 1929→1364 µs; media wave 3771→3301, sound 6243→5400, font 87735→86945 µs; profile PASS (heap 84,944→7,712 after fixing lazy-font identity via `rlpspDefaultFontTextureId`), cooked-only profile PASS; loader/media/profile PASS, probe A/B `2889e5d4`, C/E PASS; T2 mem bench mode0 13,489 vs mode1 7,468 µs; load_path arena 39,120 B 0 overflows neutral; slab load/Galaga boot neutral → `PSP_ALLOC=0` default kept, arena opt-in; T3 `RLPSP2D_MAX_SPRITES` default 12,288→**8,192** (slots 1,179,648→786,432 B, BSS −384 KiB), 12,288 opt-in; 4,096 trial rejected (7000 bulk 9.9 vs 4.3 ms, chunked parity PASS(0)); final probe parity PASS(0) 2050/mixed/7000 and timings preserved (bulk 4.268, texCall 8.921, rectCall 7.786 ms); heap_probe free unchanged 0 alloc/frame; T4 index/pack negative (per-file `.pspa` siblings kept; `psp-cook` 33/33); gates `16e3726d…`, `b69830b8…`, blend PASS, scene_2d text `1124a11b…` / font `4298c836…` exact; launcher range 78–92 PASS 15/15 both arms; Lane A unreachable (build/install only); docs strict; 1 open sprint (168) | Sprint 167 §7/§9; `/home/psp/evidence/p18s3/final-summary.md` |
+| 2026-12-26 | **P18-S4 (Sprint 168) closes: fast app trig defaults, hybrid classifier + merge copies, function sections/GC link with kcall retain; no FPS gate** | Lane A/B b64 (`4903f2d0…`); final libs Lane B `d56986c3…` / Lane A `da740906…` (text 1,810,410/data 103,540/bss 4,516,149; vs 167 −647/−2/−83); T1 `TRIG_VFPU ?= 1` default in 2D showcase + storm: showcase work 6.261→**4.896 ms** (0 px vs T0 trig; gudraws 2100, binds 904), storm 7.456/7.279→**7.256 ms** (capture `4c091358…` exact), `psp_raymath_probe` PARITY PASS fails=0 / COVERAGE 146/146 / TRIG_RANGE ≤5.36e-7 to ±1000π, ≤1.26e-6 to ±1e7; T2 `PSP_CULL_FAST ?= 3` default + direct `transform`/`xf` access in `rlpsp_mesh.c` (4 copies removed): 3D 10.696/15.174/16.715→**8.005/13.677/14.961 ms**, hashes exact, `scene_3d` 9/9, `clip_probe` 4/4 (1681/233/189/80), classifier `a4b76078` (`2.903/3.662/2.949/2.833`, `d9c48ef6`), drawbatch 17/0 (`52/80/8`); T3 `PSP_GC_SECTIONS=1` + `PSP_GC_LINK=1` (samples): lib text 1,811,057→1,810,410 B, PRX 2D 1,785,554→**497,734 B**, 3D 1,817,486→**512,822 B** (−72 %); found/fixed GC dropping `kcall.S.obj` `.lib.stub` (ME silent, storm work +3.4 ms) via `tools/psp-elf-retain.py` + merge hook; storm audio `backend=2 blocks=182 writes=92`; rejected `-fno-math-errno` (3D 10.924/15.880/19.217), LTO (link fail, 7,038,864 B archive), `-falign-functions=16` (3D R20 11.284/R35 18.727); gates `16e3726d…`/`b69830b8…`/blend PASS/scene_2d `1124a11b…`+`4298c836…`/lights `4fcf7049…` exact; Lane A build/install only (device unreachable); docs strict; open sprints 0; Phase 18 closed | Sprint 168 §7/§9; `/home/psp/evidence/p18s4/final-summary.md` |
 
 ## 9. Traps that will bite here
 
+- **`--gc-sections` drops the ME bridge import table unless retained.** With
+  `PSP_GC_SECTIONS=1` the merged `kcall.S.obj` (from `libme-core-lib.a`) has an
+  unreferenced `.lib.stub` section and ELF OSABI System V, where GNU ld 2.44
+  ignores `SHF_GNU_RETAIN`. GC then removes `.lib.stub` and `.rodata.sceResident`,
+  leaving `kinit`/`kcall_2`/`kcall_3` as `jr ra; nop`; `meLibDefaultInit()` returns
+  "success" without starting the ME (silent audio, `UpdateAudioStream`
+  backpressure ~+3.4 ms). The libmeaudio merge in `src/Makefile` runs
+  `tools/psp-elf-retain.py kcall.S.obj .lib.stub` (OSABI GNU + retain); if a new
+  stub `*.S` object is added, mark its `.lib.stub` the same way.
 - **Controller code size moves the frame through I-cache layout.** Adding a 3.5 KiB classifier
   function (`pspGeClassifyMeshFast` early prototype) shifted `DrawMesh`/`sinf` by `+0xd98` and
   turned a 2.8 µs/call classifier win into an 18.7 ms frame vs 13.1 ms control; a layout control
@@ -1608,29 +1623,30 @@ call order for each feature. `doublelist` is directly relevant to phase 5's list
 
 ## 15. Build and runtime parameter reference
 
-Defaults reflect the combined default configuration verified in Sprint 155
-(P7-S14) on `master` @ `9b4a05363`; driver **b64** (`4903f2d0…`), libraries
-`d61e1e8a…` (Lane B) / `cf75fa50…` (Lane A), text 1,792,088 / data 103,522 /
-bss 4,909,444 B. Build parameters are compile-time unless marked runtime; Make
+Defaults reflect the combined default configuration verified in Sprint 168
+(P18-S4) on `master` @ `37e1e0999`; driver **b64** (`4903f2d0…`), libraries
+`d56986c3…` (Lane B) / `da740906…` (Lane A), text 1,810,410 / data 103,540 /
+bss 4,516,149 B. Build parameters are compile-time unless marked runtime; Make
 variables are overridden on the command line, and presence flags marked
 "if defined" are active even when given `=0`. The `where` column names the
 file that owns the default.
 
-**Combined default snapshot (P7-S14, 2026-12-25):** `RLPSP_NATIVE=1`,
+**Combined default snapshot (P18-S4, 2026-12-26):** `RLPSP_NATIVE=1`,
 `PSP_BATCH=1`, `PSP_BATCH_CAP=4096`, `PSP_CULL=1`, `PSP_TRI_FAST=1`,
 `PSP_BATCH_SOLID_RECT=1`, `PSP_LIGHT2D_TARGET_5650=0`,
 `PSP_LIGHT2D_PINNED_COMPOSITE=1`, `PSP_LIGHT2D_BATCH=1`, `PSP_LIGHT2D_SKIP=1`,
 `PSP_LIGHT2D_SCISSOR=0`, `PSP_2D_DIRECT=0`, `PSP_STATE_CACHE=0`,
 `PSP_MERGE_DIRECT=1`, `PSP_MERGE_DRAWS=1`, `PSP_MERGE_GE=1`, `PSP_THIN_DRAW=1`,
-`PSP_CULL_FAST=1`, `PSP_CULL_WORDCMP=1`, `PSP_MERGE_HINT=1`,
+`PSP_CULL_FAST=3`, `PSP_CULL_WORDCMP=1`, `PSP_MERGE_HINT=1`,
 `PSP_VFPU_HELPERS=1`, `PSP_VFPU_SINCOS=1`, `PSP_RAYMATH_CORE=1`,
 `PSP_RAYMATH_VFPU=1` (header), `PSP_ALLOC=0`, `PSP_ALLOC_GUARD=0`,
 `PSP_LOAD_IO=1`, `PSP_COOKED_ASSETS=1`, `PSP_COOKED_ONLY=0`,
-`PSP_AUDIO_BACKEND=meaudio`, `PSP_MUSIC_BACKEND=auto`,
-`PSP_AUDIO_EVENT_WAKE=0`, `PSP_OPT=-O3`; samples `TRIG_VFPU=0`,
-`USE_PSP_RAYMATH=0`. Gates: `16e3726d…`/`b69830b8…`/blend PASS/`74229c0f…`/
-`4fcf7049…`/`4c091358…`/`674d6721…`/3D `c548ce27…`/`a4b76078`/17/17/9-of-9/
-4-of-4/`1124a11b…`+`4298c836…`/cooked `5dc6e80c`.
+`PSP_GC_SECTIONS=1`, `PSP_GC_LINK=1` (samples), `PSP_AUDIO_BACKEND=meaudio`,
+`PSP_MUSIC_BACKEND=auto`, `PSP_AUDIO_EVENT_WAKE=0`, `PSP_OPT=-O3`; samples
+`TRIG_VFPU=1` (2D showcase / storm), `USE_PSP_RAYMATH=0`. Gates:
+`16e3726d…`/`b69830b8…`/blend PASS/`74229c0f…`/`4fcf7049…`/`4c091358…`/3D
+`c548ce27…`/`a4b76078`/17/17/9-of-9/4-of-4/`1124a11b…`+`4298c836…`/raymath
+`PARITY PASS`/cooked `5dc6e80c`.
 
 ### 15.1 Library (`src/Makefile` and `src/platforms/`)
 
@@ -1668,7 +1684,9 @@ file that owns the default.
 | `PSP_THIN_CULL` | `src/Makefile` | `0` | Thin-path sphere clean-test A/B arm |
 | `PSP_THIN_NOCULL` | `src/Makefile` | `0` | Thin-path no-cull A/B arm |
 | `PSP_INSTANCED_EXACT` | `src/Makefile` | `0` | `0` = instanced batch trusts the GE clip (fast); `1` = exact per-instance AABB classify/fallback (pixel-identical to per-object) |
-| `PSP_CULL_FAST` | `src/Makefile` | `1` | Fast exact per-instance classifier (native; cached `P*V`, linear-form AABB test); `0` legacy control, `2` measurement-only trust-GE-clip, `3` visible-frustum interior hybrid (exact classes, opt-in) |
+| `PSP_CULL_FAST` | `src/Makefile` | `3` | Fast per-instance classifier (native; cached `P*V`, linear-form AABB test). `3` = visible-frustum interior pre-accept + exact fallback (default since P18-S4: 3D 400/700/800 work 10.696/15.174/16.715→8.005/13.677/14.961 ms, all gates exact); `1` = exact-only control; `0` legacy; `2` measurement-only trust-GE-clip |
+| `PSP_GC_SECTIONS` | `src/Makefile` (PSP block) | `1` | Library compile `-ffunction-sections -fdata-sections`; with app `--gc-sections` drops unused functions (library text 1,811,057→1,810,410 B; sample PRX 1.79→0.50 MB). The libmeaudio merge marks `kcall.S.obj` `.lib.stub` `SHF_GNU_RETAIN` (`tools/psp-elf-retain.py`) so GC keeps the ME bridge import table; `0` keeps whole functions |
+| `PSP_GC_LINK` | `psp-tests/samples/Makefile.inc` | `1` | App link `-Wl,--gc-sections`; `0` keeps every section (control) |
 | `PSP_CULL_LINEAR` | `src/Makefile` | `0` | Linear culling test A/B |
 | `PSP_CULL_WORDCMP` | `src/Makefile` | `1` | Word-wise 16-float matrix compare in the cull cache (faster than byte `memcmp`) |
 | `PSP_VFPU_HELPERS` | `src/Makefile` | `1` | `1` (default) enables the broader SDK/VFPU helper layer (`vfpu_*` from `libpspmath`; apps must link `-lpspmath`); `0` keeps scalar fallbacks and adds no SDK link |
@@ -1786,7 +1804,7 @@ installed on both lanes (content hash `4903f2d0…`).
 | `psp_showcase` `CLUT_TEX` | showcase Makefile | `0` | `1` loads `host0:/showcase_checker.psptck` cooked CLUT8 checker (faster 3D texture fetch; hash-identical) |
 | `psp_showcase` `TRIG_VFPU` | showcase Makefile | `0` | `1` calls library `PSP_SinCos()` instead of libm `sinf`/`cosf` (VFPU speed; moves hashes; library `PSP_VFPU_SINCOS` chooses VFPU vs scalar) |
 | `psp_showcase` / `matrix_probe` `USE_PSP_RAYMATH` | sample/probe Makefile | `0` | `1` includes `psp_raymath.h` (after `raylib.h`) and sets the VFPU thread attribute; opt-in only, default unchanged |
-| `psp_2d_storm_street` `TRIG_VFPU` | storm demo Makefile | `0` | `1` replaces draw-path `sinf`/`cosf` with `PSP_SinCos()`; measured work 8.45→7.97 ms, capture pixel diff 0; default stays libm |
+| `psp_2d_storm_street` `TRIG_VFPU` | storm demo Makefile | `1` | `1` replaces draw-path `sinf`/`cosf` with `PSP_SinCos()` (default since P18-S4; `0` = libm control); storm work 7.456/7.279→7.256 ms, capture `4c091358…` exact; P15/Sprint 168 |
 | `psp_raymath` | app include | `psp_raymath.h` | Include after `raylib.h` instead of `raymath.h`; `PSP_RaymathInit()` once per calling thread; scalar fallback `PSP_RAYMATH_VFPU=0` |
 | `psp_showcase` `HUD_CACHE` | showcase Makefile | `1` | Cache HUD strings once per second; `0` = per-frame `TextFormat` control |
 | `psp_showcase` `NO_FOG` / `NO_LIGHT` / `NO_GROUND` / `NO_HUD` | showcase Makefile (if defined) | off | Isolate renderer cost by disabling each feature |
@@ -1806,9 +1824,9 @@ installed on both lanes (content hash `4903f2d0…`).
 | `psp_2d_showcase` `TEXFMT` | 2D showcase Makefile | `8888` | `8888`, `4444`, `5551`, `5650` upload format arm |
 | `psp_2d_showcase` `CLUT` | 2D showcase Makefile | `0` | `1` uses cooked CLUT glow/ring assets (`glow.psptck`, `ring.psptck`) |
 | `psp_2d_showcase` `PSP_2D_BATCH` | 2D showcase Makefile | `1` | `1` bulk 2D sprite path; `0` per-sprite reference |
-| `psp_2d_showcase` `TRIG_VFPU` | 2D showcase Makefile | `0` | `1` calls library `PSP_SinCos()` in the particle/star/core/ring trig loops; moves hashes; library `PSP_VFPU_SINCOS` chooses VFPU vs scalar |
+| `psp_2d_showcase` `TRIG_VFPU` | 2D showcase Makefile | `1` | `1` (default since P18-S4; `0` = libm control) calls library `PSP_SinCos()` in the particle/star/core/ring trig loops; showcase work 6.261→4.896 ms, scene diff 0 px (HUD FPS digits may vary); library `PSP_VFPU_SINCOS` chooses VFPU vs scalar |
 | `psp_2d_lights` `FRAMES` / `LIGHTS` / `VSYNC` / `DOWNSCALE` / `STAGE_TIMING` | lightmap demo Makefile | `600` / `4` / `1` / `2` / `0` | Deterministic 2D lightmap demo; `LIGHTS=0` control arm, `0/1/8/32` cost rows; `DOWNSCALE=3` opt-in smaller target; `STAGE_TIMING=1` logs begin/draw/end per-frame averages; `ready=0` exercises additive fallback |
-| `psp_2d_storm_street` `FRAMES` / `VSYNC` / `TRIG_VFPU` | storm demo Makefile | `600` / `1` / `0` | Bounded storm-street 2D demo; `PSP_PROFILE_SELF` guarded; `WRAP_COUNTERS` / `WRAP_GU_ONLY` on native |
+| `psp_2d_storm_street` `FRAMES` / `VSYNC` / `TRIG_VFPU` | storm demo Makefile | `600` / `1` / `1` | Bounded storm-street 2D demo; `PSP_PROFILE_SELF` guarded; `WRAP_COUNTERS` / `WRAP_GU_ONLY` on native |
 | `psp_3d_storm_street` / `psp_3d_storm_street_ortho` `FRAMES` / `VSYNC` | storm demo Makefiles | `600` / `1` | Bounded 3D storm demos; isolation flags `NO_2D_BG`, `NO_2D_OVERLAY`, `NO_3D`, `NO_ADDITIVE`, `NO_DYN`, `NO_UNLIT`, `NO_BLDG`, `NO_TREE`, `NO_MISC`, `UNLIT_ONLY`/`LIT_ONLY`; `PSP_PROFILE_SELF` guarded |
 | `light2d_probe` `FALLBACK` / `NATIVE` | probe Makefile | `0` / `1` | `FALLBACK=1` forces the no-FBO additive fallback arm; `NATIVE=0` GL-control link; logs `LIGHT2D_GATE PASS/FAIL` |
 | `psp_raymath_probe` `PSP_RAYMATH_VFPU` / `OPT` | probe Makefile | `1` / `-O2` | Two-arm raymath parity/timing/contract probe; `=0` scalar baseline |
@@ -1830,7 +1848,7 @@ installed on both lanes (content hash `4903f2d0…`).
 | Cooked mesh | `PSP_LoadCookedMesh(path)` / `PSP_UnloadCookedMesh(mesh)` (`raylib.h`, `rlpsp_asset.c`) | n/a | Loads PSPA1 kind 2 indexed mesh; caller uploads via `UploadMesh`/`LoadModelFromMesh` |
 | Transparent cooked siblings | `PSP_COOKED_ASSETS` (`src/Makefile`, PSP block) | `1` standard (P17-S1) / `0` opt-out | `1` makes `LoadTexture`/`LoadModel`/`LoadWave`/`LoadFontEx` resolve `<path>.pspa` (absent → standard loader; invalid → warning + zeroed handle). Standard since Sprint 164; since P18-S3 (167) resolution is single-open (`pspReadFileStatus`: open failure → raw fallback, opened-invalid → warning + zeroed handle; texture/mesh/wave/font/model share blob parsers; no per-asset `FileExists` probe). Galaga 25-asset cooked boot 1,919→1,566 ms; loader A/B `2889e5d4` exact; cooked-only probe PASS; `psp-cook` 33/33. Raw-default archives kept in `/home/psp/evidence/p17s1/` |
 | Cooked-only profile | `PSP_COOKED_ONLY` (`src/Makefile`, PSP block) | `0` | `1` disables runtime image/font/model/audio decoders, generators, compression/automation/screen capture and uses PSPA1-only loaders + lazy default font + `ImageResizeNN`; `RAYLIB_MODULE_MODELS/AUDIO=FALSE` gives the 2D trim (331,901 B text). P15-S5/152 |
-| Library trig helper | `PSP_SinCos(angle, &sin, &cos)` (`raylib.h`, `platforms/rlpsp_sincos.c`) | VFPU with 3-term reduction + libm fallback (`PSP_VFPU_SINCOS=1`); thread needs `PSP_RaymathInit()`/VFPU attr | Single public helper for sin+cos; P11-S15 accuracy ≤5.36e-7 to ±1000π; sample `TRIG_VFPU=1` opt-in; default gates exact |
+| Library trig helper | `PSP_SinCos(angle, &sin, &cos)` (`raylib.h`, `platforms/rlpsp_sincos.c`) | VFPU with 3-term reduction + libm fallback (`PSP_VFPU_SINCOS=1`); thread needs `PSP_RaymathInit()`/VFPU attr (set by `InitWindow()` on main) | Single public helper for sin+cos; P11-S15 accuracy ≤5.36e-7 to ±1000π / ≤1.26e-6 to ±1e7 (`psp_raymath_probe` PARITY PASS fails=0); 2D showcase/storm default `TRIG_VFPU=1` since P18-S4, `=0` libm control; gates exact |
 | Shape trig fast path | `PSP_VFPU_SINCOS` (`src/Makefile`, PSP block) + combined polar helpers in `rshapes.c` | `1` (VFPU `PSP_SinCos`, one pair per vertex; 236 sites) | `1` evaluates one `PSP_SinCos` per vertex (raw pair 1.614→0.604 µs, shape-heavy 9.598→7.870 ms/f); `0` = libm `sinf`/`cosf` fallback; drawing threads need the VFPU attr (`PSP_RaymathInit()`/`THREAD_ATTR_VFPU`, set by `InitWindow()` on main); P18-S1 |
 | Bulk 2D sprite/rects | `PSP_DrawTextureBatch(tex, src, dst, tints, count, tint)` / `PSP_DrawSolidRects(dst, colors, count, tint)` (`raylib.h`, `platforms/rlpsp_2d.c`) | additive; NULL src/tints = whole texture / single tint | One-call pinned/chunked bulk emission with pending-batch flush before the slot write; parity exact at chunk edges and mixed ordinary→bulk order; 7k sprites call/bulk 8.894/4.354 ms, rects 7.981/4.505 ms; P18-S1 |
 | Text formatting / timing | `TextFormat` fast subset + manual `DrawFPS`; `GetFPS` per-frame sampling; direct `sceKernelGetSystemTimeWide` timer | default (no switch) | TextFormat avoids 1 KB `memset`/`vsnprintf` for `d/i/u/x/X/c/s/%` with handled flags/width/`%s` precision and exact `va_copy`/`vsnprintf` fallback (55-case parity PASS; 36.18→5.22 µs; DrawFPS 39.15→10.23 µs); GetFPS samples once per `frameCounter` (13.33→0.564 µs); GetTime/InitTimer share the kernel µs counter (9.48→3.209 µs; raw 0.837 vs 7.04–7.57 µs); P18-S2 |

@@ -483,7 +483,7 @@ int pspGeClassifyMeshPV(Mesh *mesh, Matrix transform, const float *P, const floa
     if (P[11] == 0.0f) return 2;                 // ortho/2D: not a 3D frustum
 
     float M[16];
-    memcpy(M, MatrixToFloat(transform), sizeof(M));
+    memcpy(M, &transform, sizeof(M));
 
     // P*V changes at most once per frame and M per mesh, so cache the composed pair by
     // value (two 64-byte compares) and pay one multiply per draw instead of two.
@@ -796,7 +796,7 @@ int pspGeSphereClassify(PspGeMesh *pg, Matrix transform)
     if (P[11] == 0.0f) return 2;
 
     float M[16];
-    memcpy(M, MatrixToFloat(transform), sizeof(M));
+    memcpy(M, &transform, sizeof(M));
 
     if (!pspCullPVValid || (memcmp(P, pspCullP, sizeof(P)) != 0) || (memcmp(V, pspCullV, sizeof(V)) != 0))
     {
@@ -963,7 +963,7 @@ int pspMergeEligible(Mesh *mesh, Material *material, Matrix transform)
 
     // Translation + rotation + uniform scale only: the normal is rotated by the basis
     // vectors, which is exact only when the three lengths agree.
-    f = MatrixToFloat(transform);
+    f = (const float *)&transform;      // same layout as MatrixToFloatV, no 64 B copy
     sx = f[0]*f[0] + f[1]*f[1] + f[2]*f[2];
     sy = f[4]*f[4] + f[5]*f[5] + f[6]*f[6];
     sz = f[8]*f[8] + f[9]*f[9] + f[10]*f[10];
@@ -1121,7 +1121,7 @@ static void pspMergeBuild(Mesh *mesh, int vc, int ic, unsigned char *verts,
 
     for (int k = 0; k < r->instances; k++)
     {
-        const float *f = MatrixToFloat(r->xf[k]);
+        const float *f = (const float *)&r->xf[k];
         const float *p = mesh->vertices, *n = mesh->normals, *uv = mesh->texcoords;
 #if PSP_MERGE_FAST_NORMAL
         // pspMergeEligible proved uniform scale and an orthogonal basis, so for a unit normal
@@ -1305,7 +1305,7 @@ static void pspMergeReplay(Mesh *mesh, int vc, int ic)
     for (int k = 0; k < r->instances; k++)
     {
         rlPushMatrix();
-        rlMultMatrixf(MatrixToFloat(r->xf[k]));
+        rlMultMatrixf((const float *)&r->xf[k]);
         if (mesh->indices != NULL) rlDrawVertexArrayElements(0, ic, mesh->indices);
         else rlDrawVertexArray(0, vc);
         rlPopMatrix();

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Snapshot | 2026-12-26 (Phase 18: Sprints 165–167 closed; 168 open) |
-| Baseline | `master` @ `785b842d0` (Phase 17 closed); driver pspgu `b64` content hash `4903f2d0…`; final libraries native cooked-default Lane B `55d1ef03…` / Lane A `db1e557a…` (`PSP_COOKED_ASSETS=1`) |
-| Open sprints | **1** — 168 (P18-S4) open; 165–167 closed 2026-12-26; no FPS-increase gate |
+| Snapshot | 2026-12-26 (Phase 18 closed: Sprints 165–168 closed; all planned sprints done) |
+| Baseline | `master` @ `37e1e0999` + Sprint 168 (committed with this close); driver pspgu `b64` content hash `4903f2d0…`; final libraries native cooked-default Lane B `d56986c3…` / Lane A `da740906…` (`PSP_COOKED_ASSETS=1`, `PSP_CULL_FAST=3`, `PSP_GC_SECTIONS=1`) |
+| Open sprints | **0** — 165–168 all closed 2026-12-26; no FPS-increase gate |
 | Source of truth | Each sprint doc under `docs/psp/sprints/` and its phase page; this page records the agreed **order** and progress checklist |
 
 This page is the working order of the remaining work. It complements the sprint docs, the
@@ -25,8 +25,8 @@ if the order changes, record the reason in the update log at the bottom.
 | [12 — Release gate](../phases/12-release-gate/index.md) | — | 0 |
 | [16 — Cooked corpus and 480×272 launcher](../phases/16-corpus-cooked-480p/index.md) | — | 0 |
 | [17 — Cooked assets by default](../phases/17-cooked-default/index.md) | — | 0 |
-| [18 — CPU efficiency and headroom](../phases/18-cpu-efficiency/index.md) | 165, 166, 167, 168 | 4 |
-| **Total** | | **4** |
+| [18 — CPU efficiency and headroom](../phases/18-cpu-efficiency/index.md) | — | 0 |
+| **Total** | | **0** |
 
 ## Ordered execution plan
 
@@ -249,9 +249,19 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
     BSS 4,909,448→**4,516,232**, −384 KiB), 12,288 opt-in, 4,096 trial rejected (7000 timing ~2×);
     index/pack negative (per-file siblings kept); gates exact; Lane B `a869c13a…`, Lane A
     `7262ff31…` (device unreachable); evidence `/home/psp/evidence/p18s3/`.
-- [ ] **33 — 168 (P18-S4)** — VFPU trig adoption, 3D CPU and codegen/I-cache — [sprint](../sprints/168-phase18-vfpu-trig-3d-and-codegen.md)
-  - **Open 2026-12-25**: fast trig app path, 3D classifier/merge CPU, codegen/I-cache experiments;
-    measured wins or negative records.
+- [x] **33 — 168 (P18-S4)** — VFPU trig adoption, 3D CPU and codegen/I-cache — [sprint](../sprints/168-phase18-vfpu-trig-3d-and-codegen.md)
+  - **Closed 2026-12-26**: `TRIG_VFPU ?= 1` default in 2D showcase/storm (`=0` libm control) —
+    showcase work 6.261→**4.896 ms** (0 px vs T0 trig), storm 7.456/7.279→**7.256 ms** (capture
+    `4c091358…` exact), `psp_raymath_probe` PARITY PASS fails=0 / COVERAGE 146/146 / TRIG_RANGE
+    within contract; `PSP_CULL_FAST ?= 3` default + direct `transform`/`xf` reads in `rlpsp_mesh.c`
+    — 3D 10.696/15.174/16.715→**8.005/13.677/14.961 ms**, hashes exact, `scene_3d` 9/9,
+    `clip_probe` 4/4, classifier `a4b76078`, drawbatch 17/0; `PSP_GC_SECTIONS=1` + sample
+    `PSP_GC_LINK=1` — library text 1,811,057→1,810,410 B, PRX 2D 1,785,554→**497,734 B**, 3D
+    1,817,486→**512,822 B**; fixed `--gc-sections` dropping `kcall.S.obj` `.lib.stub` (ME silent)
+    via `tools/psp-elf-retain.py` + merge hook; rejected `-fno-math-errno`, LTO,
+    `-falign-functions=16`; gates `16e3726d…`/`b69830b8…`/blend PASS/scene_2d
+    `1124a11b…`+`4298c836…`/lights `4fcf7049…` exact; Lane B `d56986c3…`, Lane A `da740906…`
+    (device unreachable, build/install only); evidence `/home/psp/evidence/p18s4/`.
 
 ## Parallel tracks
 
@@ -376,3 +386,4 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
 - 2026-12-26 — **P18-S1 (Sprint 165) closed**: inline/identity cull + direct rectangle wrappers; `PSP_DrawTextureBatch`/`PSP_DrawSolidRects` (mixed-order pending-batch flush fix, parity PASS(0) at 2050); shape trig combined `PSP_SinCos` per vertex (236 sites; table prototype rejected, `PSP_VFPU_SINCOS=0` libm control); bunnymark M1 work 13.377→11.694 ms / avg 13.455→11.971, M6 public bulk 7.745/11.765 ms, storm 9.148→7.588 ms, shape-heavy 9.598→7.870 ms/f, 7k sprites call/bulk 8.894/4.354 ms, rects 7.981/4.505 ms; gates `16e3726d…`/`b69830b8…`/blend PASS/lights `4fcf7049…`/storm `4c091358…`/scene_2d text `1124a11b…`/shapes PASS; Lane B `3f1baa32…`, Lane A `ceb7a914…` (device unreachable, build only); docs strict; open sprints 3 (166–168) | Sprint 165; `/home/psp/evidence/p18s1/final-summary.md` |
 - 2026-12-26 — **P18-S2 (Sprint 166) closed**: TextFormat fast subset (no 1 KB memset; 55-case parity PASS; 36.18→5.22 µs) + manual DrawFPS (39.15→10.23 µs); last-used cache fast paths + `psp_2d_lights` static label via `PSP_TextCacheCreate/Replay` (`text_cache_probe PASS`, hash `c0fc3866`, 160.58→139.78 µs); GetFPS per-frame `frameCounter` sampling + integer rounding (13.33→0.564 µs) and GetTime/InitTimer direct `sceKernelGetSystemTimeWide` (9.48→3.209 µs); lazy PSP default font + lazy glyph images (`LoadFontDefaultGlyphImages`): boot zone 5491→0 µs, unused VRAM −65,536 B / heap −98,144 B, used heap −20,912 B, ImageDrawText `1975e0ec` exact; `text_stress` 0.952→0.801 ms, bunnymark M1 work 11.694→11.538 ms; gates `16e3726d…`/`b69830b8…`/blend PASS/scene_2d text `1124a11b…`/font `4298c836…`/lights `4fcf7049…` exact; Lane B `36009afd…`, Lane A `0e26a13a…` (device unreachable); docs strict; open sprints 2 (167–168) | Sprint 166; `/home/psp/evidence/p18s2/final-summary.md` |
 - 2026-12-26 — **P18-S3 (Sprint 167) closed**: single-open cooked probe (`pspReadFileStatus`; missing→raw fallback, invalid→warning+zero; shared texture/mesh/wave parsers; `FileExists` gone from cooked hooks), Galaga 25-asset cooked boot **1,919→1,566 ms (−352.6 ms, −18.4 %)** with 25 cooked/0 raw/6 music, cooked loader/media/profile times lower and probes PASS (standard + cooked-only), lazy-font identity regression fixed (`rlpspDefaultFontTextureId`, profile heap 84,944→7,712 PASS); `PSP_ALLOC=0` default kept (slab 13,489→7,468 µs microbench, load_path/Galaga neutral; arena 39,120 B 0 overflows opt-in); `RLPSP2D_MAX_SPRITES` default 12,288→**8,192** (slots 1,179,648→786,432 B, BSS 4,909,448→**4,516,232**, −384 KiB), 12,288 opt-in, 4,096 trial rejected; index/pack negative; batch probe parity PASS(0) 2050/mixed/7000, timings preserved; gates `16e3726d…`/`b69830b8…`/blend PASS/scene_2d `1124a11b…`/`4298c836…` exact; `psp-cook` 33/33 OK; Lane B `a869c13a…`, Lane A `7262ff31…` (device unreachable); docs strict; open sprints 1 (168) | Sprint 167; `/home/psp/evidence/p18s3/final-summary.md` |
+- 2026-12-26 — **P18-S4 (Sprint 168) closed / Phase 18 done**: fast app trig defaults (`TRIG_VFPU=1`) — showcase 6.261→4.896 ms, storm 7.456/7.279→7.256 ms; `PSP_CULL_FAST=3` + direct `transform`/`xf` in `rlpsp_mesh.c` — 3D 10.696/15.174/16.715→8.005/13.677/14.961 ms; `PSP_GC_SECTIONS=1` + `PSP_GC_LINK=1` — lib text 1,811,057→1,810,410 B, PRX 2D 1,785,554→497,734 B / 3D 1,817,486→512,822 B, with `tools/psp-elf-retain.py` keeping `kcall.S.obj` `.lib.stub` (ME audio restored); `-fno-math-errno`/LTO/`-falign-functions=16` rejected; all gates + raymath PARITY PASS exact; Lane B `d56986c3…`, Lane A `da740906…` (device unreachable); docs strict; open sprints 0 → Phase 18 closed | Sprint 168; `/home/psp/evidence/p18s4/final-summary.md` |

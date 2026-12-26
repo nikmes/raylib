@@ -607,6 +607,10 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
                         $(ME_AUDIO_BUILD)/libmeaudio.a \
                         $(PSPDEV)/psp/lib/libme-core.a \
                         $(PSPDEV)/psp/lib/libme-core-lib.a
+    # P18-S4: --gc-sections drops kcall.S.obj's unreferenced .lib.stub table,
+    # leaving kinit/kcall_2/kcall_3 as jr ra;nop stubs and the ME never starts.
+    # Mark that section SHF_GNU_RETAIN (and the object OSABI GNU so ld honors it).
+    PSP_RETAIN_TOOL ?= $(abspath $(dir $(firstword $(MAKEFILE_LIST)))../tools/psp-elf-retain.py)
     ifeq ($(PSP_AUDIO_BACKEND),meaudio)
         CUSTOM_CFLAGS += -DPSP_AUDIO_MEAUDIO=1
         CUSTOM_CFLAGS += -I$(ME_AUDIO_ROOT)/libs/libmeaudio/include
@@ -781,8 +785,11 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     # Adopted 2026-12-18: 400-cube work 11.99 -> 10.01 ms (-16.4%), 700 21.39 -> 16.05 ms,
     # 800 23.39 -> 17.45 ms; gates byte-identical, probe 2.86 vs 9.94 us/call.
     # P10-S60: 2 = measurement-only trust-GE-clip ceiling; 3 = guard-band hybrid arm
-    # (clean guard-band test before the exact cull test).
-    PSP_CULL_FAST ?= 1
+    # (visible-frustum interior pre-accept before the exact cull/clean test).
+    # P18-S4: re-measured on the current layout — =3 faster at all rows (400 10.696->8.005,
+    # 700 15.174->13.677, 800 16.715->14.961 ms with the merge copy removal), class/hash/
+    # capture parity exact; adopted as default, =1 stays the exact control.
+    PSP_CULL_FAST ?= 3
     CUSTOM_CFLAGS += -DPSP_CULL_FAST=$(PSP_CULL_FAST)
     # PSP_MERGE_HINT=0 makes the driver clip-scan the merged run instead of trusting the
     # per-instance AABB proof: the A/B arm for the known-clean flag (sprint 078 T3).
@@ -883,6 +890,13 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     # (breaks the clip classifier: every triangle dirty, clean_runs=0, under 1 fps).
     PSP_OPT ?= -O3
     CUSTOM_CFLAGS += $(PSP_OPT)
+    # P18-S4 T3: one section per function/data lets an app link -Wl,--gc-sections and drop
+    # unused library code: showcase PRX 1.79 -> 0.50 MB (−72 %), 3D hashes exact, work
+    # neutral/slightly lower. =0 restores one .text/.data section per object.
+    PSP_GC_SECTIONS ?= 1
+    ifeq ($(PSP_GC_SECTIONS),1)
+        CUSTOM_CFLAGS += -ffunction-sections -fdata-sections
+    endif
 
     # P11-S1 T1: build identity. The sprint asked for a generated psp_build.h; two defines are
     # equivalent for what it is for - a binary that can state which source and which flags it
@@ -1251,6 +1265,7 @@ ifeq ($(PSP_AUDIO_BACKEND),meaudio)
 		tmp=$$(mktemp -d) || exit 1; \
 		( cd "$$tmp" && $(AR) x "$$out" && \
 		  for a in $(ME_AUDIO_ARCHIVES); do $(AR) x "$$a" || exit 1; done && \
+		  if [ -f kcall.S.obj ]; then python3 "$(PSP_RETAIN_TOOL)" kcall.S.obj .lib.stub || exit 1; fi && \
 		  $(AR) rcs libraylib.a *.o *.obj ) || { rm -rf "$$tmp"; exit 1; }; \
 		cp "$$tmp/libraylib.a" "$$out" && rm -rf "$$tmp" && \
 		echo "merged libmeaudio runtime into $$out"

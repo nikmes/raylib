@@ -3,8 +3,9 @@
 PSP has a VFPU with table-driven `vsin`/`vcos`/`vrot`; it removes most libm trig
 cost but is not bit-identical to libm. Since P11-S15 (Sprint 145) the library's
 default core math uses `psp_raymath.h` with a three-term Cody-Waite range
-reduction, while the default public/sample path keeps exact pixels where gates
-are measured. Opt in per app and record the pixel/hash policy.
+reduction. Since P18-S4 (Sprint 168) the 2D showcase and storm sample Makefiles
+default to `TRIG_VFPU=1` (`PSP_SinCos`); `TRIG_VFPU=0` keeps the libm control,
+and gate captures stay exact or the HUD-only delta is recorded.
 
 ## Two opt-in surfaces
 
@@ -15,8 +16,10 @@ are measured. Opt in per app and record the pixel/hash policy.
    the rest stay scalar. `PSP_RAYMATH_VFPU=0` gives the exact scalar copy.
 2. **Library `PSP_SinCos(angle, &sin, &cos)`** (`raylib.h`, `platforms/rlpsp_sincos.o`).
    VFPU vs scalar is the library build switch `PSP_VFPU_SINCOS` (default `1`);
-   samples opt in with `TRIG_VFPU=1` (`psp_2d_showcase`, `psp_showcase`,
-   `psp_2d_storm_street`, launcher benchmarks).
+   sample Makefiles expose `TRIG_VFPU` (`PSP_TRIG_VFPU`): `psp_2d_showcase` and
+   `psp_2d_storm_street` default to `TRIG_VFPU=1` since P18-S4, `TRIG_VFPU=0`
+   restores libm; `psp_showcase` (instanced arm) and launcher benchmarks use it
+   opt-in. Shapes already call the combined `PSP_SinCos` path since P18-S1.
 
 `PSP_RAYMATH_CORE` (library build switch, default `1` since P11-S15) compiles
 `rcore.c`/`rmodels.c`/`platforms/rlpsp_mesh.c` against `psp_raymath.h`; `0` is
@@ -75,17 +78,21 @@ report `PARITY FAIL fails=7`.
   (`GetCameraMatrix2D` 1.402→1.539 µs, `GetWorldToScreen2D` 1.667→1.803); the
   showcase gain is the inlined core/mesh math. Default adopted `=1`; `=0` is the
   control.
-- **2D showcase `TRIG_VFPU=0/1` (`FRAMES=300 VSYNC=1`):** work **6.478→5.085 ms**
-  (avg 19.674→19.507, 50.8→51.3 fps); frame-300 capture scene diff **0 px**; the
-  10 HUD pixels are the changing `%d fps` string (known HUD sensitivity: repeat
-  runs can land on `8faf3e97…` vs `674d6721…`). Default `TRIG_VFPU=0` capture is
-  `674d6721…` exact.
+- **2D showcase `TRIG_VFPU=0/1` (`FRAMES=300 VSYNC=1`):** P18-S4 baseline
+  **6.261→4.909 ms**; final default (`TRIG_VFPU=1`) **4.896 ms** (avg 19.616,
+  51.0 fps, gudraws 2100, binds 904), scene diff **0 px** against either arm;
+  only the `%d fps` HUD digits can differ between runs. `TRIG_VFPU=0` remains the
+  libm control (`6.261 ms`). P11-S15 measured 6.478→5.085 ms on the older
+  library.
 - **3D showcase instanced `PSP_INSTANCED=1 TRIG_VFPU=0/1` (`FRAMES=120 CHECKSUM=1`):**
   work **3.444→2.905 ms**, FBHASH frame60 `c548ce27` both, frame-119 capture 0 px.
   Default merged 3D showcase does not reference `PSP_TRIG_VFPU`; use
   `PSP_INSTANCED=1` for the trig arm.
-- **Storm `FRAMES=120 VSYNC=1`:** work 9.132 vs 9.156 ms (neutral), 54.6 fps both,
-  capture **0 px**.
+- **Storm `FRAMES=120 VSYNC=1`:** P18-S4 baseline TRIG=0/1 **7.456/7.279 ms**;
+  final default (`TRIG_VFPU=1`) **7.256 ms** (54.6 fps, ME audio `backend=2`),
+  capture `4c091358…` exact (= p7s14 baseline). `TRIG_VFPU=0` is the libm
+  control. P11-S15 storm measured 9.132 vs 9.156 ms (neutral) on the older
+  library.
 - **Opt-in speed cost of reduction:** `Vector2Rotate` 2.104 vs 2.108 µs and
   `MatrixRotateZYX` 3.567 vs 3.570 µs control before/after (within noise) while
   large-angle/edge accuracy and scene parity improve; `PSP_SinCos` is still much
@@ -105,8 +112,9 @@ int main(void)
 }
 ```
 
-Sample Makefile opt-ins: `TRIG_VFPU=1` (2D showcase, storm, launcher; 3D showcase
-with `PSP_INSTANCED=1`), `USE_PSP_RAYMATH=1` (`psp_showcase`, `matrix_probe`).
+Sample Makefile switches: `TRIG_VFPU` defaults to `1` in 2D showcase and storm
+(`TRIG_VFPU=0` control), opt-in in launcher and 3D showcase `PSP_INSTANCED=1`;
+`USE_PSP_RAYMATH=1` (`psp_showcase`, `matrix_probe`).
 Use `PSP_RAYMATH_CORE=0` for the scalar-core control, `PSP_RAYMATH_VFPU=0` for
 scalar `psp_raymath.h`, `PSP_VFPU_SINCOS=0` for scalar `PSP_SinCos`.
 Keep default gates byte-identical; for any opt-in arm record build flags,
@@ -125,5 +133,6 @@ make -C psp-tests/samples/psp/psp_showcase clean && make -C psp-tests/samples/ps
 
 See [Sprint 145](../sprints/145-phase11-vfpu-trig-and-math.md) and
 `/home/psp/evidence/p11s15/` for the full table. Default library remains
-`PSP_RAYMATH_CORE=1`, `PSP_VFPU_SINCOS=1`, sample `TRIG_VFPU=0`,
-`USE_PSP_RAYMATH=0`; `PSP_RAYMATH_CORE=0` and scalar switches stay as fallbacks.
+`PSP_RAYMATH_CORE=1`, `PSP_VFPU_SINCOS=1`, sample `TRIG_VFPU=1` in 2D showcase
+and storm (`=0` libm control elsewhere), `USE_PSP_RAYMATH=0`; `PSP_RAYMATH_CORE=0`
+and scalar switches stay as fallbacks.

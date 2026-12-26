@@ -8,7 +8,9 @@ include ../../Makefile.inc
 
 # The shared file assigns CFLAGS and LDFLAGS, so the demo's own switches come after it.
 CFLAGS += -DFRAMES=$(FRAMES) -DVSYNC=$(VSYNC) -DDOWNSCALE=$(DOWNSCALE) -I../../../profile
-TRIG_VFPU ?= 0
+# P18-S4: fast app trig is the default (PSP_SinCos; InitWindow() sets the thread VFPU
+# attribute). TRIG_VFPU=0 restores the libm sinf/cosf control.
+TRIG_VFPU ?= 1
 CFLAGS += -DTRIG_VFPU=$(TRIG_VFPU)
 CFLAGS += -DWRAP_COUNTERS
 ifeq ($(NATIVE),1)

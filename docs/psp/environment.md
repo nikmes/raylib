@@ -188,6 +188,19 @@ cp -r src/platforms $PSPDEV/psp/include/     # rlgl.h includes platforms/rlpsp_b
   by `RLPSP_NATIVE` since the P12 follow-up (`98a32fd50`): the GL control archive returns 8888 for the format
   query, no-ops the setters, returns a zeroed cooked texture and zeroes residency, so it links against pspGL
   without the P12-S1 shim.
+- **Sample link (`PSP_GC_LINK`, default `1`, P18-S4 / Sprint 168).** `psp-tests/samples/Makefile.inc`
+  appends `-Wl,--gc-sections`; the library is compiled with `-ffunction-sections -fdata-sections`
+  (`PSP_GC_SECTIONS=1`), so unused library functions are dropped (sample PRX 1.79→0.50 MB, 0 px
+  change). The libmeaudio merge in `src/Makefile` runs
+  `python3 tools/psp-elf-retain.py kcall.S.obj .lib.stub` (sets GNU OSABI + `SHF_GNU_RETAIN`) —
+  without it ld GCs the `kcall` import table and the ME audio bridge silently becomes no-ops
+  (`meLibDefaultInit()` returns success, no sound, `UpdateAudioStream` backpressure). Set
+  `PSP_GC_LINK=0` to keep every section.
+- **Sample fast trig (`TRIG_VFPU`, default `1` in 2D showcase/storm since P18-S4).** The 2D
+  showcase and storm Makefiles default to `PSP_SinCos()` (`TRIG_VFPU=1`; `=0` restores libm
+  `sinf`/`cosf`). `InitWindow()` calls `PSP_RaymathInit()` on the main thread; worker threads
+  calling `PSP_SinCos`/core math need `PSP_RaymathInit()` or `THREAD_ATTR_VFPU`. Accuracy contract
+  and measured values are in [VFPU math](recipes/vfpu-math.md).
 - **Pre-Phase-5 pspGL fallback.** `TheMrIron2/pspgl` @ `ae9a668` built with
   `PSPGL_DLIST_SIZE_WORDS=8192`; rebuild with `tools/pspgl-build.sh` and check with `--check` (content hash
   `2ab7378e…` with the Lane A toolchain prefix, `ae8398e7…` with the Lane B prefix; the archive's own sha256
@@ -218,6 +231,10 @@ cp -r src/platforms $PSPDEV/psp/include/     # rlgl.h includes platforms/rlpsp_b
 | `NATIVE` | app/sample switch, **default `1`** in the raylib sample/probe Makefiles: links `libpspgu_native.a` and the native libs; `NATIVE=0` links `-lGL`. Direct-GL probes keep the GL default |
 | `PSPGU_VFPU` | driver build switch, **default `1`** since 2026-12-14: enables the VFPU clip/matrix helpers in `gl_draw.c`; `PSPGU_VFPU=0` restores the scalar path |
 | `PSP_INSTANCED_EXACT` | library switch, **default `0`**: `1` selects the exact guard-band classifier in `DrawMeshInstanced` (per-instance AABB classify/cull and `DrawMesh` fallback, pixel parity with the per-object reference; 700 cubes work 21.769 ms); `0` is the fast batch that trusts the GE clip |
+| `PSP_CULL_FAST` | library switch, **default `3` since P18-S4 (Sprint 168)** (`1` before): `3` = visible-frustum interior pre-accept + exact fallback (3D 400/700/800 work 10.696/15.174/16.715→8.005/13.677/14.961 ms, hashes/gates exact); `1` = exact-only control; `0` legacy; `2` measurement-only trust-GE-clip |
+| `PSP_GC_SECTIONS` | library switch, **default `1` since P18-S4**: adds `-ffunction-sections -fdata-sections` (library text 1,811,057→1,810,410 B); intended with sample `PSP_GC_LINK=1`; `0` keeps whole functions |
+| `PSP_GC_LINK` | sample link switch, **default `1` since P18-S4**: `-Wl,--gc-sections` in `psp-tests/samples/Makefile.inc` (sample PRX ~1.8 MB→0.5 MB); `0` keeps every section |
+| `TRIG_VFPU` | sample switch, **default `1` in `psp_2d_showcase` and `psp_2d_storm_street` since P18-S4** (others opt-in): `1` calls `PSP_SinCos()` (`PSP_TRIG_VFPU`); `0` restores libm `sinf`/`cosf` (showcase 4.896 vs 6.261 ms work, storm 7.256 ms, captures exact/0 px) |
 | `PSP_BATCH_CAP` | library switch, **default `4096`** vertices per 2D batch: raising it to 16384 cut 7,000-sprite work only 14.011 -> 13.801 ms, so the default stays; exposed for A/B |
 | `PSPGU_QUEUE` | driver build switch, **default `1` since P10-S53**: `1` builds each frame as a `GU_SEND` list and enqueues once per frame, removing the per-draw `sceGeListUpdateStallAddr` syscall (showcase 1500 work 9.709 vs 12.398 ms direct; all gates byte-identical). Merged runs now build zero-copy in the per-list arena via `pspguMergeAlloc`, with a two-template index cache, so the merged 400-cube path is at parity with direct (23.594 vs 23.665 ms same-session); `PSPGU_QUEUE=0` restores `GU_DIRECT`; driver `b59` |
 | `PSP_BATCH=1` / `0` | **`1` is the default since sprint 009**: one static 4,096-vertex buffer, one `glDrawArrays` per texture run, 2-vertex sprites for axis-aligned quads. `0` is the immediate GL11 path — one `glBegin`/`glEnd` per primitive — kept as the reference arm; since P7-S10 it forces `RLPSP_NATIVE=0` because the native immediate entries are batcher inlines |
