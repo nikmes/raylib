@@ -181,11 +181,13 @@ Source: `psp-tests/samples/psp/psp_2d_jungle_run/`. Build with `make` (FRAMES=60
 `make DEBUG_FLAGS="-DAUTOPILOT"` enables the scripted jump bot (`AUTODBG` every 120 frames).
 
 **`psp_2d_jungle_cave`** — a **Spelunky-style cave explorer** built on the native PSPGU 2D path
-(`PSP_BATCH=1`, ~14 GE draws/frame batched into one atlas texture, **work 1.3–2.0 ms** at 60 fps,
-PSP-1000 at its default 222 MHz, no clock bump). Everything is generated at boot into one 256×128
-RGBA atlas (128 KiB VRAM): cave rock, wooden one-way platform, braided rope, clay pot, two 8×8 chick
-frames, 6×9 potion flask, six 12×16 player frames (four run, jump, rope climb) plus six mirrored
-left-facing copies with a 1-pixel dark outline, and two 128×32 cave silhouette parallax strips.
+(`PSP_BATCH=1`, ~17 GE draws/frame batched into one atlas texture, **work 2.7 ms** at 60 fps with the
+torch light pass — 2.1 ms with `LIGHTS=0` — on a PSP-1000 at its default 222 MHz, no clock bump).
+Everything is generated at boot into one 256×128 RGBA atlas (128 KiB VRAM): cave rock, wooden
+one-way platform, braided rope, clay pot, two 12×12 torch frames (iron bracket/handle + two flame
+shapes), two 8×8 chick frames, 6×9 potion flask, six 12×16 player frames (four run, jump, rope
+climb) plus six mirrored left-facing copies with a 1-pixel dark outline, and two 128×32 cave
+silhouette parallax strips.
 - **Level method (Spelunky rooms)**: a 4×4 grid of 10×8 tile rooms (40×32 tiles = 480×384 logical
   px, multiple screens). A randomized **Kruskal spanning tree** over the 16 rooms (24 grid edges,
   Fisher-Yates shuffled with a per-level xorshift RNG) picks 15 connecting edges, each setting exit
@@ -222,18 +224,33 @@ left-facing copies with a 1-pixel dark outline, and two 128×32 cave silhouette 
 - **Audio**: CC0 rFXGen jump/collect sounds (`spring.wav`, `coin.wav`) and the royalty-free tracker
   module `mini1111.xm` (tPORt, Mod Archive Distribution license, with attribution) through the ME
   sequencer (`AUDIO: music fmt=xm path=me_seq`, 0 underruns / 0 clips).
+- **Torch lighting** (platform 2D lightmap, `platforms/rlpsp_light2d.h`): each room template carries
+  1–2 wall torches (`T`, 30–32 per level, non-solid cells with animated two-frame flames). Each torch
+  is a warm point light (`PspLight2D`) in screen pixels feeding a 240×136 downscale-2 colour lightmap:
+  `rlpspBeginLight2D` with a dark blue-grey cave ambient `(88, 94, 118)` plus additive warm torch
+  falloffs `(255, 180·k, 96·k)` with radius `320·(0.90–1.10)` px, then `rlpspEndLight2D` multiplies
+  the lightmap over the backdrop and world (the HUD is drawn afterwards, unlit). The light **trembles**
+  with a per-torch seed phase: three summed sines (9.7 / 21.3 / 4.1 Hz) drive radius and brightness
+  flicker (≈279–322 px, g 159–182, b 84–97 across logged frames) while two more sines jitter the
+  light centre by ±3/±2 px, so the warm pool shivers over rock, platforms, rope, pickups and the
+  player (CAVE_TEST logs `l0=radius/g,b` every 60 frames). Light positions are culled to the visible
+  screen; `LIGHTS=0` disables the pass and `LIGHT_DOWNSCALE=3` selects a coarser target. Cost on the
+  PSP-1000: **+0.66 ms** per frame (work 2.051 → 2.715 ms, still 60 fps).
 - **Test arm** `DEBUG_FLAGS="-DCAVE_TEST"`: scripted 600-frame run covering bullet→pot→potion,
   floor pickups, rope attach/climb, jump off to the ledge, wall stop, bullet-on-rock, walk off and
   fall, re-attach/climb, jump off, forced completion, next cave, and walking through the doorway
   into room 2 — logging `CAVE TEST frame=… pos=… ground=… rope=… chicks=… potions=… pots=… bullets=…
   level=… complete=…` every 60 frames and `CAVE pot broken / chick / potion / complete / next` events.
-It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.676 ms / 59.97 fps**
-(`work 1.997 ms`, ~14 draws/frame, ME audio 0 underruns), and the playable build logs
-`FRAME 60…840 fps 60` on both the PSP-1000 (222 MHz default) and the PSP Street.
+It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.677 ms / 59.96 fps**
+(`work 2.715 ms` with torches, `2.051 ms` with `LIGHTS=0`, ~17 draws/frame, ME audio 0 underruns),
+the CAVE_TEST 600f run logs work 2.752 ms, and the playable build logs `FRAME 60…600 fps 60` on both
+the PSP-1000 (222 MHz default) and the PSP Street.
 
 Source: `psp-tests/samples/psp/psp_2d_jungle_cave/`. Build with `make` (FRAMES=600 VSYNC=1 capture
 run) or `make FRAMES=0` for the playable build; `make DEBUG_FLAGS="-DCAVE_TEST"` enables the
-scripted test arm; `make VSYNC=0` uncapped; `make CLOCK=333` for a PSP-1000 clock bump.
+scripted test arm; `make LIGHTS=0` disables the torch light pass (control arm);
+`make LIGHT_DOWNSCALE=3` uses a coarser lightmap target; `make VSYNC=0` uncapped;
+`make CLOCK=333` for a PSP-1000 clock bump.
 
 Controls: D-pad left/right run, up/down grabs and climbs ropes, X jumps, Square shoots, START
 advances after a completed cave.

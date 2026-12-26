@@ -25,6 +25,11 @@
 *     - audio: CC0 rFXGen jump/collect sounds (spring.wav, coin.wav) and a royalty-free
 *       tracker module (mini1111.xm by tPORt, Mod Archive Distribution license, with
 *       attribution) via the ME sequencer
+*     - lighting: wall torches ('T' in the room templates, 1-2 per room) carry warm flickering
+*       point lights through the platform 2D lightmap (platforms/rlpsp_light2d.h): a dark
+*       blue-grey cave ambient plus additive warm lights multiplied over the scene, with
+*       per-torch seed phases and radius/brightness/position tremble so the flame light
+*       shivers on the surrounding rock, platforms and sprites; animated two-frame flames
 *
 *   Build:
 *       make                 600-frame capture run (deterministic frame-indexed simulation)
@@ -33,6 +38,8 @@
 *       make CLOCK=333       raise a PSP-1000 (Lane A) to 333/166 MHz
 *       make DEBUG_FLAGS="-DCAVE_TEST"  scripted run: shoot pot, collect, climb rope,
 *                                        jump to ledge, break pot, forced completion, next cave
+*       make LIGHTS=0        no light pass (control arm)
+*       make LIGHT_DOWNSCALE=3  coarser lightmap target (default 2)
 *
 *   Controls:
 *       D-pad            run; up/down grabs and climbs ropes
@@ -51,6 +58,7 @@
 #include <stdint.h>
 
 #include "raylib.h"
+#include "platforms/rlpsp_light2d.h"
 #include "audio_data.h"
 #include "psp_counters.h"
 #include "psp_selfreport.h"
@@ -63,6 +71,12 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 #endif
 #ifndef VSYNC
     #define VSYNC 1
+#endif
+#ifndef CAVE_LIGHTS
+    #define CAVE_LIGHTS 1
+#endif
+#ifndef CAVE_LIGHT_DOWNSCALE
+    #define CAVE_LIGHT_DOWNSCALE 2
 #endif
 
 #define VW 240
@@ -85,7 +99,7 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 #define EX_U 4
 #define EX_D 8
 
-enum { T_EMPTY = 0, T_ROCK = 1, T_PLAT = 2, T_ROPE = 3, T_POT = 4 };
+enum { T_EMPTY = 0, T_ROCK = 1, T_PLAT = 2, T_ROPE = 3, T_POT = 4, T_TORCH = 5 };
 
 #define PHW 4.0f
 #define PH  14.0f
@@ -102,6 +116,7 @@ enum { T_EMPTY = 0, T_ROCK = 1, T_PLAT = 2, T_ROPE = 3, T_POT = 4 };
 #define POTION_MAX 64
 #define BULLET_MAX 8
 #define FX_MAX 32
+#define TORCH_MAX 48
 
 static inline float clampf(float x, float a, float b) { return (x < a)? a : ((x > b)? b : x); }
 
@@ -378,6 +393,50 @@ static void genTiles(void)
         apx(67, 8, liq);
         aOutline(64, 1, 6, 9, outl);
     }
+    // torch frames 12x12 at (0,64) and (12,64)
+    {
+        const Color wood  = { 120, 82, 44, 255 };
+        const Color woodD = { 86, 58, 30, 255 };
+        const Color band  = { 176, 128, 68, 255 };
+        const Color iron  = { 78, 82, 96, 255 };
+        const Color ironH = { 122, 128, 144, 255 };
+        const Color flO   = { 255, 146, 38, 255 };
+        const Color flR   = { 236, 96, 28, 255 };
+        const Color flY   = { 255, 214, 96, 255 };
+        const Color flW   = { 255, 244, 178, 255 };
+        for (int f = 0; f < 2; f++)
+        {
+            int ox = f*12, oy = 64;
+            arect(ox + 4, oy + 4, 4, 1, iron);
+            apx(ox + 3, oy + 4, iron);
+            apx(ox + 8, oy + 4, iron);
+            apx(ox + 4, oy + 4, ironH);
+            for (int y = 5; y < 12; y++)
+            {
+                apx(ox + 5, oy + y, wood);
+                apx(ox + 6, oy + y, woodD);
+            }
+            apx(ox + 5, oy + 8, band);
+            apx(ox + 6, oy + 8, band);
+            apx(ox + 5, oy + 11, woodD);
+            apx(ox + 6, oy + 11, woodD);
+            if (f == 0)
+            {
+                apx(ox + 5, oy + 0, flR);
+                apx(ox + 4, oy + 1, flO); apx(ox + 5, oy + 1, flY); apx(ox + 6, oy + 1, flO);
+                apx(ox + 4, oy + 2, flR); apx(ox + 5, oy + 2, flW); apx(ox + 6, oy + 2, flY); apx(ox + 7, oy + 2, flR);
+                apx(ox + 4, oy + 3, flO); apx(ox + 5, oy + 3, flY); apx(ox + 6, oy + 3, flO); apx(ox + 7, oy + 3, flR);
+            }
+            else
+            {
+                apx(ox + 6, oy + 0, flR);
+                apx(ox + 5, oy + 1, flO); apx(ox + 6, oy + 1, flY); apx(ox + 7, oy + 1, flO);
+                apx(ox + 4, oy + 2, flR); apx(ox + 5, oy + 2, flY); apx(ox + 6, oy + 2, flW); apx(ox + 7, oy + 2, flO);
+                apx(ox + 4, oy + 3, flR); apx(ox + 5, oy + 3, flO); apx(ox + 6, oy + 3, flY); apx(ox + 7, oy + 3, flO);
+                apx(ox + 8, oy + 3, flR);
+            }
+        }
+    }
 }
 
 static void genCaveStrips(void)
@@ -453,6 +512,7 @@ static const Rectangle rcRock   = { 0, 0, 12, 12 };
 static const Rectangle rcPlat   = { 12, 0, 12, 12 };
 static const Rectangle rcRope   = { 24, 0, 12, 12 };
 static const Rectangle rcPot    = { 36, 0, 12, 12 };
+static const Rectangle rcTorch[2] = { { 0, 64, 12, 12 }, { 12, 64, 12, 12 } };
 static const Rectangle rcChick[2] = { { 48, 1, 8, 8 }, { 56, 1, 8, 8 } };
 static const Rectangle rcPotion = { 64, 1, 6, 9 };
 static const Rectangle rcCaveFar  = { 0, 32, 128, 32 };
@@ -467,7 +527,7 @@ static const char *const TPL[8][ROOM_H] = {
     { // T0: start room (tutorial: floor rope, ledge, pots, chick)
         "##########",
         "#........#",
-        "#........#",
+        "#T......T#",
         "#.==..R==#",
         "#.....R..#",
         "#.....RP.#",
@@ -476,7 +536,7 @@ static const char *const TPL[8][ROOM_H] = {
     },
     { // T1: open room with two ledges
         "##########",
-        "#........#",
+        "#..T..T..#",
         "#........#",
         "#.==...==#",
         "#........#",
@@ -487,7 +547,7 @@ static const char *const TPL[8][ROOM_H] = {
     { // T2: rope on the right, left ledge
         "##########",
         "#.......R#",
-        "#.......R#",
+        "#.T.....R#",
         "#.==....R#",
         "#.......R#",
         "#.......R#",
@@ -497,7 +557,7 @@ static const char *const TPL[8][ROOM_H] = {
     { // T3: floating rock block and a right ledge
         "##########",
         "#........#",
-        "#........#",
+        "#T......T#",
         "#.##.....#",
         "#......=.#",
         "#........#",
@@ -507,7 +567,7 @@ static const char *const TPL[8][ROOM_H] = {
     { // T4: ledge and two pots
         "##########",
         "#........#",
-        "#........#",
+        "#.T....T.#",
         "#.==.....#",
         "#........#",
         "#..P...P.#",
@@ -517,7 +577,7 @@ static const char *const TPL[8][ROOM_H] = {
     { // T5: two ledges and a pot
         "##########",
         "#........#",
-        "#........#",
+        "#.T.....T#",
         "#==....==#",
         "#........#",
         "#....P...#",
@@ -527,7 +587,7 @@ static const char *const TPL[8][ROOM_H] = {
     { // T6: rope in the middle, ledge and pot
         "##########",
         "#.....R..#",
-        "#.....R..#",
+        "#.T...R.T#",
         "#.==..R..#",
         "#.....R..#",
         "#..P..R..#",
@@ -537,7 +597,7 @@ static const char *const TPL[8][ROOM_H] = {
     { // T7: staggered ledges and a pot
         "##########",
         "#........#",
-        "#........#",
+        "#T......T#",
         "#......=.#",
         "#..=.....#",
         "#.....P..#",
@@ -562,6 +622,7 @@ static void validateTemplates(void)
  * ---------------------------------------------------------------------------------------- */
 
 typedef struct { int a, b; unsigned char exitA, exitB; } Edge;
+typedef struct { float wx, wy; float phase; float radius; } Torch;
 typedef struct { float x, y; unsigned char taken; } Pickup;
 typedef struct { float x, y, vx; float life; int dir; unsigned char active; } Bullet;
 typedef struct { float x, y, vx, vy, age, life; Color col; } Fx;
@@ -587,6 +648,9 @@ static int face = 1;
 static int jumpCut = 0;
 static float animDist, animT;
 static float shootCooldown, shootFlash;
+
+static Torch torches[TORCH_MAX];
+static int torchN;
 
 static Pickup chicks[CHICK_MAX];
 static int chickN, chicksTotal, chicksGot;
@@ -678,6 +742,7 @@ static void applyTemplate(int rx, int ry, int ti)
             else if (ch == '=') t = T_PLAT;
             else if (ch == 'R') t = T_ROPE;
             else if (ch == 'P') t = T_POT;
+            else if (ch == 'T') t = T_TORCH;
             tiles[gy + r][gx + c] = t;
         }
     }
@@ -747,6 +812,7 @@ static void caveGenerate(unsigned int seed)
     lseed = seed;
     memset(tiles, T_EMPTY, sizeof(tiles));
     memset(usedCells, 0, sizeof(usedCells));
+    torchN = 0;
     chickN = 0; chicksTotal = 0; chicksGot = 0;
     potionN = 0; potionsGot = 0;
     potsBroken = 0;
@@ -982,8 +1048,20 @@ static void caveGenerate(unsigned int seed)
         for (int c = 0; c < LEVEL_W; c++)
             if (tiles[r][c] == T_POT) potsTotal++;
 
-    TraceLog(LOG_INFO, "CAVE level=%d seed=%08x rooms=16 conn=%d chicks=%d pots=%d potions=%d start=(%.0f,%.0f)",
-             levelNo, seed, connected, chicksTotal, potsTotal, potionN, plX, plY);
+    for (int r = 0; r < LEVEL_H; r++)
+        for (int c = 0; c < LEVEL_W; c++)
+        {
+            if ((tiles[r][c] != T_TORCH) || (torchN >= TORCH_MAX)) continue;
+            Torch *th = &torches[torchN++];
+            th->wx = (float)c*TILE + 6.0f;
+            th->wy = (float)r*TILE + 2.0f;
+            unsigned int h = hash32(lseed ^ ((unsigned int)c*2654435761u) ^ ((unsigned int)r*2246822519u));
+            th->phase = (float)(h & 0xFFFFu)/65535.0f*6.2831853f;
+            th->radius = 320.0f*(0.90f + 0.20f*((float)((h >> 16) & 0xFFu)/255.0f));
+        }
+
+    TraceLog(LOG_INFO, "CAVE level=%d seed=%08x rooms=16 conn=%d chicks=%d pots=%d potions=%d torches=%d start=(%.0f,%.0f)",
+             levelNo, seed, connected, chicksTotal, potsTotal, potionN, torchN, plX, plY);
 }
 
 static void nextLevel(void)
@@ -1412,6 +1490,13 @@ static void drawWorld(float t)
                     DrawTexturePro(atlas, rcPot, (Rectangle){ x, y, (float)TILE, (float)TILE },
                                    (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
                     break;
+                case T_TORCH:
+                {
+                    int fr = ((int)(t*9.0f + (float)((c*7 + r*13) & 7)*0.37f)) & 1;
+                    DrawTexturePro(atlas, rcTorch[fr], (Rectangle){ x, y, (float)TILE, (float)TILE },
+                                   (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+                    break;
+                }
                 default:
                     break;
             }
@@ -1472,6 +1557,60 @@ static void drawWorld(float t)
     }
 
     EndMode2D();
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Lighting: torch point lights through the platform 2D lightmap (rlpsp_light2d).
+ * The scene is rendered first, then a half-resolution colour lightmap (dark cave ambient +
+ * additive warm torch falloffs) is multiplied over the frame. Every torch flickers with a
+ * per-torch seed phase: radius, tint and light position all tremble like a burning flame.
+ * ---------------------------------------------------------------------------------------- */
+
+#if CAVE_LIGHTS
+static PspLight2DTarget lightTarget;
+static int lightReady = 0;
+#endif
+#if defined(CAVE_TEST)
+static float dbgLightR = 0.0f;
+static int dbgLightG = 0, dbgLightB = 0;
+#endif
+
+static void drawLighting(float t)
+{
+#if CAVE_LIGHTS
+    if (!lightReady) return;
+    const Color ambient = { 88, 94, 118, 255 };
+    PspLight2D lights[TORCH_MAX];
+    int n = 0;
+    for (int i = 0; i < torchN; i++)
+    {
+        const Torch *th = &torches[i];
+        float sx = (th->wx - camTX)*ZOOM + (VW*S*0.5f);
+        float sy = (th->wy - camTY)*ZOOM + (VH*S*0.5f);
+        float flick = 0.93f + 0.05f*sinf(t*9.7f + th->phase) + 0.035f*sinf(t*21.3f + th->phase*1.7f) +
+                      0.025f*sinf(t*4.1f + th->phase*0.6f);
+        float r = th->radius*flick;
+        float k = clampf(flick, 0.80f, 1.06f);
+        unsigned char gc = (unsigned char)clampf(180.0f*k, 0.0f, 255.0f);
+        unsigned char bc = (unsigned char)clampf(96.0f*k, 0.0f, 255.0f);
+#if defined(CAVE_TEST)
+        if (i == 0) { dbgLightR = r; dbgLightG = gc; dbgLightB = bc; }
+#endif
+        if ((sx + r < -8.0f) || (sx - r > (float)(VW*S) + 8.0f) ||
+            (sy + r < -8.0f) || (sy - r > (float)(VH*S) + 8.0f)) continue;
+        float jx = 3.0f*sinf(t*13.0f + th->phase*2.3f) + 1.5f*sinf(t*29.0f + th->phase);
+        float jy = 2.0f*sinf(t*11.0f + th->phase*1.3f);
+        lights[n].position = (Vector2){ sx + jx, sy + jy };
+        lights[n].radius = r;
+        lights[n].color = (Color){ 255, gc, bc, 255 };
+        n++;
+    }
+    rlpspBeginLight2D(&lightTarget, ambient);
+    rlpspDrawLight2D(&lightTarget, lights, n);
+    rlpspEndLight2D(&lightTarget);
+#else
+    (void)t;
+#endif
 }
 
 /* ------------------------------------------------------------------------------------------
@@ -1662,6 +1801,13 @@ int main(void)
     levelNo = 1;
     caveGenerate(bootSeed);
     TraceLog(LOG_INFO, "CAVE boot seed=%08x", bootSeed);
+#if CAVE_LIGHTS
+    lightTarget = rlpspLoadLight2DTarget(CAVE_LIGHT_DOWNSCALE);
+    lightReady = lightTarget.ready || (lightTarget.falloff.id != 0);
+    TraceLog(LOG_INFO, "CAVE lights ready=%d %dx%d downscale=%d fallback=%d torches=%d",
+             lightTarget.ready, lightTarget.width, lightTarget.height, lightTarget.downscale,
+             (lightTarget.ready? 0 : 1), torchN);
+#endif
 
     PspCountersReset();
     double startTime = GetTime();
@@ -1687,14 +1833,15 @@ int main(void)
             ClearBackground((Color){ 5, 7, 12, 255 });
             drawBackdrop();
             drawWorld(t);
+            drawLighting(t);
             drawHud(t, frame);
         EndDrawing();
 
 #if defined(CAVE_TEST)
         if (((frame % 60) == 0) || (frame == 599))
-            TraceLog(LOG_INFO, "CAVE TEST frame=%d pos=(%.1f,%.1f) ground=%d rope=%d chicks=%d/%d potions=%d pots=%d bullets=%d level=%d complete=%d",
+            TraceLog(LOG_INFO, "CAVE TEST frame=%d pos=(%.1f,%.1f) ground=%d rope=%d chicks=%d/%d potions=%d pots=%d bullets=%d level=%d complete=%d l0=%.0f/%d,%d",
                      frame, plX, plY, grounded, onRope, chicksGot, chicksTotal, potionsGot, potsBroken,
-                     bulletsActiveCount(), levelNo, levelComplete);
+                     bulletsActiveCount(), levelNo, levelComplete, dbgLightR, dbgLightG, dbgLightB);
 #endif
 
         sumFrame += GetFrameTime();
@@ -1716,6 +1863,9 @@ int main(void)
              (frameAvg > 0.0)? 1000.0/frameAvg : 0.0);
     TraceLog(LOG_INFO, "SPLIT n=%d work=%.3f swap=%.3f", frame, frameAvg - swapAvg, swapAvg);
     PspCountersDump("CAVE", frame);
+#if CAVE_LIGHTS
+    if (lightReady) rlpspUnloadLight2DTarget(&lightTarget);
+#endif
     audioClose();
     TraceLog(LOG_INFO, "DONE frames %d", frame);
 
