@@ -29,6 +29,8 @@
 *       overcast sky/sea and cooled lighting, a **raymarched storm cloud deck** (fixed-point
 *       volumetric slab march, 36x12 sky plate refreshed incrementally 2 rows/frame and
 *       uploaded to a GE texture; replaces the 2D cloud quads while the storm builds),
+*       fractal lightning (recursive midpoint-displacement main channel + recursive forks,
+*       cached as segments and drawn with additive batched GL_LINES during the flash),
 *       64 screen-space rain-streak lines,
 *       3D raindrop ripple rings on the water surface (foam/ripple atlas, shared sprite
 *       batch), deterministic lightning bolts with double-pulse flash and delayed thunder
@@ -191,6 +193,7 @@ static inline unsigned char wByte(float v)
 static float gStorm = 0.0f, gFlash = 0.0f;
 static float gBoltAlpha = 0.0f, gBoltX = 240.0f;
 static int gBoltSeed = 0;
+static int gBoltNew = 0;
 static volatile int gAudioStormQ15 = 0;
 
 /* ------------------------------------------------------------------------------------------
@@ -2565,6 +2568,7 @@ static void weatherUpdate(float t, float dt)
             gBoltAge = 0.0f;
             gBoltX = 55.0f + 370.0f*hf((unsigned)(cycle*31 + k), 3u);
             gBoltSeed = cycle*97 + k*13 + 7;
+            gBoltNew = 1;
             gThunderPending = 1;
             gThunderDelay = 0.12f + 0.55f*hf((unsigned)(cycle*7 + k), 43u);
         }
@@ -2611,7 +2615,7 @@ static void cloudUpdatePlate(const Camera *cam, float t)
     (void)cam; (void)t;
     return;
 #else
-    if (gStorm <= 0.12f) { cloudRow = CLD_TH; return; }
+    if (gStorm <= 0.15f) { cloudRow = CLD_TH; return; }
     if (texStormClouds.id == 0) return;
 
     if (cloudRow >= CLD_TH)
@@ -2748,44 +2752,112 @@ static void cloudUpdatePlate(const Camera *cam, float t)
 #endif
 }
 
+// Fractal lightning: each strike is generated once (recursive midpoint-displacement main
+// channel with recursive child forks, amplitudes shrinking with depth), cached as line
+// segments, then drawn for its short flash lifetime with additive batched GL_LINES
+// (blue glow pass + white-blue core). Cheap per frame: only cached segment endpoints are
+// re-emitted, no per-frame recursion or trig.
+#define BOLT_MAX_SEG 160
+typedef struct { float x0, y0, x1, y1; unsigned char bright; } BoltSeg;
+static BoltSeg boltSegs[BOLT_MAX_SEG];
+static int boltSegCount;
+static unsigned int boltRng;
+
+static float boltRand(void)
+{
+    boltRng = boltRng*1664525u + 1013904223u;
+    return (float)((boltRng >> 9) & 0x7FFF)*(2.0f/32767.0f) - 1.0f;
+}
+
+static void boltEmit(float x0, float y0, float x1, float y1, int depth, float disp,
+                     unsigned char bright, int forks)
+{
+    if (boltSegCount >= BOLT_MAX_SEG) return;
+    if (depth <= 0)
+    {
+        BoltSeg *sg = &boltSegs[boltSegCount++];
+        sg->x0 = x0; sg->y0 = y0; sg->x1 = x1; sg->y1 = y1;
+        sg->bright = bright;
+        return;
+    }
+    float dx = x1 - x0, dy = y1 - y0;
+    float len2 = dx*dx + dy*dy;
+    float inv = ast_rsqrt(len2 + 1e-3f);
+    float len = len2*inv;
+    float nx = -dy*inv, ny = dx*inv;
+    float off = boltRand()*disp;
+    float mx = (x0 + x1)*0.5f + nx*off;
+    float my = (y0 + y1)*0.5f + ny*off;
+    if (mx < 6.0f) mx = 6.0f;
+    if (mx > (float)VW - 6.0f) mx = (float)VW - 6.0f;
+    if (my < -6.0f) my = -6.0f;
+    if (my > (float)VH - 6.0f) my = (float)VH - 6.0f;
+    boltEmit(x0, y0, mx, my, depth - 1, disp*0.52f, bright, forks);
+    boltEmit(mx, my, x1, y1, depth - 1, disp*0.52f, bright, forks);
+    if ((forks > 0) && (depth >= 2) && (boltRand() > 0.30f))
+    {
+        float sgn = (boltRand() >= 0.0f)? 1.0f : -1.0f;
+        float bx = nx*sgn*0.85f + dx*inv*0.25f;
+        float by = ny*sgn*0.85f + dy*inv*0.25f + 0.55f;
+        float bl = bx*bx + by*by;
+        float binv = ast_rsqrt(bl + 1e-4f);
+        bx *= binv; by *= binv;
+        float blen = len*(0.55f + 0.35f*(boltRand()*0.5f + 0.5f));
+        float ex = mx + bx*blen;
+        float ey = my + by*blen;
+        if (ey > (float)VH - 4.0f) ey = (float)VH - 4.0f;
+        if (ex < 6.0f) ex = 6.0f;
+        if (ex > (float)VW - 6.0f) ex = (float)VW - 6.0f;
+        unsigned char b2 = (unsigned char)((bright*72)/100);
+        if (b2 < 50) b2 = 50;
+        boltEmit(mx, my, ex, ey, (depth > 2)? 2 : 1, blen*0.26f, b2, forks - 1);
+    }
+}
+
+static void boltGenerate(int hy)
+{
+    boltSegCount = 0;
+    boltRng = (unsigned int)gBoltSeed*2654435761u + 0x9e3779b9u;
+    float topY = -10.0f;
+    float endY = (float)hy + 6.0f;
+    if (endY < 40.0f) endY = 40.0f;
+    float endX = gBoltX + 0.35f*boltRand()*140.0f;
+    if (endX < 36.0f) endX = 36.0f;
+    if (endX > (float)VW - 36.0f) endX = (float)VW - 36.0f;
+    boltEmit(gBoltX, topY, endX, endY, 5, 36.0f, 255, 2);
+}
+
 static void drawLightningBolt(int hy)
 {
-    if (gBoltAlpha <= 0.01f) return;
-    float bottom = (float)hy + 6.0f;
-    if (bottom < 40.0f) bottom = 40.0f;
-    const Color core = { 225, 235, 255, (unsigned char)(235.0f*gBoltAlpha) };
-    const Color glow = { 110, 140, 215, (unsigned char)(90.0f*gBoltAlpha) };
-    BeginBlendMode(BLEND_ADDITIVE);
-    float px = gBoltX, py = -8.0f;
-    int n = 8;
-    float stepY = (bottom - py)/(float)n;
-    unsigned int seed = (unsigned int)gBoltSeed;
-    rlBegin(RL_LINES);
-    for (int i = 0; i < n; i++)
+    if (gBoltNew)
     {
-        float nx = px + (hf(seed + (unsigned)i*3u, 11u)*2.0f - 1.0f)*28.0f;
-        float ny = py + stepY*(0.72f + 0.55f*hf(seed + (unsigned)i*3u + 1u, 29u));
-        if (nx < 6.0f) nx = 6.0f;
-        if (nx > (float)VW - 6.0f) nx = (float)VW - 6.0f;
-        if (ny > bottom) ny = bottom;
-        // soft 4px glow pass + 3px bright core (GL lines are 1px)
-        rlColor4ub(glow.r, glow.g, glow.b, glow.a);
-        rlVertex2f(px - 2.0f, py); rlVertex2f(nx - 2.0f, ny);
-        rlVertex2f(px + 2.0f, py); rlVertex2f(nx + 2.0f, ny);
-        rlColor4ub(core.r, core.g, core.b, core.a);
-        rlVertex2f(px - 1.0f, py); rlVertex2f(nx - 1.0f, ny);
-        rlVertex2f(px, py);        rlVertex2f(nx, ny);
-        rlVertex2f(px + 1.0f, py); rlVertex2f(nx + 1.0f, ny);
-        if ((i >= 2) && (i <= 5) && (hf(seed + (unsigned)i*5u, 41u) > 0.5f))
+        boltGenerate(hy);
+        gBoltNew = 0;
+    }
+    if ((gBoltAlpha <= 0.01f) || (boltSegCount <= 0)) return;
+    const Color core = { 228, 238, 255, 0 };
+    const Color glow = { 110, 140, 215, 0 };
+    BeginBlendMode(BLEND_ADDITIVE);
+    rlBegin(RL_LINES);
+    for (int i = 0; i < boltSegCount; i++)
+    {
+        const BoltSeg *sg = &boltSegs[i];
+        int ba = (int)((float)sg->bright*gBoltAlpha + 0.5f);
+        if (ba <= 3) continue;
+        if (sg->bright > 150)
         {
-            float dir = (hf(seed + (unsigned)i*5u + 2u, 53u) > 0.5f)? 1.0f : -1.0f;
-            float bx = nx + dir*(16.0f + 22.0f*hf(seed + (unsigned)i*5u + 3u, 61u));
-            float by = ny + stepY*(0.5f + 0.5f*hf(seed + (unsigned)i*5u + 4u, 67u));
-            rlColor4ub(core.r, core.g, core.b, (unsigned char)(core.a*3/4));
-            rlVertex2f(nx, ny); rlVertex2f(bx, by);
-            rlVertex2f(nx + 1.0f, ny); rlVertex2f(bx + 1.0f, by);
+            int ga = (int)((float)ba*0.38f);
+            rlColor4ub(glow.r, glow.g, glow.b, (unsigned char)ga);
+            rlVertex2f(sg->x0 - 2.0f, sg->y0); rlVertex2f(sg->x1 - 2.0f, sg->y1);
+            rlVertex2f(sg->x0 + 2.0f, sg->y0); rlVertex2f(sg->x1 + 2.0f, sg->y1);
         }
-        px = nx; py = ny;
+        rlColor4ub(core.r, core.g, core.b, (unsigned char)ba);
+        rlVertex2f(sg->x0, sg->y0); rlVertex2f(sg->x1, sg->y1);
+        if (sg->bright > 150)
+        {
+            rlVertex2f(sg->x0 - 1.0f, sg->y0); rlVertex2f(sg->x1 - 1.0f, sg->y1);
+            rlVertex2f(sg->x0 + 1.0f, sg->y0); rlVertex2f(sg->x1 + 1.0f, sg->y1);
+        }
     }
     rlEnd();
     EndBlendMode();
@@ -2907,7 +2979,7 @@ static void drawSky(const Camera *cam, float t, int *horizonY)
     // drifting clouds in two layers (tileable texture, wrapped horizontally)
     gCloudScroll = t;
     float swayX = -0.022f*sinf(t*0.20f);            // gentle camera drift compensation
-    float cloud2dA = 1.0f - gStorm;
+    float cloud2dA = 1.0f - gStorm*4.0f;
     if ((texClouds.id != 0) && (cloud2dA > 0.04f))
     {
         // One wrapped 512-wide quad per layer: the source window slides through the
@@ -2938,14 +3010,14 @@ static void drawSky(const Camera *cam, float t, int *horizonY)
 
     // raymarched storm deck plate (rows 0..150 of the sky, clipped at the horizon)
 #if !defined(NO_WEATHER)
-    if ((gStorm > 0.08f) && (texStormClouds.id != 0))
+    if ((gStorm > 0.10f) && (texStormClouds.id != 0))
     {
         int skyH = (hy < 150)? hy : 150;
         if (skyH > 4)
         {
             Rectangle src = { 0.0f, 0.0f, (float)CLD_TW, (float)CLD_TH*(float)skyH/150.0f };
             Rectangle dst = { 0.0f, 0.0f, (float)VW, (float)skyH };
-            float fa = gStorm*1.5f;
+            float fa = (gStorm - 0.10f)*3.6f;
             if (fa > 1.0f) fa = 1.0f;
             Color tint = { 255, 255, 255, (unsigned char)(fa*255.0f + 0.5f) };
             DrawTexturePro(texStormClouds, src, dst, (Vector2){ 0.0f, 0.0f }, 0.0f, tint);

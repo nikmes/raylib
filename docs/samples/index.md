@@ -57,12 +57,16 @@ quads cross-fade into a **raymarched storm cloud deck** — a fixed-point volume
 cloud slab (wind-drifted bilinear density field × vertical profile, front-to-back opacity/light
 accumulation) rendered into a 36×12 sky plate two rows per frame and uploaded to a GE bilinear texture;
 64 slanted rain streaks fall across the screen, raindrop impacts spawn expanding 3D ripple rings on the water surface
-(104°-sprite foam/ripple atlas, so they stay in the wake-foam batch), and deterministic lightning strikes
-(double-pulse flash + jagged bolt + delayed thunder) roll through. The procedural audio mix was softened
+(104°-sprite foam/ripple atlas, so they stay in the wake-foam batch), and deterministic **fractal lightning**
+strikes roll through: each bolt is generated once per strike by recursive midpoint displacement (depth-5 main
+channel with recursive child forks, amplitudes shrinking 0.52x per level), cached as ~60–120 line segments, and
+drawn during the double-pulse flash with additive batched GL_LINES (blue glow pass + white-blue core), followed
+by delayed low-passed thunder. The 2D cloud quads fade out by 25% storm while the raymarched plate fades in, so
+the two cloud layers never double-fill the frame during transitions. The procedural audio mix was softened
 (-7 dB surf, gentler low-passed wind, lighter rain hiss and shorter thunder tail) and `AUDIO_BUF` is 2048 so
 storm refills stay inside the frame. It holds
-**60 fps** in continuous play (`avg 16.71 ms` over the 600-frame capture, VSYNC=1) at 480×272, with
-**~100 GE draws/frame** and `work 12.3 ms`; pad controls orbit/zoom the chase camera, X/SQUARE fire, TRIANGLE
+**60 fps** in continuous play (`avg 16.70 ms` over the 600-frame capture, VSYNC=1) at 480×272, with
+**~100 GE draws/frame** and `work 11.7 ms`; pad controls orbit/zoom the chase camera, X/SQUARE fire, TRIANGLE
 resets.
 
 Source: `psp-tests/samples/psp/psp_3d_pirate_seas/`. Build with `make` (FRAMES=600 VSYNC=1 capture run) or
