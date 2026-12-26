@@ -3910,6 +3910,15 @@ int main(void)
     else TraceLog(LOG_WARNING, "ENDLESS audio device unavailable");
 #endif
 
+#if defined(PSP_CLOCK_MHZ) && (PSP_CLOCK_MHZ > 0)
+    // Lane A is a PSP-1000 (222/111 MHz default); an opt-in build raises it to 333/166
+    // after audio init so the ME starts at the firmware clock.
+    {
+        int rc = scePowerSetClockFrequency(PSP_CLOCK_MHZ, PSP_CLOCK_MHZ, PSP_CLOCK_MHZ/2);
+        TraceLog(LOG_INFO, "ENDLESS clock mhz=%d rc=%d now=%d", PSP_CLOCK_MHZ, rc, scePowerGetCpuClockFrequencyInt());
+    }
+#endif
+
     rlpspEnableLighting(1);
     rlpspEnableFog(1);
 

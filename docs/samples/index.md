@@ -124,9 +124,12 @@ logged 39/41 FPS samples at 60 fps with two 59 fps samples at the storm-transiti
 
 Source: `psp-tests/samples/psp/psp_3d_endless_seas/`. Build with `make` (FRAMES=600 VSYNC=1 capture run) or
 `make FRAMES=0` for the continuous playable build; `make AUDIO=0`, `make TRIG_VFPU=0`, `make USE_PSP_RAYMATH=0`
-and `make PROF=1` select the control/profile arms; `make DEBUG_FLAGS="-DAUTOPILOT"` turns on the scripted helm
-test arm (`AUTODBG` / `AUTOCAM` / `AUTOISL` / `SLOW` logs) and `make DEBUG_FLAGS="-DTEST_SHELF"` parks the ship
-beside the first big island for inspecting the shallow shelf.
+and `make PROF=1` select the control/profile arms; `make CLOCK=333` is the PSP-1000 (Lane A) build — it calls
+`scePowerSetClockFrequency(333,333,166)` **after** audio init (calling it before `InitAudioDevice` stalls the ME
+startup) and takes a PSP-1000 from ~31 fps at the default 222/111 MHz to 60 fps, matching the PSP Street's
+333/166 MHz default; `make DEBUG_FLAGS="-DAUTOPILOT"` turns on the scripted helm test arm (`AUTODBG` / `AUTOCAM`
+/ `AUTOISL` / `SLOW` logs) and `make DEBUG_FLAGS="-DTEST_SHELF"` parks the ship beside the first big island for
+inspecting the shallow shelf.
 
 ## Core
 

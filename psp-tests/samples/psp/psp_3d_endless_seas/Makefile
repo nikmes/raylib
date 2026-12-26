@@ -5,6 +5,7 @@ TRIG_VFPU ?= 1
 USE_PSP_RAYMATH ?= 1
 AUDIO ?= 1
 PROF ?= 0
+CLOCK ?= 0
 
 OBJS = main.o psp_counters.o
 include ../../Makefile.inc
@@ -12,6 +13,9 @@ include ../../Makefile.inc
 # The shared file assigns CFLAGS and LDFLAGS, so the demo's own switches come after it.
 CFLAGS += -DFRAMES=$(FRAMES) -DVSYNC=$(VSYNC) -I../../../profile
 CFLAGS += -DPSP_TRIG_VFPU=$(TRIG_VFPU) -DAUDIO_ENABLE=$(AUDIO)
+ifneq ($(CLOCK),0)
+CFLAGS += -DPSP_CLOCK_MHZ=$(CLOCK)
+endif
 ifeq ($(USE_PSP_RAYMATH),1)
 CFLAGS += -DUSE_PSP_RAYMATH=1
 endif
