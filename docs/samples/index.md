@@ -326,14 +326,17 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   bands joined by five huge wavy rock curtains/columns) and the mid design (a staggered row of
   four rock columns + a few ceiling/floor spikes) into one parallax plane (factor 0.10);
   **texture 1** (0.28) is the cave frame — ceiling band with long pointed stalactites, floor
-  band with pointed stalagmites, two full-height rock pillars; **texture 2** (0.46) is the dark
+  band with pointed stalagmites, two full-height rock pillars; **texture 2** (0.55) is the dark
   foreground ceiling lip with small teeth + low rocky floor ledge, drawn as two thin horizontal
   strips (texture rows 0–19 and 110–127; the middle is empty) to save GE fill rate. Every shape
   is textured with a vertical gradient, hash mottling/cracks/specks, a bright lit rim along
   exposed top edges and a softer under-rim along exposed bottom edges, over a cool cave-haze
   gradient (30,42,68 → 8,11,20) with gentle vertical parallax, so the dark interior of every
-  room shows layered blue cave rock that lights up under torches. The title-screen backdrop
-  layers also drift slowly over time (4/1/0 px/s); gameplay layers have no time drift. In
+  room shows layered blue cave rock that lights up under torches. Nearer layers always move
+  faster than the ones behind them: camera parallax factors 0.10 / 0.28 / 0.55 (far+mid plane
+  → cave frame → foreground), and the title-screen drift also increases toward the front
+  (2 / 4 / 7 px/s in camera units, ×3 screen px/s at ZOOM 3); gameplay layers have no time
+  drift. In
   gameplay the parallax is
   driven only by the camera target (camTX/camTY), which is clamped and rounded to the player, so
   the backdrop stays completely still while the player stands idle and only scrolls when the

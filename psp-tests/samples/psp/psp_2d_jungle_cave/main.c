@@ -2782,7 +2782,9 @@ static Camera2D makeCaveCam(void)
  * floor stalagmites, two full-height rock pillars); texture 2 is the dark foreground ceiling
  * lip + low rocky floor ledge, drawn as two thin strips. Three full-screen layers instead
  * of four keep the PSP-1000 GE fill under the 60 fps budget. Gentle vertical parallax;
- * horizontal parallax driven by the camera (title screen also gets a slow drift).
+ * horizontal parallax driven by the camera (title screen also gets a slow drift). Nearer
+ * layers move faster than those behind: camera factors 0.10 / 0.28 / 0.55 and title drift
+ * 2 / 4 / 7 px/s from far plane to frame to foreground.
  * ---------------------------------------------------------------------------------------- */
 
 #define BG_W 256
@@ -3038,8 +3040,10 @@ static void drawBackdropGradient(void)
  * parallax is driven only by the camera, so it moves only when the player moves). */
 static void drawBackdropLayers(float t, float driftScale)
 {
-    const float factors[BG_LAYERS] = { 0.10f, 0.28f, 0.46f };
-    const float drift[BG_LAYERS] = { 4.0f, 1.0f, 0.0f };
+    // nearer layers always move faster: gameplay parallax factors and title drift both
+    // increase from the far baked plane to the cave frame to the foreground layer
+    const float factors[BG_LAYERS] = { 0.10f, 0.28f, 0.55f };
+    const float drift[BG_LAYERS] = { 2.0f, 4.0f, 7.0f };
     for (int layer = 0; layer < BG_LAYERS; layer++)
     {
         if (bgLayer[layer].id == 0) continue;
