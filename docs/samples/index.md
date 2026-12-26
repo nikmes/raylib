@@ -213,27 +213,30 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   quarter of top faces, and fill/rim are both picked per cell so the rock mass never shows a
   tile grid.
 - **Title screen & menus**: a separate 256×64 **5551** texture holds the two-line rock logo
-  "INTO THE" / "CAVES", built from 5×7 block glyphs where each 4×4 block is a **randomly
+  **"CREEPY CAVERN" / "CRAWL"**, built from 5×7 block glyphs where every block is a **randomly
   rounded pebble-like rock**: 2–4 of the stone's corner texels are cut per block (chosen by
-  the block hash, 11 distinct corner-cut shapes, 184 stones, ~13.5 of 16 texels kept on
-  average) so the dark rock outline wraps each rounded stone and the square corners show the
-  backdrop instead, with lit top/left bevels, dark bottom/right, corner highlight, cracks,
-  specks and moss; drawn at 2× (512×128 px) over the drifting parallax backdrop.
+  the block hash) so the dark rock outline wraps each rounded stone and the square corners show
+  the backdrop instead, with lit top/left bevels, dark bottom/right, specks and moss; line 1
+  "CREEPY CAVERN" (13 letters) uses smaller 3×3-px stones (6×6 px on screen) to fit the
+  512-px-wide logo, line 2 "CRAWL" keeps the big 4×4-px stones (8×8 px on screen) — 268 stones
+  total (191 small + 77 big), 22 size/shape variants, ~77 % of texels kept; drawn at 2×
+  (512×128 px) over the drifting parallax backdrop.
   **Each letter is drawn as its own quad with a small random tilt** — every letter leans 2.0–5.5°
-  left or right and sits 1.0–2.5 px higher or lower (hash-chosen per letter, e.g. A +5.1°,
-  E −3.4°, N −3.7°, O +4.4°) so the words read as hand-stacked stone; the decorations on the
-  letters (moss, vines, grass, ferns, mushrooms, skeletons) are anchored to their letter and
-  follow its tilt. **Idle hero**: the cave explorer stands at the bottom right of the title
+  left or right and sits higher or lower (hash-chosen per letter, e.g. R in CRAWL +5.1°,
+  W −3.4°, V −4.2°, N +4.4°; line-1 offsets scaled by 17/22) so the words read as hand-stacked
+  stone; the decorations on the letters (moss, vines, grass, ferns, mushrooms, skeletons) are
+  anchored to their letter and follow its tilt. **Idle hero**: the cave explorer stands at the bottom right of the title
   screen (mirrored atlas idle frames at y=98, drawn 3× = 54×72 px, crisp after the lightmap)
   with a soft ground shadow under his boots and cycles postures every 11 s: stand / relaxed
   weight shift → scratches his head (two hand-jitter frames with a squint) → hand on hip looking
   up → arms crossed → stand. Six new 18×24 idle frames (+ mirrored copies) were added to the
   free atlas band y=98..123; the BEST score label moved to the bottom left.
-  The first line carries a moss strip, a hanging vine, a grass tuft, a fern, a
-  mushroom and two skeletons lying on the rock tops; the second line "CAVES" shudders slowly and smoothly like
-  a small earthquake (gentle 0.5–1.3 Hz sines with a slow 0.9 rad/s envelope, integer ±1–2 px
-  steps) together with its moss, mushroom, vine and the wall torch mounted on the right end of
-  the S. The
+  The first line carries moss on the first C, a grass tuft on the first E, a mushroom on the P,
+  a skeleton lying across the Y, a hanging vine over the V, moss on the last R and a fern on the
+  N; the second line "CRAWL" shudders slowly and smoothly like a small earthquake (gentle
+  0.5–1.3 Hz sines with a slow 0.9 rad/s envelope, integer ±1–2 px steps) together with its moss
+  on the C, mushroom on the A, moss on the W, vine over the L and the wall torch mounted on the
+  right end of the L. The
   torch's **trembling light** uses stronger flicker (0.90 + 0.07sin11.3t + 0.05sin26.7t +
   0.035sin4.7t), radius/brightness pulses, ±7 px position jitter, the same 240×136 downscale-2
   lightmap as gameplay (ambient (72,78,102) + a soft fill light + the torch, torch colour

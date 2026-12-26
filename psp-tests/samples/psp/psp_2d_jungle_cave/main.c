@@ -70,16 +70,15 @@
 *       make LIGHT_DOWNSCALE=3  coarser lightmap target (default 2)
 *
 *   Title screen:
-*       "INTO THE CAVES" logo carved from rounded pebble-like rock shapes (two-line 256x64
-*       texture built from 4x4 glyph blocks, each block a randomly rounded stone with 2-4
-*       corner texels cut and dark outline notches between stones, drawn 2x, each letter
-*       drawn separately with its own random
-*       tilt (+-2.0-5.5 deg lean left/right) and offset (1-2.5 px up/down) so the words read as
-*       hand-stacked stone; decorations follow their letter's tilt): line 1 "INTO THE"
-*       carries moss, a hanging vine, a grass
-*       tuft, a fern, a mushroom and two skeletons lying on the rock tops; line 2 "CAVES"
-*       shudders slowly and smoothly like a small earthquake (gentle 0.5-1.3 Hz sines, 1-2 px)
-*       with its moss,
+*       "CREEPY CAVERN CRAWL" logo carved from rounded pebble-like rock shapes (two-line
+*       256x64 texture, each block a randomly rounded stone with 2-4 corner texels cut and
+*       dark outline notches between stones, drawn 2x, each letter drawn separately with its
+*       own random tilt (+-2.0-5.5 deg lean left/right) and offset (up/down) so the words
+*       read as hand-stacked stone; decorations follow their letter's tilt): line 1
+*       "CREEPY CAVERN" uses 3x3-px stones (6x6 px on screen) to fit 13 letters and carries
+*       moss, a grass tuft, a mushroom, a skeleton, a hanging vine over the V, moss and a
+*       fern; line 2 "CRAWL" keeps the big 4x4-px stones (8x8 px) and shudders slowly and
+*       smoothly like a small earthquake (gentle 0.5-1.3 Hz sines, 1-2 px) with its moss,
 *       mushroom, vine and the wall torch mounted on its right end. The torch light trembles
 *       (stronger flicker, radius/brightness pulse, position jitter, additive radial glow and
 *       rising embers) over the drifting cave backdrop using the same 240x136 downscale-2
@@ -3342,7 +3341,7 @@ static void drawHud(float t, int frame)
 }
 
 /* ------------------------------------------------------------------------------------------
- * Title screen: rock-lettered "INTO THE CAVES" logo texture, a wall torch attached to its
+ * Title screen: rock-lettered "CREEPY CAVERN CRAWL" logo texture, a wall torch attached to its
  * right end with a trembling radial light + additive glow, rising embers, and the menu
  * (START GAME / OPTIONS / CREDITS / HIGH SCORE).
  * ---------------------------------------------------------------------------------------- */
@@ -3351,59 +3350,67 @@ static void drawHud(float t, int frame)
 #define TITLE_H 64
 static Texture2D titleTex = { 0 };
 
-static const char *const G_I[7] = { "#####", "..#..", "..#..", "..#..", "..#..", "..#..", "#####" };
-static const char *const G_N[7] = { "#...#", "##..#", "##..#", "#.#.#", "#..##", "#..##", "#...#" };
-static const char *const G_T[7] = { "#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.." };
-static const char *const G_O[7] = { ".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###." };
-static const char *const G_H[7] = { "#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#" };
-static const char *const G_E[7] = { "#####", "#....", "#....", "####.", "#....", "#....", "#####" };
 static const char *const G_C[7] = { ".###.", "#...#", "#....", "#....", "#....", "#...#", ".###." };
+static const char *const G_R[7] = { "####.", "#...#", "#...#", "####.", "#..#.", "#...#", "#...#" };
+static const char *const G_E[7] = { "#####", "#....", "#....", "####.", "#....", "#....", "#####" };
+static const char *const G_P[7] = { "####.", "#...#", "#...#", "####.", "#....", "#....", "#...." };
+static const char *const G_Y[7] = { "#...#", "#...#", ".#.#.", "..#..", "..#..", "..#..", "..#.." };
 static const char *const G_A[7] = { ".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#" };
 static const char *const G_V[7] = { "#...#", "#...#", "#...#", "#...#", "#...#", ".#.#.", "..#.." };
-static const char *const G_S[7] = { ".####", "#....", "#....", ".###.", "....#", "....#", "####." };
+static const char *const G_N[7] = { "#...#", "##..#", "##..#", "#.#.#", "#..##", "#..##", "#...#" };
+static const char *const G_L[7] = { "#....", "#....", "#....", "#....", "#....", "#....", "#####" };
+static const char *const G_W[7] = { "#...#", "#...#", "#...#", "#.#.#", "#.#.#", "#.#.#", ".#.#." };
 
 static const char *const *titleGlyph(char ch)
 {
     switch (ch)
     {
-        case 'I': return G_I;
-        case 'N': return G_N;
-        case 'T': return G_T;
-        case 'O': return G_O;
-        case 'H': return G_H;
-        case 'E': return G_E;
         case 'C': return G_C;
+        case 'R': return G_R;
+        case 'E': return G_E;
+        case 'P': return G_P;
+        case 'Y': return G_Y;
         case 'A': return G_A;
         case 'V': return G_V;
-        case 'S': return G_S;
+        case 'N': return G_N;
+        case 'L': return G_L;
+        case 'W': return G_W;
         default: return NULL;
     }
 }
+
+/* title logo text and per-line glyph geometry: line 0 "CREEPY CAVERN" uses 3x3-px stones
+ * (6x6 px on screen) so 13 letters fit the 512-px-wide logo; line 1 "CRAWL" keeps the big
+ * 4x4-px stones (8x8 px on screen) and shakes like an earthquake. */
+static const char *const TITLE_LINES[2] = { "CREEPY CAVERN", "CRAWL" };
+static const int TITLE_BS[2] = { 3, 4 };     // stone block size (texels)
+static const int TITLE_GY[2] = { 2, 33 };    // glyph top row in the texture
+static const int TITLE_SY[2] = { 1, 32 };    // letter sprite src y (glyph top - 1)
+static const int TITLE_SH[2] = { 23, 31 };   // letter sprite src height (glyph h + 2)
+static const int TITLE_SW[2] = { 17, 22 };   // letter sprite src width (glyph w + 2)
 
 static void buildTitleTexture(void)
 {
     static unsigned char mask[TITLE_H][TITLE_W];
     memset(mask, 0, sizeof(mask));
-    static const char *const lines[2] = { "INTO THE", "CAVES" };
-    const int BS = 4;             // stone block size (px; drawn 2x on screen = 8 px blocks)
-    const int ADV = 6*BS;         // glyph advance: 5 blocks + 1 gap
-    const int lineY[2] = { 2, 33 };
     for (int li = 0; li < 2; li++)
     {
-        int len = (int)strlen(lines[li]);
+        const int BS = TITLE_BS[li];   // stone block size (px; drawn 2x on screen)
+        const int ADV = 6*BS;          // glyph advance: 5 blocks + 1 gap
+        int len = (int)strlen(TITLE_LINES[li]);
         int totalW = len*ADV - BS;
         int startX = (TITLE_W - totalW)/2;
         for (int ci = 0; ci < len; ci++)
         {
-            const char *const *g = titleGlyph(lines[li][ci]);
+            const char *const *g = titleGlyph(TITLE_LINES[li][ci]);
             if (g == NULL) continue;
             for (int r = 0; r < 7; r++)
                 for (int c = 0; c < 5; c++)
                 {
                     if (g[r][c] != '#') continue;
                     int bx = startX + ci*ADV + c*BS;
-                    int by = lineY[li] + r*BS;
-                    // each 4x4 glyph block is a rounded pebble: cut 2-4 of its corner
+                    int by = TITLE_GY[li] + r*BS;
+                    // each glyph block is a rounded pebble: cut 2-4 of its corner
                     // texels at random so no two stones have the same roundish shape
                     unsigned int n = hash32((unsigned)((ci*6 + c)*73 + r*151 + li*211 + 11));
                     unsigned int cc = (n >> 4) & 15u;
@@ -3429,11 +3436,13 @@ static void buildTitleTexture(void)
             if (!mask[y][x]) continue;
             // which line/block does this pixel belong to?
             int li = (y < 32)? 0 : 1;
-            int len = (int)strlen(lines[li]);
+            int BS = TITLE_BS[li];
+            int ADV = 6*BS;
+            int len = (int)strlen(TITLE_LINES[li]);
             int totalW = len*ADV - BS;
             int startX = (TITLE_W - totalW)/2;
             int rx = x - startX;
-            int ry = y - lineY[li];
+            int ry = y - TITLE_GY[li];
             int bx = ((rx % BS) + BS) % BS;
             int by = ((ry % BS) + BS) % BS;
             int bi = (rx - bx)/BS, bj = (ry - by)/BS;
@@ -3537,21 +3546,21 @@ typedef struct { float cx, cy, rot; } TitleLetterXf;
  * right and sits a random 1.0-2.5 px up or down, so the words read as hand-stacked stone. */
 static TitleLetterXf titleLetterXf(int li, int ci, float xoff, float yoff)
 {
-    const int BS = 4, ADV = 6*BS;
-    static const char *const lines[2] = { "INTO THE", "CAVES" };
-    int len = (int)strlen(lines[li]);
+    const int BS = TITLE_BS[li], ADV = 6*BS;
+    int len = (int)strlen(TITLE_LINES[li]);
     int startX = (TITLE_W - (len*ADV - BS))/2;
     int gx = startX + ci*ADV;
-    int sy = (li == 0)? 1 : 32;
-    int sh = (li == 0)? 30 : 31;
-    float w = 22.0f*2.0f, h = (float)sh*2.0f;
+    int sy = TITLE_SY[li];
+    int sw = TITLE_SW[li], sh = TITLE_SH[li];
+    float w = (float)sw*2.0f, h = (float)sh*2.0f;
     float dx = -16.0f + (float)(gx - 1)*2.0f + xoff;
     float dy = ((li == 0)? (28.0f + (float)sy*2.0f) : (92.0f + (float)(sy - 32)*2.0f)) + yoff;
     unsigned int n = hash32((unsigned)(li*97 + ci*31 + 0x4u));
     float mag = 2.0f + 3.5f*((float)((n >> 16) & 255u)/255.0f);
     float tilt = ((n & 1u)? mag : -mag);
-    float ox = (((float)((n >> 8) & 255u)/255.0f) - 0.5f)*2.6f;
-    float om = 1.0f + 1.5f*((float)((n >> 8) & 255u)/255.0f);
+    float k = (float)sw/22.0f;
+    float ox = (((float)((n >> 8) & 255u)/255.0f) - 0.5f)*2.6f*k;
+    float om = (1.0f + 1.5f*((float)((n >> 8) & 255u)/255.0f))*k;
     float oy = (((n >> 24) & 1u)? om : -om);
     TitleLetterXf xf;
     xf.cx = dx + ox + w*0.5f;
@@ -3562,17 +3571,16 @@ static TitleLetterXf titleLetterXf(int li, int ci, float xoff, float yoff)
 
 static void titleLetter(int li, int ci, float xoff, float yoff)
 {
-    static const char *const lines[2] = { "INTO THE", "CAVES" };
-    const int BS = 4, ADV = 6*BS;
-    if (lines[li][ci] == ' ') return;
-    int len = (int)strlen(lines[li]);
+    const int BS = TITLE_BS[li], ADV = 6*BS;
+    if (TITLE_LINES[li][ci] == ' ') return;
+    int len = (int)strlen(TITLE_LINES[li]);
     int startX = (TITLE_W - (len*ADV - BS))/2;
     int gx = startX + ci*ADV;
-    int sy = (li == 0)? 1 : 32;
-    int sh = (li == 0)? 30 : 31;
-    float w = 22.0f*2.0f, h = (float)sh*2.0f;
+    int sy = TITLE_SY[li];
+    int sw = TITLE_SW[li], sh = TITLE_SH[li];
+    float w = (float)sw*2.0f, h = (float)sh*2.0f;
     TitleLetterXf xf = titleLetterXf(li, ci, xoff, yoff);
-    DrawTexturePro(titleTex, (Rectangle){ (float)(gx - 1), (float)sy, 22.0f, (float)sh },
+    DrawTexturePro(titleTex, (Rectangle){ (float)(gx - 1), (float)sy, (float)sw, (float)sh },
                    (Rectangle){ xf.cx, xf.cy, w, h },
                    (Vector2){ w*0.5f, h*0.5f }, xf.rot, WHITE);
 }
@@ -3677,7 +3685,7 @@ static void drawTitleScreen(float t, int frame)
 #endif
         camTX = saveX; camTY = saveY;
         static const char *clines[] = {
-            "INTO THE CAVES",
+            "CREEPY CAVERN CRAWL",
             "",
             "A PROCEDURAL 2D CAVE EXPLORER",
             "BUILT ON RAYLIB-PSP - NATIVE PSPGU",
@@ -3711,24 +3719,23 @@ static void drawTitleScreen(float t, int frame)
         return;
     }
 
-    // line 1 of the rock logo: "INTO THE" - each rock letter tilted slightly at a random
-    // angle / offset so the line reads as hand-stacked blocks
+    // line 1 of the rock logo: "CREEPY CAVERN" (smaller 6 px stones) - each rock letter
+    // tilted slightly at a random angle / offset so the line reads as hand-stacked blocks
     if (titleTex.id != 0)
     {
-        for (int ci = 0; ci < 8; ci++) titleLetter(0, ci, 0.0f, 0.0f);
+        for (int ci = 0; ci < 13; ci++) titleLetter(0, ci, 0.0f, 0.0f);
     }
-    // vegetation + skeletons resting on / hanging from the "INTO THE" rock letters,
+    // vegetation + skeletons resting on / hanging from the "CREEPY CAVERN" rock letters,
     // following the tilt of the letter they sit on
-    titleSpriteOn(0, 0, rcMoss[0], 52.0f, 32.0f, 0.0f, 0.0f);                 // moss on I
-    titleSpriteOn(0, 1, rcVine[0], 100.0f, 30.0f, 0.0f, 0.0f);                // vine draped over N
-    titleSpriteOn(0, 2, rcGrass[0], 150.0f, -2.0f, 0.0f, 0.0f);               // grass tuft on T
-    titleSpriteOn(0, 3, rcSkel[0], 204.0f, 2.0f, 0.0f, 0.0f);                 // skeleton lying across O
-    titleSpriteOn(0, 5, rcMoss[1], 296.0f, 32.0f, 0.0f, 0.0f);                // moss on second T
-    titleSpriteOn(0, 5, rcGrass[2], 298.0f, -2.0f, 0.0f, 0.0f);               // mushroom on second T
-    titleSpriteOn(0, 6, rcGrass[1], 342.0f, -2.0f, 0.0f, 0.0f);               // fern on H
-    titleSpriteOn(0, 7, rcSkel[1], 384.0f, 2.0f, 0.0f, 0.0f);                 // skeleton lying on E
+    titleSpriteOn(0, 0, rcMoss[0], 8.0f, 20.0f, 0.0f, 0.0f);                  // moss on first C
+    titleSpriteOn(0, 2, rcGrass[0], 77.0f, -4.0f, 0.0f, 0.0f);                // grass tuft on first E
+    titleSpriteOn(0, 4, rcGrass[2], 146.0f, -4.0f, 0.0f, 0.0f);               // mushroom on P
+    titleSpriteOn(0, 5, rcSkel[0], 182.0f, 4.0f, 0.0f, 0.0f);                 // skeleton lying across Y
+    titleSpriteOn(0, 9, rcVine[0], 330.0f, 30.0f, 0.0f, 0.0f);                // vine draped over V
+    titleSpriteOn(0, 11, rcMoss[1], 402.0f, 20.0f, 0.0f, 0.0f);               // moss on last R
+    titleSpriteOn(0, 12, rcGrass[1], 438.0f, -4.0f, 0.0f, 0.0f);              // fern on N
 
-    // "CAVES" shakes slightly like a small earthquake, with its decorations and torch
+    // "CRAWL" shakes slightly like a small earthquake, with its decorations and torch
     float env = 0.78f + 0.22f*sinf(t*0.9f + 0.4f);
     int qx = (int)floorf(env*(1.7f*sinf(t*3.4f) + 0.8f*sinf(t*6.7f + 1.3f)) + 0.5f);
     int qy = (int)floorf(env*(1.2f*sinf(t*4.1f + 0.5f) + 0.55f*sinf(t*7.9f + 2.1f)) + 0.5f);
@@ -3738,11 +3745,11 @@ static void drawTitleScreen(float t, int frame)
         for (int ci = 0; ci < 5; ci++) titleLetter(1, ci, fx, fy);
     }
     titleSpriteOn(1, 0, rcMoss[0], 124.0f, 94.0f, fx, fy);                    // moss on C
-    titleSpriteOn(1, 2, rcGrass[2], 236.0f, 60.0f, fx, fy);                   // mushroom on V (base at 94)
-    titleSpriteOn(1, 3, rcMoss[1], 268.0f, 94.0f, fx, fy);                    // moss on E
-    titleSpriteOn(1, 4, rcVine[1], 314.0f, 92.0f, fx, fy);                    // vine over S
+    titleSpriteOn(1, 2, rcGrass[2], 236.0f, 60.0f, fx, fy);                   // mushroom on A (base at 94)
+    titleSpriteOn(1, 3, rcMoss[1], 268.0f, 94.0f, fx, fy);                    // moss on W
+    titleSpriteOn(1, 4, rcVine[1], 314.0f, 92.0f, fx, fy);                    // vine over L
 
-    // wall torch attached to the right end of "CAVES" (shakes with the word)
+    // wall torch attached to the right end of "CRAWL" (shakes with the word)
     const float tX = 352.0f + fx, tY = 105.0f + fy;
     int tf = ((int)(t*9.0f) & 1);
     DrawTexturePro(atlas, rcWallTorch[tf], (Rectangle){ tX, tY, 36.0f, 36.0f },
