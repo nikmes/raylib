@@ -16,6 +16,7 @@ Samples written for this port rather than ported from upstream raylib.
 | `psp_3d_pirate_seas` | ![psp_3d_pirate_seas](images/psp_3d_pirate_seas.png) |
 | `psp_3d_endless_seas` | ![psp_3d_endless_seas](images/psp_3d_endless_seas.png) |
 | `psp_2d_jungle_run` | ![psp_2d_jungle_run](images/psp_2d_jungle_run.png) |
+| `psp_2d_jungle_cave` | ![psp_2d_jungle_cave](images/psp_2d_jungle_cave.png) |
 
 **`psp_showcase`** — a stress demo for the 3D path as it stands after sprint 078. 400 lit, textured cubes ride a
 sine wave under an orbiting camera, split into two merged colour runs (cool/warm), over a fogged checker ground,
@@ -178,6 +179,64 @@ continuous play on both the PSP-1000 (222 MHz default) and PSP Street logs `FRAM
 Source: `psp-tests/samples/psp/psp_2d_jungle_run/`. Build with `make` (FRAMES=600 VSYNC=1 capture run) or
 `make FRAMES=0` for the playable build; `make VSYNC=0` uncapped; `make CLOCK=333` for a PSP-1000 clock bump;
 `make DEBUG_FLAGS="-DAUTOPILOT"` enables the scripted jump bot (`AUTODBG` every 120 frames).
+
+**`psp_2d_jungle_cave`** — a **Spelunky-style cave explorer** built on the native PSPGU 2D path
+(`PSP_BATCH=1`, ~14 GE draws/frame batched into one atlas texture, **work 1.3–2.0 ms** at 60 fps,
+PSP-1000 at its default 222 MHz, no clock bump). Everything is generated at boot into one 256×128
+RGBA atlas (128 KiB VRAM): cave rock, wooden one-way platform, braided rope, clay pot, two 8×8 chick
+frames, 6×9 potion flask, six 12×16 player frames (four run, jump, rope climb) plus six mirrored
+left-facing copies with a 1-pixel dark outline, and two 128×32 cave silhouette parallax strips.
+- **Level method (Spelunky rooms)**: a 4×4 grid of 10×8 tile rooms (40×32 tiles = 480×384 logical
+  px, multiple screens). A randomized **Kruskal spanning tree** over the 16 rooms (24 grid edges,
+  Fisher-Yates shuffled with a per-level xorshift RNG) picks 15 connecting edges, each setting exit
+  bits `L/R/U/D` on both rooms; ~22 % of the remaining edges are added as loop shortcuts. Rooms are
+  stamped from 8 hand-designed ASCII templates (`#` rock, `.` empty, `=` one-way platform, `R` rope,
+  `P` pot), then doorways are carved (2-tile-high passages at floor+2 on horizontal exits) and
+  vertical exits get a 2-tile-wide shaft with a **continuous rope spanning both rooms** (rope runs
+  rows 0–5 / 1–7 / 0–7 per exit mask, so the upper room's rows 6–7 and the lower room's rows 0–1
+  alias into one climbable rope). A BFS asserts all 16 rooms are reachable (`conn=16` logged). The
+  start room always connects right (template T0: floor rope, two ledges, pot) so its floor stays a
+  clean tutorial room; vertical shafts never touch it.
+- **Population**: the start room gets a tutorial chick, a potion and a tutorial pot that always
+  drops a potion. Every other room gets 1 mandatory chick + 50 % chance of a second, a 50 % extra
+  pot, plus template pots; 3–5 free potions are scattered on unused floor cells. Breaking a pot
+  (touch or bullet) checks a hash of `(levelSeed, col, row)` for a 70 % potion drop, so the layout is
+  deterministic for a level seed while each new cave or boot differs (boot seed from `GetTime()` +
+  address).
+- **Platformer physics**: foot-centred 8×14 box; run 90 logical px/s; jump 255 with gravity 620
+  (≈52 px apex, 4.3 tiles), jump-cut to −120 on release; one-way platforms only land from above;
+  rock blocks X and Y; falling caps at 360 px/s. Ropes: box overlap + up/down attaches (snapping x
+  to rope centre), climb ±60 px/s, clamped to the contiguous rope run (top clamped below the
+  ceiling); jump (X) detaches with a 0.9× jump and 12-frame re-grab lock; left/right detaches;
+  holding down at the bottom steps off. Pistol: 0.22 s cooldown, 8 live bullets at 230 px/s, 0.75 s
+  life, destroyed by rock, breaks pots; muzzle flash and impact sparks. Pickups collect on box
+  overlap with spark particles and the collect SFX.
+- **Completion loop**: collecting every chick marks the cave complete (`ALL CHICKS FOUND!` overlay);
+  X/START or 4 s auto-advance generates the next cave from a hash of the previous seed and the
+  level number (`CAVE level=… seed=… rooms=16 conn=16 chicks=… pots=… potions=…`).
+- **Camera and background**: `Camera2D` on a 240×136 canvas, **zoom 3** (1.5× sprites), offset
+  centred, target clamped to the level and rounded to integer logical pixels; the visible area is
+  ~160×90.7 logical px (13×8 tiles) and only that tile window is drawn, with per-tile rock
+  brightness tint from a cell hash. Screen-space cave gradient plus two bottom-anchored silhouette
+  strips drifting at 0.12 / 0.28 of the camera x.
+- **Audio**: CC0 rFXGen jump/collect sounds (`spring.wav`, `coin.wav`) and the royalty-free tracker
+  module `mini1111.xm` (tPORt, Mod Archive Distribution license, with attribution) through the ME
+  sequencer (`AUDIO: music fmt=xm path=me_seq`, 0 underruns / 0 clips).
+- **Test arm** `DEBUG_FLAGS="-DCAVE_TEST"`: scripted 600-frame run covering bullet→pot→potion,
+  floor pickups, rope attach/climb, jump off to the ledge, wall stop, bullet-on-rock, walk off and
+  fall, re-attach/climb, jump off, forced completion, next cave, and walking through the doorway
+  into room 2 — logging `CAVE TEST frame=… pos=… ground=… rope=… chicks=… potions=… pots=… bullets=…
+  level=… complete=…` every 60 frames and `CAVE pot broken / chick / potion / complete / next` events.
+It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.676 ms / 59.97 fps**
+(`work 1.997 ms`, ~14 draws/frame, ME audio 0 underruns), and the playable build logs
+`FRAME 60…840 fps 60` on both the PSP-1000 (222 MHz default) and the PSP Street.
+
+Source: `psp-tests/samples/psp/psp_2d_jungle_cave/`. Build with `make` (FRAMES=600 VSYNC=1 capture
+run) or `make FRAMES=0` for the playable build; `make DEBUG_FLAGS="-DCAVE_TEST"` enables the
+scripted test arm; `make VSYNC=0` uncapped; `make CLOCK=333` for a PSP-1000 clock bump.
+
+Controls: D-pad left/right run, up/down grabs and climbs ropes, X jumps, Square shoots, START
+advances after a completed cave.
 
 
 ## Core
