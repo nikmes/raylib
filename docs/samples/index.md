@@ -181,14 +181,15 @@ Source: `psp-tests/samples/psp/psp_2d_jungle_run/`. Build with `make` (FRAMES=60
 `make DEBUG_FLAGS="-DAUTOPILOT"` enables the scripted jump bot (`AUTODBG` every 120 frames).
 
 **`psp_2d_jungle_cave`** — a **Spelunky-style cave explorer** built on the native PSPGU 2D path
-(`PSP_BATCH=1`, ~17 GE draws/frame batched into one atlas texture, **work 2.7 ms** at 60 fps with the
-torch light pass — 2.1 ms with `LIGHTS=0` — on a PSP-1000 at its default 222 MHz, no clock bump).
-Everything is generated at boot into one 256×128 RGBA atlas (128 KiB VRAM): faceted surface cave
-rock, four seamless deep-rock **fill** variants, wooden one-way platform, braided rope, clay pot,
+(`PSP_BATCH=1`, ~24 GE draws/frame batched into one atlas texture, **work 3.5 ms** at 60 fps with
+the torch light pass, additive glow, autotile rock and parallax backdrop — 2.05 ms with `LIGHTS=0`
+— on a PSP-1000 at its default 222 MHz, no clock bump). Everything is generated at boot into one
+256×128 RGBA atlas (128 KiB VRAM): four seamless rock-slab **fill** variants (72..119,0), 16
+exposure-mask rock **rim overlays** (0..191,116), wooden one-way platform, braided rope, clay pot,
 four 12×12 wall-torch frames (left/right wall mount × two flame frames: iron wall plate + arm,
 angled wooden stick, cup, flame), a 12×12 hanging oil-lamp body, two 8×8 chick frames, 6×9 potion
 flask, six 12×16 player frames (four run, jump, rope climb) plus six mirrored left-facing copies
-with a 1-pixel dark outline, two 128×32 cave silhouette parallax strips, and decoration sprites:
+with a 1-pixel dark outline, and decoration sprites:
 two hanging vines (12×12), three floor plants (grass tuft, fern, red-spotted mushroom), two moss
 strips (12×4), two lying skeletons (16×10: skull + ribs/spine, skull + crossed bones) and two
 treasure chests (12×10: closed, open with gold glint). Rock cells with open
@@ -196,6 +197,17 @@ air above (floors, ledges, the tops of blocks) draw the faceted surface tile wit
 and cracks; walls, ceilings, shaft rims and buried rock draw one of four seamless fill variants
 (periodic low-contrast mottling, no per-tile border, picked by cell hash with a brightness tint),
 so roofs, walls and stacked rock read as one continuous rock mass instead of a grid of tiles.
+- **Autotile rock that blends** (design taken from the reference tile sheet): every rock cell
+  draws the seamless fill slab (4 variants, periodic mottling + a wrapping sinusoidal crack
+  network + sparse dark pocks / light specks, subtle 236–251 brightness tint) and then a 12×12
+  rim overlay indexed by a 4-bit exposure mask (N/E/S/W = neighbour is air). The mask overlays
+  paint only exposed faces: a bright top rim (152,160,178 with noise notches and a ragged
+  second row), lit left rim (130,138,156), dark right shadow rim (52,56,70) and dark underside
+  rim (40,44,58), plus corner bevels (bright top-left 182,190,208; dim top-right; shadowed
+  bottom corners). Centres stay transparent, so neighbouring rim tiles fuse and a floor strip
+  reads as one continuous slab with a lit walking edge; moss strips (12×4) still overlay a
+  quarter of top faces, and fill/rim are both picked per cell so the rock mass never shows a
+  tile grid.
 - **Level method (Spelunky rooms)**: a 4×4 grid of 10×8 tile rooms (40×32 tiles = 480×384 logical
   px, multiple screens). A randomized **Kruskal spanning tree** over the 16 rooms (24 grid edges,
   Fisher-Yates shuffled with a per-level xorshift RNG) picks 15 connecting edges, each setting exit
@@ -227,8 +239,15 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
 - **Camera and background**: `Camera2D` on a 240×136 canvas, **zoom 3** (1.5× sprites), offset
   centred, target clamped to the level and rounded to integer logical pixels; the visible area is
   ~160×90.7 logical px (13×8 tiles) and only that tile window is drawn, with per-tile rock
-  brightness tint from a cell hash. Screen-space cave gradient plus two bottom-anchored silhouette
-  strips drifting at 0.12 / 0.28 of the camera x.
+  brightness tint from a cell hash. The parallax backdrop is three procedural **128×96** silhouette
+  layers (point filtered, drawn at 3× = 384×288 from the bottom of the screen, periodic in x):
+  the far layer (parallax 0.10, 5 px/s drift) is a hazy blue-grey cave wall with two tunnel
+  openings cut from the bottom and a darker foothill ridge in front; the mid layer (0.22) has
+  bulging rock pillars rising from the floor plus ceiling stalactites; the dark near layer (0.42)
+  adds a foreground rock lip and big hanging stalactite teeth. Each layer has a lit rim edge
+  along its top silhouette, hash speckles and a vertical gradient over a cool cave-haze
+  gradient (30,42,68 → 8,11,20) with gentle vertical parallax, so the dark interior of every
+  room shows layered blue cave shapes that light up under torches.
 - **Audio**: CC0 rFXGen jump/collect sounds (`spring.wav`, `coin.wav`) and the royalty-free tracker
   module `mini1111.xm` (tPORt, Mod Archive Distribution license, with attribution) through the ME
   sequencer (`AUDIO: music fmt=xm path=me_seq`, 0 underruns / 0 clips).
@@ -268,10 +287,11 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   fall, re-attach/climb, jump off, forced completion, next cave, and walking through the doorway
   into room 2 — logging `CAVE TEST frame=… pos=… ground=… rope=… chicks=… potions=… pots=… bullets=…
   level=… complete=…` every 60 frames and `CAVE pot broken / chick / potion / complete / next` events.
-It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.690 ms / 59.92 fps**
-(`work 3.434 ms` with torches + lamps + glow + decoration, `2.051 ms` with `LIGHTS=0`, ~25
-draws/frame, ME audio 0 underruns), the CAVE_TEST 600f run logs work 3.498 ms, and the playable
-build logs `FRAME 60…540 fps 60` on both the PSP-1000 (222 MHz default) and the PSP Street.
+It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.683 ms / 59.94 fps**
+(`work 3.515 ms` with torches + lamps + glow + autotile + backdrop + decoration, `2.051 ms` with
+`LIGHTS=0`, ~24 draws/frame, ME audio 0 underruns), the CAVE_TEST 600f run logs work 3.889 ms,
+and the playable build logs `FRAME 60…600 fps 60` on both the PSP-1000 (222 MHz default) and the
+PSP Street.
 
 Source: `psp-tests/samples/psp/psp_2d_jungle_cave/`. Build with `make` (FRAMES=600 VSYNC=1 capture
 run) or `make FRAMES=0` for the playable build; `make DEBUG_FLAGS="-DCAVE_TEST"` enables the
