@@ -25,7 +25,11 @@
 *     - procedural 5650/8888 textures, textured/rippling Jolly Roger flags, 2D sky gradient,
 *       drifting clouds, sun halo, distant birds, additive lantern/beacon glows
 *     - cannon broadside particles (muzzle flash, smoke, foam wake billboards)
-*     - procedural ocean/wind/cannon audio on the libmeaudio ME stream
+*     - weather cycle (22 s: clear sunset -> building storm -> storm -> clearing): darker
+*       overcast sky/clouds/sea and cooled lighting, 64 screen-space rain-streak lines,
+*       3D raindrop ripple rings on the water surface (foam/ripple atlas, shared sprite
+*       batch), deterministic lightning bolts with double-pulse flash and delayed thunder
+*     - procedural ocean/wind/rain/thunder/cannon audio on the libmeaudio ME stream
 *     - PSP_TextCache HUD labels, pad camera orbit/zoom, X/SQUARE fire, TRIANGLE reset
 *
 *   Build:
@@ -105,7 +109,7 @@ static double profNow(void) { return (double)sceKernelGetSystemTimeWide()/100000
                              ((unsigned int)(g) << 8) | (unsigned int)(r))
 
 #define AUDIO_RATE 44100
-#define AUDIO_BUF  4096
+#define AUDIO_BUF  2048
 
 // World: +Y up, +Z forward (camera looks toward +Z), +X screen-right.
 #define SUN_DIR_X (-0.80f)
@@ -171,6 +175,20 @@ static inline Color mixc(Color a, Color b, float t)
         (unsigned char)(a.a + (b.a - a.a)*t)
     };
 }
+
+static inline unsigned char wByte(float v)
+{
+    if (v <= 0.0f) return 0;
+    if (v >= 255.0f) return 255;
+    return (unsigned char)(v + 0.5f);
+}
+
+// Weather state shared by the sky, lighting, sea/foam colours, rain overlay and audio.
+// gStorm 0 = clear sunset, 1 = storm; gFlash is the current lightning flash 0..1.
+static float gStorm = 0.0f, gFlash = 0.0f;
+static float gBoltAlpha = 0.0f, gBoltX = 240.0f;
+static int gBoltSeed = 0;
+static volatile int gAudioStormQ15 = 0;
 
 /* ------------------------------------------------------------------------------------------
  * Generated textures
@@ -540,6 +558,51 @@ static Texture2D buildDetailTexture(void)
     return t;
 }
 
+// Foam + ripple atlas (128x64 RGBA): left 64x64 soft foam puff (wake decals), right 64x64
+// raindrop ripple ring (soft outer ring + inner ring). Sharing one texture lets ripple
+// quads join the SPR_FOAM sprite batch: one GE draw instead of a fourth DrawMesh call.
+static Texture2D buildFoamAtlasTexture(void)
+{
+    const int W = 128, H = 64;
+    unsigned char *px = (unsigned char *)malloc((size_t)W*H*4);
+    if (px == NULL) return (Texture2D){ 0 };
+    for (int y = 0; y < H; y++)
+    {
+        float v = ((float)y + 0.5f)/(float)H;
+        for (int x = 0; x < W; x++)
+        {
+            unsigned char r = 255, g = 255, b = 255, a = 0;
+            if (x < 64)
+            {
+                float u = ((float)x + 0.5f)/64.0f;
+                float dx = u*2.0f - 1.0f, dy = v*2.0f - 1.0f;
+                float d = sqrtf(dx*dx + dy*dy);
+                float f = powf(clampf(1.0f - d/0.96f, 0.0f, 1.0f), 0.70f) * smoothf(0.30f, 0.70f, d) * 1.6f;
+                a = (unsigned char)(clampf(f, 0.0f, 1.0f)*255.0f + 0.5f);
+            }
+            else
+            {
+                float u = ((float)(x - 64) + 0.5f)/64.0f;
+                float dx = u*2.0f - 1.0f, dy = v*2.0f - 1.0f;
+                float rr = sqrtf(dx*dx + dy*dy);
+                float ring = smoothf(0.44f, 0.70f, rr)*(1.0f - smoothf(0.72f, 0.96f, rr));
+                float inner = smoothf(0.18f, 0.40f, rr)*(1.0f - smoothf(0.42f, 0.58f, rr))*0.55f;
+                float aa = clampf(ring + inner, 0.0f, 1.0f);
+                r = 225; g = 236; b = 248;
+                a = (unsigned char)(aa*255.0f + 0.5f);
+            }
+            int o = (y*W + x)*4;
+            px[o + 0] = r;
+            px[o + 1] = g;
+            px[o + 2] = b;
+            px[o + 3] = a;
+        }
+    }
+    Texture2D t = texFromRGBA(px, W, H, PSP_TEXTURE_8888, TEXTURE_FILTER_BILINEAR);
+    if (t.id != 0) SetTextureWrap(t, TEXTURE_WRAP_CLAMP);
+    return t;
+}
+
 static void buildTextures(void)
 {
     texClouds = buildCloudTexture();
@@ -547,7 +610,7 @@ static void buildTextures(void)
     texWater = buildWaterTexture();
     texGlow = buildGlowTexture();
     texSmoke = buildPuffTexture(3, 0);
-    texFoam = buildPuffTexture(7, 1);
+    texFoam = buildFoamAtlasTexture();
     texCrest = buildCrestTexture();
     texSand = buildSandTexture();
     texFlag = buildFlagTexture();
@@ -1240,6 +1303,9 @@ static void seaUpdate(const Camera *cam, float t)
     float uvOffU = t*0.020f, uvOffV = -t*0.015f;
     const float invCols = 1.0f/(float)(SEA_COLS - 1);
     const float inv12 = 1.0f/12.0f;
+    const float wR = 1.0f - 0.60f*gStorm + 0.48f*gFlash;
+    const float wG = 1.0f - 0.55f*gStorm + 0.52f*gFlash;
+    const float wB = 1.0f - 0.42f*gStorm + 0.58f*gFlash;
 
     for (int j = 0; j < SEA_ROWS; j++)
     {
@@ -1334,9 +1400,9 @@ static void seaUpdate(const Camera *cam, float t)
                 float shade = 0.82f + 0.46f*ndl;
                 float ab = clampf(path*0.028f, 0.0f, 1.0f);
 
-                sc[0] = (unsigned char)(clampf(shade*(1.00f - 0.48f*ab)*0.95f, 0.0f, 1.0f)*255.0f);
-                sc[1] = (unsigned char)(clampf(shade*(1.00f - 0.21f*ab)*0.98f, 0.0f, 1.0f)*255.0f);
-                sc[2] = (unsigned char)(clampf(shade*(1.00f - 0.04f*ab)*1.00f, 0.0f, 1.0f)*255.0f);
+                sc[0] = wByte(clampf(shade*(1.00f - 0.48f*ab)*0.95f, 0.0f, 1.0f)*255.0f*wR);
+                sc[1] = wByte(clampf(shade*(1.00f - 0.21f*ab)*0.98f, 0.0f, 1.0f)*255.0f*wG);
+                sc[2] = wByte(clampf(shade*(1.00f - 0.04f*ab)*1.00f, 0.0f, 1.0f)*255.0f*wB);
                 sc[3] = (unsigned char)(alpha*255.0f);
 
                 float *fv = &flrVerts[idx*3];
@@ -1349,9 +1415,9 @@ static void seaUpdate(const Camera *cam, float t)
                 fuv[1] = z*(1.0f/4.0f);
                 float fsh = 0.88f + 0.12f*clampf((floorY + 6.0f)*(1.0f/4.5f), 0.0f, 1.0f);
                 unsigned char *fc = &flrCol[idx*4];
-                fc[0] = (unsigned char)(fsh*245.0f);
-                fc[1] = (unsigned char)(fsh*245.0f);
-                fc[2] = (unsigned char)(fsh*245.0f);
+                fc[0] = wByte(fsh*245.0f*wR);
+                fc[1] = wByte(fsh*245.0f*wG);
+                fc[2] = wByte(fsh*245.0f*wB);
                 fc[3] = 255;
             }
             else
@@ -1360,9 +1426,9 @@ static void seaUpdate(const Camera *cam, float t)
                 float ndl = nxw*SUN_NX + nyw*SUN_NY + nzw*SUN_NZ;
                 if (ndl < 0.0f) ndl = 0.0f;
                 float shade = 0.82f + 0.46f*ndl;
-                sc[0] = (unsigned char)(clampf(shade*0.72f, 0.0f, 1.0f)*255.0f);
-                sc[1] = (unsigned char)(clampf(shade*0.90f, 0.0f, 1.0f)*255.0f);
-                sc[2] = (unsigned char)(clampf(shade*1.00f, 0.0f, 1.0f)*255.0f);
+                sc[0] = wByte(clampf(shade*0.72f, 0.0f, 1.0f)*255.0f*wR);
+                sc[1] = wByte(clampf(shade*0.90f, 0.0f, 1.0f)*255.0f*wG);
+                sc[2] = wByte(clampf(shade*1.00f, 0.0f, 1.0f)*255.0f*wB);
                 sc[3] = 251;
             }
 
@@ -1412,6 +1478,9 @@ static void foamUpdate(const Camera *cam, float t)
     float cx = cam->position.x, cz = cam->position.z;
     const float invCols = 1.0f/(float)(FOAM_COLS - 1);
     const float inv5 = 1.0f/5.0f;
+    const unsigned char fR = wByte(236.0f*(1.0f - 0.45f*gStorm + 0.45f*gFlash));
+    const unsigned char fG = wByte(246.0f*(1.0f - 0.42f*gStorm + 0.50f*gFlash));
+    const unsigned char fB = wByte(244.0f*(1.0f - 0.34f*gStorm + 0.55f*gFlash));
 
     for (int j = 0; j < FOAM_ROWS; j++)
     {
@@ -1525,9 +1594,9 @@ static void foamUpdate(const Camera *cam, float t)
                         fuv[0] = guv[0];
                         fuv[1] = guv[1];
                         unsigned char *cl = &foamCol[m*4];
-                        cl[0] = 236;
-                        cl[1] = 246;
-                        cl[2] = 244;
+                        cl[0] = fR;
+                        cl[1] = fG;
+                        cl[2] = fB;
                         cl[3] = foamGAlpha[id];
                     }
                     foamIdx[fk++] = (unsigned short)m;
@@ -2256,9 +2325,12 @@ static int32_t windLp, boomLp;
 static uint32_t surfPh, swellPh, windPh, windPh2, boomPh, boomPh2;
 static int32_t boomEnvL, boomEnv2;
 static int pendingBooms, boomGap;
+static int pendingThunder;
+static int32_t thunderLp1, thunderLp2, thunderEnv;
+static uint32_t thunSubPh;
 
 #define AUDIO_PHASE_INC(f) ((uint32_t)((f)*(4294967296.0f/(float)AUDIO_RATE)))
-#define AUDIO_MULQ(a, b) ((int32_t)(((int64_t)(a)*(int64_t)(b)) >> 15))
+#define AUDIO_MULQ(a, b) (((int32_t)(a)*(int32_t)(b)) >> 15)
 
 static inline int16_t audioSin(uint32_t ph)
 {
@@ -2268,6 +2340,11 @@ static inline int16_t audioSin(uint32_t ph)
 static void audioTriggerCannon(void)
 {
     pendingBooms += 2;
+}
+
+static void audioTriggerThunder(void)
+{
+    pendingThunder = 1;
 }
 
 // Fixed-point Q15 mixer: integer filters/oscillators keep the soft-float CPU out of the
@@ -2280,6 +2357,9 @@ static void fillAudioBuffer(void)
     const uint32_t incWind2 = AUDIO_PHASE_INC(0.19f);
     const uint32_t incHz = AUDIO_PHASE_INC(1.0f);
     const int gapSamples = (int)(0.13f*(float)AUDIO_RATE);
+    const int32_t stq = gAudioStormQ15;
+    const int32_t windGain = 9500 + ((stq * 3200) >> 15);
+    const int32_t rainGain = (stq * 3200) >> 15;
 
     for (int i = 0; i < AUDIO_BUF; i++)
     {
@@ -2294,9 +2374,8 @@ static void fillAudioBuffer(void)
         swellPh += incSwell;
         int32_t sw = 14746 + ((10813*audioSin(surfPh)) >> 15)
                            + ((5243*audioSin(swellPh + (57u << 24))) >> 15);
-        int32_t s = (surfLp1 >> 1) + (surfLp1 >> 2)
-                  + (surfLp2 >> 1) + (surfLp2 >> 3)
-                  + surfLow + (surfLow >> 1);
+        int32_t s = (surfLp1 >> 3) + (surfLp2 >> 2) + (surfLp2 >> 4)
+                  + (surfLow >> 1) + (surfLow >> 2);
         s = AUDIO_MULQ(s, sw);
         s -= s >> 5;
 
@@ -2307,8 +2386,11 @@ static void fillAudioBuffer(void)
         windPh2 += incWind2;
         int32_t wm = 14746 + ((11469*audioSin(windPh)) >> 15)
                            + ((6554*audioSin(windPh2)) >> 15);
-        int32_t wind = AUDIO_MULQ(hp, wm);
-        wind = (wind * 56) >> 8;
+        int32_t wind = AUDIO_MULQ(hp >> 1, wm) << 1;
+        wind = (wind * 44) >> 8;
+
+        // rain hiss: high-passed noise scaled by the storm level (32-bit product fits)
+        int32_t rain = (rainGain > 0)? ((hp * rainGain) >> 15) : 0;
 
         // cannons: two staggered low booms
         if ((pendingBooms > 0) && (boomGap <= 0))
@@ -2339,7 +2421,34 @@ static void fillAudioBuffer(void)
             boomEnv2 -= boomEnv2 >> 13;
         }
 
-        int32_t v = AUDIO_MULQ(s, 20316) + AUDIO_MULQ(wind, 18022) + AUDIO_MULQ(boom, 31130);
+        // thunder: low-passed rumble with a decaying sub oscillator, long tail
+        if ((pendingThunder > 0) && (thunderEnv < 400))
+        {
+            pendingThunder = 0;
+            thunderEnv = 32768;
+            thunderLp1 = 0;
+            thunderLp2 = 0;
+            thunSubPh = 0;
+        }
+        int32_t thun = 0;
+        if (thunderEnv > 24)
+        {
+            static int32_t thunderHold;
+            if ((i & 3) == 0)
+            {
+                thunderLp1 += (w - thunderLp1) >> 3;
+                thunderLp2 += (thunderLp1 - thunderLp2) >> 4;
+                uint32_t freq = 26u + (uint32_t)((34 * thunderEnv) >> 15);
+                thunSubPh += (incHz*freq) << 2;
+                int32_t term = ((audioSin(thunSubPh)*2) >> 2) + thunderLp2 + (thunderLp2 >> 2);
+                thunderHold = AUDIO_MULQ(term, thunderEnv);
+                thunderEnv -= (thunderEnv >> 7) + (thunderEnv >> 8);
+            }
+            thun = thunderHold;
+        }
+
+        int32_t v = ((s * 17000) >> 15) + ((wind * windGain) >> 15) + ((boom * 31130) >> 15)
+                  + ((rain * 9000) >> 15) + ((thun * 12000) >> 15);
         if (v > 32000) v = 32000;
         if (v < -32000) v = -32000;
         audioBuf[i] = (int16_t)v;
@@ -2347,7 +2456,170 @@ static void fillAudioBuffer(void)
 }
 #else
 static void audioTriggerCannon(void) { }
+static void audioTriggerThunder(void) { }
 #endif
+
+/* ------------------------------------------------------------------------------------------
+ * Weather: deterministic 22 s cycle (calm sunset -> build -> storm -> clear), lightning
+ * strikes with thunder, and a scrolled two/three layer rain overlay.
+ * ---------------------------------------------------------------------------------------- */
+
+static float gWeatherPrevT = -1.0f;
+static float gBoltAge = 99.0f;
+static float gThunderDelay = 0.0f;
+static int gThunderPending = 0;
+
+static void weatherUpdate(float t, float dt)
+{
+    float phase = fmodf(t, 22.0f);
+    if (phase < 0.0f) phase += 22.0f;
+    int cycle = (int)(t/22.0f);
+    if (cycle < 0) cycle = 0;
+    float s = smoothf(1.5f, 4.5f, phase) * (1.0f - smoothf(11.5f, 15.0f, phase));
+    if (s < 0.0f) s = 0.0f;
+    if (s > 1.0f) s = 1.0f;
+    gStorm = s;
+
+    static const float strikePh[5] = { 5.2f, 6.45f, 7.9f, 9.3f, 10.7f };
+    float cycleBase = (float)cycle * 22.0f;
+    if (gWeatherPrevT < 0.0f) gWeatherPrevT = t;
+    for (int k = 0; k < 5; k++)
+    {
+        float ts = strikePh[k] + 0.35f*hf((unsigned)(cycle*5 + k), 17u);
+        float absT = cycleBase + ts;
+        if ((gWeatherPrevT < absT) && (t >= absT))
+        {
+            gFlash = 1.0f;
+            gBoltAge = 0.0f;
+            gBoltX = 55.0f + 370.0f*hf((unsigned)(cycle*31 + k), 3u);
+            gBoltSeed = cycle*97 + k*13 + 7;
+            gThunderPending = 1;
+            gThunderDelay = 0.12f + 0.55f*hf((unsigned)(cycle*7 + k), 43u);
+        }
+    }
+    gWeatherPrevT = t;
+
+    if (gFlash > 0.0f)
+    {
+        gFlash -= dt*6.5f;
+        if (gFlash < 0.0f) gFlash = 0.0f;
+    }
+    if (gBoltAge < 0.20f)
+    {
+        float prev = gBoltAge;
+        gBoltAge += dt;
+        if ((prev < 0.075f) && (gBoltAge >= 0.075f) && (gBoltAge > dt)) gFlash = 0.70f;
+    }
+    gBoltAlpha = (gBoltAge < 0.13f)? (1.0f - gBoltAge/0.13f) : 0.0f;
+
+    if (gThunderPending)
+    {
+        gThunderDelay -= dt;
+        if (gThunderDelay <= 0.0f)
+        {
+            gThunderPending = 0;
+            audioTriggerThunder();
+        }
+    }
+    gAudioStormQ15 = (int)(gStorm*32768.0f);
+}
+
+static void drawLightningBolt(int hy)
+{
+    if (gBoltAlpha <= 0.01f) return;
+    float bottom = (float)hy + 6.0f;
+    if (bottom < 40.0f) bottom = 40.0f;
+    const Color core = { 225, 235, 255, (unsigned char)(235.0f*gBoltAlpha) };
+    const Color glow = { 110, 140, 215, (unsigned char)(90.0f*gBoltAlpha) };
+    BeginBlendMode(BLEND_ADDITIVE);
+    float px = gBoltX, py = -8.0f;
+    int n = 8;
+    float stepY = (bottom - py)/(float)n;
+    unsigned int seed = (unsigned int)gBoltSeed;
+    rlBegin(RL_LINES);
+    for (int i = 0; i < n; i++)
+    {
+        float nx = px + (hf(seed + (unsigned)i*3u, 11u)*2.0f - 1.0f)*28.0f;
+        float ny = py + stepY*(0.72f + 0.55f*hf(seed + (unsigned)i*3u + 1u, 29u));
+        if (nx < 6.0f) nx = 6.0f;
+        if (nx > (float)VW - 6.0f) nx = (float)VW - 6.0f;
+        if (ny > bottom) ny = bottom;
+        // soft 4px glow pass + 3px bright core (GL lines are 1px)
+        rlColor4ub(glow.r, glow.g, glow.b, glow.a);
+        rlVertex2f(px - 2.0f, py); rlVertex2f(nx - 2.0f, ny);
+        rlVertex2f(px + 2.0f, py); rlVertex2f(nx + 2.0f, ny);
+        rlColor4ub(core.r, core.g, core.b, core.a);
+        rlVertex2f(px - 1.0f, py); rlVertex2f(nx - 1.0f, ny);
+        rlVertex2f(px, py);        rlVertex2f(nx, ny);
+        rlVertex2f(px + 1.0f, py); rlVertex2f(nx + 1.0f, ny);
+        if ((i >= 2) && (i <= 5) && (hf(seed + (unsigned)i*5u, 41u) > 0.5f))
+        {
+            float dir = (hf(seed + (unsigned)i*5u + 2u, 53u) > 0.5f)? 1.0f : -1.0f;
+            float bx = nx + dir*(16.0f + 22.0f*hf(seed + (unsigned)i*5u + 3u, 61u));
+            float by = ny + stepY*(0.5f + 0.5f*hf(seed + (unsigned)i*5u + 4u, 67u));
+            rlColor4ub(core.r, core.g, core.b, (unsigned char)(core.a*3/4));
+            rlVertex2f(nx, ny); rlVertex2f(bx, by);
+            rlVertex2f(nx + 1.0f, ny); rlVertex2f(bx + 1.0f, by);
+        }
+        px = nx; py = ny;
+    }
+    rlEnd();
+    EndBlendMode();
+}
+
+#define RAIN_N 64
+static float rainX[RAIN_N], rainY[RAIN_N], rainSpd[RAIN_N], rainDX[RAIN_N], rainDY[RAIN_N], rainA[RAIN_N];
+static int rainInit = 0;
+
+static void drawWeatherOverlay(float t, float dt)
+{
+#if defined(NO_WEATHER)
+    (void)t; (void)dt;
+    return;
+#else
+    (void)t;
+    if (gStorm <= 0.02f) return;
+    if (!rainInit)
+    {
+        rainInit = 1;
+        for (int i = 0; i < RAIN_N; i++)
+        {
+            rainX[i] = -10.0f + hf((unsigned)i, 201u)*(float)(VW + 20);
+            rainY[i] = -12.0f + hf((unsigned)i, 203u)*(float)(VH + 24);
+            rainSpd[i] = 430.0f + 330.0f*hf((unsigned)i, 207u);
+            float len = 8.0f + 10.0f*hf((unsigned)i, 211u);
+            rainDX[i] = len*(-0.22f);
+            rainDY[i] = len;
+            rainA[i] = 70.0f + 100.0f*hf((unsigned)i, 213u);
+        }
+    }
+    float sp = gStorm;
+    for (int i = 0; i < RAIN_N; i++)
+    {
+        float dy = rainSpd[i]*dt;
+        rainY[i] += dy;
+        rainX[i] += dy*(-0.22f);
+        if (rainY[i] > (float)VH + 12.0f)
+        {
+            rainY[i] -= (float)VH + 24.0f;
+            rainX[i] = -10.0f + hf((unsigned)i + 977u, (unsigned)(t*3.0f))*(float)(VW + 20);
+        }
+        if (rainX[i] < -10.0f) rainX[i] += (float)VW + 20.0f;
+    }
+    rlBegin(RL_LINES);
+    for (int i = 0; i < RAIN_N; i++)
+    {
+        float a = rainA[i]*sp;
+        if (a < 4.0f) continue;
+        float x0 = rainX[i], y0 = rainY[i];
+        float x1 = x0 + rainDX[i], y1 = y0 + rainDY[i];
+        rlColor4ub(190, 208, 238, (unsigned char)(a + 0.5f));
+        rlVertex2f(x0, y0);
+        rlVertex2f(x1, y1);
+    }
+    rlEnd();
+#endif
+}
 
 /* ------------------------------------------------------------------------------------------
  * Sky, glows, HUD
@@ -2368,11 +2640,21 @@ static void drawSky(const Camera *cam, float t, int *horizonY)
     if (hy > VH) hy = VH;
     *horizonY = hy;
 
-    Color cTop = {  16,  22,  62, 255 };
-    Color cHi  = {  64,  54, 112, 255 };
-    Color cMid = { 158,  82, 110, 255 };
-    Color cLow = { 246, 132,  86, 255 };
-    Color cHor = { 255, 190, 118, 255 };
+    float fl = gFlash;
+    Color cTop = mixc((Color){  16,  22,  62, 255 }, (Color){   8,   9,  16, 255 }, gStorm);
+    Color cHi  = mixc((Color){  64,  54, 112, 255 }, (Color){  20,  24,  34, 255 }, gStorm);
+    Color cMid = mixc((Color){ 158,  82, 110, 255 }, (Color){  44,  48,  60, 255 }, gStorm);
+    Color cLow = mixc((Color){ 246, 132,  86, 255 }, (Color){  64,  68,  80, 255 }, gStorm);
+    Color cHor = mixc((Color){ 255, 190, 118, 255 }, (Color){  86,  90, 100, 255 }, gStorm);
+    if (fl > 0.0f)
+    {
+        int fr = (int)(62.0f*fl), fg = (int)(72.0f*fl), fb = (int)(92.0f*fl);
+        cTop.r = wByte((float)cTop.r + fr); cTop.g = wByte((float)cTop.g + fg); cTop.b = wByte((float)cTop.b + fb);
+        cHi.r  = wByte((float)cHi.r  + fr); cHi.g  = wByte((float)cHi.g  + fg); cHi.b  = wByte((float)cHi.b  + fb);
+        cMid.r = wByte((float)cMid.r + fr); cMid.g = wByte((float)cMid.g + fg); cMid.b = wByte((float)cMid.b + fb);
+        cLow.r = wByte((float)cLow.r + fr); cLow.g = wByte((float)cLow.g + fg); cLow.b = wByte((float)cLow.b + fb);
+        cHor.r = wByte((float)cHor.r + fr); cHor.g = wByte((float)cHor.g + fg); cHor.b = wByte((float)cHor.b + fb);
+    }
 
     int y1 = (int)((float)hy*0.42f);
     int y2 = (int)((float)hy*0.72f);
@@ -2384,7 +2666,13 @@ static void drawSky(const Camera *cam, float t, int *horizonY)
     {
         // Below the horizon the 3D sea covers the frame; a deep-teal backdrop sits behind
         // the transparent water so non-shallow areas read as deep ocean, not sky.
-        Color cDeep = { 24, 76, 98, 255 };
+        Color cDeep = mixc((Color){ 24, 76, 98, 255 }, (Color){ 14, 22, 30, 255 }, gStorm);
+        if (fl > 0.0f)
+        {
+            cDeep.r = wByte((float)cDeep.r + 42.0f*fl);
+            cDeep.g = wByte((float)cDeep.g + 52.0f*fl);
+            cDeep.b = wByte((float)cDeep.b + 68.0f*fl);
+        }
         int hband = 16;
         if (hy >= VH) hband = 0;
         if ((hy + hband) > VH) hband = VH - hy;
@@ -2407,7 +2695,15 @@ static void drawSky(const Camera *cam, float t, int *horizonY)
             float scroll = gCloudScroll*speed + swayX*900.0f + (float)layer*140.0f;
             float sx = fmodf(scroll, 256.0f);
             if (sx < 0.0f) sx += 256.0f;
-            Color tint = (layer == 0)? (Color){ 210, 170, 190, 120 } : (Color){ 255, 206, 170, 150 };
+            Color calmt = (layer == 0)? (Color){ 210, 170, 190, 120 } : (Color){ 255, 206, 170, 150 };
+            Color stormt = (layer == 0)? (Color){ 44, 48, 60, 215 } : (Color){ 72, 76, 90, 230 };
+            Color tint = mixc(calmt, stormt, gStorm);
+            if (fl > 0.0f)
+            {
+                tint.r = wByte((float)tint.r + 54.0f*fl);
+                tint.g = wByte((float)tint.g + 62.0f*fl);
+                tint.b = wByte((float)tint.b + 78.0f*fl);
+            }
             Rectangle src = { sx, 0.0f, 256.0f, 64.0f };
             Rectangle dst = { -16.0f, yTop, 512.0f, h };
             DrawTexturePro(texClouds, src, dst, (Vector2){ 0.0f, 0.0f }, 0.0f, tint);
@@ -2419,26 +2715,27 @@ static void drawSky(const Camera *cam, float t, int *horizonY)
     sunDir = Vector3Normalize(sunDir);
     Vector3 sunWorld = Vector3Add(cam->position, Vector3Scale(sunDir, 400.0f));
     Vector2 sp = GetWorldToScreen(sunWorld, *cam);
-    if ((sp.x > -160.0f) && (sp.x < (float)VW + 160.0f) && (sp.y > -160.0f) && (sp.y < (float)VH + 160.0f))
+    float sunVis = 1.0f - gStorm;
+    if ((sunVis > 0.05f) && (sp.x > -160.0f) && (sp.x < (float)VW + 160.0f) && (sp.y > -160.0f) && (sp.y < (float)VH + 160.0f))
     {
         if (texGlow.id != 0)
         {
             Rectangle src = { 0.0f, 0.0f, 64.0f, 64.0f };
             BeginBlendMode(BLEND_ADDITIVE);
             DrawTexturePro(texGlow, src, (Rectangle){ sp.x - 105.0f, sp.y - 105.0f, 210.0f, 210.0f },
-                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 148, 70, 76 });
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 148, 70, (unsigned char)(76.0f*sunVis) });
             DrawTexturePro(texGlow, src, (Rectangle){ sp.x - 52.0f, sp.y - 52.0f, 104.0f, 104.0f },
-                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 196, 120, 150 });
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 196, 120, (unsigned char)(150.0f*sunVis) });
             DrawTexturePro(texGlow, src, (Rectangle){ sp.x - 26.0f, sp.y - 26.0f, 52.0f, 52.0f },
-                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 238, 196, 230 });
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 238, 196, (unsigned char)(230.0f*sunVis) });
             EndBlendMode();
         }
-        DrawCircle((int)sp.x, (int)sp.y, 11, (Color){ 255, 244, 214, 255 });
-        DrawCircle((int)sp.x, (int)sp.y, 7, (Color){ 255, 252, 236, 255 });
+        DrawCircle((int)sp.x, (int)sp.y, 11, (Color){ 255, 244, 214, (unsigned char)(255.0f*sunVis) });
+        DrawCircle((int)sp.x, (int)sp.y, 7, (Color){ 255, 252, 236, (unsigned char)(255.0f*sunVis) });
     }
 
-    // distant birds near the horizon
-    for (int i = 0; i < 4; i++)
+    // distant birds near the horizon (shelter in the storm)
+    for (int i = 0; i < ((gStorm < 0.45f)? 4 : 0); i++)
     {
         float bx = fmodf(hf((unsigned)i, 2101)*560.0f + t*(9.0f + 3.0f*hf((unsigned)i, 2102)), 560.0f) - 40.0f;
         float by = (float)hy - 34.0f - 46.0f*hf((unsigned)i, 2103) + 6.0f*sinf(t*0.8f + (float)i*1.7f);
@@ -2448,6 +2745,8 @@ static void drawSky(const Camera *cam, float t, int *horizonY)
         DrawLineEx((Vector2){ (float)bxI - span, byI - flap*2.0f }, (Vector2){ (float)bxI, byI }, 1.2f, (Color){ 42, 28, 42, 200 });
         DrawLineEx((Vector2){ (float)bxI, byI }, (Vector2){ (float)bxI + span, byI - flap*2.0f }, 1.2f, (Color){ 42, 28, 42, 200 });
     }
+
+    drawLightningBolt(hy);
 }
 
 static void drawGlowSprite(float x, float y, float radiusPx, Color color)
@@ -2622,6 +2921,7 @@ static int sprN[SPR_TYPE_N];
 static Mesh sprMesh[SPR_TYPE_N];
 static Material sprMat[SPR_TYPE_N];
 static Vector3 sprRight, sprUp, sprUpCam;
+static float sprU0 = 0.0f, sprU1 = 1.0f, sprV0 = 0.0f, sprV1 = 1.0f;
 
 static void sprInit(void)
 {
@@ -2641,7 +2941,8 @@ static void sprInit(void)
 
 static void sprBegin(const Camera *cam)
 {
-    sprN[0] = sprN[1] = sprN[2] = 0;
+    for (int i = 0; i < SPR_TYPE_N; i++) sprN[i] = 0;
+    sprU0 = 0.0f; sprU1 = 1.0f; sprV0 = 0.0f; sprV1 = 1.0f;
     Matrix view = MatrixLookAt(cam->position, cam->target, cam->up);
     sprRight = (Vector3){ view.m0, view.m4, view.m8 };
     float l = sqrtf(sprRight.x*sprRight.x + sprRight.y*sprRight.y + sprRight.z*sprRight.z);
@@ -2655,6 +2956,7 @@ static void sprBegin(const Camera *cam)
 static void sprEmit(int type, const Vector3 p[4], Color col)
 {
     static const float uvs[4][2] = { { 0, 1 }, { 1, 1 }, { 1, 0 }, { 0, 0 } };
+    float uu0 = sprU0, uu1 = sprU1, vv0 = sprV0, vv1 = sprV1;
     static const int ord[6] = { 0, 1, 2, 0, 2, 3 };
     if (sprN[type] >= SPR_MAX) return;
     int base = sprN[type]*6;
@@ -2664,7 +2966,8 @@ static void sprEmit(int type, const Vector3 p[4], Color col)
         float *v = &sprV[type][(base + k)*3];
         v[0] = p[c].x; v[1] = p[c].y; v[2] = p[c].z;
         float *uv = &sprUV[type][(base + k)*2];
-        uv[0] = uvs[c][0]; uv[1] = uvs[c][1];
+        uv[0] = (uvs[c][0] == 0.0f)? uu0 : uu1;
+        uv[1] = (uvs[c][1] == 1.0f)? vv0 : vv1;
         unsigned char *cl = &sprC[type][(base + k)*4];
         cl[0] = col.r; cl[1] = col.g; cl[2] = col.b; cl[3] = col.a;
     }
@@ -2711,7 +3014,7 @@ static void sprRender(void)
         if (t == SPR_FOAM)
         {
             BeginBlendMode(BLEND_ALPHA);
-            PSP_SetDepthBias(0.12f, 8.0f);
+            PSP_SetDepthBias(0.4f, 10.0f);
             DrawMesh(sprMesh[t], sprMat[t], id);
             PSP_SetDepthBias(0.0f, 0.0f);
             EndBlendMode();
@@ -2731,9 +3034,79 @@ static void sprRender(void)
     }
 }
 
-static void buildFxSprites(const Camera *cam, float t)
+#define RIPPLE_MAX 12
+typedef struct { float x, z, y, age, life, maxR; } Ripple;
+static Ripple ripples[RIPPLE_MAX];
+static int rippleCount;
+static float rippleAccum;
+static int rippleSeed;
+static int rippleFrame;
+
+// Raindrop impacts on the sea surface: expanding, fading ring decals (3D flat-on-water
+// sprites with the same depth bias as the foam wakes). Spawning is deterministic from a
+// counter seed so captures repeat; storm level drives the rate and brightness.
+static void rippleAdd(const Camera *cam, float t, float dt)
+{
+    rippleFrame++;
+    for (int i = 0; i < rippleCount; )
+    {
+        ripples[i].age += dt;
+        if (ripples[i].age >= ripples[i].life)
+        {
+            ripples[i] = ripples[--rippleCount];
+            continue;
+        }
+        i++;
+    }
+    if (gStorm > 0.15f)
+    {
+        rippleAccum += dt*(10.0f + 6.0f*gStorm);
+        while ((rippleAccum >= 1.0f) && (rippleCount < RIPPLE_MAX))
+        {
+            rippleAccum -= 1.0f;
+            unsigned int sd = (unsigned int)(rippleSeed++);
+            float fx = cam->target.x - cam->position.x;
+            float fz = cam->target.z - cam->position.z;
+            float fl = fx*fx + fz*fz;
+            if (fl < 1e-6f) { fx = 0.0f; fz = 1.0f; }
+            else { fl = 1.0f/sqrtf(fl); fx *= fl; fz *= fl; }
+            float rx = -fz, rz = fx;
+            float d = 6.5f + 20.0f*hf(sd, 301u);
+            float u = (hf(sd, 303u)*2.0f - 1.0f)*0.52f;
+            Ripple *r = &ripples[rippleCount++];
+            r->x = cam->position.x + fx*d + rx*d*u;
+            r->z = cam->position.z + fz*d + rz*d*u;
+            r->y = seaHeightAt(r->x, r->z, t) + 0.36f;
+            r->age = 0.0f;
+            r->life = 0.62f + 0.45f*hf(sd, 307u);
+            r->maxR = 0.60f + 0.80f*hf(sd, 311u);
+        }
+        if (rippleAccum > 2.0f) rippleAccum = 2.0f;
+    }
+    int refresh = ((rippleFrame % 8) == 0);
+    sprU0 = 0.5f; sprU1 = 1.0f; sprV0 = 0.0f; sprV1 = 1.0f;
+    for (int i = 0; i < rippleCount; i++)
+    {
+        Ripple *r = &ripples[i];
+        if (refresh) r->y = seaHeightAt(r->x, r->z, t) + 0.36f;
+        float u = r->age/r->life;
+        float rad = r->maxR*(0.22f + 0.78f*u);
+        float a = (1.0f - u)*125.0f*(0.65f + 0.35f*gStorm);
+        if (a < 5.0f) continue;
+        Color c = { 210, 228, 250, (unsigned char)(a + 0.5f) };
+        Vector3 p[4] = {
+            { r->x - rad, r->y, r->z - rad }, { r->x + rad, r->y, r->z - rad },
+            { r->x + rad, r->y, r->z + rad }, { r->x - rad, r->y, r->z + rad }
+        };
+        sprEmit(SPR_FOAM, p, c);
+    }
+    sprU0 = 0.0f; sprU1 = 1.0f; sprV0 = 0.0f; sprV1 = 1.0f;
+}
+
+static void buildFxSprites(const Camera *cam, float t, float dt)
 {
     sprBegin(cam);
+    rippleAdd(cam, t, dt);
 
     // foam wakes and bow spray (flat-on-water decals with depth bias)
     for (int i = 0; i < SHIP_N; i++)
@@ -2999,6 +3372,7 @@ int main(void)
         userZoom = clampf(userZoom, 0.80f, 1.55f);
 
         // ---- world / animation update ----
+        weatherUpdate(t, dt);
         updateWorldTransforms(t, dt);
 #if !defined(NO_CLOTH)
         clothUpdate(t, dt);
@@ -3067,9 +3441,14 @@ int main(void)
             BeginMode3D(camera);
                 rlDisableTexture();
                 // Cool, dim scene ambient + strong warm sun + cool sky fill so lit and shadow
-                // sides separate instead of washing out under flat ambient.
-                rlpspLightAmbient(GE_RGBA(178, 164, 156, 255));
+                // sides separate instead of washing out under flat ambient. Storm weather
+                // darkens and cools the rig; lightning flashes add a cold white pulse.
                 {
+                    float st = gStorm, fl = gFlash;
+                    float sr = 1.0f - 0.85f*st;
+                    rlpspLightAmbient(GE_RGBA(wByte(178.0f*(1.0f - 0.55f*st) + 48.0f*fl),
+                                              wByte(164.0f*(1.0f - 0.52f*st) + 55.0f*fl),
+                                              wByte(156.0f*(1.0f - 0.42f*st) + 70.0f*fl), 255));
                     // GE lighting is evaluated in view space: rotate the world sun direction
                     // into camera space so it stays fixed as the chase camera turns.
                     Matrix view = MatrixLookAt(camera.position, camera.target, camera.up);
@@ -3080,15 +3459,25 @@ int main(void)
                         view.m2*sd.x + view.m6*sd.y + view.m10*sd.z
                     };
                     rlpspLight(0, 1, lv.x, lv.y, lv.z,
-                               GE_RGBA(255, 196, 128, 255), GE_RGBA(255, 220, 176, 255), 1.0f, 0.0f, 0.0f);
+                               GE_RGBA(wByte(255.0f*sr + 95.0f*fl), wByte(196.0f*sr + 105.0f*fl),
+                                       wByte(128.0f*sr + 120.0f*fl), 255),
+                               GE_RGBA(wByte(255.0f*sr + 105.0f*fl), wByte(220.0f*sr + 112.0f*fl),
+                                       wByte(176.0f*sr + 124.0f*fl), 255), 1.0f, 0.0f, 0.0f);
                     // Soft camera-facing fill: keeps sunset-backlit hulls readable while the
                     // low sun still models the top/sun-side faces.
                     rlpspLight(1, 1, 0.0f, 0.0f, 1.0f,
-                               GE_RGBA(150, 128, 96, 255), GE_RGBA(80, 68, 52, 255), 1.0f, 0.0f, 0.0f);
+                               GE_RGBA(wByte(150.0f*(1.0f - 0.55f*st) + 62.0f*fl),
+                                       wByte(128.0f*(1.0f - 0.50f*st) + 68.0f*fl),
+                                       wByte(96.0f*(1.0f - 0.35f*st) + 82.0f*fl), 255),
+                               GE_RGBA(wByte(80.0f*(1.0f - 0.60f*st)), wByte(68.0f*(1.0f - 0.60f*st)),
+                                       wByte(52.0f*(1.0f - 0.50f*st)), 255), 1.0f, 0.0f, 0.0f);
                 }
                 rlpspEnableLighting(1);
                 rlpspEnableFog(1);
-                rlpspFog(42.0f, 150.0f, GE_RGBA(255, 176, 112, 255));
+                rlpspFog(42.0f, 150.0f,
+                         GE_RGBA(wByte(255.0f*(1.0f - 0.62f*gStorm) + 45.0f*gFlash),
+                                 wByte(176.0f*(1.0f - 0.58f*gStorm) + 52.0f*gFlash),
+                                 wByte(112.0f*(1.0f - 0.48f*gStorm) + 65.0f*gFlash), 255));
 
                 PROF_ADD(15);
                 PROF_T0();
@@ -3173,7 +3562,7 @@ int main(void)
                 PROF_T0();
                 // foam wakes, smoke puffs, muzzle flashes
 #if !defined(NO_FX)
-                buildFxSprites(&camera, t);
+                buildFxSprites(&camera, t, dt);
                 sprRender();
 #endif
                 PROF_ADD(12);
@@ -3187,6 +3576,7 @@ int main(void)
 #if !defined(NO_SKY)
             drawWorldGlows(&camera, t);
 #endif
+            drawWeatherOverlay(t, dt);
             PROF_ADD(5);
             PROF_T0();
 #if !defined(NO_HUD)
