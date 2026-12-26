@@ -185,7 +185,8 @@ Source: `psp-tests/samples/psp/psp_2d_jungle_run/`. Build with `make` (FRAMES=60
 torch light pass — 2.1 ms with `LIGHTS=0` — on a PSP-1000 at its default 222 MHz, no clock bump).
 Everything is generated at boot into one 256×128 RGBA atlas (128 KiB VRAM): faceted surface cave
 rock, four seamless deep-rock **fill** variants, wooden one-way platform, braided rope, clay pot,
-two 12×12 torch frames (iron bracket/handle + two flame shapes), two 8×8 chick frames, 6×9 potion
+four 12×12 wall-torch frames (left/right wall mount × two flame frames: iron wall plate + arm,
+angled wooden stick, cup, flame), a 12×12 hanging oil-lamp body, two 8×8 chick frames, 6×9 potion
 flask, six 12×16 player frames (four run, jump, rope climb) plus six mirrored left-facing copies
 with a 1-pixel dark outline, two 128×32 cave silhouette parallax strips, and decoration sprites:
 two hanging vines (12×12), three floor plants (grass tuft, fern, red-spotted mushroom), two moss
@@ -242,27 +243,35 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   start room gets three fixed drips on a staggered 1.8 s cycle so at least one drop or splash is
   always on screen there. Drips, vines, moss and plants are drawn between the tiles and the
   pickups/player, so they sit behind the action and light up with the torches.
-- **Torch lighting** (platform 2D lightmap, `platforms/rlpsp_light2d.h`): each room template carries
-  1–2 wall torches (`T`, 30–32 per level, non-solid cells with animated two-frame flames). Each torch
-  is a warm point light (`PspLight2D`) in screen pixels feeding a 240×136 downscale-2 colour lightmap:
-  `rlpspBeginLight2D` with a dark blue-grey cave ambient `(88, 94, 118)` plus additive warm torch
-  falloffs `(255, 180·k, 96·k)` with radius `320·(0.90–1.10)` px, then `rlpspEndLight2D` multiplies
-  the lightmap over the backdrop and world (the HUD is drawn afterwards, unlit). The light **trembles**
-  with a per-torch seed phase: three summed sines (9.7 / 21.3 / 4.1 Hz) drive radius and brightness
-  flicker (≈279–322 px, g 159–182, b 84–97 across logged frames) while two more sines jitter the
-  light centre by ±3/±2 px, so the warm pool shivers over rock, platforms, rope, pickups and the
-  player (CAVE_TEST logs `l0=radius/g,b` every 60 frames). Light positions are culled to the visible
-  screen; `LIGHTS=0` disables the pass and `LIGHT_DOWNSCALE=3` selects a coarser target. Cost on the
-  PSP-1000: **+0.66 ms** per frame (work 2.051 → 2.715 ms, still 60 fps).
+- **Torch and oil-lamp lighting** (platform 2D lightmap + additive glow, `platforms/rlpsp_light2d.h`):
+  lights are mounted on rock surfaces, never floating in the air or on the floor. **Wall torches**
+  sit in free cells beside a rock wall (rows 2–4, facing the wall; left/right mounted sprites) and
+  **oil lamps** hang from rock ceilings/block undersides on a short chain — the lamp body swings as a
+  pendulum (`0.30 sin(2.6t+φ) + 0.09 sin(5.6t+1.7φ)` rad around the rock anchor, chain drawn as six
+  pixel segments, light centre travelling with the lamp body). Each room gets 1–2 torches and 0–1
+  lamp chosen from rock-adjacent cells (31–36 lights per level); the start room has a fixed
+  left-wall torch at col 1 row 3 and a ceiling lamp at col 6 row 1. Every light feeds a warm
+  `PspLight2D` into a 240×136 downscale-2 colour lightmap (`rlpspBeginLight2D` ambient
+  `(78, 84, 108)` + additive warm falloffs `(255, 180·k, 96·k)`, radius 270 px torches / 300 px lamps
+  × 0.90–1.10 × flicker, multiplied over backdrop + world by `rlpspEndLight2D`). On top of the
+  lightmap a 64×64 warm radial gradient (`buildGlowTexture`) is drawn twice per light with
+  `BLEND_ADDITIVE` (inner 0.42×radius at α≈166, outer 0.78×radius at ≈0.38×α) so the round light
+  pool visibly blooms on the dark backdrop and tiles — measured brightness through a torch falls
+  from luma ≈169 at 40 px to 98 at 80 px and 30 at 120 px. Torches tremble with a per-light seed
+  phase (9.7 / 21.3 / 4.1 Hz radius+brightness sines, ±3/±2 px centre jitter; CAVE_TEST logs
+  `l0=radius/g,b`, 241–299 px, g 149–185 across frames). Lights cull to the visible screen;
+  `LIGHTS=0` disables the pass and `LIGHT_DOWNSCALE=3` picks a coarser target. Cost on the PSP-1000:
+  the lightmap is +0.66 ms (measured before), the additive glow adds ≈+0.58 ms (work 2.849 → 3.434 ms
+  with lights+glow), still 60 fps.
 - **Test arm** `DEBUG_FLAGS="-DCAVE_TEST"`: scripted 600-frame run covering bullet→pot→potion,
   floor pickups, rope attach/climb, jump off to the ledge, wall stop, bullet-on-rock, walk off and
   fall, re-attach/climb, jump off, forced completion, next cave, and walking through the doorway
   into room 2 — logging `CAVE TEST frame=… pos=… ground=… rope=… chicks=… potions=… pots=… bullets=…
   level=… complete=…` every 60 frames and `CAVE pot broken / chick / potion / complete / next` events.
-It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.665 ms / 60.00 fps**
-(`work 2.849 ms` with torches + decoration, `2.051 ms` with `LIGHTS=0`, ~19 draws/frame, ME audio 0
-underruns), the CAVE_TEST 600f run logs work 2.956 ms, and the playable build logs
-`FRAME 60…540 fps 60` on both the PSP-1000 (222 MHz default) and the PSP Street.
+It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.690 ms / 59.92 fps**
+(`work 3.434 ms` with torches + lamps + glow + decoration, `2.051 ms` with `LIGHTS=0`, ~25
+draws/frame, ME audio 0 underruns), the CAVE_TEST 600f run logs work 3.498 ms, and the playable
+build logs `FRAME 60…540 fps 60` on both the PSP-1000 (222 MHz default) and the PSP Street.
 
 Source: `psp-tests/samples/psp/psp_2d_jungle_cave/`. Build with `make` (FRAMES=600 VSYNC=1 capture
 run) or `make FRAMES=0` for the playable build; `make DEBUG_FLAGS="-DCAVE_TEST"` enables the

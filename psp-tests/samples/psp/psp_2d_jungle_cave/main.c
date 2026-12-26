@@ -28,11 +28,16 @@
 *     - audio: CC0 rFXGen jump/collect sounds (spring.wav, coin.wav) and a royalty-free
 *       tracker module (mini1111.xm by tPORt, Mod Archive Distribution license, with
 *       attribution) via the ME sequencer
-*     - lighting: wall torches ('T' in the room templates, 1-2 per room) carry warm flickering
-*       point lights through the platform 2D lightmap (platforms/rlpsp_light2d.h): a dark
-*       blue-grey cave ambient plus additive warm lights multiplied over the scene, with
-*       per-torch seed phases and radius/brightness/position tremble so the flame light
-*       shivers on the surrounding rock, platforms and sprites; animated two-frame flames
+*     - lighting: wall torches (mounted on side rock walls) and hanging oil lamps (hanging
+*       from rock ceilings / block undersides and swinging on their chain) are placed per
+*       room on rock surfaces, 1-2 torches + 0-1 lamp per room, with a fixed left-wall torch
+*       and ceiling lamp in the start room. Each carries a warm flickering point light
+*       through the platform 2D lightmap (platforms/rlpsp_light2d.h): dark blue-grey cave
+*       ambient plus additive warm lights multiplied over the scene, plus an additive warm
+*       radial glow (soft 64x64 halo) drawn over the frame after the lightmap so the round
+*       light pool around every torch/lamp is clearly visible. Per-light seed phases drive
+*       radius/brightness/position tremble; lamps also swing (+-0.39 rad) around the rock
+*       anchor and their light travels with the lamp body; torches use two flame frames
 *     - decoration (non-interactive, placed by level-seed hash): hanging vines under rock
 *       ceilings, moss strips on top-facing rock, grass tufts / ferns / mushrooms on floors,
 *       water drips falling from exposed rock undersides with landing splashes, lying
@@ -107,7 +112,7 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 #define EX_U 4
 #define EX_D 8
 
-enum { T_EMPTY = 0, T_ROCK = 1, T_PLAT = 2, T_ROPE = 3, T_POT = 4, T_TORCH = 5 };
+enum { T_EMPTY = 0, T_ROCK = 1, T_PLAT = 2, T_ROPE = 3, T_POT = 4 };
 
 #define PHW 4.0f
 #define PH  14.0f
@@ -124,7 +129,7 @@ enum { T_EMPTY = 0, T_ROCK = 1, T_PLAT = 2, T_ROPE = 3, T_POT = 4, T_TORCH = 5 }
 #define POTION_MAX 64
 #define BULLET_MAX 8
 #define FX_MAX 32
-#define TORCH_MAX 48
+#define TORCH_MAX 64
 #define DECO_MAX 192
 #define DRIP_MAX 48
 
@@ -430,33 +435,36 @@ static void genTiles(void)
         apx(67, 8, liq);
         aOutline(64, 1, 6, 9, outl);
     }
-    // torch frames 12x12 at (0,64) and (12,64)
+    // wall torches: 12x12 left-wall mount frames at (0,104)/(12,104), mirrored right-wall
+    // copies at (24,104)/(36,104); hanging oil lamp 12x12 at (48,104)
     {
-        const Color wood  = { 120, 82, 44, 255 };
-        const Color woodD = { 86, 58, 30, 255 };
-        const Color band  = { 176, 128, 68, 255 };
         const Color iron  = { 78, 82, 96, 255 };
         const Color ironH = { 122, 128, 144, 255 };
+        const Color ironD = { 48, 52, 64, 255 };
+        const Color wood  = { 124, 84, 44, 255 };
+        const Color woodD = { 88, 58, 30, 255 };
         const Color flO   = { 255, 146, 38, 255 };
         const Color flR   = { 236, 96, 28, 255 };
         const Color flY   = { 255, 214, 96, 255 };
         const Color flW   = { 255, 244, 178, 255 };
         for (int f = 0; f < 2; f++)
         {
-            int ox = f*12, oy = 64;
-            arect(ox + 4, oy + 4, 4, 1, iron);
-            apx(ox + 3, oy + 4, iron);
-            apx(ox + 8, oy + 4, iron);
-            apx(ox + 4, oy + 4, ironH);
-            for (int y = 5; y < 12; y++)
+            int ox = f*12, oy = 104;
+            // wall plate + arm
+            arect(ox + 0, oy + 4, 2, 5, ironD);
+            apx(ox + 0, oy + 4, ironH);
+            arect(ox + 1, oy + 6, 4, 1, iron);
+            apx(ox + 2, oy + 6, ironH);
+            // angled wooden torch stick + cup
+            for (int i = 0; i < 4; i++)
             {
-                apx(ox + 5, oy + y, wood);
-                apx(ox + 6, oy + y, woodD);
+                apx(ox + 3 + i, oy + 9 - i, wood);
+                apx(ox + 4 + i, oy + 9 - i, woodD);
             }
-            apx(ox + 5, oy + 8, band);
-            apx(ox + 6, oy + 8, band);
-            apx(ox + 5, oy + 11, woodD);
-            apx(ox + 6, oy + 11, woodD);
+            apx(ox + 4, oy + 5, iron);
+            apx(ox + 5, oy + 4, iron);
+            apx(ox + 6, oy + 4, ironH);
+            // flame at the cup tip
             if (f == 0)
             {
                 apx(ox + 5, oy + 0, flR);
@@ -472,6 +480,34 @@ static void genTiles(void)
                 apx(ox + 4, oy + 3, flR); apx(ox + 5, oy + 3, flO); apx(ox + 6, oy + 3, flY); apx(ox + 7, oy + 3, flO);
                 apx(ox + 8, oy + 3, flR);
             }
+        }
+        // mirror the two left-mount frames for right-wall mounting
+        Color *p = (Color *)atlasImg.data;
+        for (int f = 0; f < 2; f++)
+            for (int j = 0; j < 12; j++)
+                for (int i = 0; i < 12; i++)
+                    p[(104 + j)*ATLW + 24 + f*12 + i] = p[(104 + j)*ATLW + f*12 + (11 - i)];
+        // hanging oil lamp body (centered 12x12, chain drawn separately) at (48,104)
+        {
+            const int ox = 48, oy = 104;
+            const Color glowY = { 255, 226, 122, 255 };
+            const Color glowW = { 255, 248, 200, 255 };
+            const Color glowO = { 240, 164, 66, 255 };
+            apx(ox + 5, oy + 0, ironH); apx(ox + 6, oy + 0, ironD);
+            apx(ox + 5, oy + 1, iron);  apx(ox + 6, oy + 1, ironD);
+            for (int x = 4; x <= 7; x++) apx(ox + x, oy + 2, iron);
+            apx(ox + 4, oy + 2, ironH);
+            for (int x = 3; x <= 8; x++) apx(ox + x, oy + 3, iron);
+            apx(ox + 3, oy + 3, ironH);
+            for (int y = 4; y <= 9; y++) { apx(ox + 3, oy + y, ironD); apx(ox + 8, oy + y, ironD); }
+            for (int x = 4; x <= 7; x++) apx(ox + x, oy + 4, glowY);
+            apx(ox + 4, oy + 5, glowO); apx(ox + 5, oy + 5, glowW); apx(ox + 6, oy + 5, glowW); apx(ox + 7, oy + 5, glowO);
+            apx(ox + 4, oy + 6, glowY); apx(ox + 5, oy + 6, glowW); apx(ox + 6, oy + 6, glowW); apx(ox + 7, oy + 6, glowY);
+            for (int x = 4; x <= 7; x++) apx(ox + x, oy + 7, glowY);
+            for (int x = 4; x <= 7; x++) apx(ox + x, oy + 8, glowY);
+            for (int x = 4; x <= 7; x++) apx(ox + x, oy + 9, glowO);
+            for (int x = 4; x <= 7; x++) apx(ox + x, oy + 10, iron);
+            apx(ox + 5, oy + 11, ironD); apx(ox + 6, oy + 11, ironD);
         }
     }
 }
@@ -753,7 +789,9 @@ static const Rectangle rcRockFill[4] = { { 72, 0, 12, 12 }, { 84, 0, 12, 12 },
 static const Rectangle rcPlat   = { 12, 0, 12, 12 };
 static const Rectangle rcRope   = { 24, 0, 12, 12 };
 static const Rectangle rcPot    = { 36, 0, 12, 12 };
-static const Rectangle rcTorch[2] = { { 0, 64, 12, 12 }, { 12, 64, 12, 12 } };
+static const Rectangle rcWallTorch[4] = { { 0, 104, 12, 12 }, { 12, 104, 12, 12 },
+                                         { 24, 104, 12, 12 }, { 36, 104, 12, 12 } };
+static const Rectangle rcLamp = { 48, 104, 12, 12 };
 static const Rectangle rcVine[2]  = { { 0, 76, 12, 12 }, { 12, 76, 12, 12 } };
 static const Rectangle rcGrass[3] = { { 24, 76, 12, 12 }, { 36, 76, 12, 12 }, { 48, 76, 12, 12 } };
 static const Rectangle rcMoss[2]  = { { 60, 76, 12, 4 }, { 72, 76, 12, 4 } };
@@ -773,7 +811,7 @@ static const char *const TPL[8][ROOM_H] = {
     { // T0: start room (tutorial: floor rope, ledge, pots, chick)
         "##########",
         "#........#",
-        "#T......T#",
+        "#........#",
         "#.==..R==#",
         "#.....R..#",
         "#.....RP.#",
@@ -782,7 +820,7 @@ static const char *const TPL[8][ROOM_H] = {
     },
     { // T1: open room with two ledges
         "##########",
-        "#..T..T..#",
+        "#........#",
         "#........#",
         "#.==...==#",
         "#........#",
@@ -793,7 +831,7 @@ static const char *const TPL[8][ROOM_H] = {
     { // T2: rope on the right, left ledge
         "##########",
         "#.......R#",
-        "#.T.....R#",
+        "#.......R#",
         "#.==....R#",
         "#.......R#",
         "#.......R#",
@@ -803,7 +841,7 @@ static const char *const TPL[8][ROOM_H] = {
     { // T3: floating rock block and a right ledge
         "##########",
         "#........#",
-        "#T......T#",
+        "#........#",
         "#.##.....#",
         "#......=.#",
         "#........#",
@@ -813,7 +851,7 @@ static const char *const TPL[8][ROOM_H] = {
     { // T4: ledge and two pots
         "##########",
         "#........#",
-        "#.T....T.#",
+        "#........#",
         "#.==.....#",
         "#........#",
         "#..P...P.#",
@@ -823,7 +861,7 @@ static const char *const TPL[8][ROOM_H] = {
     { // T5: two ledges and a pot
         "##########",
         "#........#",
-        "#.T.....T#",
+        "#........#",
         "#==....==#",
         "#........#",
         "#....P...#",
@@ -833,7 +871,7 @@ static const char *const TPL[8][ROOM_H] = {
     { // T6: rope in the middle, ledge and pot
         "##########",
         "#.....R..#",
-        "#.T...R.T#",
+        "#.....R..#",
         "#.==..R..#",
         "#.....R..#",
         "#..P..R..#",
@@ -843,7 +881,7 @@ static const char *const TPL[8][ROOM_H] = {
     { // T7: staggered ledges and a pot
         "##########",
         "#........#",
-        "#T......T#",
+        "#........#",
         "#......=.#",
         "#..=.....#",
         "#.....P..#",
@@ -868,7 +906,8 @@ static void validateTemplates(void)
  * ---------------------------------------------------------------------------------------- */
 
 typedef struct { int a, b; unsigned char exitA, exitB; } Edge;
-typedef struct { float wx, wy; float phase; float radius; } Torch;
+typedef struct { float cx, cy, ax, ay, wx, wy, phase, radius, chain; int facing; unsigned char type; } Torch;
+enum { LIGHT_TORCH = 0, LIGHT_LAMP = 1 };
 typedef struct { float x, y; unsigned char type, variant; } Deco;
 enum { DECO_VINE = 0, DECO_GRASS, DECO_SKEL, DECO_CHEST };
 typedef struct { float x, y0, landY, fallT, period, phase; } Drip;
@@ -995,7 +1034,6 @@ static void applyTemplate(int rx, int ry, int ti)
             else if (ch == '=') t = T_PLAT;
             else if (ch == 'R') t = T_ROPE;
             else if (ch == 'P') t = T_POT;
-            else if (ch == 'T') t = T_TORCH;
             tiles[gy + r][gx + c] = t;
         }
     }
@@ -1067,6 +1105,35 @@ static void addDeco(int gc, int gr, int type, int variant)
     d->y = (float)gr*TILE;
     d->type = (unsigned char)type;
     d->variant = (unsigned char)variant;
+}
+
+static void addLight(int gc, int gr, int type, int facing)
+{
+    if (torchN >= TORCH_MAX) return;
+    Torch *th = &torches[torchN++];
+    th->cx = (float)gc*TILE;
+    th->cy = (float)gr*TILE;
+    th->type = (unsigned char)type;
+    th->facing = facing;
+    unsigned int h = hash32(lseed ^ ((unsigned int)gc*2654435761u) ^ ((unsigned int)gr*2246822519u));
+    th->phase = (float)(h & 0xFFFFu)/65535.0f*6.2831853f;
+    float rvar = 0.90f + 0.20f*((float)((h >> 16) & 0xFFu)/255.0f);
+    if (type == LIGHT_LAMP)
+    {
+        th->ax = th->cx + 6.0f;
+        th->ay = th->cy;
+        th->chain = (gr <= 1)? 18.0f : 10.0f;
+        th->wx = th->ax;
+        th->wy = th->ay + th->chain;
+        th->radius = 300.0f*rvar;
+    }
+    else
+    {
+        th->ax = 0.0f; th->ay = 0.0f; th->chain = 0.0f;
+        th->wx = th->cx + 5.5f;
+        th->wy = th->cy + 3.0f;
+        th->radius = 270.0f*rvar;
+    }
 }
 
 static void caveGenerate(unsigned int seed)
@@ -1313,6 +1380,72 @@ static void caveGenerate(unsigned int seed)
         for (int c = 0; c < LEVEL_W; c++)
             if (tiles[r][c] == T_POT) potsTotal++;
 
+    // wall torches and swinging oil lamps: mounted on rock surfaces, never on the floor.
+    // Start room gets a fixed left-wall torch and a ceiling-hanging lamp; other rooms get
+    // 1-2 wall torches and 0-1 oil lamps chosen from free cells adjacent to rock.
+    for (int idx = 0; idx < ROOM_N; idx++)
+    {
+        int rx = idx % ROOMS_X, ry = idx / ROOMS_X;
+        int gx = rx*ROOM_W, gy = ry*ROOM_H;
+        if (idx == 0)
+        {
+            addLight(gx + 1, gy + 3, LIGHT_TORCH, -1);
+            usedCells[gy + 3][gx + 1] = 1;
+            addLight(gx + 6, gy + 1, LIGHT_LAMP, 0);
+            usedCells[gy + 1][gx + 6] = 1;
+            continue;
+        }
+        int tc[32], tr[32], tn = 0;
+        int lc[32], lr[32], ln = 0;
+        for (int r = 1; r <= 4; r++)
+            for (int c = 1; c <= 8; c++)
+            {
+                int gr = gy + r, gc = gx + c;
+                if (tiles[gr][gc] != T_EMPTY) continue;
+                if (usedCells[gr][gc]) continue;
+                if ((r >= 2) && ((tileAt(gc - 1, gr) == T_ROCK) || (tileAt(gc + 1, gr) == T_ROCK)))
+                {
+                    tc[tn] = c; tr[tn] = r; tn++;
+                }
+                if (tileAt(gc, gr - 1) == T_ROCK)
+                {
+                    lc[ln] = c; lr[ln] = r; ln++;
+                }
+            }
+        int wantTorch = 1 + ((frnd() < 0.45f)? 1 : 0);
+        for (int w = 0; w < wantTorch; w++)
+        {
+            int pick = -1;
+            for (int tries = 0; (tries < 16) && (tn > 0) && (pick < 0); tries++)
+            {
+                int k = (int)(rnd32() % (unsigned)tn);
+                if (!usedCells[gy + tr[k]][gx + tc[k]]) pick = k;
+            }
+            if (pick < 0) break;
+            int gc = gx + tc[pick], gr = gy + tr[pick];
+            int facing = (tileAt(gc - 1, gr) == T_ROCK)? -1 : 1;
+            if ((tileAt(gc - 1, gr) == T_ROCK) && (tileAt(gc + 1, gr) == T_ROCK))
+                facing = (rnd32() & 1u)? -1 : 1;
+            addLight(gc, gr, LIGHT_TORCH, facing);
+            usedCells[gr][gc] = 1;
+        }
+        int wantLamp = (frnd() < 0.60f)? 1 : 0;
+        if ((wantLamp == 0) && (frnd() < 0.25f)) wantLamp = 1;
+        for (int w = 0; w < wantLamp; w++)
+        {
+            int pick = -1;
+            for (int tries = 0; (tries < 16) && (ln > 0) && (pick < 0); tries++)
+            {
+                int k = (int)(rnd32() % (unsigned)ln);
+                if (!usedCells[gy + lr[k]][gx + lc[k]]) pick = k;
+            }
+            if (pick < 0) break;
+            int gc = gx + lc[pick], gr = gy + lr[pick];
+            addLight(gc, gr, LIGHT_LAMP, 0);
+            usedCells[gr][gc] = 1;
+        }
+    }
+
     // decoration (non-interactive): vines under rock, plants, skeletons, chests
     {
         unsigned char decoUsed[LEVEL_H][LEVEL_W];
@@ -1449,19 +1582,7 @@ static void caveGenerate(unsigned int seed)
             }
         }
 
-    for (int r = 0; r < LEVEL_H; r++)
-        for (int c = 0; c < LEVEL_W; c++)
-        {
-            if ((tiles[r][c] != T_TORCH) || (torchN >= TORCH_MAX)) continue;
-            Torch *th = &torches[torchN++];
-            th->wx = (float)c*TILE + 6.0f;
-            th->wy = (float)r*TILE + 2.0f;
-            unsigned int h = hash32(lseed ^ ((unsigned int)c*2654435761u) ^ ((unsigned int)r*2246822519u));
-            th->phase = (float)(h & 0xFFFFu)/65535.0f*6.2831853f;
-            th->radius = 320.0f*(0.90f + 0.20f*((float)((h >> 16) & 0xFFu)/255.0f));
-        }
-
-    TraceLog(LOG_INFO, "CAVE level=%d seed=%08x rooms=16 conn=%d chicks=%d pots=%d potions=%d torches=%d deco=%d drips=%d start=(%.0f,%.0f)",
+    TraceLog(LOG_INFO, "CAVE level=%d seed=%08x rooms=16 conn=%d chicks=%d pots=%d potions=%d lights=%d deco=%d drips=%d start=(%.0f,%.0f)",
              levelNo, seed, connected, chicksTotal, potsTotal, potionN, torchN, decoN, dripN, plX, plY);
 }
 
@@ -1905,13 +2026,6 @@ static void drawWorld(float t)
                     DrawTexturePro(atlas, rcPot, (Rectangle){ x, y, (float)TILE, (float)TILE },
                                    (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
                     break;
-                case T_TORCH:
-                {
-                    int fr = ((int)(t*9.0f + (float)((c*7 + r*13) & 7)*0.37f)) & 1;
-                    DrawTexturePro(atlas, rcTorch[fr], (Rectangle){ x, y, (float)TILE, (float)TILE },
-                                   (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
-                    break;
-                }
                 default:
                     break;
             }
@@ -1947,6 +2061,41 @@ static void drawWorld(float t)
                     break;
                 default:
                     break;
+            }
+        }
+    }
+
+    // wall torches and swinging oil lamps (mounted on rock surfaces)
+    {
+        float vx0 = camTX - halfW - 16.0f, vx1 = camTX + halfW + 16.0f;
+        float vy0 = camTY - halfH - 16.0f, vy1 = camTY + halfH + 16.0f;
+        for (int i = 0; i < torchN; i++)
+        {
+            const Torch *th = &torches[i];
+            if ((th->cx + 12.0f < vx0) || (th->cx > vx1) || (th->cy + 12.0f < vy0) || (th->cy > vy1)) continue;
+            if (th->type == LIGHT_LAMP)
+            {
+                float ang = 0.30f*sinf(t*2.6f + th->phase) + 0.09f*sinf(t*5.6f + th->phase*1.7f);
+                float sax = sinf(ang), cay = cosf(ang);
+                float bx = th->ax + sax*th->chain;
+                float by = th->ay + cay*th->chain;
+                for (int k = 0; k < 6; k++)
+                {
+                    float u = ((float)k + 0.5f)/6.0f;
+                    int px = (int)floorf(th->ax + sax*th->chain*u);
+                    int py = (int)floorf(th->ay + cay*th->chain*u);
+                    DrawRectangle(px, py, 1, 1, (Color){ 112, 118, 134, 255 });
+                }
+                DrawTexturePro(atlas, rcLamp, (Rectangle){ bx - 6.0f, by - 6.0f, 12.0f, 12.0f },
+                               (Vector2){ 6.0f, 6.0f }, ang*57.29578f, WHITE);
+            }
+            else
+            {
+                int fr = ((int)(t*9.0f + th->phase) & 1);
+                int slot = (th->facing < 0)? 0 : 1;
+                DrawTexturePro(atlas, rcWallTorch[slot*2 + fr],
+                               (Rectangle){ th->cx, th->cy, 12.0f, 12.0f },
+                               (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
             }
         }
     }
@@ -2048,26 +2197,64 @@ static void drawWorld(float t)
 #if CAVE_LIGHTS
 static PspLight2DTarget lightTarget;
 static int lightReady = 0;
+static Texture2D glowTex = { 0 };
 #endif
 #if defined(CAVE_TEST)
 static float dbgLightR = 0.0f;
 static int dbgLightG = 0, dbgLightB = 0;
 #endif
 
-static void drawLighting(float t)
-{
 #if CAVE_LIGHTS
-    if (!lightReady) return;
-    const Color ambient = { 88, 94, 118, 255 };
-    PspLight2D lights[TORCH_MAX];
+static void buildGlowTexture(void)
+{
+    const int n = 64;
+    Image img = GenImageColor(n, n, BLANK);
+    Color *p = (Color *)img.data;
+    for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++)
+        {
+            float dx = ((float)x + 0.5f)/(float)n*2.0f - 1.0f;
+            float dy = ((float)y + 0.5f)/(float)n*2.0f - 1.0f;
+            float d = sqrtf(dx*dx + dy*dy);
+            float a = (d >= 1.0f)? 0.0f : (1.0f - d);
+            a = a*a;
+            float core = (d < 0.4f)? (1.0f - d/0.4f) : 0.0f;
+            p[y*n + x] = (Color){ 255,
+                                  (unsigned char)clampf(148.0f + 92.0f*core, 0.0f, 255.0f),
+                                  (unsigned char)clampf(56.0f + 122.0f*core, 0.0f, 255.0f),
+                                  (unsigned char)(a*255.0f) };
+        }
+    glowTex = LoadTextureFromImage(img);
+    SetTextureFilter(glowTex, TEXTURE_FILTER_BILINEAR);
+    UnloadImage(img);
+}
+
+static int buildFrameLights(float t, PspLight2D *lights)
+{
     int n = 0;
     for (int i = 0; i < torchN; i++)
     {
         const Torch *th = &torches[i];
-        float sx = (th->wx - camTX)*ZOOM + (VW*S*0.5f);
-        float sy = (th->wy - camTY)*ZOOM + (VH*S*0.5f);
-        float flick = 0.93f + 0.05f*sinf(t*9.7f + th->phase) + 0.035f*sinf(t*21.3f + th->phase*1.7f) +
-                      0.025f*sinf(t*4.1f + th->phase*0.6f);
+        float lx, ly, flick;
+        float jx = 0.0f, jy = 0.0f;
+        if (th->type == LIGHT_LAMP)
+        {
+            float ang = 0.30f*sinf(t*2.6f + th->phase) + 0.09f*sinf(t*5.6f + th->phase*1.7f);
+            lx = th->ax + sinf(ang)*th->chain;
+            ly = th->ay + cosf(ang)*th->chain;
+            flick = 0.93f + 0.05f*sinf(t*10.3f + th->phase) + 0.035f*sinf(t*22.7f + th->phase*1.7f) +
+                    0.025f*sinf(t*4.3f + th->phase*0.6f);
+        }
+        else
+        {
+            lx = th->wx; ly = th->wy;
+            flick = 0.93f + 0.05f*sinf(t*9.7f + th->phase) + 0.035f*sinf(t*21.3f + th->phase*1.7f) +
+                    0.025f*sinf(t*4.1f + th->phase*0.6f);
+            jx = 3.0f*sinf(t*13.0f + th->phase*2.3f) + 1.5f*sinf(t*29.0f + th->phase);
+            jy = 2.0f*sinf(t*11.0f + th->phase*1.3f);
+        }
+        float sx = (lx - camTX)*ZOOM + (VW*S*0.5f);
+        float sy = (ly - camTY)*ZOOM + (VH*S*0.5f);
         float r = th->radius*flick;
         float k = clampf(flick, 0.80f, 1.06f);
         unsigned char gc = (unsigned char)clampf(180.0f*k, 0.0f, 255.0f);
@@ -2077,16 +2264,43 @@ static void drawLighting(float t)
 #endif
         if ((sx + r < -8.0f) || (sx - r > (float)(VW*S) + 8.0f) ||
             (sy + r < -8.0f) || (sy - r > (float)(VH*S) + 8.0f)) continue;
-        float jx = 3.0f*sinf(t*13.0f + th->phase*2.3f) + 1.5f*sinf(t*29.0f + th->phase);
-        float jy = 2.0f*sinf(t*11.0f + th->phase*1.3f);
         lights[n].position = (Vector2){ sx + jx, sy + jy };
         lights[n].radius = r;
         lights[n].color = (Color){ 255, gc, bc, 255 };
         n++;
     }
+    return n;
+}
+#endif
+
+static void drawLighting(float t)
+{
+#if CAVE_LIGHTS
+    if (!lightReady) return;
+    const Color ambient = { 78, 84, 108, 255 };
+    PspLight2D lights[TORCH_MAX];
+    int n = buildFrameLights(t, lights);
     rlpspBeginLight2D(&lightTarget, ambient);
     rlpspDrawLight2D(&lightTarget, lights, n);
     rlpspEndLight2D(&lightTarget);
+    if ((n > 0) && (glowTex.id != 0))
+    {
+        BeginBlendMode(BLEND_ADDITIVE);
+        for (int i = 0; i < n; i++)
+        {
+            float r = lights[i].radius;
+            unsigned char ga = (unsigned char)clampf(110.0f + (float)lights[i].color.g*0.35f, 0.0f, 190.0f);
+            float gr = r*0.42f;
+            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+                           (Rectangle){ lights[i].position.x - gr, lights[i].position.y - gr, gr*2.0f, gr*2.0f },
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, ga });
+            gr = r*0.78f;
+            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+                           (Rectangle){ lights[i].position.x - gr, lights[i].position.y - gr, gr*2.0f, gr*2.0f },
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(ga*0.38f) });
+        }
+        EndBlendMode();
+    }
 #else
     (void)t;
 #endif
@@ -2283,9 +2497,10 @@ int main(void)
 #if CAVE_LIGHTS
     lightTarget = rlpspLoadLight2DTarget(CAVE_LIGHT_DOWNSCALE);
     lightReady = lightTarget.ready || (lightTarget.falloff.id != 0);
-    TraceLog(LOG_INFO, "CAVE lights ready=%d %dx%d downscale=%d fallback=%d torches=%d",
+    buildGlowTexture();
+    TraceLog(LOG_INFO, "CAVE lights ready=%d %dx%d downscale=%d fallback=%d lights=%d glow=%u",
              lightTarget.ready, lightTarget.width, lightTarget.height, lightTarget.downscale,
-             (lightTarget.ready? 0 : 1), torchN);
+             (lightTarget.ready? 0 : 1), torchN, glowTex.id);
 #endif
 
     PspCountersReset();
@@ -2344,6 +2559,7 @@ int main(void)
     PspCountersDump("CAVE", frame);
 #if CAVE_LIGHTS
     if (lightReady) rlpspUnloadLight2DTarget(&lightTarget);
+    if (glowTex.id != 0) UnloadTexture(glowTex);
 #endif
     audioClose();
     TraceLog(LOG_INFO, "DONE frames %d", frame);
