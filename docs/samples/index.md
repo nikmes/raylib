@@ -241,7 +241,8 @@ bones) and two 18×15 treasure chests (closed, open with gold glint).
   3.2 s breathing: exhale frame → inhale frame with the upper body 1 texel higher) → scratches
   his head (two hand-jitter frames with a squint, shovel planted) → hand on hip looking up →
   resting both hands on the shovel → stand. Six new 18×24 idle frames (+ mirrored copies) were added to the free atlas band
-  y=98..123; the BEST score label moved to the bottom left. **Gameplay sprite** keeps the same
+  y=98..123 (the title screen has no BEST label and no bottom hint text; high score stays on
+  the HIGH SCORE screen). **Gameplay sprite** keeps the same
   explorer look but has **free hands (no shovel)** with the lantern hanging on the pack: the
   4-frame run cycle (0-3) swings arms and legs naturally (front leg / passing / far leg /
   passing, opposite arm swing, lantern bobbing), jump (4) has tucked legs and arms out, and
@@ -261,14 +262,22 @@ bones) and two 18×15 treasure chests (closed, open with gold glint).
   lightmap as gameplay (ambient (72,78,102) + a soft fill light + the torch, torch colour
   (255, 150·k, 62·k) capped at k 1.0 so the hot core is a warm fire orange) and an orange additive
   radial glow (core (255,194,86) → edge (255,132,44), alpha 40+g·0.24 capped at 120), plus 8
-  rising embers; the wall-torch flame palette is warmed (yellows/whites shifted to orange). The background weather adds **140 slanted rain streaks** drawn
+  rising embers; the wall-torch flame palette is warmed (yellows/whites shifted to orange).
+  A **campsite campfire** sits on the right side next to the hero (x 357..387, ground y 264,
+  30×30 px two-frame campfire sprite alternating at 9 Hz, ground shadow, 5 drifting smoke
+  puffs, 6 flame licks and 4 rising embers drawn crisp after the lightmap) with its own
+  trembling warm light in the title lightmap (radius 178·flicker, colour (255, 146·k, 54·k),
+  12.7/27.3/5.1 Hz flicker, ±2.5/1.8 px jitter) and a matching additive radial glow
+  (0.40 r / 0.74 r passes); the campfire is rendered via `drawTitleCampfireScene` /
+  `drawTitleCampfireEmbers` helpers. The background weather adds **140 slanted rain streaks** drawn
   before the scrolling backdrop layers (so the rock silhouettes hide them and they only show
   through gaps) and a **lightning strike every ~5.2 s** (fast attack + decay double
   flash that lifts the lightmap ambient to cool blue-white and reveals a jagged bolt behind the
   logo). Menu: **START GAME**, **OPTIONS** (music ON/OFF, sound FX ON/OFF),
-  **CREDITS** (the rock logo, torch, decorations and menu disappear; only the storm backdrop
-  stays and the credit lines - procedural art, rFXGen CC0 SFX, the Creepy Cavern Crawl track -
-  scroll up slowly from the bottom of the screen at 16 px/s, looping, with no fixed hint text)
+  **CREDITS** (the rock logo, torch, decorations and menu disappear; the storm backdrop, the
+  campfire (with its light/glow/embers) and the idle explorer hero stay on screen while the
+  credit lines - procedural art, rFXGen CC0 SFX, the Creepy Cavern Crawl track - scroll up
+  slowly from the bottom of the screen at 16 px/s, looping, with no fixed hint text)
   and **HIGH SCORE** (best
   score + best cave, persisted to `intothecaves.sav` when writable); D-pad up/down moves,
   X/START selects, Circle goes back. The four menu items sit lower on screen (y 166–236, clear
@@ -445,8 +454,8 @@ bones) and two 18×15 treasure chests (closed, open with gold glint).
   doorway to x=227 logical (which pans the camera) — logging `CAVE TEST frame=… pos=… ground=…
   rope=… chicks=… potions=… pots=… bullets=… level=… complete=…` every 60 frames and
   `CAVE pot broken / chick / potion / complete / next` events.
-It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.683 ms / 59.94 fps** on
-the title screen with rain + lightning (`work 5.485 ms`) and **16.689 ms / 59.92 fps**
+It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.684 ms / 59.94 fps** on
+the title screen with rain + lightning + campfire (`work 5.764 ms`) and **16.689 ms / 59.92 fps**
 in the CAVE_TEST gameplay run (`work 5.629 ms`, lights ~40-50 with campfires; PSP Street 16.678 ms /
 59.96 fps, `work 3.749 ms`), ME audio with sound off `backend=0 blocks=0 underruns=0 clips=0`;
 the playable build (lights ~40 per level, silent by default) logs `FRAME 60…840 fps 60` on

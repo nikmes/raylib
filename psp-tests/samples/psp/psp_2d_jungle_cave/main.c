@@ -102,6 +102,14 @@
 *       exact 2x (screen-space Camera2D zoom 2, world camera zoom ZOOM*2 / offset 2x).
 *       Vita-only control: Circle or Select on the title screen quits the game.
 *
+*   Build (ROG Ally / PlayOS from the same main.c via the PlayOS SDK; files stay in this dir):
+*       export PLAYOS_SDK=/home/nikmes/playos/playos-tools/sdk
+*       playos build . --profile device  --variant es3 --build-dir build-playos-device
+*       playos build . --profile desktop                --build-dir build-playos-desktop
+*       The PlayOS surface is the compositor fullscreen size; the 480x272 logical frame is
+*       scaled and letterboxed by cave_playos_screen_camera()/cave_playos_world_camera().
+*       Exit is the PlayOS lifecycle TERMINATE (overlay / shell Quit Game) or SIGTERM.
+*
 *   Title screen:
 *       "CREEPY CAVERN CRAWL" logo carved from rounded pebble-like rock shapes (two-line
 *       256x64 texture, each block a randomly rounded stone with 2-4 corner texels cut and
@@ -125,9 +133,12 @@
 *       beard, teal coat, canvas pack, brown boots) stands at the bottom right of the title
 *       screen cycling postures every 11 s: stand (slow 3.2 s breathing) -> scratch head ->
 *       looking up hand on hip -> resting on shovel -> stand (dedicated atlas idle frames
-*       0..5 + mirrored 6..11 in the free band at y=98), lit by the title lightmap; the BEST
-*       score moves bottom-left. Sound (music + SFX) is OFF by default; OPTIONS toggles
-*       MUSIC / SOUND FX ON (the ME music stream starts only when enabled).
+*       0..5 + mirrored 6..11 in the free band at y=98), lit by the title lightmap. A campsite
+*       campfire sits on the right side next to him (two-frame sprite, flame licks, smoke,
+*       embers, its own trembling warm light + additive glow); the campfire and hero stay on
+*       screen while the CREDITS text scrolls. No BEST label or bottom hint text on the title.
+*       Sound (music + SFX) is OFF by default; OPTIONS toggles MUSIC / SOUND FX ON (the ME
+*       music stream starts only when enabled).
 *       CREDITS hides the logo, torch and menu: only the storm backdrop stays and the
 *       credits roll up slowly from the bottom of the screen (16 px/s, looping).
 *       Score: chick +100, potion +50, cave clear +250; shown in the gameplay status panel.
@@ -141,7 +152,7 @@
 *
 ********************************************************************************************/
 
-#if !defined(CAVE_VITA)
+#if !defined(CAVE_VITA) && !defined(CAVE_PLAYOS)
 #include <pspkernel.h>
 #include <psppower.h>
 #endif
@@ -159,6 +170,8 @@
 #if defined(CAVE_VITA)
 #include "vita_compat.h"
 #include "audio_data_vita.h"
+#elif defined(CAVE_PLAYOS)
+#include "playos_compat.h"
 #endif
 
 PSP_MODULE_INFO("psp_2d_jungle_cave", 0, 1, 1);
@@ -2805,6 +2818,24 @@ static void loadHighScore(void)
         fclose(f);
         TraceLog(LOG_INFO, "CAVE highscore loaded score=%d cave=%d path=%s", highScore, highCave, path);
     }
+#elif defined(CAVE_PLAYOS)
+    char path[512];
+    cave_playos_save_path(path, (int)sizeof(path));
+    if (path[0] != '\0')
+    {
+        FILE *f = fopen(path, "rb");
+        if (f != NULL)
+        {
+            int v[2] = { 0, 0 };
+            if (fread(v, sizeof(int), 2, f) == 2)
+            {
+                if (v[0] > highScore) highScore = v[0];
+                if ((v[1] > highCave) && (v[1] < 1000)) highCave = v[1];
+            }
+            fclose(f);
+            TraceLog(LOG_INFO, "CAVE highscore loaded score=%d cave=%d path=%s", highScore, highCave, path);
+        }
+    }
 #else
     static const char *paths[2] = { "intothecaves.sav", "host0:/intothecaves.sav" };
     for (int i = 0; i < 2; i++)
@@ -2837,6 +2868,17 @@ static void saveHighScore(void)
         fwrite(v, sizeof(int), 2, f);
         fclose(f);
         TraceLog(LOG_INFO, "CAVE highscore saved score=%d cave=%d path=%s", highScore, highCave, path);
+    }
+#elif defined(CAVE_PLAYOS)
+    char path[512];
+    cave_playos_save_path(path, (int)sizeof(path));
+    if (path[0] != '\0')
+    {
+        int v[2] = { highScore, highCave };
+        if (playos_storage_atomic_write(path, v, sizeof(v)) == 0)
+            TraceLog(LOG_INFO, "CAVE highscore saved score=%d cave=%d path=%s", highScore, highCave, path);
+        else
+            TraceLog(LOG_WARNING, "CAVE highscore save failed path=%s", path);
     }
 #else
     static const char *paths[2] = { "intothecaves.sav", "host0:/intothecaves.sav" };
@@ -3175,6 +3217,9 @@ static Camera2D makeCaveCam(void)
     c.offset = (Vector2){ VW*S, VH*S };
     c.rotation = 0.0f;
     c.zoom = ZOOM*2.0f;
+#elif defined(CAVE_PLAYOS)
+    // PlayOS fullscreen surface: same logical view, scaled + letterboxed by the video helper
+    return cave_playos_world_camera(c.target, ZOOM);
 #else
     c.offset = (Vector2){ VW*S*0.5f, VH*S*0.5f };
     c.rotation = 0.0f;
@@ -4066,7 +4111,11 @@ static void drawHud(float t, int frame)
         DrawText(TextFormat("CAVE %d COMPLETE   POTIONS %02d   SCORE %05d", levelNo, potionsGot, runScore),
                  112, 132, 10, (Color){ 240, 230, 200, 240 });
         if (((frame/15) & 1) == 0)
+#if defined(CAVE_PLAYOS)
+            DrawText("A / START: NEXT CAVE", 164, 150, 10, (Color){ 255, 236, 180, 230 });
+#else
             DrawText("X / START: NEXT CAVE", 164, 150, 10, (Color){ 255, 236, 180, 230 });
+#endif
     }
     (void)t;
 }
@@ -4343,8 +4392,98 @@ static void titleSpriteOn(int li, int ci, Rectangle src, float x, float y, float
                    (Vector2){ w*0.5f, h }, xf.rot, WHITE);
 }
 
+#define TITLE_CF_GX 372.0f
+#define TITLE_CF_GY 264.0f
+#define TITLE_CF_PHASE 1.3f
+
+static void drawTitleCampfireScene(float t)
+{
+    const float cfGX = TITLE_CF_GX, cfGY = TITLE_CF_GY, cfPhase = TITLE_CF_PHASE;
+    DrawRectangle(354, 260, 36, 6, (Color){ 8, 8, 12, 120 });
+    DrawRectangle(360, 265, 24, 3, (Color){ 8, 8, 12, 85 });
+    for (int k = 0; k < 5; k++)
+    {
+        float per = 1.6f + 0.35f*(float)(k % 3);
+        float ph = fmodf(t/per + cfPhase*0.73f + (float)k*0.29f, 1.0f);
+        if (ph < 0.12f) continue;
+        float u = (ph - 0.12f)/0.88f;
+        float wob = sinf(t*1.8f + cfPhase + (float)k*2.1f + u*3.4f)*(2.0f + 9.0f*u) - 4.0f*u;
+        int px0 = (int)floorf(cfGX + wob);
+        int py0 = (int)floorf(cfGY - 24.0f - u*38.0f);
+        int sz = (u < 0.22f)? 2 : ((u < 0.62f)? 4 : 6);
+        float fp = (u < 0.18f)? (u/0.18f) : (1.0f - (u - 0.18f)/0.82f);
+        int a = (int)(155.0f*fp);
+        if (a < 14) continue;
+        int r = (int)(188.0f + (118.0f - 188.0f)*u);
+        int g = (int)(170.0f + (116.0f - 170.0f)*u);
+        int b = (int)(146.0f + (120.0f - 146.0f)*u);
+        DrawRectangle(px0, py0, sz, sz, (Color){ (unsigned char)r, (unsigned char)g, (unsigned char)b, (unsigned char)a });
+        if (sz > 2)
+            DrawRectangle(px0 + sz, py0 - 2, sz, sz,
+                          (Color){ (unsigned char)r, (unsigned char)g, (unsigned char)b, (unsigned char)(a*2/3) });
+    }
+    for (int k = 0; k < 6; k++)
+    {
+        float per = 0.42f + 0.07f*(float)(k % 3);
+        float ph = fmodf(t/per + cfPhase*0.41f + (float)k*0.37f, 1.0f);
+        float wob = sinf(t*8.5f + cfPhase + (float)k*1.9f)*(2.0f + 3.5f*ph);
+        int lx0 = (int)floorf(cfGX - 8.0f + (float)(k % 4)*4.0f + wob);
+        int ly0 = (int)floorf(cfGY - 14.0f - ph*(14.0f + 3.0f*(float)(k & 1)));
+        int lw = (ph < 0.5f)? 4 : 2;
+        int lh = (ph < 0.35f)? 6 : 4;
+        int a = (int)(235.0f*(1.0f - ph*ph));
+        int r = (int)(255.0f);
+        int g = (int)(226.0f + (96.0f - 226.0f)*ph);
+        int b = (int)(134.0f + (28.0f - 134.0f)*ph);
+        DrawRectangle(lx0, ly0, lw, lh, (Color){ (unsigned char)r, (unsigned char)g, (unsigned char)b, (unsigned char)a });
+    }
+    int cfFrm = ((int)(t*9.0f + cfPhase) & 1);
+    DrawTexturePro(atlas, rcCamp[cfFrm], (Rectangle){ cfGX - 15.0f, cfGY - 30.0f, 30.0f, 30.0f },
+                   (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+}
+
+static void drawTitleCampfireEmbers(float t)
+{
+    const float cfGX = TITLE_CF_GX, cfGY = TITLE_CF_GY, cfPhase = TITLE_CF_PHASE;
+    for (int i = 0; i < 4; i++)
+    {
+        float ph = fmodf(t*0.45f + (float)i*0.263f + cfPhase*0.17f, 1.0f);
+        if (ph < 0.06f) continue;
+        float ex = cfGX + sinf((float)i*2.3f + t*2.7f + ph*3.1f)*(3.0f + 7.0f*ph);
+        float ey = cfGY - 22.0f - ph*26.0f;
+        int a = (int)(220.0f*(1.0f - ph));
+        if (a < 20) continue;
+        DrawRectangle((int)ex, (int)ey, 2, 2,
+                      (Color){ 255, (unsigned char)(196 - (int)(84.0f*ph)), 82, (unsigned char)a });
+    }
+}
+
+static void drawTitleHero(float t)
+{
+    // idle cave-explorer hero standing at the bottom right of the title screen (mirrored
+    // atlas frames 6..11, 3x = 54x72 px), drawn crisp after lighting, cycling idle postures:
+    // stand -> scratch head -> looking up hand on hip -> resting on shovel -> stand
+    float ct = fmodf(t, 11.0f);
+    int hf;
+    if (ct < 2.4f)
+    {
+        float bp = fmodf(t, 3.2f);                           // slow breathing stand
+        hf = ((bp > 0.9f) && (bp < 2.3f))? 1 : 0;
+    }
+    else if (ct < 4.8f) hf = ((int)(t*8.0f) & 1)? 2 : 3;     // scratch head (hand jitter)
+    else if (ct < 6.8f) hf = 4;                              // hand on hip, looking up
+    else if (ct < 8.8f) hf = 5;                              // resting on shovel
+    else hf = 0;                                             // back to stand
+    DrawRectangle(418, 263, 44, 4, (Color){ 8, 8, 12, 150 });
+    DrawRectangle(426, 267, 30, 3, (Color){ 8, 8, 12, 110 });
+    DrawTexturePro(atlas, (Rectangle){ (float)((6 + hf)*20), 98.0f, 20.0f, 26.0f },
+                   (Rectangle){ 411.0f, 191.0f, 60.0f, 78.0f },
+                   (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+}
+
 static void drawTitleScreen(float t, int frame)
 {
+    (void)frame;
     // ---- lit scene: drifting cave backdrop + two-line rock title + attached torch ----
     // the title scene is screen-space (logo/menu/hero/torch do not use Camera2D zoom), so
     // compensate the backdrop parallax to keep its original ZOOM-3 drift speed and range
@@ -4408,33 +4547,80 @@ static void drawTitleScreen(float t, int frame)
         }
     }
 
-    // credits screen: no rock logo, torch or menu - the storm backdrop stays and the
-    // credits text rolls up from the bottom of the screen
+    // campsite campfire scene on the right side of the title screen (left of the hero);
+    // rendered before the lightmap and kept on screen during CREDITS too
+    drawTitleCampfireScene(t);
+    const float cfGX = TITLE_CF_GX, cfGY = TITLE_CF_GY, cfPhase = TITLE_CF_PHASE;
+    float cfflick = 0.90f + 0.06f*sinf(t*12.7f) + 0.04f*sinf(t*27.3f + 1.7f) + 0.03f*sinf(t*5.1f + 0.6f);
+    float cfk = clampf(cfflick, 0.78f, 1.00f);
+    unsigned char cgc = (unsigned char)clampf(146.0f*cfk, 0.0f, 255.0f);
+    unsigned char cbc = (unsigned char)clampf(54.0f*cfk, 0.0f, 255.0f);
+    float cfr0 = 178.0f*cfflick;
+    float cfLx = cfGX + 2.5f*sinf(t*15.0f + 2.1f*cfPhase) + 1.2f*sinf(t*33.0f + cfPhase);
+    float cfLy = (cfGY - 20.0f) + 1.8f*sinf(t*12.0f + 1.3f*cfPhase);
+
+    // credits screen: no rock logo, torch or menu - the storm backdrop, campfire and
+    // explorer stay and the credits text rolls up from the bottom of the screen
     if (gameState == GS_CREDITS)
     {
 #if CAVE_LIGHTS
         if (lightReady)
         {
-            PspLight2D tl[1];
+            PspLight2D tl[2];
             tl[0].position = (Vector2){ 190.0f, 86.0f };
             tl[0].radius = 340.0f;
             tl[0].color = (Color){ 150, 134, 128, 255 };
+            tl[1].position = (Vector2){ cfLx, cfLy };
+            tl[1].radius = cfr0;
+            tl[1].color = (Color){ 255, cgc, cbc, 255 };
             Color amb = {
                 (unsigned char)clampf(72.0f + 150.0f*flash, 0.0f, 255.0f),
                 (unsigned char)clampf(78.0f + 162.0f*flash, 0.0f, 255.0f),
                 (unsigned char)clampf(102.0f + 148.0f*flash, 0.0f, 255.0f), 255
             };
             rlpspBeginLight2D(&lightTarget, amb);
-            rlpspDrawLight2D(&lightTarget, tl, 1);
+            rlpspDrawLight2D(&lightTarget, tl, 2);
             rlpspEndLight2D(&lightTarget);
+            if (glowTex.id != 0)
+            {
+                BeginBlendMode(BLEND_ADDITIVE);
+                unsigned char cga = (unsigned char)clampf(45.0f + (float)cgc*0.22f, 0.0f, 115.0f);
+                float cgr = cfr0*0.40f;
+                DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+                               (Rectangle){ tl[1].position.x - cgr, tl[1].position.y - cgr, cgr*2.0f, cgr*2.0f },
+                               (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, cga });
+                cgr = cfr0*0.74f;
+                DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+                               (Rectangle){ tl[1].position.x - cgr, tl[1].position.y - cgr, cgr*2.0f, cgr*2.0f },
+                               (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(cga*0.34f) });
+                EndBlendMode();
+            }
         }
+        else
 #endif
+        {
+            if (glowTex.id != 0)
+            {
+                BeginBlendMode(BLEND_ADDITIVE);
+                float cgr = cfr0*0.55f;
+                DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+                               (Rectangle){ cfLx - cgr, cfLy - cgr, cgr*2.0f, cgr*2.0f },
+                               (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, 105 });
+                EndBlendMode();
+            }
+        }
+        drawTitleCampfireEmbers(t);
+        drawTitleHero(t);
         camTX = saveX; camTY = saveY;
         static const char *clines[] = {
             "CREEPY CAVERN CRAWL",
             "",
             "A PROCEDURAL 2D CAVE EXPLORER",
+#if defined(CAVE_PLAYOS)
+            "BUILT ON RAYLIB 6.0 - PLAYOS SDK",
+#else
             "BUILT ON RAYLIB-PSP - NATIVE PSPGU",
+#endif
             "",
             "ALL ART, ROOMS, LIGHTING AND SFX",
             "ARE GENERATED AT BOOT FROM CODE",
@@ -4513,20 +4699,23 @@ static void drawTitleScreen(float t, int frame)
 #if CAVE_LIGHTS
     if (lightReady)
     {
-        PspLight2D tl[2];
+        PspLight2D tl[3];
         tl[0].position = (Vector2){ lx + jx, ly + jy };
         tl[0].radius = r0;
         tl[0].color = (Color){ 255, gc, bc, 255 };
         tl[1].position = (Vector2){ 190.0f, 86.0f };
         tl[1].radius = 340.0f;
         tl[1].color = (Color){ 150, 134, 128, 255 };
+        tl[2].position = (Vector2){ cfLx, cfLy };
+        tl[2].radius = cfr0;
+        tl[2].color = (Color){ 255, cgc, cbc, 255 };
         Color amb = {
             (unsigned char)clampf(72.0f + 150.0f*flash, 0.0f, 255.0f),
             (unsigned char)clampf(78.0f + 162.0f*flash, 0.0f, 255.0f),
             (unsigned char)clampf(102.0f + 148.0f*flash, 0.0f, 255.0f), 255
         };
         rlpspBeginLight2D(&lightTarget, amb);
-        rlpspDrawLight2D(&lightTarget, tl, 2);
+        rlpspDrawLight2D(&lightTarget, tl, 3);
         rlpspEndLight2D(&lightTarget);
         if (glowTex.id != 0)
         {
@@ -4540,6 +4729,15 @@ static void drawTitleScreen(float t, int frame)
             DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
                            (Rectangle){ tl[0].position.x - gr, tl[0].position.y - gr, gr*2.0f, gr*2.0f },
                            (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(ga*0.34f) });
+            unsigned char cga = (unsigned char)clampf(45.0f + (float)cgc*0.22f, 0.0f, 115.0f);
+            float cgr = cfr0*0.40f;
+            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+                           (Rectangle){ tl[2].position.x - cgr, tl[2].position.y - cgr, cgr*2.0f, cgr*2.0f },
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, cga });
+            cgr = cfr0*0.74f;
+            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+                           (Rectangle){ tl[2].position.x - cgr, tl[2].position.y - cgr, cgr*2.0f, cgr*2.0f },
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(cga*0.34f) });
             EndBlendMode();
         }
     }
@@ -4553,6 +4751,10 @@ static void drawTitleScreen(float t, int frame)
             DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
                            (Rectangle){ lx + jx - gr, ly + jy - gr, gr*2.0f, gr*2.0f },
                            (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, 120 });
+            float cgr = cfr0*0.55f;
+            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+                           (Rectangle){ cfLx - cgr, cfLy - cgr, cgr*2.0f, cgr*2.0f },
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, 105 });
             EndBlendMode();
         }
     }
@@ -4568,32 +4770,12 @@ static void drawTitleScreen(float t, int frame)
         DrawRectangle((int)ex, (int)ey, (i & 1)? 2 : 1, (i & 1)? 2 : 1,
                       (Color){ 255, (unsigned char)(190 - (int)(80.0f*ph)), 80, (unsigned char)a });
     }
+    drawTitleCampfireEmbers(t);
     camTX = saveX; camTY = saveY;
 
-    // idle cave-explorer hero standing at the bottom right of the title screen (mirrored
-    // atlas frames 6..11, 3x = 54x72 px), drawn crisp after lighting, cycling idle postures:
-    // stand -> scratch head -> hand on hip -> arms crossed -> stand
-    {
-        float ct = fmodf(t, 11.0f);
-        int hf;
-        if (ct < 2.4f)
-        {
-            float bp = fmodf(t, 3.2f);                           // slow breathing stand
-            hf = ((bp > 0.9f) && (bp < 2.3f))? 1 : 0;
-        }
-        else if (ct < 4.8f) hf = ((int)(t*8.0f) & 1)? 2 : 3;     // scratch head (hand jitter)
-        else if (ct < 6.8f) hf = 4;                              // hand on hip, looking up
-        else if (ct < 8.8f) hf = 5;                              // arms crossed
-        else hf = 0;                                             // back to stand
-        DrawRectangle(418, 263, 44, 4, (Color){ 8, 8, 12, 150 });
-        DrawRectangle(426, 267, 30, 3, (Color){ 8, 8, 12, 110 });
-        DrawTexturePro(atlas, (Rectangle){ (float)((6 + hf)*20), 98.0f, 20.0f, 26.0f },
-                       (Rectangle){ 411.0f, 191.0f, 60.0f, 78.0f },
-                       (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
-    }
+    drawTitleHero(t);
 
     // ---- menu / sub-screens (drawn after lighting, stays crisp) ----
-    DrawText(TextFormat("BEST %06d", highScore), 10, 256, 8, (Color){ 214, 204, 176, 185 });
     if (gameState == GS_TITLE)
     {
         static const char *items[4] = { "START GAME", "OPTIONS", "CREDITS", "HIGH SCORE" };
@@ -4627,7 +4809,6 @@ static void drawTitleScreen(float t, int frame)
                 DrawText(items[i], x, y, 10, (Color){ 236, 216, 132, 235 });
             }
         }
-        DrawText("UP/DOWN  MOVE      X  SELECT", 153, 250, 8, (Color){ 220, 206, 150, 190 });
     }
     else if (gameState == GS_HIGHSCORE)
     {
@@ -4643,7 +4824,6 @@ static void drawTitleScreen(float t, int frame)
         else
             DrawText("NO RECORD YET - PLAY TO SET ONE", 138, 152, 9, (Color){ 214, 204, 180, 215 });
         DrawText("CHICK +100   POTION +50   CAVE CLEAR +250", 112, 196, 8, (Color){ 190, 182, 160, 180 });
-        DrawText("X / CIRCLE  BACK", 190, 244, 8, (Color){ 200, 192, 168, 170 });
     }
     else if (gameState == GS_OPTIONS)
     {
@@ -4666,7 +4846,6 @@ static void drawTitleScreen(float t, int frame)
             DrawText(line, x + 1, y + 1, 10, (Color){ 8, 10, 16, 150 });
             DrawText(line, x, y, 10, sel? (Color){ 255, 238, 176, 255 } : (Color){ 206, 196, 170, 205 });
         }
-        DrawText("UP/DOWN  MOVE     X  TOGGLE / SELECT     CIRCLE  BACK", 88, 248, 8, (Color){ 198, 190, 166, 160 });
     }
 }
 #endif
@@ -4753,6 +4932,75 @@ static CaveInput titleTestInput(int frame)
 }
 #endif
 
+#if defined(CAVE_PLAYOS)
+static int playos_bg = 0;
+static int playos_quit = 0;
+
+static void playos_audio_set_active(int active)
+{
+    if (active)
+    {
+        SetMasterVolume(1.0f);
+        if (musicOk && musicEnabled) ResumeMusicStream(bgm);
+    }
+    else
+    {
+        if (musicOk && musicEnabled) PauseMusicStream(bgm);
+        SetMasterVolume(0.0f);
+    }
+}
+
+static void playos_handle_lifecycle(void)
+{
+    PlayOSLifecycleEvent ev;
+    while (playos_lifecycle_poll(&ev) == 1)
+    {
+        const char *name = "UNKNOWN";
+        switch (ev)
+        {
+            case PLAYOS_LIFECYCLE_FOREGROUND: name = "FOREGROUND"; break;
+            case PLAYOS_LIFECYCLE_BACKGROUND: name = "BACKGROUND"; break;
+            case PLAYOS_LIFECYCLE_SUSPEND: name = "SUSPEND"; break;
+            case PLAYOS_LIFECYCLE_RESUME: name = "RESUME"; break;
+            case PLAYOS_LIFECYCLE_TERMINATE: name = "TERMINATE"; break;
+            default: break;
+        }
+        TraceLog(LOG_INFO, "CAVE lifecycle event=%s", name);
+        switch (ev)
+        {
+            case PLAYOS_LIFECYCLE_FOREGROUND:
+            case PLAYOS_LIFECYCLE_RESUME:
+                if (playos_bg)
+                {
+                    playos_bg = 0;
+                    playos_audio_set_active(1);
+                }
+                break;
+            case PLAYOS_LIFECYCLE_BACKGROUND:
+                if (!playos_bg)
+                {
+                    playos_bg = 1;
+                    playos_audio_set_active(0);
+                }
+                break;
+            case PLAYOS_LIFECYCLE_SUSPEND:
+                saveHighScore();
+                if (!playos_bg)
+                {
+                    playos_bg = 1;
+                    playos_audio_set_active(0);
+                }
+                break;
+            case PLAYOS_LIFECYCLE_TERMINATE:
+                playos_quit = 1;
+                break;
+            default:
+                break;
+        }
+    }
+}
+#endif
+
 /* ------------------------------------------------------------------------------------------
  * main
  * ---------------------------------------------------------------------------------------- */
@@ -4765,12 +5013,17 @@ int main(void)
     SetExitKey(KEY_NULL);
     v2d_set_input_deadzone(0.0f);
     TraceLog(LOG_INFO, "CAVE vita v2d=%s build=%s", v2d_version(), v2d_build_id());
+#elif defined(CAVE_PLAYOS)
+    SetExitKey(KEY_NULL);
+    cave_playos_install_signals();
+    SetTargetFPS(VSYNC ? 60 : 0);
+    cave_playos_log_startup();
 #endif
 #if defined(PSP_CLOCK_MHZ) && (PSP_CLOCK_MHZ > 0)
     scePowerSetClockFrequency(PSP_CLOCK_MHZ, PSP_CLOCK_MHZ, PSP_CLOCK_MHZ/2);
 #endif
     PSP_SetVsync(VSYNC);
-#if !defined(CAVE_VITA)
+#if !defined(CAVE_VITA) && !defined(CAVE_PLAYOS)
     SetTargetFPS(0);
 #endif
 
@@ -4818,10 +5071,25 @@ int main(void)
 
 #if defined(CAVE_VITA)
     for (; ((FRAMES <= 0) || (frame < FRAMES)) && !WindowShouldClose(); frame++)
+#elif defined(CAVE_PLAYOS)
+    for (; ((FRAMES <= 0) || (frame < FRAMES)) && !cave_playos_quit_requested() && !playos_quit && !WindowShouldClose(); frame++)
 #else
     for (; (FRAMES <= 0) || (frame < FRAMES); frame++)
 #endif
     {
+#if defined(CAVE_PLAYOS)
+        playos_handle_lifecycle();
+        if (playos_quit || cave_playos_quit_requested()) break;
+        if (playos_bg)
+        {
+            BeginDrawing();
+            ClearBackground((Color){ 5, 7, 12, 255 });
+            EndDrawing();
+            WaitTime(0.05f);
+            frame--;
+            continue;
+        }
+#endif
         const float dt = 1.0f/60.0f;
         const float t = (float)frame/60.0f;
         CaveInput in;
@@ -4865,6 +5133,15 @@ int main(void)
             drawLighting(t);
             drawHud(t, frame);
             EndMode2D();
+#elif defined(CAVE_PLAYOS)
+            BeginMode2D(cave_playos_screen_camera());
+            drawBackdrop();
+            EndMode2D();
+            drawWorld(t);
+            BeginMode2D(cave_playos_screen_camera());
+            drawLighting(t);
+            drawHud(t, frame);
+            EndMode2D();
 #else
             drawBackdrop();
             drawWorld(t);
@@ -4883,6 +5160,15 @@ int main(void)
                 drawLighting(t);
                 drawHud(t, frame);
                 EndMode2D();
+#elif defined(CAVE_PLAYOS)
+                BeginMode2D(cave_playos_screen_camera());
+                drawBackdrop();
+                EndMode2D();
+                drawWorld(t);
+                BeginMode2D(cave_playos_screen_camera());
+                drawLighting(t);
+                drawHud(t, frame);
+                EndMode2D();
 #else
                 drawBackdrop();
                 drawWorld(t);
@@ -4894,6 +5180,10 @@ int main(void)
             {
 #if defined(CAVE_VITA)
                 BeginMode2D(vita_screen_camera());
+                drawTitleScreen(t, frame);
+                EndMode2D();
+#elif defined(CAVE_PLAYOS)
+                BeginMode2D(cave_playos_screen_camera());
                 drawTitleScreen(t, frame);
                 EndMode2D();
 #else
@@ -4939,7 +5229,7 @@ int main(void)
         if ((frame % 60) == 59)
         {
             if (FRAMES <= 0) TraceLog(LOG_INFO, "FRAME %d fps %d", frame + 1, GetFPS());
-#if !defined(CAVE_VITA)
+#if !defined(CAVE_VITA) && !defined(CAVE_PLAYOS)
             scePowerTick(PSP_POWER_TICK_ALL);
 #endif
         }
@@ -4963,14 +5253,17 @@ int main(void)
     for (int i = 0; i < BG_LAYERS; i++)
         if (bgLayer[i].id != 0) UnloadTexture(bgLayer[i]);
     if (titleTex.id != 0) UnloadTexture(titleTex);
-#if defined(CAVE_VITA)
+#if defined(CAVE_VITA) || defined(CAVE_PLAYOS)
     if (atlas.id != 0) UnloadTexture(atlas);
 #endif
     saveHighScore();
     audioClose();
     TraceLog(LOG_INFO, "DONE frames %d", frame);
 
-#if defined(CAVE_VITA)
+#if defined(CAVE_VITA) || defined(CAVE_PLAYOS)
+#if defined(CAVE_PLAYOS)
+    TraceLog(LOG_INFO, "CAVE shutdown complete");
+#endif
     CloseWindow();
     return 0;
 #else

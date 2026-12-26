@@ -94,6 +94,8 @@ Exit runs `PspCountersDump`, unloads textures, `saveHighScore` (non-test), `audi
 - **GS_OPTIONS**: 3 rows `optSel` 0 music, 1 sound FX, 2 back; toggles `musicEnabled`, `sfxEnabled`
   and re-applies via `applyAudioSettings` (2668).
 - **GS_CREDITS**: `creditsScroll += dt`; confirm/back returns to `GS_TITLE`; text scrolls at 16 px/s.
+  The title backlog stays behind the credits text, and the campfire + idle explorer hero remain
+  visible (campfire light/glow/embers included).
 - **GS_HIGHSCORE**: shows best score / best cave; confirm/back returns.
 - **GS_PLAY**: `updateGame`; level complete overlay → X/START or 4 s → `nextLevel`.
 
@@ -186,10 +188,15 @@ strips).
 Title (`drawTitleScreen` 4156) is screen-space: gradient → 140 rain streaks → backdrop layers →
 lightning bolt → rock logo (256×64 5551 texture, two lines "CREEPY CAVERN" / "CRAWL", per-letter
 hash tilt/offset, rounded pebble stones, anchored decorations) → trembling torch + glow/embers →
-lightmap (same 240×136 target, ambient + fill + torch) → hero (mirrored idle frames at atlas
-y=98, drawn 3× = 54×72; lantern-and-shovel explorer after /tmp/explorer.png: wide-brim hat,
-grey beard, teal coat, gold-buckled belt, canvas pack, brown boots, glowing hanging lantern
-in the back hand and planted shovel in the front hand) → menu glow/tremble → BEST score. Title camera is faked by
+lightmap (same 240×136 target, ambient + fill + torch + campfire) → additive glow (torch +
+campfire) → torch/campfire embers → hero (`drawTitleHero`, mirrored idle frames at atlas y=98,
+drawn 3× = 54×72; lantern-and-shovel explorer after /tmp/explorer.png) → menu glow/tremble
+(no BEST label or bottom hint text). A campsite campfire sits on the right side (x 357..387,
+ground y 264, 30×30 two-frame `rcCamp` sprite, 5 smoke puffs, 6 flame licks, 4 embers, warm
+trembling light radius 178·flicker + additive glow; helpers `drawTitleCampfireScene` /
+`drawTitleCampfireEmbers`, constants `TITLE_CF_GX/GY/PHASE`). During GS_CREDITS the logo, torch
+and menu are skipped but the backdrop, campfire (scene + light/glow + embers) and hero stay
+under the scrolling credit text. Title camera is faked by
 `camTX = (100+70 sin(0.10 t))*tkz`, `camTY = 65`.
 
 ### 2.7 Art generation & atlas memory map
@@ -307,11 +314,11 @@ differ). PSP/Vita results in §4.6; the Vita runner commands are in §4.4.
 
 - PSP-1000 (222 MHz default): CAVE_TEST 600f **16.689 ms / 59.92 fps**, work **5.629 ms**,
   swap 12.407 ms (a lights=50 seed run measured 16.743 ms / 59.73 fps, work 6.219 ms); title
-  capture 600f **16.683 ms / 59.94 fps**, work **5.485 ms**, swap 12.550 ms.
+  capture 600f **16.684 ms / 59.94 fps**, work **5.764 ms**, swap 12.273 ms.
 - PSP Street: CAVE_TEST 600f **16.678 ms / 59.96 fps**, work **3.749 ms**, swap 13.816 ms.
 - Play build (`FRAMES=0`): `FRAME 60..840 fps 60` on both lanes; ME audio
   `backend=0 blocks=0 underruns=0 clips=0` with sound off by default.
-- Artifacts: capture PRX 1,452,698 B; play PRX 1,444,374 B; EBOOT 1,444,738 B.
+- Artifacts: capture PRX 1,455,522 B; play PRX 1,447,106 B; EBOOT 1,447,470 B.
 - New features must not break 60 fps on PSP-1000; watch `SPLIT work` and GE fill (full-screen
   quads are expensive — a 4-layer backdrop once dropped the game to 52 fps).
 
