@@ -3302,12 +3302,14 @@ static void drawBackdropLayers(float t, float driftScale)
     // increase from the far baked plane to the cave frame to the foreground layer
     const float factors[BG_LAYERS] = { 0.10f, 0.28f, 0.55f };
     const float drift[BG_LAYERS] = { 2.0f, 4.0f, 7.0f };
+    // the 256x128 layers are stretched to cover the full 480x272 screen everwhere
+    // (2x horizontally, 272/128 vertically) so no gradient strip is left at the top
+    const float bgSY = (float)(VH*S)/(float)BG_H;
     for (int layer = 0; layer < BG_LAYERS; layer++)
     {
         if (bgLayer[layer].id == 0) continue;
         float cam = camTX*factors[layer] + t*drift[layer]*driftScale;
         float ox = -fmodf(cam*ZOOM, (float)(BG_W*2));
-        float oy = (float)(VH*S - BG_H*2) - (camTY - 65.0f)*ZOOM*factors[layer]*0.6f;
         if (layer == 2)
         {
             // foreground design only has rock in the ceiling strip (rows 0..19) and the
@@ -3318,16 +3320,16 @@ static void drawBackdropLayers(float t, float driftScale)
                 float sh = (s == 0)? 20.0f : 18.0f;
                 for (int k = -1; k <= 1; k++)
                     DrawTexturePro(bgLayer[layer], (Rectangle){ 0.0f, sy, (float)BG_W, sh },
-                                   (Rectangle){ floorf(ox + (float)(BG_W*2)*(float)k), floorf(oy + sy*2.0f),
-                                                (float)(BG_W*2), sh*2.0f },
+                                   (Rectangle){ floorf(ox + (float)(BG_W*2)*(float)k), floorf(sy*bgSY),
+                                                (float)(BG_W*2), sh*bgSY },
                                    (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
             }
             continue;
         }
         for (int k = -1; k <= 1; k++)
             DrawTexturePro(bgLayer[layer], (Rectangle){ 0.0f, 0.0f, (float)BG_W, (float)BG_H },
-                           (Rectangle){ floorf(ox + (float)(BG_W*2)*(float)k), floorf(oy),
-                                        (float)(BG_W*2), (float)(BG_H*2) },
+                           (Rectangle){ floorf(ox + (float)(BG_W*2)*(float)k), 0.0f,
+                                        (float)(BG_W*2), (float)(VH*S) },
                            (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
     }
 }
