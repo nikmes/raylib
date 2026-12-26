@@ -945,7 +945,7 @@ static void seaUpdate(const Camera *cam, float t)
         unsigned char f = seaFoam[ids[0]];
         if (seaFoam[ids[1]] > f) f = seaFoam[ids[1]];
         if (seaFoam[ids[2]] > f) f = seaFoam[ids[2]];
-        if (f <= 26) continue;
+        if (f <= 40) continue;
 
         for (int c = 0; c < 3; c++)
         {
@@ -2054,7 +2054,7 @@ static void fireBroadside(int shipIndex, float t, int frameNo, const Camera *cam
                 0.13f, 1.05f, 1.9f, (Color){ 255, 220, 150, 255 });
 
         // smoke puffs
-        for (int j = 0; j < 3; j++)
+        for (int j = 0; j < 2; j++)
         {
             unsigned int id = (unsigned)(k*7 + j*13 + (unsigned)frameNo);
             float jx = (hf(id, 301) - 0.5f)*0.5f;
@@ -2066,7 +2066,7 @@ static void fireBroadside(int shipIndex, float t, int frameNo, const Camera *cam
                            0.45f + 0.65f*hf(id, 308),
                            outDir.z*(2.6f + 1.8f*hf(id, 309)) + s->dz*s->speed };
             unsigned char g = (unsigned char)(150 + 50*hf(id, 310));
-            fxSpawn(FX_SMOKE, sp, sv, 1.7f + 0.9f*hf(id, 311), 0.55f, 2.9f + 1.0f*hf(id, 312),
+            fxSpawn(FX_SMOKE, sp, sv, 1.7f + 0.9f*hf(id, 311), 0.55f, 2.4f + 0.8f*hf(id, 312),
                     (Color){ g, g, (unsigned char)(g - 6), 255 });
         }
     }
