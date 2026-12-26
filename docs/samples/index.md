@@ -281,9 +281,11 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
 - **Platformer physics**: foot-centred 8×14 box; run 90 logical px/s; jump 255 with gravity 620
   (≈52 px apex, 4.3 tiles), jump-cut to −120 on release; one-way platforms only land from above;
   rock blocks X and Y; falling caps at 360 px/s. Ropes: box overlap + up/down attaches (snapping x
-  to rope centre), climb ±60 px/s, clamped to the contiguous rope run (top clamped below the
+  to rope centre), climb up 60 px/s and down 75 px/s (1.25× faster), clamped to the contiguous rope run (top clamped below the
   ceiling); jump (X) detaches with a 0.9× jump and 12-frame re-grab lock; left/right detaches;
-  holding down at the bottom steps off. Pistol: 0.22 s cooldown, 8 live bullets at 230 px/s, 0.75 s
+  holding down at the bottom steps off. The rope-climb animation (frames 5/1) only advances while
+  actually moving up or down and is driven by distance climbed, so climbing down (75 px/s)
+  animates faster than up; hanging still on the rope holds the gripping pose (frame 5). Pistol: 0.22 s cooldown, 8 live bullets at 230 px/s, 0.75 s
   life, destroyed by rock, breaks pots; muzzle flash and impact sparks. Pickups collect on box
   overlap with spark particles and the collect SFX.
 - **Completion loop**: collecting every chick marks the cave complete (`ALL CHICKS FOUND!` overlay);

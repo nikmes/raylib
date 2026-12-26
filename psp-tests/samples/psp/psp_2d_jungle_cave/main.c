@@ -24,6 +24,9 @@
 *     - population: one mandatory chick per room (plus 50% extra), 50% extra pots, template
 *       pots, 3-5 free potions, and the start-room tutorial pot which always drops a potion;
 *       breaking a pot has a 70% chance (hash of level seed + cell) to spawn a potion
+*     - ropes: climb up 60 px/s, climb down 75 px/s (ROPE_DOWN_SPEED 1.25); the climb
+*       animation (frames 5/1) advances only while actually moving up or down, driven by
+*       distance climbed (so down animates faster); hanging still holds the gripping pose
 *     - platformer: run, jump with height cut, one-way platforms, ladders (ropes) that span
 *       room boundaries, pistol with 0.22 s cooldown and 8 live bullets, pots break on touch
 *       or bullet hit; collecting every chick completes the cave -> next cave (new seed)
@@ -159,7 +162,8 @@ enum { T_EMPTY = 0, T_ROCK = 1, T_PLAT = 2, T_ROPE = 3, T_POT = 4 };
 #define PHW 4.0f
 #define PH  14.0f
 #define RUN_SPEED 90.0f
-#define ROPE_SPEED 60.0f
+#define ROPE_SPEED 60.0f          // climbing up speed (px/s)
+#define ROPE_DOWN_SPEED 1.25f     // climbing down multiplier (75 px/s, slightly faster)
 #define GRAV 620.0f
 #define JUMP_V 255.0f
 #define MAX_FALL 360.0f
@@ -1500,6 +1504,8 @@ static float ropeCenterX, ropeTopY, ropeBotY;
 static int face = 1;
 static int jumpCut = 0;
 static float animDist, animT;
+static float ropeAnim;
+static int ropeClimb;
 static float shootCooldown, shootFlash;
 
 static Torch torches[TORCH_MAX];
@@ -1739,7 +1745,7 @@ static void caveGenerate(unsigned int seed)
     jumpCut = 0;
     plVx = 0.0f; plVy = 0.0f;
     face = 1;
-    animDist = 0.0f; animT = 0.0f;
+    animDist = 0.0f; animT = 0.0f; ropeAnim = 0.0f; ropeClimb = 0;
 
     // randomized spanning tree over the 16 rooms (Kruskal) + optional loops
     buildEdges();
@@ -2530,10 +2536,14 @@ static void updateGame(float dt, const CaveInput *in)
         }
         else
         {
+            float y0 = plY;
             if (in->up) plY -= ROPE_SPEED*dt;
-            if (in->down) plY += ROPE_SPEED*dt;
+            if (in->down) plY += ROPE_SPEED*ROPE_DOWN_SPEED*dt;
             if (plY < ropeTopY) plY = ropeTopY;
             if (plY > ropeBotY) plY = ropeBotY;
+            float dy = plY - y0;
+            ropeClimb = (fabsf(dy) > 0.01f)? 1 : 0;
+            if (ropeClimb) ropeAnim += fabsf(dy);
             if (in->down && (plY >= ropeBotY - 0.01f))
             {
                 onRope = 0;
@@ -2542,6 +2552,10 @@ static void updateGame(float dt, const CaveInput *in)
             plX = ropeCenterX;
             plVx = 0.0f; plVy = 0.0f; grounded = 0;
         }
+    }
+    else
+    {
+        ropeClimb = 0;
     }
 
     if (!onRope)
@@ -2575,6 +2589,7 @@ static void updateGame(float dt, const CaveInput *in)
             if (findRopeOverlap())
             {
                 onRope = 1;
+                ropeClimb = 0;
                 plX = ropeCenterX;
                 if (plY < ropeTopY) plY = ropeTopY;
                 if (plY > ropeBotY) plY = ropeBotY;
@@ -3091,7 +3106,12 @@ static void drawWorld(float t)
     {
         int frame;
         float srcY = 37.0f;
-        if (onRope) frame = ((int)(animT*8.0f) & 1)? 5 : 1;
+        if (onRope)
+        {
+            // climb cycle only while actually moving up/down (distance-driven, so the
+            // faster down climb animates faster); hanging still keeps pose 5
+            frame = (!ropeClimb)? 5 : ((((int)(ropeAnim*(1.0f/5.0f))) & 1)? 1 : 5);
+        }
         else if (!grounded) frame = 4;
         else if (fabsf(plVx) > 1.0f) frame = ((int)(animDist*(1.0f/9.0f))) & 3;
         else
