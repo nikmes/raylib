@@ -52,14 +52,17 @@ the view ray drives per-vertex alpha and turquoise-to-deep-teal tint) and drawn 
 sail fixed-depth lanes that wrap off-screen, so the scene loops seamlessly and never empties out. Rippling Jolly
 Roger flags, cannon broadside flash/smoke and foam wakes, additive lantern/beacon glows, drifting sky clouds,
 `PSP_TextCache` HUD and procedural ocean/wind/rain/thunder/cannon audio on the libmeaudio ME stream complete it.
-A **22 s weather cycle** drives a storm phase: the sky, clouds, sea and lighting darken and cool, 64 slanted
-rain streaks fall across the screen, raindrop impacts spawn expanding 3D ripple rings on the water surface
+A **22 s weather cycle** drives a storm phase: the sky, sea and lighting darken and cool and the 2D cloud
+quads cross-fade into a **raymarched storm cloud deck** — a fixed-point volumetric march through a 38–105 m
+cloud slab (wind-drifted bilinear density field × vertical profile, front-to-back opacity/light
+accumulation) rendered into a 36×12 sky plate two rows per frame and uploaded to a GE bilinear texture;
+64 slanted rain streaks fall across the screen, raindrop impacts spawn expanding 3D ripple rings on the water surface
 (104°-sprite foam/ripple atlas, so they stay in the wake-foam batch), and deterministic lightning strikes
 (double-pulse flash + jagged bolt + delayed thunder) roll through. The procedural audio mix was softened
 (-7 dB surf, gentler low-passed wind, lighter rain hiss and shorter thunder tail) and `AUDIO_BUF` is 2048 so
 storm refills stay inside the frame. It holds
-**60 fps** in continuous play (`avg 16.69 ms` over the 600-frame capture, VSYNC=1) at 480×272, with
-**~100 GE draws/frame** and `work 13.4 ms`; pad controls orbit/zoom the chase camera, X/SQUARE fire, TRIANGLE
+**60 fps** in continuous play (`avg 16.71 ms` over the 600-frame capture, VSYNC=1) at 480×272, with
+**~100 GE draws/frame** and `work 12.3 ms`; pad controls orbit/zoom the chase camera, X/SQUARE fire, TRIANGLE
 resets.
 
 Source: `psp-tests/samples/psp/psp_3d_pirate_seas/`. Build with `make` (FRAMES=600 VSYNC=1 capture run) or

@@ -26,7 +26,10 @@
 *       drifting clouds, sun halo, distant birds, additive lantern/beacon glows
 *     - cannon broadside particles (muzzle flash, smoke, foam wake billboards)
 *     - weather cycle (22 s: clear sunset -> building storm -> storm -> clearing): darker
-*       overcast sky/clouds/sea and cooled lighting, 64 screen-space rain-streak lines,
+*       overcast sky/sea and cooled lighting, a **raymarched storm cloud deck** (fixed-point
+*       volumetric slab march, 36x12 sky plate refreshed incrementally 2 rows/frame and
+*       uploaded to a GE texture; replaces the 2D cloud quads while the storm builds),
+*       64 screen-space rain-streak lines,
 *       3D raindrop ripple rings on the water surface (foam/ripple atlas, shared sprite
 *       batch), deterministic lightning bolts with double-pulse flash and delayed thunder
 *     - procedural ocean/wind/rain/thunder/cannon audio on the libmeaudio ME stream
@@ -203,6 +206,7 @@ static Texture2D texFlag;
 static Texture2D texCrest;
 static Texture2D texSand;
 static Texture2D texDetail;
+static Texture2D texStormClouds;
 
 static Texture2D texFromRGBA(unsigned char *px, int w, int h, int pspFormat, int filter)
 {
@@ -603,6 +607,73 @@ static Texture2D buildFoamAtlasTexture(void)
     return t;
 }
 
+// Raymarched storm deck: tileable 64x64 density field (2D fbm value noise, 3 octaves).
+// The cloud volume is marched in fixed point over a horizontal slab between CLD_BASE and
+// CLD_TOP metres: density comes from the 2D field (bilineaar, wind-drifted) times a vertical
+// profile, accumulated front-to-back into a 40x12 sky plate that is uploaded every few
+// frames and stretched over the sky by the GE bilinear filter.
+#define CLD_TW 36
+#define CLD_TH 12
+#define CLD_STEPS 6
+#define CLD_BASE 38.0f
+#define CLD_TOP  105.0f
+static unsigned char cloudDens[64*64];
+static unsigned char cloudPix[CLD_TW*CLD_TH*4];
+
+static void cloudInitDensity(void)
+{
+    static const float oct[3] = { 4.0f, 8.0f, 16.0f };
+    static const float amp[3] = { 0.55f, 0.30f, 0.15f };
+    for (int y = 0; y < 64; y++)
+    {
+        for (int x = 0; x < 64; x++)
+        {
+            float acc = 0.0f;
+            for (int o = 0; o < 3; o++)
+            {
+                float fx = (float)x/64.0f*oct[o];
+                float fy = (float)y/64.0f*oct[o];
+                int ix = (int)fx, iy = (int)fy;
+                float tx = fx - (float)ix, ty = fy - (float)iy;
+                tx = tx*tx*(3.0f - 2.0f*tx);
+                ty = ty*ty*(3.0f - 2.0f*ty);
+                unsigned int seedx = (unsigned int)(o*37 + 11);
+                float v00 = hf((unsigned)((ix & 7) + o*16), (unsigned)((iy & 7) + 3));
+                float v10 = hf((unsigned)(((ix + 1) & 7) + o*16), (unsigned)((iy & 7) + 3));
+                float v01 = hf((unsigned)((ix & 7) + o*16), (unsigned)(((iy + 1) & 7) + 3));
+                float v11 = hf((unsigned)(((ix + 1) & 7) + o*16), (unsigned)(((iy + 1) & 7) + 3));
+                (void)seedx;
+                float a = v00 + (v10 - v00)*tx;
+                float b = v01 + (v11 - v01)*tx;
+                acc += (a + (b - a)*ty)*amp[o];
+            }
+            if (acc < 0.0f) acc = 0.0f;
+            if (acc > 1.0f) acc = 1.0f;
+            cloudDens[y*64 + x] = (unsigned char)(acc*255.0f + 0.5f);
+        }
+    }
+}
+
+static void cloudInitTexture(void)
+{
+    cloudInitDensity();
+    memset(cloudPix, 0, sizeof(cloudPix));
+    Image img = { 0 };
+    img.data = cloudPix;
+    img.width = CLD_TW;
+    img.height = CLD_TH;
+    img.mipmaps = 1;
+    img.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+    PSP_SetTextureFormat(PSP_TEXTURE_8888);
+    texStormClouds = LoadTextureFromImage(img);
+    PSP_SetTextureFormat(PSP_TEXTURE_8888);
+    if (texStormClouds.id != 0)
+    {
+        SetTextureFilter(texStormClouds, TEXTURE_FILTER_BILINEAR);
+        SetTextureWrap(texStormClouds, TEXTURE_WRAP_CLAMP);
+    }
+}
+
 static void buildTextures(void)
 {
     texClouds = buildCloudTexture();
@@ -615,6 +686,7 @@ static void buildTextures(void)
     texSand = buildSandTexture();
     texFlag = buildFlagTexture();
     texDetail = buildDetailTexture();
+    cloudInitTexture();
 }
 
 /* ------------------------------------------------------------------------------------------
@@ -2524,6 +2596,158 @@ static void weatherUpdate(float t, float dt)
     gAudioStormQ15 = (int)(gStorm*32768.0f);
 }
 
+// Raymarch a stripe of the storm cloud plate (CLD_TH rows over 6 frames = 10 Hz) and
+// upload the finished plate. Fixed-point march with bilinear 2D density lookups; camera
+// basis and drift snapshot once per cycle so rows of a plate agree.
+static int cloudRow = CLD_TH;
+static int cloudCycle = 0;
+static float cFwd[3], cRight[3], cUp[3], cCam[3];
+static float cTime, cStorm;
+static int32_t cDriftX, cDriftZ;
+
+static void cloudUpdatePlate(const Camera *cam, float t)
+{
+#if defined(NO_WEATHER)
+    (void)cam; (void)t;
+    return;
+#else
+    if (gStorm <= 0.12f) { cloudRow = CLD_TH; return; }
+    if (texStormClouds.id == 0) return;
+
+    if (cloudRow >= CLD_TH)
+    {
+        cloudRow = 0;
+        cloudCycle++;
+        cTime = t;
+        cStorm = gStorm;
+        float fx = cam->target.x - cam->position.x;
+        float fy = cam->target.y - cam->position.y;
+        float fz = cam->target.z - cam->position.z;
+        float fl = fx*fx + fy*fy + fz*fz;
+        if (fl < 1e-8f) { fx = 0.0f; fy = 0.0f; fz = 1.0f; }
+        else { fl = 1.0f/sqrtf(fl); fx *= fl; fy *= fl; fz *= fl; }
+        float rx = fz, ry = 0.0f, rz = -fx;
+        float rl = sqrtf(rx*rx + rz*rz);
+        if (rl < 1e-6f) { rx = 1.0f; rz = 0.0f; }
+        else { rx /= rl; rz /= rl; }
+        float ux = ry*rz - rz*fy;
+        float uy = rz*fx - rx*fz;
+        float uz = rx*fy - ry*fx;
+        // verify screen handedness once against the live projection
+        Vector3 base = { cam->position.x + fx*20.0f, cam->position.y + fy*20.0f, cam->position.z + fz*20.0f };
+        Vector2 p0 = GetWorldToScreen(base, *cam);
+        Vector2 pr = GetWorldToScreen((Vector3){ base.x + rx*5.0f, base.y + ry*5.0f, base.z + rz*5.0f }, *cam);
+        Vector2 pu = GetWorldToScreen((Vector3){ base.x + ux*5.0f, base.y + uy*5.0f, base.z + uz*5.0f }, *cam);
+        if (pr.x < p0.x) { rx = -rx; ry = -ry; rz = -rz; }
+        if (pu.y > p0.y) { ux = -ux; uy = -uy; uz = -uz; }
+        cFwd[0] = fx; cFwd[1] = fy; cFwd[2] = fz;
+        cRight[0] = rx; cRight[1] = ry; cRight[2] = rz;
+        cUp[0] = ux; cUp[1] = uy; cUp[2] = uz;
+        cCam[0] = cam->position.x; cCam[1] = cam->position.y; cCam[2] = cam->position.z;
+        float wind = 3.0f + 3.5f*cStorm;
+        cDriftX = (int32_t)(cTime*wind*256.0f);
+        cDriftZ = (int32_t)(cTime*wind*0.35f*256.0f);
+    }
+
+    static const unsigned char prof[CLD_STEPS] = { 20, 185, 255, 255, 200, 55 };
+    const float tanY = 0.4663f;
+    const float tanX = 0.8229f;
+    const int thresh = (int)(202.0f - 112.0f*cStorm);
+    int rowsEnd = cloudRow + 2;
+    if (rowsEnd > CLD_TH) rowsEnd = CLD_TH;
+    for (int iy = cloudRow; iy < rowsEnd; iy++)
+    {
+        float sy = ((float)iy + 0.5f)/(float)CLD_TH*150.0f;
+        float ndcY = (1.0f - 2.0f*sy/(float)VH)*tanY;
+        float bx = cFwd[0] + cUp[0]*ndcY;
+        float by = cFwd[1] + cUp[1]*ndcY;
+        float bz = cFwd[2] + cUp[2]*ndcY;
+        for (int ix = 0; ix < CLD_TW; ix++)
+        {
+            int o = (iy*CLD_TW + ix)*4;
+            float uu = ((float)ix + 0.5f)/(float)CLD_TW;
+            float ndcX = (2.0f*uu - 1.0f)*tanX;
+            float dy = by + cRight[1]*ndcX;
+            cloudPix[o + 0] = 0; cloudPix[o + 1] = 0; cloudPix[o + 2] = 0; cloudPix[o + 3] = 0;
+            if (dy <= 0.03f) continue;
+            float dx = bx + cRight[0]*ndcX;
+            float dz = bz + cRight[2]*ndcX;
+            float t0 = (CLD_BASE - cCam[1])/dy;
+            float t1 = (CLD_TOP - cCam[1])/dy;
+            if (t0 < 25.0f) t0 = 25.0f;
+            if (t1 > 600.0f) t1 = 600.0f;
+            if (t1 <= t0 + 4.0f) continue;
+            float dt = (t1 - t0)/(float)CLD_STEPS;
+            int32_t qx = (int32_t)((cCam[0] + dx*t0)*256.0f);
+            int32_t qy = (int32_t)((cCam[1] + dy*t0)*256.0f);
+            int32_t qz = (int32_t)((cCam[2] + dz*t0)*256.0f);
+            int32_t sx = (int32_t)(dx*dt*256.0f);
+            int32_t sy2 = (int32_t)(dy*dt*256.0f);
+            int32_t sz = (int32_t)(dz*dt*256.0f);
+            int32_t A = 0, R = 0, G = 0, B = 0, T = 255;
+            for (int st = 0; st < CLD_STEPS; st++)
+            {
+                int32_t nxp = qx + cDriftX;
+                int32_t nzp = qz + cDriftZ;
+                int gx = (nxp >> 10) & 63;
+                int gz = (nzp >> 10) & 63;
+                int fx2 = (nxp >> 2) & 255;
+                int fz2 = (nzp >> 2) & 255;
+                int gx1 = (gx + 1) & 63;
+                int gz1 = (gz + 1) & 63;
+                int v00 = cloudDens[(gz << 6) | gx];
+                int v10 = cloudDens[(gz << 6) | gx1];
+                int v01 = cloudDens[(gz1 << 6) | gx];
+                int v11 = cloudDens[(gz1 << 6) | gx1];
+                int vt = v00 + (((v10 - v00)*fx2) >> 8);
+                int vb = v01 + (((v11 - v01)*fx2) >> 8);
+                int val = vt + (((vb - vt)*fz2) >> 8);
+                int ds = (val*prof[st]) >> 8;
+                int dd = ds - thresh;
+                if (dd > 0)
+                {
+                    if (dd > 96) dd = 96;
+                    int add = (T*dd*7) >> 10;
+                    if (add > T) add = T;
+                    if (add > 0)
+                    {
+                        int lum = 46 + ((ds*112) >> 8);
+                        int cr = (lum*214) >> 8;
+                        int cg = (lum*232) >> 8;
+                        int cb = lum;
+                        if (cb > 255) cb = 255;
+                        R += (add*cr) >> 8;
+                        G += (add*cg) >> 8;
+                        B += (add*cb) >> 8;
+                        A += add;
+                        T -= add;
+                        if (T < 6) break;
+                    }
+                }
+                qx += sx; qy += sy2; qz += sz;
+            }
+            if (A > 4)
+            {
+                int r = (R*256)/A, g = (G*256)/A, b = (B*256)/A;
+                if (r > 255) r = 255;
+                if (g > 255) g = 255;
+                if (b > 255) b = 255;
+                cloudPix[o + 0] = (unsigned char)r;
+                cloudPix[o + 1] = (unsigned char)g;
+                cloudPix[o + 2] = (unsigned char)b;
+                cloudPix[o + 3] = (unsigned char)A;
+            }
+        }
+    }
+    cloudRow = rowsEnd;
+    if (cloudRow >= CLD_TH)
+    {
+        UpdateTexture(texStormClouds, cloudPix);
+        cloudRow = CLD_TH;
+    }
+#endif
+}
+
 static void drawLightningBolt(int hy)
 {
     if (gBoltAlpha <= 0.01f) return;
@@ -2683,7 +2907,8 @@ static void drawSky(const Camera *cam, float t, int *horizonY)
     // drifting clouds in two layers (tileable texture, wrapped horizontally)
     gCloudScroll = t;
     float swayX = -0.022f*sinf(t*0.20f);            // gentle camera drift compensation
-    if (texClouds.id != 0)
+    float cloud2dA = 1.0f - gStorm;
+    if ((texClouds.id != 0) && (cloud2dA > 0.04f))
     {
         // One wrapped 512-wide quad per layer: the source window slides through the
         // repeating 256x64 texture, so the cost is one alpha quad per cloud deck.
@@ -2698,6 +2923,7 @@ static void drawSky(const Camera *cam, float t, int *horizonY)
             Color calmt = (layer == 0)? (Color){ 210, 170, 190, 120 } : (Color){ 255, 206, 170, 150 };
             Color stormt = (layer == 0)? (Color){ 44, 48, 60, 215 } : (Color){ 72, 76, 90, 230 };
             Color tint = mixc(calmt, stormt, gStorm);
+            tint.a = (unsigned char)((float)tint.a*cloud2dA + 0.5f);
             if (fl > 0.0f)
             {
                 tint.r = wByte((float)tint.r + 54.0f*fl);
@@ -2709,6 +2935,23 @@ static void drawSky(const Camera *cam, float t, int *horizonY)
             DrawTexturePro(texClouds, src, dst, (Vector2){ 0.0f, 0.0f }, 0.0f, tint);
         }
     }
+
+    // raymarched storm deck plate (rows 0..150 of the sky, clipped at the horizon)
+#if !defined(NO_WEATHER)
+    if ((gStorm > 0.08f) && (texStormClouds.id != 0))
+    {
+        int skyH = (hy < 150)? hy : 150;
+        if (skyH > 4)
+        {
+            Rectangle src = { 0.0f, 0.0f, (float)CLD_TW, (float)CLD_TH*(float)skyH/150.0f };
+            Rectangle dst = { 0.0f, 0.0f, (float)VW, (float)skyH };
+            float fa = gStorm*1.5f;
+            if (fa > 1.0f) fa = 1.0f;
+            Color tint = { 255, 255, 255, (unsigned char)(fa*255.0f + 0.5f) };
+            DrawTexturePro(texStormClouds, src, dst, (Vector2){ 0.0f, 0.0f }, 0.0f, tint);
+        }
+    }
+#endif
 
     // sun halo + disc, projected from the world sun direction
     Vector3 sunDir = { SUN_DIR_X, SUN_DIR_Y, SUN_DIR_Z };
@@ -3380,6 +3623,7 @@ int main(void)
         PROF_ADD(0);
         PROF_T0();
         updateChaseCamera(&camera, t, dt, userYaw, userPitch, userZoom);
+        cloudUpdatePlate(&camera, t);
         PROF_ADD(14);
         PROF_T0();
         seaUpdate(&camera, t);
