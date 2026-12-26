@@ -73,7 +73,7 @@ dt = 1/60 fixed; t = frame/60
 [else]        in = readInput() or titleTestInput(frame)   (TITLE_TEST)
               if GS_PLAY: updateGame(dt,&in) else updateTitle(dt,&in,t)
               if GS_PLAY && !camInit: updateCamera(dt)    (level-transition init)
-if musicOk: UpdateMusicStream(bgm)
+if musicOk && musicEnabled: UpdateMusicStream(bgm)
 BeginDrawing(); ClearBackground((5,7,12));
   GS_PLAY:  drawBackdrop(); drawWorld(t); drawLighting(t); drawHud(t, frame);
   else:     drawTitleScreen(t, frame);
@@ -187,7 +187,9 @@ Title (`drawTitleScreen` 4156) is screen-space: gradient → 140 rain streaks �
 lightning bolt → rock logo (256×64 5551 texture, two lines "CREEPY CAVERN" / "CRAWL", per-letter
 hash tilt/offset, rounded pebble stones, anchored decorations) → trembling torch + glow/embers →
 lightmap (same 240×136 target, ambient + fill + torch) → hero (mirrored idle frames at atlas
-y=98, drawn 3× = 54×72) → menu glow/tremble → BEST score. Title camera is faked by
+y=98, drawn 3× = 54×72; lantern-and-shovel explorer after /tmp/explorer.png: wide-brim hat,
+grey beard, teal coat, gold-buckled belt, canvas pack, brown boots, glowing hanging lantern
+in the back hand and planted shovel in the front hand) → menu glow/tremble → BEST score. Title camera is faked by
 `camTX = (100+70 sin(0.10 t))*tkz`, `camTY = 65`.
 
 ### 2.7 Art generation & atlas memory map
@@ -240,8 +242,13 @@ PS Vita uses RGBA8 textures with v2d-generated mips instead of 5551: peak textur
 
 - `audioInit` 3791: loads `audio_jump_wav` and `audio_coin_wav` (`LoadWaveFromMemory`) and
   `LoadMusicStreamFromMemory(".xm", audio_creepy_cavern_xm, sizeof(...))`; ME sequencer path
-  logged as `AUDIO: music fmt=xm path=me_seq`. `applyAudioSettings` 2668 starts/stops/volume by
-  `musicEnabled/sfxEnabled`; `UpdateMusicStream` every frame if `musicOk`; `audioClose` 3828.
+  logged as `AUDIO: music fmt=xm path=me_seq`. **Sound is off by default**
+  (`musicEnabled = sfxEnabled = 0`): `audioInit` only calls `PlayMusicStream` when music is
+  enabled, `applyAudioSettings` (2707) mutes SFX volumes and starts/stops the music stream
+  (`PlayMusicStream`/`StopMusicStream`), all `PlaySound` calls are guarded by `sfxEnabled`,
+  and the frame loop calls `UpdateMusicStream` only when `musicOk && musicEnabled`; `audioClose`
+  3828. OPTIONS toggles MUSIC / SOUND FX ON (music restarts from the top). With sound off the
+  ME log shows `backend=0 blocks=0 underruns=0`.
 - Save: `loadHighScore` 2675 / `saveHighScore` 2695 use `intothecaves.sav` then
   `host0:/intothecaves.sav`; stores 2 ints (`highScore`, `highCave`); compiled out under
   `CAVE_TEST` (`TITLE_TEST` keeps saves enabled). Vita writes
@@ -283,7 +290,8 @@ that quote its positions.
 Frames 10→130: DOWN to OPTIONS, confirm, DOWN to SOUND FX, toggle, BACK, CREDITS, back, HIGH
 SCORE, back, DOWN to START GAME, confirm → `CAVE start run seed=...`, ends in `state=4`
 (`GS_PLAY`). Logs `TITLE TEST frame=… state=… menu=… opt=… music=… sfx=… level=… score=…` every
-10 frames. 200-frame build expected ~60 fps.
+10 frames. Defaults at boot are `music=0 sfx=0` (sound off); frame 40 flips SOUND FX to
+`sfx=1`. 200-frame build expected ~60 fps.
 
 ### 3.3 Fixed-seed cross-device runs (both builds)
 
@@ -296,12 +304,13 @@ differ). PSP/Vita results in §4.6; the Vita runner commands are in §4.4.
 
 ### 3.4 Perf budget (measured, latest)
 
-- PSP-1000 (222 MHz default): CAVE_TEST 600f **16.683 ms / 59.94 fps**, work **5.048 ms**,
-  swap 12.988 ms; title capture 600f **16.678 ms / 59.96 fps**, work **4.906 ms**, swap 13.131
+- PSP-1000 (222 MHz default): CAVE_TEST 600f **16.686 ms / 59.93 fps**, work **5.542 ms**,
+  swap 12.494 ms; title capture 600f **16.683 ms / 59.94 fps**, work **5.545 ms**, swap 12.491
   ms.
-- PSP Street: CAVE_TEST 600f **16.677 ms / 59.96 fps**, work **3.008 ms**, swap 14.559 ms.
-- Play build (`FRAMES=0`): `FRAME 60..840 fps 60` on both lanes.
-- Artifacts: capture PRX 1,452,266 B; play PRX 1,443,878 B; EBOOT 1,444,242 B.
+- PSP Street: CAVE_TEST 600f **16.678 ms / 59.96 fps**, work **3.360 ms**, swap 14.207 ms.
+- Play build (`FRAMES=0`): `FRAME 60..840 fps 60` on both lanes; ME audio
+  `backend=0 blocks=0 underruns=0 clips=0` with sound off by default.
+- Artifacts: capture PRX 1,450,738 B; play PRX 1,442,286 B; EBOOT 1,442,650 B.
 - New features must not break 60 fps on PSP-1000; watch `SPLIT work` and GE fill (full-screen
   quads are expensive — a 4-layer backdrop once dropped the game to 52 fps).
 

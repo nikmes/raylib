@@ -121,10 +121,13 @@
 *       strike every ~5.2 s (double flash that lifts the lightmap ambient to cool blue-white
 *       and reveals a jagged bolt behind the logo). Menu: START GAME, OPTIONS (music / sound FX toggles), CREDITS,
 *       HIGH SCORE (best score + best cave, saved to intothecaves.sav when writable).
-*       An idle cave-explorer hero (3x, 54x72 px) stands at the bottom right of the title
-*       screen cycling postures every 11 s: stand (slow 3.2 s breathing) -> scratch head -> hand on hip
-*       looking up -> arms crossed -> stand (dedicated atlas idle frames 0..5 + mirrored 6..11
-*       in the free band at y=98), lit by the title lightmap; the BEST score moves bottom-left.
+*       An idle lantern-and-shovel cave-explorer hero (3x, 54x72 px: wide-brim hat, grey
+*       beard, teal coat, canvas pack, brown boots) stands at the bottom right of the title
+*       screen cycling postures every 11 s: stand (slow 3.2 s breathing) -> scratch head ->
+*       looking up hand on hip -> resting on shovel -> stand (dedicated atlas idle frames
+*       0..5 + mirrored 6..11 in the free band at y=98), lit by the title lightmap; the BEST
+*       score moves bottom-left. Sound (music + SFX) is OFF by default; OPTIONS toggles
+*       MUSIC / SOUND FX ON (the ME music stream starts only when enabled).
 *       CREDITS hides the logo, torch and menu: only the storm backdrop stays and the
 *       credits roll up slowly from the bottom of the screen (16 px/s, looping).
 *       Score: chick +100, potion +50, cave clear +250; shown in the gameplay status panel.
@@ -1796,7 +1799,7 @@ static int hudSubShId = -1;
 
 enum { GS_TITLE = 0, GS_HIGHSCORE, GS_CREDITS, GS_OPTIONS, GS_PLAY };
 static int gameState = GS_TITLE;
-static int musicEnabled = 1, sfxEnabled = 1;
+static int musicEnabled = 0, sfxEnabled = 0;   // sound off by default; OPTIONS toggles
 static int runScore = 0, highScore = 0, highCave = 0;
 
 static Sound sJump = { 0 };
@@ -2656,7 +2659,7 @@ static void collectPickups(void)
         chicksGot++;
         runScore += 100;
         if (runScore > highScore) highScore = runScore;
-        if (coinOk) PlaySound(sCoin);
+        if (coinOk && sfxEnabled) PlaySound(sCoin);
         for (int k = 0; k < 6; k++)
         {
             float a = 6.2831853f*(float)k/6.0f + 0.4f;
@@ -2676,7 +2679,7 @@ static void collectPickups(void)
         potionsGot++;
         runScore += 50;
         if (runScore > highScore) highScore = runScore;
-        if (coinOk) PlaySound(sCoin);
+        if (coinOk && sfxEnabled) PlaySound(sCoin);
         for (int k = 0; k < 5; k++)
         {
             float a = 6.2831853f*(float)k/5.0f + 0.9f;
@@ -2703,7 +2706,12 @@ static void updateFx(float dt)
 
 static void applyAudioSettings(void)
 {
-    if (musicOk) SetMusicVolume(bgm, musicEnabled? 0.5f : 0.0f);
+    if (musicOk)
+    {
+        SetMusicVolume(bgm, musicEnabled? 0.5f : 0.0f);
+        if (musicEnabled) PlayMusicStream(bgm);
+        else StopMusicStream(bgm);
+    }
     if (jumpOk) SetSoundVolume(sJump, sfxEnabled? 0.55f : 0.0f);
     if (coinOk) SetSoundVolume(sCoin, sfxEnabled? 0.65f : 0.0f);
 }
@@ -2830,7 +2838,7 @@ static void updateGame(float dt, const CaveInput *in)
             plVy = -JUMP_V*0.90f;
             ropeGrabLock = 12;
             jumpCut = in->jumpHeld? 0 : 1;
-            if (jumpOk) PlaySound(sJump);
+            if (jumpOk && sfxEnabled) PlaySound(sJump);
         }
         else if (move != 0)
         {
@@ -2899,7 +2907,7 @@ static void updateGame(float dt, const CaveInput *in)
             plVy = -JUMP_V;
             grounded = 0;
             jumpCut = in->jumpHeld? 0 : 1;
-            if (jumpOk) PlaySound(sJump);
+            if (jumpOk && sfxEnabled) PlaySound(sJump);
             fxSpawn(plX - 3.0f, plY - 1.0f, -14.0f, -22.0f, 0.3f, (Color){ 200, 190, 172, 220 });
             fxSpawn(plX + 3.0f, plY - 1.0f, 16.0f, -18.0f, 0.3f, (Color){ 186, 176, 158, 220 });
         }
@@ -3894,8 +3902,8 @@ static void audioInit(void)
 #endif
     if (IsMusicValid(bgm))
     {
-        SetMusicVolume(bgm, 0.5f);
-        PlayMusicStream(bgm);
+        SetMusicVolume(bgm, musicEnabled? 0.5f : 0.0f);
+        if (musicEnabled) PlayMusicStream(bgm);
         musicOk = 1;
     }
 #if defined(CAVE_VITA)
@@ -4751,7 +4759,7 @@ int main(void)
 #endif
         }
 #endif
-        if (musicOk) UpdateMusicStream(bgm);
+        if (musicOk && musicEnabled) UpdateMusicStream(bgm);
 
         BeginDrawing();
             ClearBackground((Color){ 5, 7, 12, 255 });

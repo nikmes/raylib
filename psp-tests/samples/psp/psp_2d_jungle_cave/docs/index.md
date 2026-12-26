@@ -47,7 +47,7 @@ level: 4x4 rooms of 10x8 tiles  # 40x32 tiles = 480x384 logical px; 8 ASCII temp
 atlas: 256x256 RGBA             # 256 KiB VRAM, 4 fill tiles + 45 rock edge tiles + sprites
 textures: [atlas, title 256x64 5551, 3x bg 256x128 5551, lightmap 240x136, glow 64x64]
 vram: requested 851972 B / free 130560 B / 0 evictions (PSP log: VRAM [assets])
-audio: ME sequencer XM (Creepy Cavern Crawl) + CC0 WAV jump/coin; libmeaudio pool 1024 KiB
+audio: OFF by default (musicEnabled=sfxEnabled=0; OPTIONS toggles ON); ME sequencer XM + CC0 WAV; libmeaudio pool 1024 KiB
 save: intothecaves.sav          # high score / best cave, host0: fallback; disabled in test arms
 tests: CAVE_TEST / TITLE_TEST   # scripted 600f gameplay / 200f menu runs (DEBUG_FLAGS)
 budgets_psp1000: {cave_test_work_ms: 5.05, title_work_ms: 4.91, fps: 60}
@@ -135,7 +135,7 @@ reset with `pspsh -p <port> -e reset`, send `./<prx>`, then capture with
 | Title screen / menus | `buildTitleTexture` 3943, `updateTitle` 4041, `drawTitleScreen` 4156 | Screen-space, not Camera2D; backdrop camera × `3/ZOOM` |
 | HUD text / overlays | `hudInit` 3840, `drawHud` 3854 | Static strings cached via `PSP_TextCache` |
 | Input mapping | `readInput` 4489, `CaveInput` 1709 | D-pad + nub (deadzone 0.30); X jump, Square shoot |
-| Audio / music | `audioInit` 3791, `applyAudioSettings` 2668, `audio_data.h` | XM is 8-channel (MOD→XM converted); don't revert to `.mod` |
+| Audio / music | `audioInit` 3791, `applyAudioSettings` 2707, `audio_data.h` | Sound off by default (OPTIONS toggles); XM is 8-channel (MOD→XM converted); don't revert to `.mod` |
 | High score save | `loadHighScore` 2675, `saveHighScore` 2695 | `intothecaves.sav`, host0 fallback; off in test arms |
 | Test scripts | `testInput` 4512, `titleTestInput` 4545, `main` loop 4618 | `CAVE_TEST`, `TITLE_TEST` |
 | Performance regressions | `PspCounters*`, `psp_counters.c`, logs `SPLIT`/`STATS` | PSP-1000 222 MHz is the tight target |

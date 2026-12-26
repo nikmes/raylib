@@ -230,12 +230,15 @@ bones) and two 18×15 treasure chests (closed, open with gold glint).
   stone; the decorations on the letters (moss, vines, grass, ferns, mushrooms, skeletons) are
   anchored to their letter and follow its tilt — and the CRAWL quake translation too, so the
   moss on C, mushroom on A, moss on W and vine over L shake together with the letters and the
-  torch. **Idle hero**: the cave explorer stands at the bottom right of the title
+  torch. **Idle hero**: the lantern-and-shovel cave explorer (redrawn after the reference
+  prospector: wide-brim brown hat, long grey beard, teal coat, gold-buckled belt, canvas
+  backpack, brown boots, glowing hanging lantern in the back hand and a planted shovel in
+  the front hand — also the gameplay sprite) stands at the bottom right of the title
   screen (mirrored atlas idle frames at y=98, drawn 3× = 54×72 px, crisp after the lightmap)
   with a soft ground shadow under his boots and cycles postures every 11 s: stand (slow
   3.2 s breathing: exhale frame → inhale frame with the upper body 1 texel higher) → scratches
-  his head (two hand-jitter frames with a squint) → hand on hip looking up → arms crossed →
-  stand. Six new 18×24 idle frames (+ mirrored copies) were added to the free atlas band
+  his head (two hand-jitter frames with a squint, shovel planted) → hand on hip looking up →
+  resting both hands on the shovel → stand. Six new 18×24 idle frames (+ mirrored copies) were added to the free atlas band
   y=98..123; the BEST score label moved to the bottom left. **Gameplay idle breathing**: when
   the player stands still on the ground the gameplay sprite switches to the same idle frames
   (atlas y=99) and breathes slowly — exhale for ~0.9 s, inhale (upper body 1 texel up, legs and
@@ -268,7 +271,8 @@ bones) and two 18×15 treasure chests (closed, open with gold glint).
   Scoring: chick +100, potion +50, cave clear +250; the
   gameplay status panel shows CAVE / CHICKS / POTIONS / SCORE / FPS and the completion overlay
   shows the run score. A `DEBUG_FLAGS="-DTITLE_TEST"` build steps through every menu screen and
-  starts a run automatically (logged `TITLE TEST frame=… state=… menu=… opt=… music=… sfx=…`);
+  starts a run automatically (logged `TITLE TEST frame=… state=… menu=… opt=… music=… sfx=…`;
+  it opens with `music=0 sfx=0` by default and frame 40 flips SOUND FX to `sfx=1`);
   while CREDITS is open the credit lines move up 54 px in 200 frames (16 px/s measured).
 - **Level method (Spelunky rooms)**: a 4×4 grid of 10×8 tile rooms (40×32 tiles = 480×384 logical
   px, multiple screens). A randomized **Kruskal spanning tree** over the 16 rooms (24 grid edges,
@@ -375,6 +379,11 @@ bones) and two 18×15 treasure chests (closed, open with gold glint).
   + `me_xm_pack` and against libopenmpt decoding: identical 45.076 s duration, 0.987 RMS-envelope
   correlation) and embedded as `audio_creepy_cavern_xm` (180,963 B) through the ME sequencer
   (`AUDIO: music fmt=xm path=me_seq`, `CAVE audio ... xmBytes=180963`, 0 underruns / 0 clips).
+  **Sound is OFF by default** (`musicEnabled = sfxEnabled = 0`): the music stream is not
+  started at boot (`StopMusicStream` in `applyAudioSettings`, `UpdateMusicStream` skipped
+  while off), all `PlaySound` calls are guarded by `sfxEnabled`, and OPTIONS → MUSIC /
+  SOUND FX turns them ON; toggling MUSIC ON calls `PlayMusicStream` (starts from the top).
+  With sound off the ME stats log `backend=0 blocks=0 underruns=0`.
 - **Cave decoration** (non-interactive, placed per level seed by hash): hanging vines under rock
   ceilings (26 % of empty cells with rock above), floor plants (grass/fern/mushroom, 26 % of free
   supported cells), moss strips (18×6) on a quarter of the top-facing rock tiles, and per room a
@@ -429,11 +438,12 @@ bones) and two 18×15 treasure chests (closed, open with gold glint).
   doorway to x=227 logical (which pans the camera) — logging `CAVE TEST frame=… pos=… ground=…
   rope=… chicks=… potions=… pots=… bullets=… level=… complete=…` every 60 frames and
   `CAVE pot broken / chick / potion / complete / next` events.
-It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.678 ms / 59.96 fps** on
-the title screen with rain + lightning (`work 4.906 ms`) and **16.683 ms / 59.94 fps**
-in the CAVE_TEST gameplay run (`work 5.048 ms`, lights ~40 with campfires; PSP Street 16.677 ms /
-59.96 fps, `work 3.008 ms`), ME audio 0 underruns / 0 clips; the playable build (lights ~40 per
-level) logs `FRAME 60…840 fps 60` on both the PSP-1000 (222 MHz default) and the PSP Street. VRAM
+It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.683 ms / 59.94 fps** on
+the title screen with rain + lightning (`work 5.545 ms`) and **16.686 ms / 59.93 fps**
+in the CAVE_TEST gameplay run (`work 5.542 ms`, lights ~40 with campfires; PSP Street 16.678 ms /
+59.96 fps, `work 3.360 ms`), ME audio with sound off `backend=0 blocks=0 underruns=0 clips=0`;
+the playable build (lights ~40 per level, silent by default) logs `FRAME 60…840 fps 60` on
+both the PSP-1000 (222 MHz default) and the PSP Street. VRAM
 with 1.5× art + 256×256 RGBA atlas (256 KiB, was 128 KiB) + 3× 256×128 5551 backdrop textures +
 5551 rock title: requested 851,972 B of the 982,528 B free at boot (130,560 B left), 0 residency
 evictions / 0 reloads / 0 allocation failures across 600 frames.
