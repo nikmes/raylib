@@ -368,9 +368,12 @@ static Texture2D buildCrestTexture(void)
                     + 0.10f*sinf(2.0f*PI_*(13.0f*u + 7.0f*v) + 5.0f);
             float f = 0.5f + n*0.5f;
             float streak = 0.5f + 0.5f*sinf(2.0f*PI_*(4.0f*u + 0.35f*sinf(2.0f*PI_*2.0f*v)));
-            float a = smoothf(0.18f, 0.70f, f*0.82f + 0.18f*streak);
-            a *= 0.70f + 0.30f*smoothf(0.08f, 0.48f, f);
-            if (a < 0.03f) a = 0.0f;
+            // High threshold + fine ripples: mostly holes and thin lacy trails, so the
+            // overlay reads as scattered foam rather than solid white patches.
+            float ripple = 0.20f*sinf(2.0f*PI_*(17.0f*u + 11.0f*v) + 0.9f)
+                         + 0.15f*sinf(2.0f*PI_*(22.0f*u - 14.0f*v) + 2.7f);
+            float a = smoothf(0.36f, 0.80f, (f + ripple*0.5f)*0.72f + 0.28f*streak);
+            if (a < 0.05f) a = 0.0f;
             int o = (y*W + x)*4;
             px[o + 0] = 236;
             px[o + 1] = 246;
@@ -710,7 +713,7 @@ static void loadScultaModels(void)
  * ---------------------------------------------------------------------------------------- */
 
 #define SEA_COLS 21
-#define SEA_ROWS 14
+#define SEA_ROWS 13
 #define SEA_N    (SEA_COLS*SEA_ROWS)
 #define SEA_I    ((SEA_COLS - 1)*(SEA_ROWS - 1)*6)
 #define WAVE_N   3
@@ -731,7 +734,7 @@ static const float waveSteep[WAVE_N] = { 1.25f, 1.25f, 1.25f };
 // Horizontal distances of the grid rows. Dense where the ships sail, geometric beyond.
 static const float seaDist[SEA_ROWS] = {
     4.5f, 6.4f, 9.0f, 12.5f, 17.0f, 23.0f, 31.0f, 42.0f,
-    56.0f, 75.0f, 100.0f, 140.0f, 220.0f, 400.0f
+    56.0f, 75.0f, 100.0f, 220.0f, 400.0f
 };
 
 static float seaVerts[SEA_N*3];
@@ -756,13 +759,23 @@ static Mesh flrMesh;
 static Material flrMat;
 static int flrTriCount;
 
-// Jacobian crest foam: foam strength per vertex + a compacted overlay mesh that only
-// indexes the triangles where the surface compresses.
-static unsigned char seaFoam[SEA_N];
-static float foamVerts[SEA_N*3];
-static float foamUV[SEA_N*2];
-static unsigned char foamCol[SEA_N*4];
-static unsigned short foamIdx[SEA_I];
+// Jacobian crest foam: its own camera-aligned overlay grid, finer than the ocean mesh so
+// the foaming crest triangles are small enough to read as lacy foam instead of big plates.
+#define FOAM_COLS 15
+#define FOAM_ROWS 14
+#define FOAM_N    (FOAM_COLS*FOAM_ROWS)
+#define FOAM_I    ((FOAM_COLS - 1)*(FOAM_ROWS - 1)*6)
+static const float foamDist[FOAM_ROWS] = {
+    4.5f, 5.5f, 6.7f, 8.2f, 10.0f, 12.2f, 14.8f, 18.0f,
+    21.9f, 26.6f, 32.3f, 39.3f, 47.8f, 58.1f
+};
+static unsigned char foamGAlpha[FOAM_N];
+static float foamGVerts[FOAM_N*3];
+static float foamGUV[FOAM_N*2];
+static float foamVerts[FOAM_N*3];
+static float foamUV[FOAM_N*2];
+static unsigned char foamCol[FOAM_N*4];
+static unsigned short foamIdx[FOAM_I];
 static Mesh foamMesh;
 static Material foamMat;
 static int foamTriCount;
@@ -937,8 +950,6 @@ static void seaUpdate(const Camera *cam, float t)
         float hw = d*SEA_HALF_K;
         float rxw = rx*hw, rzw = rz*hw;
         float fade = seaFadeAt(bz);
-        // Crest foam fades out before the fogged distance so no overdraw is spent there.
-        float foamFade = (d <= 100.0f)? 1.0f : clampf((160.0f - d)/60.0f, 0.0f, 1.0f);
         // Optical path per metre of depth along the view ray, from the row's ray slope.
         float camH = cam->position.y - 0.3f;
         if (camH < 1.5f) camH = 1.5f;
@@ -1056,68 +1067,8 @@ static void seaUpdate(const Camera *cam, float t)
                 sc[3] = 251;
             }
 
-            // Jacobian of the horizontal displacement map: J = txx*tzz - txz^2.
-            // The surface pinches at crests where J drops; foam gathers there.
-            unsigned char fa = 0;
-            if (foamFade > 0.0f)
-            {
-                float jac = txx*tzz - txz*txz;
-                if (jac < 0.86f)
-                {
-                    float foam = smoothf(0.86f, 0.45f, jac)*foamFade;
-                    foam *= 1.35f;
-                    if (foam > 1.0f) foam = 1.0f;
-                    if (foam >= 0.02f) fa = (unsigned char)(foam*255.0f);
-                }
-            }
-            seaFoam[idx] = fa;
         }
     }
-
-    // Compact the foam overlay to the foaming triangles and only their vertices, so the
-    // generic dynamic-mesh pack handles a few dozen verts instead of the whole ocean grid.
-    // Foam strengths are already bytes, so the triangle filter is integer-only.
-    static unsigned short foamMap[SEA_N];
-    int fk = 0, fvN = 0;
-    memset(foamMap, 0xFF, sizeof(foamMap));
-    // Row-cells beyond 140 m have (near-)zero foamFade.
-    const int foamIdxMax = 11*(SEA_COLS - 1)*6;
-    for (int q = 0; q < foamIdxMax; q += 3)
-    {
-        unsigned short ids[3] = { seaIdx[q], seaIdx[q + 1], seaIdx[q + 2] };
-        unsigned char f = seaFoam[ids[0]];
-        if (seaFoam[ids[1]] > f) f = seaFoam[ids[1]];
-        if (seaFoam[ids[2]] > f) f = seaFoam[ids[2]];
-        if (f <= 40) continue;
-
-        for (int c = 0; c < 3; c++)
-        {
-            int id = ids[c];
-            unsigned int m = foamMap[id];
-            if (m == 0xFFFFu)
-            {
-                m = (unsigned int)fvN++;
-                foamMap[id] = (unsigned short)m;
-                const float *v = &seaVerts[id*3];
-                float *fv = &foamVerts[m*3];
-                fv[0] = v[0];
-                fv[1] = v[1] + 0.10f;
-                fv[2] = v[2];
-                float *fuv = &foamUV[m*2];
-                fuv[0] = v[0]*(1.0f/9.0f) + t*0.012f;
-                fuv[1] = v[2]*(1.0f/9.0f) - t*0.010f;
-                unsigned char *cl = &foamCol[m*4];
-                cl[0] = 248;
-                cl[1] = 254;
-                cl[2] = 252;
-                cl[3] = seaFoam[id];
-            }
-            foamIdx[fk++] = (unsigned short)m;
-        }
-    }
-    foamTriCount = fk/3;
-    foamMesh.vertexCount = fvN;
-    foamMesh.triangleCount = foamTriCount;
 
     // Only draw seabed triangles that are shallow enough to show through the water.
     int ft = 0;
@@ -1144,6 +1095,150 @@ static void seaUpdate(const Camera *cam, float t)
     }
     flrTriCount = ft/3;
     flrMesh.triangleCount = flrTriCount;
+}
+
+// Crest foam overlay: camera-aligned camera-space grid in Gerstner base space, converted to
+// displaced surface vertices with the Jacobian foam strength per vertex. Only foaming
+// triangles are compacted into the draw mesh (the same base-space evaluation the ocean
+// grid uses, without normals, floor or colour work).
+static void foamUpdate(const Camera *cam, float t)
+{
+    float fx = cam->target.x - cam->position.x;
+    float fz = cam->target.z - cam->position.z;
+    float fl = fx*fx + fz*fz;
+    if (fl < 1e-8f) { fx = 0.0f; fz = 1.0f; }
+    else { fl = 1.0f/sqrtf(fl); fx *= fl; fz *= fl; }
+
+    float rx = -fz, rz = fx;
+    float cx = cam->position.x, cz = cam->position.z;
+    const float invCols = 1.0f/(float)(FOAM_COLS - 1);
+    const float inv5 = 1.0f/5.0f;
+
+    for (int j = 0; j < FOAM_ROWS; j++)
+    {
+        float d = foamDist[j];
+        float bx = cx + fx*d;
+        float bz = cz + fz*d;
+        float hw = d*SEA_HALF_K;
+        float rxw = rx*hw, rzw = rz*hw;
+        float fade = seaFadeAt(bz);
+        // Foam fades out well before the fogged horizon so distant specks cost nothing.
+        float foamFade = (d <= 38.0f)? 1.0f : clampf((58.0f - d)/20.0f, 0.0f, 1.0f);
+
+        float basePh[WAVE_N], stepU[WAVE_N];
+        float ampF[WAVE_N], dispX[WAVE_N], dispZ[WAVE_N];
+        float txxC[WAVE_N], txzC[WAVE_N], tzzC[WAVE_N];
+        for (int w = 0; w < WAVE_N; w++)
+        {
+            float k = waveK[w], dx = waveDirX[w], dz = waveDirZ[w];
+            float a = waveAmp[w]*fade;
+            float sk = waveSteep[w]*k*a;
+            basePh[w] = k*(dx*bx + dz*bz) - waveW[w]*t;
+            stepU[w] = k*(dx*rxw + dz*rzw);
+            ampF[w] = a;
+            dispX[w] = waveSteep[w]*a*dx;
+            dispZ[w] = waveSteep[w]*a*dz;
+            txxC[w] = sk*dx*dx;
+            txzC[w] = sk*dx*dz;
+            tzzC[w] = sk*dz*dz;
+        }
+
+        for (int i = 0; i < FOAM_COLS; i++)
+        {
+            int idx = j*FOAM_COLS + i;
+            float u = (float)i*invCols*2.0f - 1.0f;
+            float x = bx + rxw*u;
+            float z = bz + rzw*u;
+
+            float h = 0.0f, ox = 0.0f, oz = 0.0f;
+            float txx = 1.0f, txz = 0.0f, tzz = 1.0f;
+            for (int w = 0; w < WAVE_N; w++)
+            {
+                float s, c;
+                ast_sincos(basePh[w] + u*stepU[w], &s, &c);
+                h += ampF[w]*s;
+                ox += dispX[w]*c;
+                oz += dispZ[w]*c;
+                txx -= txxC[w]*s;
+                txz -= txzC[w]*s;
+                tzz -= tzzC[w]*s;
+            }
+
+            float wx = x + ox, wz = z + oz;
+            float *v = &foamGVerts[idx*3];
+            v[0] = wx;
+            v[1] = h + 0.10f;
+            v[2] = wz;
+            float *uv = &foamGUV[idx*2];
+            uv[0] = wx*inv5 + t*0.022f;
+            uv[1] = wz*inv5 - t*0.018f;
+
+            unsigned char fa = 0;
+            if (foamFade > 0.0f)
+            {
+                float jac = txx*tzz - txz*txz;
+                if (jac < 0.84f)
+                {
+                    float foam = smoothf(0.84f, 0.44f, jac)*foamFade;
+                    foam *= 1.45f;
+                    if (foam > 1.0f) foam = 1.0f;
+                    if (foam >= 0.004f) fa = (unsigned char)(foam*255.0f);
+                }
+            }
+            foamGAlpha[idx] = fa;
+        }
+    }
+
+    // Compact to the foaming triangles only (integer byte test, no float compare).
+    static unsigned short fmap[FOAM_N];
+    int fk = 0, fvN = 0;
+    memset(fmap, 0xFF, sizeof(fmap));
+    for (int j = 0; j < FOAM_ROWS - 1; j++)
+    {
+        for (int i = 0; i < FOAM_COLS - 1; i++)
+        {
+            int a = j*FOAM_COLS + i;
+            int b = a + 1;
+            int c = a + FOAM_COLS;
+            int e = c + 1;
+            const int tri[2][3] = { { a, c, b }, { b, c, e } };
+            for (int k = 0; k < 2; k++)
+            {
+                unsigned char f = foamGAlpha[tri[k][0]];
+                if (foamGAlpha[tri[k][1]] > f) f = foamGAlpha[tri[k][1]];
+                if (foamGAlpha[tri[k][2]] > f) f = foamGAlpha[tri[k][2]];
+                if (f <= 1) continue;
+                for (int q = 0; q < 3; q++)
+                {
+                    int id = tri[k][q];
+                    unsigned int m = fmap[id];
+                    if (m == 0xFFFFu)
+                    {
+                        m = (unsigned int)fvN++;
+                        fmap[id] = (unsigned short)m;
+                        const float *gv = &foamGVerts[id*3];
+                        float *fv = &foamVerts[m*3];
+                        fv[0] = gv[0];
+                        fv[1] = gv[1];
+                        fv[2] = gv[2];
+                        const float *guv = &foamGUV[id*2];
+                        float *fuv = &foamUV[m*2];
+                        fuv[0] = guv[0];
+                        fuv[1] = guv[1];
+                        unsigned char *cl = &foamCol[m*4];
+                        cl[0] = 236;
+                        cl[1] = 246;
+                        cl[2] = 244;
+                        cl[3] = foamGAlpha[id];
+                    }
+                    foamIdx[fk++] = (unsigned short)m;
+                }
+            }
+        }
+    }
+    foamTriCount = fk/3;
+    foamMesh.vertexCount = fvN;
+    foamMesh.triangleCount = foamTriCount;
 }
 
 /* ------------------------------------------------------------------------------------------
@@ -2354,6 +2449,9 @@ int main(void)
         PROF_ADD(14);
         PROF_T0();
         seaUpdate(&camera, t);
+#if !defined(NO_FOAM)
+        foamUpdate(&camera, t);
+#endif
         PROF_ADD(13);
         PROF_T0();
         fxUpdate(dt);
@@ -2448,7 +2546,9 @@ int main(void)
                 if (foamTriCount > 0)
                 {
                     PSP_SetDepthBias(0.05f, 4.0f);
+                    rlpspSetForceCleanHint(1);
                     DrawMesh(foamMesh, foamMat, MatrixIdentity());
+                    rlpspSetForceCleanHint(0);
                     PSP_SetDepthBias(0.0f, 0.0f);
                 }
 #endif
