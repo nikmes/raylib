@@ -6,10 +6,12 @@
 *   Written for this port. Everything is generated procedurally at boot:
 *     - one 256x128 RGBA atlas (surface cave rock / four seamless deep-rock fill variants /
 *       one-way platform / rope / pot / torch tiles, two chick frames, potion, 6 player frames
-*       + 6 mirrored left-facing copies, two cave silhouette parallax strips) built from code
-*       - no external assets; rock cells with open air above (floors/ledges) use the faceted
-*       surface tile, all other rock (walls, ceilings, deep fill) uses the seamless fill
-*       variants so roofs, walls and stacked rock read as one continuous mass
+*       + 6 mirrored left-facing copies) built from code
+*       - no external assets; rock uses an autotile scheme: every rock cell draws a seamless
+*       rock-slab fill variant (4 variants, periodic mottling + crack network + specks), then
+*       a 12x12 rim overlay selected by the 4-bit exposure mask (N/E/S/W air contact) adds
+*       bright top/left lit rims, dark right/bottom shadow rims and corner bevels, so floors,
+*       walls, ceilings and stacked rock blend into one continuous rock mass with lit edges
 *     - level layout follows the Spelunky room-graph method: a 4x4 grid of 10x8 tile rooms
 *       (40x32 tiles = 480x384 logical px) connected by a randomized Kruskal spanning tree
 *       plus a few optional loop edges; rooms are stamped from 8 hand-designed ASCII
@@ -38,6 +40,11 @@
 *       light pool around every torch/lamp is clearly visible. Per-light seed phases drive
 *       radius/brightness/position tremble; lamps also swing (+-0.39 rad) around the rock
 *       anchor and their light travels with the lamp body; torches use two flame frames
+*     - parallax backdrop: cool cave-haze gradient behind three procedural 128x96 silhouette
+*       layers (periodic in x, point filtered, 3x screen scale): distant arch wall with tunnel
+*       openings + foothill ridge (factor 0.10), mid rock pillars + ceiling stalactites
+*       (0.22), dark near rock lip + big hanging stalactite teeth (0.42), each with lit rim
+*       edges and hash speckles, plus gentle vertical parallax and far-layer drift
 *     - decoration (non-interactive, placed by level-seed hash): hanging vines under rock
 *       ceilings, moss strips on top-facing rock, grass tufts / ferns / mushrooms on floors,
 *       water drips falling from exposed rock undersides with landing splashes, lying
@@ -282,38 +289,9 @@ static void genPlayerFrame(int ox, int oy, int frame)
 
 static void genTiles(void)
 {
-    // rock block 12x12 at (0,0)
-    for (int y = 0; y < 12; y++)
-        for (int x = 0; x < 12; x++)
-        {
-            unsigned int n = hash32((unsigned)(x*53 + y*101 + 7));
-            int nz = (int)(n & 15u) - 7;
-            Color c;
-            if (y == 0) c = (Color){ 148, 156, 174, 255 };
-            else if (y == 1) c = (Color){ 118, 124, 142, 255 };
-            else if (y == 11) c = (Color){ 44, 48, 60, 255 };
-            else
-            {
-                float u = (float)(y - 2)/9.0f;
-                c = mixc((Color){ 96, 100, 118, 255 }, (Color){ 62, 66, 82, 255 }, u);
-                c.r = (unsigned char)((int)c.r + nz);
-                c.g = (unsigned char)((int)c.g + nz);
-                c.b = (unsigned char)((int)c.b + nz);
-            }
-            if ((x == 0) || (x == 11))
-            {
-                c.r = (unsigned char)((int)c.r - 16);
-                c.g = (unsigned char)((int)c.g - 16);
-                c.b = (unsigned char)((int)c.b - 16);
-            }
-            if (((n >> 5) & 31u) == 3u) c = (Color){ 48, 52, 66, 255 };
-            if ((y >= 2) && (y <= 4) && (((n >> 9) & 63u) == 5u)) c = (Color){ 94, 148, 96, 255 };
-            if ((y == 0) && (((n >> 3) & 7u) == 0u)) c = (Color){ 104, 162, 100, 255 };
-            apx(x, y, c);
-        }
-    // continuous deep-rock fill variants 12x12 at (72..119,0): seamless periodic mottling,
-    // low contrast, no per-tile border or face highlight, picked per cell by hash so buried
-    // rock stacks into one continuous mass under the faceted surface tile
+    // continuous deep-rock fill variants 12x12 at (72..119,0): seamless periodic rock-slab
+    // texture (soft mottling + dark crack network + sparse specks), no per-tile border or
+    // face highlight - this is the base under every rock cell, so rock stacks as one mass
     for (int v = 0; v < 4; v++)
     {
         const int ox = 72 + v*12;
@@ -326,17 +304,97 @@ static void genTiles(void)
                 float f = 0.5f*sinf(a*(px + py) + ph) + 0.35f*sinf(a*(px - py) + ph*1.3f + 1.1f) +
                           0.25f*sinf(a*(2.0f*px) + ph*0.7f) + 0.20f*sinf(a*(2.0f*py) + 0.5f);
                 f *= 0.5f;
-                Color c = mixc((Color){ 78, 82, 98, 255 }, (Color){ 92, 96, 114, 255 },
-                               clampf(f*0.5f + 0.5f, 0.0f, 1.0f));
+                Color c = mixc((Color){ 74, 78, 94, 255 }, (Color){ 104, 109, 128, 255 },
+                               clampf(f*0.6f + 0.5f, 0.0f, 1.0f));
+                float seam = sinf(a*(px + 0.25f) + ph)*sinf(a*(py + 0.10f) + ph*0.6f);
+                if (seam > 0.72f) c = mixc(c, (Color){ 56, 60, 76, 255 }, 0.55f);
                 unsigned int n = hash32((unsigned)(x*53 + y*101 + v*211 + 17));
                 int nz = (int)(n & 7u) - 3;
                 c.r = (unsigned char)((int)c.r + nz);
                 c.g = (unsigned char)((int)c.g + nz);
                 c.b = (unsigned char)((int)c.b + nz);
-                if (((n >> 5) & 127u) == 3u) c = (Color){ 62, 66, 82, 255 };
-                if (((n >> 12) & 255u) == 5u) c = (Color){ 100, 104, 122, 255 };
+                if (((n >> 5) & 63u) == 3u) c = (Color){ 58, 62, 78, 255 };
+                if (((n >> 11) & 127u) == 5u) c = (Color){ 126, 132, 152, 255 };
                 apx(ox + x, y, c);
             }
+    }
+    // rock edge-blend rim overlays for the 16 exposure masks at (0..191,116): bit0=N (air
+    // above), bit1=E, bit2=S, bit3=W. Only the exposed faces are painted (centre stays
+    // transparent so the seamless fill shows through and neighbouring rim tiles fuse).
+    for (int m = 1; m < 16; m++)
+    {
+        const int ox = m*12, oy = 116;
+        int eN = (m & 1) != 0, eE = (m & 2) != 0, eS = (m & 4) != 0, eW = (m & 8) != 0;
+        const Color hi    = { 152, 160, 178, 255 };
+        const Color hi2   = { 124, 132, 150, 255 };
+        const Color litL  = { 130, 138, 156, 255 };
+        const Color litL2 = { 108, 114, 132, 255 };
+        const Color mid   = { 98, 104, 122, 255 };
+        const Color darkR = { 52, 56, 70, 255 };
+        const Color darkR2= { 68, 72, 88, 255 };
+        const Color darkB = { 40, 44, 58, 255 };
+        const Color darkB2= { 68, 72, 88, 255 };
+        if (eN)
+        {
+            for (int x = 0; x < 12; x++)
+            {
+                unsigned int n = hash32((unsigned)(x*31 + m*17 + 5));
+                apx(ox + x, oy + 0, ((n & 7u) == 0u)? hi2 : hi);
+            }
+            for (int x = 0; x < 12; x++)
+            {
+                unsigned int n = hash32((unsigned)(x*13 + m*7 + 9));
+                apx(ox + x, oy + 1, ((n & 3u) == 0u)? mid : hi2);
+            }
+            for (int x = 0; x < 12; x++)
+            {
+                unsigned int n = hash32((unsigned)(x*29 + m*3 + 1));
+                if ((n & 1u) == 0u) apx(ox + x, oy + 2, mid);
+            }
+        }
+        if (eW)
+        {
+            for (int y = 0; y < 12; y++)
+            {
+                unsigned int n = hash32((unsigned)(y*37 + m*11 + 3));
+                apx(ox + 0, oy + y, ((n & 7u) == 0u)? litL2 : litL);
+            }
+            for (int y = 1; y < 11; y++)
+            {
+                unsigned int n = hash32((unsigned)(y*17 + m*5 + 7));
+                if ((n & 1u) == 0u) apx(ox + 1, oy + y, litL2);
+            }
+        }
+        if (eE)
+        {
+            for (int y = 0; y < 12; y++)
+            {
+                unsigned int n = hash32((unsigned)(y*41 + m*13 + 2));
+                apx(ox + 11, oy + y, ((n & 7u) == 0u)? darkR2 : darkR);
+            }
+            for (int y = 1; y < 11; y++)
+            {
+                unsigned int n = hash32((unsigned)(y*19 + m*5 + 8));
+                if ((n & 3u) == 0u) apx(ox + 10, oy + y, darkR2);
+            }
+        }
+        if (eS)
+        {
+            for (int x = 0; x < 12; x++)
+            {
+                unsigned int n = hash32((unsigned)(x*23 + m*19 + 4));
+                apx(ox + x, oy + 11, ((n & 7u) == 0u)? darkB2 : darkB);
+            }
+            for (int x = 0; x < 12; x++)
+            {
+                unsigned int n = hash32((unsigned)(x*11 + m*7 + 6));
+                if ((n & 3u) == 0u) apx(ox + x, oy + 10, darkB2);
+            }
+        }
+        if (eN && eW) { apx(ox + 0, oy + 0, (Color){ 182, 190, 208, 255 }); apx(ox + 1, oy + 0, hi); apx(ox + 0, oy + 1, litL); }
+        if (eN && eE) { apx(ox + 11, oy + 0, hi2); apx(ox + 10, oy + 0, hi); apx(ox + 11, oy + 1, darkR2); }
+        if (eS && eW) { apx(ox + 0, oy + 11, darkB2); apx(ox + 1, oy + 11, darkB); apx(ox + 0, oy + 10, mid); }
+        if (eS && eE) { apx(ox + 11, oy + 11, (Color){ 32, 36, 48, 255 }); apx(ox + 10, oy + 11, darkB); apx(ox + 11, oy + 10, darkR); }
     }
     // one-way platform plank 12x12 at (12,0)
     {
@@ -713,48 +771,6 @@ static void genDecor(void)
     }
 }
 
-static void genCaveStrips(void)
-{
-    // far cave silhouette (0,32,128,32)
-    for (int x = 0; x < 128; x++)
-    {
-        float a = 6.2831853f*(float)x/128.0f;
-        float h = 12.0f + 5.0f*sinf(a*2.0f + 0.6f) + 3.0f*sinf(a*5.0f + 1.3f) + 1.5f*sinf(a*11.0f + 2.4f);
-        int top = 31 - (int)h;
-        if (top < 4) top = 4;
-        for (int y = top; y < 32; y++)
-        {
-            float u = (float)(y - top)/(float)(32 - top);
-            Color c = mixc((Color){ 40, 50, 74, 255 }, (Color){ 14, 18, 30, 255 }, u);
-            if (y == top) c = (Color){ 64, 78, 110, 255 };
-            int nz = (int)(hash32((unsigned)(x*131 + y*17)) & 7u) - 3;
-            c.r = (unsigned char)clampf((float)c.r + (float)nz, 0.0f, 255.0f);
-            c.g = (unsigned char)clampf((float)c.g + (float)nz, 0.0f, 255.0f);
-            c.b = (unsigned char)clampf((float)c.b + (float)nz, 0.0f, 255.0f);
-            apx(x, 32 + y, c);
-        }
-    }
-    // near cave silhouette (128,32,128,32)
-    for (int x = 0; x < 128; x++)
-    {
-        float a = 6.2831853f*(float)x/128.0f;
-        float h = 9.0f + 4.0f*sinf(a*3.0f + 1.1f) + 2.5f*sinf(a*7.0f + 0.3f) + 1.2f*sinf(a*13.0f + 1.7f);
-        int top = 31 - (int)h;
-        if (top < 6) top = 6;
-        for (int y = top; y < 32; y++)
-        {
-            float u = (float)(y - top)/(float)(32 - top);
-            Color c = mixc((Color){ 22, 28, 46, 255 }, (Color){ 8, 10, 18, 255 }, u);
-            if (y == top) c = (Color){ 36, 46, 70, 255 };
-            int nz = (int)(hash32((unsigned)(x*97 + y*29)) & 7u) - 3;
-            c.r = (unsigned char)clampf((float)c.r + (float)nz, 0.0f, 255.0f);
-            c.g = (unsigned char)clampf((float)c.g + (float)nz, 0.0f, 255.0f);
-            c.b = (unsigned char)clampf((float)c.b + (float)nz, 0.0f, 255.0f);
-            apx(128 + x, 32 + y, c);
-        }
-    }
-}
-
 static void buildAtlas(void)
 {
     atlasImg = GenImageColor(ATLW, ATLH, BLANK);
@@ -776,14 +792,12 @@ static void buildAtlas(void)
                     p[(12 + j)*ATLW + dx + i] = p[(12 + j)*ATLW + sx + (13 - i)];
         }
     }
-    genCaveStrips();
     atlas = LoadTextureFromImage(atlasImg);
     SetTextureFilter(atlas, TEXTURE_FILTER_POINT);
     UnloadImage(atlasImg);
 }
 
 /* atlas source rectangles */
-static const Rectangle rcRock   = { 0, 0, 12, 12 };
 static const Rectangle rcRockFill[4] = { { 72, 0, 12, 12 }, { 84, 0, 12, 12 },
                                          { 96, 0, 12, 12 }, { 108, 0, 12, 12 } };
 static const Rectangle rcPlat   = { 12, 0, 12, 12 };
@@ -799,8 +813,6 @@ static const Rectangle rcSkel[2]  = { { 0, 92, 16, 10 }, { 20, 92, 16, 10 } };
 static const Rectangle rcChest[2] = { { 40, 92, 12, 10 }, { 54, 92, 12, 10 } };
 static const Rectangle rcChick[2] = { { 48, 1, 8, 8 }, { 56, 1, 8, 8 } };
 static const Rectangle rcPotion = { 64, 1, 6, 9 };
-static const Rectangle rcCaveFar  = { 0, 32, 128, 32 };
-static const Rectangle rcCaveNear = { 128, 32, 128, 32 };
 
 /* ------------------------------------------------------------------------------------------
  * Room templates (10x8): '#' rock, '.' empty, '=' one-way platform, 'R' rope, 'P' pot.
@@ -1953,19 +1965,174 @@ static Camera2D makeCaveCam(void)
     return c;
 }
 
-static void drawBackdrop(void)
+/* ------------------------------------------------------------------------------------------
+ * Parallax backdrop: three procedural 128x64 silhouette layers (periodic in x, drawn 3x)
+ * over a cool cave-haze gradient: distant arch wall with tunnel openings + foothill ridge,
+ * mid rock pillars + ceiling stalactites, dark near rock lip + big hanging stalactite
+ * teeth. Each layer has a lit rim edge and hash speckles, gentle vertical parallax and
+ * far-layer drift.
+ * ---------------------------------------------------------------------------------------- */
+
+#define BG_W 128
+#define BG_H 96
+static Texture2D bgLayer[3];
+
+static float bgBump(float x, float c, float w, float hgt)
 {
-    DrawRectangleGradientV(0, 0, VW*S, VH*S, (Color){ 16, 22, 36, 255 }, (Color){ 5, 7, 12, 255 });
-    float df = -fmodf(camTX*0.12f*ZOOM, 384.0f);
-    float dn = -fmodf(camTX*0.28f*ZOOM, 384.0f);
-    for (int k = -1; k <= 1; k++)
-        DrawTexturePro(atlas, rcCaveFar, (Rectangle){ floorf(df + 384.0f*(float)k), 132.0f, 384.0f, 96.0f },
-                       (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
-    DrawRectangle(0, 228, VW*S, VH*S - 228, (Color){ 6, 8, 14, 255 });
-    for (int k = -1; k <= 1; k++)
-        DrawTexturePro(atlas, rcCaveNear, (Rectangle){ floorf(dn + 384.0f*(float)k), 176.0f, 384.0f, 96.0f },
-                       (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
-    DrawRectangle(0, 272 - 4, VW*S, 4, (Color){ 4, 5, 9, 255 });
+    float d = x - c;
+    while (d > (float)BG_W*0.5f) d -= (float)BG_W;
+    while (d < -(float)BG_W*0.5f) d += (float)BG_W;
+    float q = d/w;
+    if ((q <= -1.0f) || (q >= 1.0f)) return 0.0f;
+    float k = cosf(q*1.5707963f);
+    return hgt*k*k;
+}
+
+static void genBgLayer(int layer)
+{
+    Image img = GenImageColor(BG_W, BG_H, BLANK);
+    Color *p = (Color *)img.data;
+    const float a = 6.2831853f;
+    for (int x = 0; x < BG_W; x++)
+    {
+        float u = (float)x/(float)BG_W;
+        if (layer == 0)
+        {
+            // far: hazy blue-grey cave wall with two tunnel openings + darker foothill ridge
+            float h = 64.0f + 10.0f*sinf(a*u*1.0f + 0.4f) + 6.0f*sinf(a*u*3.0f + 1.7f) +
+                      3.0f*sinf(a*u*7.0f + 0.6f) + 1.4f*sinf(a*u*13.0f + 2.2f);
+            int top = BG_H - (int)h;
+            for (int y = top; y < BG_H; y++)
+            {
+                float dx1 = ((float)x - 34.0f)/15.0f, dy1 = ((float)y - 96.0f)/62.0f;
+                float dx2 = ((float)x - 96.0f)/18.0f, dy2 = ((float)y - 98.0f)/64.0f;
+                if (((dx1*dx1 + dy1*dy1) < 1.0f) || ((dx2*dx2 + dy2*dy2) < 1.0f)) continue;
+                unsigned int n = hash32((unsigned)(x*131 + y*17));
+                int nz = (int)(n & 7u) - 3;
+                float t = (float)(y - top)/(float)(BG_H - top);
+                Color c = mixc((Color){ 60, 80, 124, 255 }, (Color){ 36, 50, 82, 255 }, t);
+                if (y <= top + 1) c = (Color){ 92, 118, 164, 255 };
+                c.r = (unsigned char)clampf((float)c.r + (float)nz, 0.0f, 255.0f);
+                c.g = (unsigned char)clampf((float)c.g + (float)nz, 0.0f, 255.0f);
+                c.b = (unsigned char)clampf((float)c.b + (float)nz, 0.0f, 255.0f);
+                if (((n >> 9) & 127u) == 3u) c = (Color){ 82, 104, 148, 255 };
+                if (((n >> 12) & 255u) == 5u) c = (Color){ 34, 46, 76, 255 };
+                p[y*BG_W + x] = c;
+            }
+            float h2 = 24.0f + 8.0f*sinf(a*u*2.0f + 1.1f) + 4.0f*sinf(a*u*5.0f + 0.3f) +
+                       2.0f*sinf(a*u*9.0f + 2.0f);
+            int top2 = BG_H - (int)h2;
+            for (int y = top2; y < BG_H; y++)
+            {
+                float t = (float)(y - top2)/(float)(BG_H - top2);
+                Color c = mixc((Color){ 42, 58, 94, 255 }, (Color){ 26, 36, 60, 255 }, t);
+                if (y == top2) c = (Color){ 68, 92, 136, 255 };
+                unsigned int n = hash32((unsigned)(x*97 + y*29));
+                int nz = (int)(n & 7u) - 3;
+                c.r = (unsigned char)clampf((float)c.r + (float)nz, 0.0f, 255.0f);
+                c.g = (unsigned char)clampf((float)c.g + (float)nz, 0.0f, 255.0f);
+                c.b = (unsigned char)clampf((float)c.b + (float)nz, 0.0f, 255.0f);
+                p[y*BG_W + x] = c;
+            }
+        }
+        else if (layer == 1)
+        {
+            // mid: bulging rock pillars from the floor + stalactites from the ceiling
+            float h = 16.0f + bgBump((float)x, 22.0f, 22.0f, 34.0f) + bgBump((float)x, 78.0f, 29.0f, 48.0f) +
+                      bgBump((float)x, 116.0f, 16.0f, 24.0f) + 2.0f*sinf(a*u*4.0f + 0.7f);
+            int top = BG_H - (int)h;
+            for (int y = top; y < BG_H; y++)
+            {
+                float t = (float)(y - top)/(float)(BG_H - top);
+                Color c = mixc((Color){ 40, 54, 86, 255 }, (Color){ 24, 34, 56, 255 }, t);
+                if (y <= top + 1) c = (Color){ 64, 86, 128, 255 };
+                unsigned int n = hash32((unsigned)(x*151 + y*37));
+                int nz = (int)(n & 7u) - 3;
+                c.r = (unsigned char)clampf((float)c.r + (float)nz, 0.0f, 255.0f);
+                c.g = (unsigned char)clampf((float)c.g + (float)nz, 0.0f, 255.0f);
+                c.b = (unsigned char)clampf((float)c.b + (float)nz, 0.0f, 255.0f);
+                if (((n >> 9) & 127u) == 5u) c = (Color){ 56, 74, 112, 255 };
+                if (((n >> 13) & 255u) == 3u) c = (Color){ 22, 30, 50, 255 };
+                p[y*BG_W + x] = c;
+            }
+            float hc = bgBump((float)x, 14.0f, 10.0f, 22.0f) + bgBump((float)x, 54.0f, 13.0f, 34.0f) +
+                        bgBump((float)x, 98.0f, 9.0f, 20.0f);
+            int bot = (int)hc;
+            for (int y = 0; y < bot; y++)
+            {
+                float t = (float)y/(float)bot;
+                Color c = mixc((Color){ 46, 62, 98, 255 }, (Color){ 30, 42, 68, 255 }, t);
+                if (y == bot - 1) c = (Color){ 60, 80, 120, 255 };
+                unsigned int n = hash32((unsigned)(x*73 + y*41));
+                int nz = (int)(n & 7u) - 3;
+                c.r = (unsigned char)clampf((float)c.r + (float)nz, 0.0f, 255.0f);
+                c.g = (unsigned char)clampf((float)c.g + (float)nz, 0.0f, 255.0f);
+                c.b = (unsigned char)clampf((float)c.b + (float)nz, 0.0f, 255.0f);
+                p[y*BG_W + x] = c;
+            }
+        }
+        else
+        {
+            // near: darkest foreground rock lip + big hanging stalactite teeth
+            float h = 12.0f + bgBump((float)x, 18.0f, 16.0f, 11.0f) + bgBump((float)x, 66.0f, 20.0f, 15.0f) +
+                      bgBump((float)x, 112.0f, 14.0f, 10.0f);
+            int top = BG_H - (int)h;
+            for (int y = top; y < BG_H; y++)
+            {
+                float t = (float)(y - top)/(float)(BG_H - top);
+                Color c = mixc((Color){ 22, 30, 48, 255 }, (Color){ 10, 14, 24, 255 }, t);
+                if (y == top) c = (Color){ 36, 48, 74, 255 };
+                unsigned int n = hash32((unsigned)(x*199 + y*53));
+                int nz = (int)(n & 7u) - 3;
+                c.r = (unsigned char)clampf((float)c.r + (float)nz, 0.0f, 255.0f);
+                c.g = (unsigned char)clampf((float)c.g + (float)nz, 0.0f, 255.0f);
+                c.b = (unsigned char)clampf((float)c.b + (float)nz, 0.0f, 255.0f);
+                p[y*BG_W + x] = c;
+            }
+            float hc = bgBump((float)x, 20.0f, 8.0f, 26.0f) + bgBump((float)x, 60.0f, 12.0f, 40.0f) +
+                        bgBump((float)x, 104.0f, 7.0f, 20.0f);
+            int bot = (int)hc;
+            for (int y = 0; y < bot; y++)
+            {
+                float t = (float)y/(float)bot;
+                Color c = mixc((Color){ 26, 36, 56, 255 }, (Color){ 13, 18, 30, 255 }, t);
+                if (y == bot - 1) c = (Color){ 32, 44, 68, 255 };
+                unsigned int n = hash32((unsigned)(x*113 + y*67));
+                int nz = (int)(n & 7u) - 3;
+                c.r = (unsigned char)clampf((float)c.r + (float)nz, 0.0f, 255.0f);
+                c.g = (unsigned char)clampf((float)c.g + (float)nz, 0.0f, 255.0f);
+                c.b = (unsigned char)clampf((float)c.b + (float)nz, 0.0f, 255.0f);
+                p[y*BG_W + x] = c;
+            }
+        }
+    }
+    bgLayer[layer] = LoadTextureFromImage(img);
+    SetTextureFilter(bgLayer[layer], TEXTURE_FILTER_POINT);
+    UnloadImage(img);
+}
+
+static void buildBackdropTextures(void)
+{
+    for (int i = 0; i < 3; i++) genBgLayer(i);
+}
+
+static void drawBackdrop(float t)
+{
+    DrawRectangleGradientV(0, 0, VW*S, VH*S, (Color){ 24, 34, 56, 255 }, (Color){ 7, 10, 18, 255 });
+    const float factors[3] = { 0.10f, 0.22f, 0.42f };
+    const float drift[3] = { 5.0f, 2.0f, 0.0f };
+    for (int layer = 0; layer < 3; layer++)
+    {
+        if (bgLayer[layer].id == 0) continue;
+        float cam = camTX*factors[layer] + t*drift[layer];
+        float ox = -fmodf(cam*ZOOM, (float)(BG_W*3));
+        float oy = (float)(VH*S - BG_H*3) - (camTY - 65.0f)*ZOOM*factors[layer]*0.6f;
+        for (int k = -1; k <= 1; k++)
+            DrawTexturePro(bgLayer[layer], (Rectangle){ 0.0f, 0.0f, (float)BG_W, (float)BG_H },
+                           (Rectangle){ floorf(ox + (float)(BG_W*3)*(float)k), floorf(oy),
+                                        (float)(BG_W*3), (float)(BG_H*3) },
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+    }
 }
 
 static void drawWorld(float t)
@@ -1995,23 +2162,19 @@ static void drawWorld(float t)
                 case T_ROCK:
                 {
                     unsigned int n = hash32((unsigned int)(c*73856093) ^ (unsigned int)(r*19349663));
-                    int topFace = (tileAt(c, r - 1) != T_ROCK);
-                    if (topFace)
-                    {
-                        unsigned char v = (unsigned char)(214 + (n & 31u));
-                        DrawTexturePro(atlas, rcRock, (Rectangle){ x, y, (float)TILE, (float)TILE },
-                                       (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ v, v, v, 255 });
-                        if (((n >> 5) & 7u) < 2u)
-                            DrawTexturePro(atlas, rcMoss[(n >> 8) & 1u], (Rectangle){ x, y, 12.0f, 4.0f },
-                                           (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
-                    }
-                    else
-                    {
-                        unsigned char v = (unsigned char)(224 + (n & 23u));
-                        DrawTexturePro(atlas, rcRockFill[(n >> 8) & 3u],
+                    int mask = ((tileAt(c, r - 1) != T_ROCK)? 1 : 0) | ((tileAt(c + 1, r) != T_ROCK)? 2 : 0) |
+                               ((tileAt(c, r + 1) != T_ROCK)? 4 : 0) | ((tileAt(c - 1, r) != T_ROCK)? 8 : 0);
+                    unsigned char v = (unsigned char)(236 + (n & 15u));
+                    DrawTexturePro(atlas, rcRockFill[(n >> 8) & 3u],
+                                   (Rectangle){ x, y, (float)TILE, (float)TILE },
+                                   (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ v, v, v, 255 });
+                    if (mask != 0)
+                        DrawTexturePro(atlas, (Rectangle){ (float)(mask*TILE), 116.0f, (float)TILE, (float)TILE },
                                        (Rectangle){ x, y, (float)TILE, (float)TILE },
-                                       (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ v, v, v, 255 });
-                    }
+                                       (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+                    if (((mask & 1) != 0) && (((n >> 5) & 7u) < 2u))
+                        DrawTexturePro(atlas, rcMoss[(n >> 8) & 1u], (Rectangle){ x, y, 12.0f, 4.0f },
+                                       (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
                     break;
                 }
                 case T_PLAT:
@@ -2483,6 +2646,7 @@ int main(void)
 
     validateTemplates();
     buildAtlas();
+    buildBackdropTextures();
     hudInit();
     audioInit();
 
@@ -2525,7 +2689,7 @@ int main(void)
 
         BeginDrawing();
             ClearBackground((Color){ 5, 7, 12, 255 });
-            drawBackdrop();
+            drawBackdrop(t);
             drawWorld(t);
             drawLighting(t);
             drawHud(t, frame);
@@ -2561,6 +2725,8 @@ int main(void)
     if (lightReady) rlpspUnloadLight2DTarget(&lightTarget);
     if (glowTex.id != 0) UnloadTexture(glowTex);
 #endif
+    for (int i = 0; i < 3; i++)
+        if (bgLayer[i].id != 0) UnloadTexture(bgLayer[i]);
     audioClose();
     TraceLog(LOG_INFO, "DONE frames %d", frame);
 
