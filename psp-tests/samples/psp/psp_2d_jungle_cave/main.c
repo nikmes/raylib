@@ -69,11 +69,14 @@
 *       "INTO THE CAVES" logo carved from rock blocks (two-line 256x64 texture built from
 *       glyph blocks and drawn 2x): line 1 "INTO THE" carries moss, a hanging vine, a grass
 *       tuft, a fern, a mushroom and two skeletons lying on the rock tops; line 2 "CAVES"
-*       shakes slightly like a small earthquake (integer 1-2 px jitter) with its moss,
+*       shudders slowly and smoothly like a small earthquake (gentle 0.5-1.3 Hz sines, 1-2 px)
+*       with its moss,
 *       mushroom, vine and the wall torch mounted on its right end. The torch light trembles
 *       (stronger flicker, radius/brightness pulse, position jitter, additive radial glow and
 *       rising embers) over the drifting cave backdrop using the same 240x136 downscale-2
-*       lightmap as gameplay. Menu: START GAME, OPTIONS (music / sound FX toggles), CREDITS,
+*       lightmap as gameplay. The backdrop also has 110 drifting rain streaks and a lightning
+*       strike every ~5.2 s (double flash that lifts the lightmap ambient to cool blue-white
+*       and reveals a jagged bolt behind the logo). Menu: START GAME, OPTIONS (music / sound FX toggles), CREDITS,
 *       HIGH SCORE (best score + best cave, saved to intothecaves.sav when writable).
 *       Score: chick +100, potion +50, cave clear +250; shown in the gameplay status panel.
 *
@@ -3161,6 +3164,58 @@ static void drawTitleScreen(float t, int frame)
     camTY = 65.0f;
     drawBackdrop(t);
 
+    // lightning flash envelope: a double-strike every ~5.2 s (first strike ~1.5 s after boot)
+    float cyc = fmodf(t + 1.7f, 5.2f);
+    float flash = 0.0f;
+    if (cyc < 0.30f) { float q = 1.0f - cyc/0.30f; flash = q*q; }
+    float c2 = cyc - 0.22f;
+    if ((c2 >= 0.0f) && (c2 < 0.18f)) { float q = 1.0f - c2/0.18f; if (0.6f*q*q > flash) flash = 0.6f*q*q; }
+
+    // background rain: 140 slanted streaks drifting down behind the rock logo
+    for (int i = 0; i < 140; i++)
+    {
+        float s1 = hf((unsigned)i, 31u);
+        float s2 = hf((unsigned)i, 73u);
+        float spd = 190.0f + 140.0f*s1;
+        float rx = fmodf(s2*560.0f + (float)i*37.0f - t*36.0f + 6000.0f, 540.0f) - 30.0f;
+        float ry = fmodf(s1*330.0f + t*spd + 6000.0f, 330.0f) - 26.0f;
+        unsigned char ra = (unsigned char)(150 + (int)(95.0f*s2));
+        Color rc = { 218, 234, 255, ra };
+        for (int k = 0; k < 4; k++)
+        {
+            int px = (int)floorf(rx - (float)k*1.2f);
+            int py = (int)floorf(ry + (float)k*3.0f);
+            if ((px >= 0) && (px < 479) && (py >= 0) && (py < 269))
+                DrawRectangle(px, py, 1, 3, rc);
+        }
+    }
+
+    // jagged lightning bolt behind the title during the flash
+    if (flash > 0.22f)
+    {
+        int strike = (int)floorf((t + 1.7f)/5.2f);
+        float bx = 80.0f + 280.0f*hf((unsigned)(strike*17 + 3), 9u);
+        unsigned int seed = 0x1234567u + (unsigned)(strike*131 + 17);
+        float yy = -4.0f;
+        unsigned char ba = (unsigned char)clampf(255.0f*flash, 0.0f, 255.0f);
+        for (int seg = 0; seg < 9; seg++)
+        {
+            seed = hash32(seed);
+            float nx = bx + ((float)(seed & 255u)/255.0f - 0.5f)*48.0f;
+            float ny = yy + 8.0f + (float)(hash32(seed + 7u) & 7u);
+            int steps = (int)(ny - yy);
+            for (int st = 0; st < steps; st++)
+            {
+                float u = (steps > 0)? (float)st/(float)steps : 0.0f;
+                int px = (int)floorf(bx + (nx - bx)*u);
+                int py = (int)floorf(yy + (float)st);
+                if ((py >= 0) && (py < 272)) DrawRectangle(px, py, 2, 1, (Color){ 228, 238, 255, ba });
+            }
+            bx = nx; yy = ny;
+            if (yy > 86.0f) break;
+        }
+    }
+
     // line 1 of the rock logo: "INTO THE" (static)
     if (titleTex.id != 0)
         DrawTexturePro(titleTex, (Rectangle){ 0.0f, 0.0f, (float)TITLE_W, 32.0f },
@@ -3177,9 +3232,9 @@ static void drawTitleScreen(float t, int frame)
     titleSprite(rcSkel[1], 384.0f, 2.0f);                 // skeleton lying on E
 
     // "CAVES" shakes slightly like a small earthquake, with its decorations and torch
-    float env = 0.7f + 0.3f*sinf(t*1.7f + 0.4f);
-    int qx = (int)floorf(env*(1.5f*sinf(t*31.0f) + 0.8f*sinf(t*47.0f + 1.3f)) + 0.5f);
-    int qy = (int)floorf(env*(1.1f*sinf(t*37.0f + 0.5f) + 0.6f*sinf(t*59.0f + 2.1f)) + 0.5f);
+    float env = 0.78f + 0.22f*sinf(t*0.9f + 0.4f);
+    int qx = (int)floorf(env*(1.7f*sinf(t*3.4f) + 0.8f*sinf(t*6.7f + 1.3f)) + 0.5f);
+    int qy = (int)floorf(env*(1.2f*sinf(t*4.1f + 0.5f) + 0.55f*sinf(t*7.9f + 2.1f)) + 0.5f);
     float fx = (float)qx, fy = (float)qy;
     if (titleTex.id != 0)
         DrawTexturePro(titleTex, (Rectangle){ 0.0f, 32.0f, (float)TITLE_W, 32.0f },
@@ -3215,7 +3270,12 @@ static void drawTitleScreen(float t, int frame)
         tl[1].position = (Vector2){ 190.0f, 86.0f };
         tl[1].radius = 340.0f;
         tl[1].color = (Color){ 150, 134, 128, 255 };
-        rlpspBeginLight2D(&lightTarget, (Color){ 72, 78, 102, 255 });
+        Color amb = {
+            (unsigned char)clampf(72.0f + 150.0f*flash, 0.0f, 255.0f),
+            (unsigned char)clampf(78.0f + 162.0f*flash, 0.0f, 255.0f),
+            (unsigned char)clampf(102.0f + 148.0f*flash, 0.0f, 255.0f), 255
+        };
+        rlpspBeginLight2D(&lightTarget, amb);
         rlpspDrawLight2D(&lightTarget, tl, 2);
         rlpspEndLight2D(&lightTarget);
         if (glowTex.id != 0)

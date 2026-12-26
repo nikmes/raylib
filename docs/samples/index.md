@@ -217,13 +217,17 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   brick (lit top/left bevels, dark bottom/right, corner highlight, cracks, specks, moss) with
   a dark rock outline, and is drawn at 2× (512×128 px) over the drifting parallax backdrop.
   The first line carries a moss strip, a hanging vine, a grass tuft, a fern, a mushroom and two
-  skeletons lying on the rock tops; the second line "CAVES" shakes slightly like a small
-  earthquake (integer ±2 px jitter from summed sines with a slow intensity envelope) together
-  with its moss, mushroom, vine and the wall torch mounted on the right end of the S. The
+  skeletons lying on the rock tops; the second line "CAVES" shudders slowly and smoothly like
+  a small earthquake (gentle 0.5–1.3 Hz sines with a slow 0.9 rad/s envelope, integer ±1–2 px
+  steps) together with its moss, mushroom, vine and the wall torch mounted on the right end of
+  the S. The
   torch's **trembling light** uses stronger flicker (0.90 + 0.07sin11.3t + 0.05sin26.7t +
   0.035sin4.7t), radius/brightness pulses, ±7 px position jitter, the same 240×136 downscale-2
   lightmap as gameplay (ambient (72,78,102) + a soft fill light + the torch) and additive radial
-  glow, plus 8 rising embers. Menu: **START GAME**, **OPTIONS** (music ON/OFF, sound FX ON/OFF),
+  glow, plus 8 rising embers. The background weather adds **140 slanted rain streaks** drifting
+  down behind the rock logo and a **lightning strike every ~5.2 s** (fast attack + decay double
+  flash that lifts the lightmap ambient to cool blue-white and reveals a jagged bolt behind the
+  logo). Menu: **START GAME**, **OPTIONS** (music ON/OFF, sound FX ON/OFF),
   **CREDITS** (procedural art, rFXGen CC0 SFX, mini1111.xm by tPORt) and **HIGH SCORE** (best
   score + best cave, persisted to `intothecaves.sav` when writable); D-pad up/down moves,
   X/START selects, Circle goes back. Scoring: chick +100, potion +50, cave clear +250; the
@@ -320,12 +324,12 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   fall, re-attach/climb, jump off, forced completion, next cave, and walking through the doorway
   into room 2 — logging `CAVE TEST frame=… pos=… ground=… rope=… chicks=… potions=… pots=… bullets=…
   level=… complete=…` every 60 frames and `CAVE pot broken / chick / potion / complete / next` events.
-It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.686 ms / 59.93 fps** on
-the title screen (`work 2.373 ms`, ~16 draws/frame) and **16.692 ms / 59.91 fps** in the CAVE_TEST
-gameplay run (`work 3.786 ms`, ~21 draws/frame, `2.051 ms` with `LIGHTS=0`), ME audio 0 underruns /
-0 clips; the playable build logs `FRAME 60…540 fps 60` on both the PSP-1000 (222 MHz default) and
-the PSP Street. VRAM with 1.5× art + 256×128 5551 backdrop + 5551 rock title: requested 720,900 B
-of the 982,528 B free at boot, 0 residency evictions / 0 reloads across 600 frames.
+It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.688 ms / 59.92 fps** on
+the title screen with rain + lightning (`work 3.775 ms`, ~17 draws/frame) and **16.692 ms / 59.91 fps**
+in the CAVE_TEST gameplay run (`work 3.786 ms`, ~21 draws/frame, `2.051 ms` with `LIGHTS=0`), ME audio
+0 underruns / 0 clips; the playable build logs `FRAME 60…480 fps 60` on both the PSP-1000 (222 MHz
+default) and the PSP Street. VRAM with 1.5× art + 256×128 5551 backdrop + 5551 rock title: requested
+720,900 B of the 982,528 B free at boot, 0 residency evictions / 0 reloads across 600 frames.
 
 Source: `psp-tests/samples/psp/psp_2d_jungle_cave/`. Build with `make` (FRAMES=600 VSYNC=1 capture
 run) or `make FRAMES=0` for the playable build; `make DEBUG_FLAGS="-DCAVE_TEST"` enables the
