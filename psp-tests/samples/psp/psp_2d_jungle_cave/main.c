@@ -37,7 +37,9 @@
 *       or bullet hit; collecting every chick completes the cave -> next cave (new seed)
 *     - camera: Camera2D on a 240x136 canvas, zoom 3 (1.5x sprites), target clamped to the
 *       level and rounded to integer logical pixels, visible area ~160x90.7 logical px
-*       (13x8 tiles); screen-space cave gradient + two scrolling silhouette strips
+*       (13x8 tiles); screen-space cave gradient + three parallax silhouette layers
+*       driven only by the camera in gameplay (they move only when the player moves; the
+*       time drift is title-screen only)
 *     - audio: CC0 rFXGen jump/collect sounds (spring.wav, coin.wav) and a royalty-free
 *       tracker module (mini1111.xm by tPORt, Mod Archive Distribution license, with
 *       attribution) via the ME sequencer
@@ -2896,14 +2898,16 @@ static void drawBackdropGradient(void)
     DrawRectangleGradientV(0, 0, VW*S, VH*S, (Color){ 24, 34, 56, 255 }, (Color){ 7, 10, 18, 255 });
 }
 
-static void drawBackdropLayers(float t)
+/* driftScale: 1 = title screen (layers drift slowly over time), 0 = gameplay (the
+ * parallax is driven only by the camera, so it moves only when the player moves). */
+static void drawBackdropLayers(float t, float driftScale)
 {
     const float factors[3] = { 0.10f, 0.22f, 0.42f };
     const float drift[3] = { 5.0f, 2.0f, 0.0f };
     for (int layer = 0; layer < 3; layer++)
     {
         if (bgLayer[layer].id == 0) continue;
-        float cam = camTX*factors[layer] + t*drift[layer];
+        float cam = camTX*factors[layer] + t*drift[layer]*driftScale;
         float ox = -fmodf(cam*ZOOM, (float)(BG_W*2));
         float oy = (float)(VH*S - BG_H*2) - (camTY - 65.0f)*ZOOM*factors[layer]*0.6f;
         for (int k = -1; k <= 1; k++)
@@ -2914,10 +2918,10 @@ static void drawBackdropLayers(float t)
     }
 }
 
-static void drawBackdrop(float t)
+static void drawBackdrop(void)
 {
     drawBackdropGradient();
-    drawBackdropLayers(t);
+    drawBackdropLayers(0.0f, 0.0f);
 }
 
 static void drawWorld(float t)
@@ -3751,7 +3755,7 @@ static void drawTitleScreen(float t, int frame)
                 DrawRectangle(px, py, 1, 3, rc);
         }
     }
-    drawBackdropLayers(t);
+    drawBackdropLayers(t, 1.0f);
 
     // lightning flash envelope: a double-strike every ~5.2 s (first strike ~1.5 s after boot)
     float cyc = fmodf(t + 1.7f, 5.2f);
@@ -4199,7 +4203,7 @@ int main(void)
             ClearBackground((Color){ 5, 7, 12, 255 });
 #if defined(CAVE_TEST)
             (void)makeCaveCam();
-            drawBackdrop(t);
+            drawBackdrop();
             drawWorld(t);
             drawLighting(t);
             drawHud(t, frame);
@@ -4207,7 +4211,7 @@ int main(void)
             if (gameState == GS_PLAY)
             {
                 (void)makeCaveCam();
-                drawBackdrop(t);
+                drawBackdrop();
                 drawWorld(t);
                 drawLighting(t);
                 drawHud(t, frame);

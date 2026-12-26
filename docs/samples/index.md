@@ -309,13 +309,16 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   periodic in x, stored as 16-bit **5551** = 64 KiB each; POT dimensions avoid the driver's
   padding to 256×256, and the lightmap FBO is allocated before other textures so VRAM never
   fragments):
-  the far layer (parallax 0.10, 5 px/s drift) is a hazy blue-grey cave wall with two tunnel
+  the far layer (parallax 0.10; the 5 px/s drift is title-screen only) is a hazy blue-grey cave wall with two tunnel
   openings cut from the bottom and a darker foothill ridge in front; the mid layer (0.22) has
   bulging rock pillars rising from the floor plus ceiling stalactites; the dark near layer (0.42)
   adds a foreground rock lip and big hanging stalactite teeth. Each layer has a lit rim edge
   along its top silhouette, hash speckles and a vertical gradient over a cool cave-haze
   gradient (30,42,68 → 8,11,20) with gentle vertical parallax, so the dark interior of every
-  room shows layered blue cave shapes that light up under torches. **HUD**: a compact transparent
+  room shows layered blue cave shapes that light up under torches. In gameplay the parallax is
+  driven only by the camera target (camTX/camTY), which is clamped and rounded to the player, so
+  the backdrop stays completely still while the player stands idle and only scrolls when the
+  player moves left/right or up/down. **HUD**: a compact transparent
   title top-left (12 px `JUNGLE CAVE` + 7 px subtitle with 1 px dark shadow, no plate), the status
   panel top-right (CAVE / CHICKS / POTIONS / FPS via `DrawText`), a fading `CAVE n` intro label at
   the top centre, and the completion overlay; the bottom controls bar was removed and static
