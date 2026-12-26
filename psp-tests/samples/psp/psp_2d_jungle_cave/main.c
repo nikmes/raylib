@@ -27,6 +27,11 @@
 *     - ropes: climb up 60 px/s, climb down 75 px/s (ROPE_DOWN_SPEED 1.25); the climb
 *       animation (frames 5/1) advances only while actually moving up or down, driven by
 *       distance climbed (so down animates faster); hanging still holds the gripping pose
+*     - ladders: 'H' tiles in templates T0/T1/T5/T7 (wooden rail+rung tiles at atlas
+*       (162,62)); they can end under the middle cell of a 3-wide one-way platform -
+*       climbing up at the top steps onto the platform surface, pressing down while standing
+*       above the ladder climbs down onto it; same up 60 / down 75 px/s and distance-driven
+*       climb animation as ropes
 *     - platformer: run, jump with height cut, one-way platforms, ladders (ropes) that span
 *       room boundaries, pistol with 0.22 s cooldown and 8 live bullets, pots break on touch
 *       or bullet hit; collecting every chick completes the cave -> next cave (new seed)
@@ -157,7 +162,7 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 #define EX_U 4
 #define EX_D 8
 
-enum { T_EMPTY = 0, T_ROCK = 1, T_PLAT = 2, T_ROPE = 3, T_POT = 4 };
+enum { T_EMPTY = 0, T_ROCK = 1, T_PLAT = 2, T_ROPE = 3, T_POT = 4, T_LADDER = 5 };
 
 #define PHW 4.0f
 #define PH  14.0f
@@ -914,6 +919,34 @@ static void genTiles(void)
         apx(ox + 1, oy + 10, glassD); apx(ox + 7, oy + 10, glassD); apx(ox + 4, oy + 13, glassD);
         aOutline(72, 80, 9, 15, outl);
     }
+    // wooden ladder segment 18x18 at (162,62): two rails + three rungs, tileable vertically
+    {
+        const int ox = 162, oy = 62;
+        const Color rail  = { 150, 106, 62, 255 };
+        const Color railL = { 198, 150, 92, 255 };
+        const Color railD = { 104, 72, 38, 255 };
+        const Color rung  = { 168, 120, 72, 255 };
+        const Color rungL = { 210, 166, 108, 255 };
+        const Color rungD = { 112, 78, 44, 255 };
+        for (int y = 0; y < 18; y++)
+        {
+            apx(ox + 3, oy + y, railL);
+            apx(ox + 4, oy + y, rail);
+            apx(ox + 13, oy + y, rail);
+            apx(ox + 14, oy + y, railD);
+            if (((y * 5) % 11) == 3) { apx(ox + 4, oy + y, railD); apx(ox + 13, oy + y, railD); }
+        }
+        const int ry[3] = { 1, 7, 13 };
+        for (int k = 0; k < 3; k++)
+        {
+            int y = ry[k];
+            for (int x = 4; x <= 13; x++) apx(ox + x, oy + y, rungL);
+            for (int x = 4; x <= 13; x++) apx(ox + x, oy + y + 1, rungD);
+            apx(ox + 4, oy + y, rung); apx(ox + 13, oy + y, rung);
+            apx(ox + 5, oy + y + 1, rung); apx(ox + 12, oy + y + 1, rung);
+            apx(ox + 3, oy + y, railD); apx(ox + 14, oy + y + 1, railD);
+        }
+    }
 }
 
 static void aleaf(int ox, int oy, int x, int y, int dir, Color lt, Color md, Color dk)
@@ -1358,6 +1391,7 @@ static const Rectangle rcRockFill[4] = { { 18, 18, 18, 18 }, { 36, 18, 18, 18 },
                                          { 54, 18, 18, 18 }, { 72, 18, 18, 18 } };
 static const Rectangle rcPlat   = { 90, 18, 18, 18 };
 static const Rectangle rcRope   = { 108, 18, 18, 18 };
+static const Rectangle rcLadder = { 162, 62, 18, 18 };
 static const Rectangle rcPot    = { 126, 18, 18, 18 };
 static const Rectangle rcCamp[2] = { { 126, 62, 18, 18 }, { 144, 62, 18, 18 } };
 static const Rectangle rcWallTorch[4] = { { 144, 18, 18, 18 }, { 162, 18, 18, 18 },
@@ -1372,28 +1406,31 @@ static const Rectangle rcChick[2] = { { 48, 80, 12, 12 }, { 60, 80, 12, 12 } };
 static const Rectangle rcPotion = { 72, 80, 9, 15 };
 
 /* ------------------------------------------------------------------------------------------
- * Room templates (10x8): '#' rock, '.' empty, '=' one-way platform, 'R' rope, 'P' pot.
+ * Room templates (10x8): '#' rock, '.' empty, '=' one-way platform, 'R' rope, 'P' pot,
+ * 'H' ladder. Ladders can end in the middle of a platform (e.g. under the centre cell of a
+ * 3-wide one-way platform): climbing up at the top steps onto the platform surface, and
+ * pressing down while standing above the ladder climbs down onto it.
  * Column 4 is kept clear of template content so vertical exit shafts stay clean.
  * ---------------------------------------------------------------------------------------- */
 
 static const char *const TPL[8][ROOM_H] = {
-    { // T0: start room (tutorial: floor rope, ledge, pots, chick)
+    { // T0: start room (tutorial: floor rope, ladder up to left ledge, pots, chick)
         "##########",
         "#........#",
         "#........#",
-        "#.==..R==#",
-        "#.....R..#",
-        "#.....RP.#",
+        "#===..R==#",
+        "#.H...R..#",
+        "#.H...RP.#",
         "##########",
         "##########"
     },
-    { // T1: open room with two ledges
+    { // T1: open room with a left ledge and a 3-wide ledge with a mid-platform ladder
         "##########",
         "#........#",
         "#........#",
-        "#.==...==#",
-        "#........#",
-        "#........#",
+        "#.==.===.#",
+        "#.....H..#",
+        "#.....H..#",
         "##########",
         "##########"
     },
@@ -1427,13 +1464,13 @@ static const char *const TPL[8][ROOM_H] = {
         "##########",
         "##########"
     },
-    { // T5: two ledges and a pot
+    { // T5: left ledge plus a 3-wide right ledge with a mid-platform ladder and a pot
         "##########",
         "#........#",
         "#........#",
-        "#==....==#",
-        "#........#",
-        "#....P...#",
+        "#==..===.#",
+        "#.....H..#",
+        "#....PH..#",
         "##########",
         "##########"
     },
@@ -1447,13 +1484,13 @@ static const char *const TPL[8][ROOM_H] = {
         "##########",
         "##########"
     },
-    { // T7: staggered ledges and a pot
+    { // T7: staggered ledges, a mid-platform ladder and a pot
         "##########",
         "#........#",
         "#........#",
-        "#......=.#",
-        "#..=.....#",
-        "#.....P..#",
+        "#....===.#",
+        "#==...H..#",
+        "#....PH..#",
         "##########",
         "##########"
     }
@@ -1611,6 +1648,7 @@ static void applyTemplate(int rx, int ry, int ti)
             else if (ch == '=') t = T_PLAT;
             else if (ch == 'R') t = T_ROPE;
             else if (ch == 'P') t = T_POT;
+            else if (ch == 'H') t = T_LADDER;
             tiles[gy + r][gx + c] = t;
         }
     }
@@ -2279,6 +2317,9 @@ static void moveY(float dy)
     }
 }
 
+static int climbKind;      // 0 = rope, 1 = ladder
+static int climbTopRow;    // top tile row of the current climbable run
+
 static int findRopeOverlap(void)
 {
     int c0 = (int)floorf((plX - PHW)/TILE);
@@ -2288,18 +2329,21 @@ static int findRopeOverlap(void)
     for (int r = r0; r <= r1; r++)
         for (int c = c0; c <= c1; c++)
         {
-            if (tileAt(c, r) != T_ROPE) continue;
+            unsigned char ct = tileAt(c, r);
+            if ((ct != T_ROPE) && (ct != T_LADDER)) continue;
             float tx0 = (float)(c*TILE), tx1 = (float)((c + 1)*TILE);
             if ((plX + PHW <= tx0) || (plX - PHW >= tx1)) continue;
             int ru = r;
-            while ((ru > 0) && (tileAt(c, ru - 1) == T_ROPE)) ru--;
+            while ((ru > 0) && (tileAt(c, ru - 1) == ct)) ru--;
             int rd = r;
-            while ((rd < LEVEL_H - 1) && (tileAt(c, rd + 1) == T_ROPE)) rd++;
+            while ((rd < LEVEL_H - 1) && (tileAt(c, rd + 1) == ct)) rd++;
             ropeCol = c;
             ropeCenterX = (float)c*TILE + TILE*0.5f;
             ropeTopY = (float)ru*TILE;
             if (ropeTopY < (float)TILE + PH) ropeTopY = (float)TILE + PH;
             ropeBotY = (float)(rd + 1)*TILE;
+            climbKind = (ct == T_LADDER)? 1 : 0;
+            climbTopRow = ru;
             return 1;
         }
     return 0;
@@ -2544,13 +2588,30 @@ static void updateGame(float dt, const CaveInput *in)
             float dy = plY - y0;
             ropeClimb = (fabsf(dy) > 0.01f)? 1 : 0;
             if (ropeClimb) ropeAnim += fabsf(dy);
-            if (in->down && (plY >= ropeBotY - 0.01f))
+            plX = ropeCenterX;
+            plVx = 0.0f; plVy = 0.0f;
+            if ((climbKind == 1) && in->up && (plY <= ropeTopY + 0.01f) &&
+                (tileAt(ropeCol, climbTopRow - 1) == T_PLAT))
+            {
+                // ladder ends in the middle of a one-way platform: step up onto it
+                plY = (float)(climbTopRow - 1)*TILE;
+                onRope = 0;
+                ropeGrabLock = 8;
+                ropeClimb = 0;
+                grounded = 1;
+                plVy = 0.0f;
+            }
+            else if (in->down && (plY >= ropeBotY - 0.01f))
             {
                 onRope = 0;
                 ropeGrabLock = 6;
+                ropeClimb = 0;
+                grounded = 0;
             }
-            plX = ropeCenterX;
-            plVx = 0.0f; plVy = 0.0f; grounded = 0;
+            else
+            {
+                grounded = 0;
+            }
         }
     }
     else
@@ -2595,6 +2656,32 @@ static void updateGame(float dt, const CaveInput *in)
                 if (plY > ropeBotY) plY = ropeBotY;
                 plVx = 0.0f; plVy = 0.0f;
                 grounded = 0;
+            }
+            else if (in->down && grounded)
+            {
+                // standing on a platform/floor directly above a ladder: climb down onto it
+                int lc = (int)floorf(plX/TILE);
+                int lr = (int)floorf((plY + 1.0f)/TILE) + 1;
+                if (tileAt(lc, lr) == T_LADDER)
+                {
+                    int ru = lr, rd = lr;
+                    while ((ru > 0) && (tileAt(lc, ru - 1) == T_LADDER)) ru--;
+                    while ((rd < LEVEL_H - 1) && (tileAt(lc, rd + 1) == T_LADDER)) rd++;
+                    ropeCol = lc;
+                    ropeCenterX = (float)lc*TILE + TILE*0.5f;
+                    ropeTopY = (float)ru*TILE;
+                    if (ropeTopY < (float)TILE + PH) ropeTopY = (float)TILE + PH;
+                    ropeBotY = (float)(rd + 1)*TILE;
+                    climbKind = 1;
+                    climbTopRow = ru;
+                    onRope = 1;
+                    ropeClimb = 0;
+                    plX = ropeCenterX;
+                    plY = ropeTopY;
+                    plVx = 0.0f; plVy = 0.0f;
+                    grounded = 0;
+                    ropeAnim = 0.0f;
+                }
             }
         }
     }
@@ -2884,6 +2971,10 @@ static void drawWorld(float t)
                     break;
                 case T_ROPE:
                     DrawTexturePro(atlas, rcRope, (Rectangle){ x, y, (float)TILE, (float)TILE },
+                                   (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+                    break;
+                case T_LADDER:
+                    DrawTexturePro(atlas, rcLadder, (Rectangle){ x, y, (float)TILE, (float)TILE },
                                    (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
                     break;
                 case T_POT:

@@ -266,12 +266,19 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   Fisher-Yates shuffled with a per-level xorshift RNG) picks 15 connecting edges, each setting exit
   bits `L/R/U/D` on both rooms; ~22 % of the remaining edges are added as loop shortcuts. Rooms are
   stamped from 8 hand-designed ASCII templates (`#` rock, `.` empty, `=` one-way platform, `R` rope,
-  `P` pot), then doorways are carved (2-tile-high passages at floor+2 on horizontal exits) and
+  `P` pot, `H` ladder), then doorways are carved (2-tile-high passages at floor+2 on horizontal exits) and
   vertical exits get a 2-tile-wide shaft with a **continuous rope spanning both rooms** (rope runs
   rows 0–5 / 1–7 / 0–7 per exit mask, so the upper room's rows 6–7 and the lower room's rows 0–1
   alias into one climbable rope). A BFS asserts all 16 rooms are reachable (`conn=16` logged). The
-  start room always connects right (template T0: floor rope, two ledges, pot) so its floor stays a
-  clean tutorial room; vertical shafts never touch it.
+  start room always connects right (template T0: floor rope, ladder up to the 3-wide left ledge,
+  right ledge, pot) so its floor stays a clean tutorial room; vertical shafts never touch it.
+  **Ladders** appear in templates T0/T1/T5/T7 as `H` tiles drawn with a wooden rail + 3-rung
+  18×18 atlas tile (atlas 162,62): T0 ladder col 2 rows 4–5 up to the left ledge, T1 ladder col 6
+  rows 4–5 under the middle of a 3-wide ledge (cols 5–7), T5 col 6 rows 4–5 under a 3-wide
+  ledge, T7 col 6 rows 4–5 under a 3-wide ledge; a ladder can end in the middle of a platform:
+  climbing up at the ladder top steps onto the platform surface (`plY` = platform row top,
+  grounded, re-grab lock 8), and pressing down while standing on the platform directly above a
+  ladder climbs down onto it (top of the ladder cell).
 - **Population**: the start room gets a tutorial chick, a potion and a tutorial pot that always
   drops a potion. Every other room gets 1 mandatory chick + 50 % chance of a second, a 50 % extra
   pot, plus template pots; 3–5 free potions are scattered on unused floor cells. Breaking a pot
@@ -285,7 +292,10 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   ceiling); jump (X) detaches with a 0.9× jump and 12-frame re-grab lock; left/right detaches;
   holding down at the bottom steps off. The rope-climb animation (frames 5/1) only advances while
   actually moving up or down and is driven by distance climbed, so climbing down (75 px/s)
-  animates faster than up; hanging still on the rope holds the gripping pose (frame 5). Pistol: 0.22 s cooldown, 8 live bullets at 230 px/s, 0.75 s
+  animates faster than up; hanging still on the rope holds the gripping pose (frame 5).
+  Ladders use the same climb speeds, grab/detach rules and distance-driven animation as ropes
+  (frames 5/1), plus the platform-end dismount above; a ladder's top/bottom clamps to its own
+  contiguous run of `H` cells. Pistol: 0.22 s cooldown, 8 live bullets at 230 px/s, 0.75 s
   life, destroyed by rock, breaks pots; muzzle flash and impact sparks. Pickups collect on box
   overlap with spark particles and the collect SFX.
 - **Completion loop**: collecting every chick marks the cave complete (`ALL CHICKS FOUND!` overlay);
