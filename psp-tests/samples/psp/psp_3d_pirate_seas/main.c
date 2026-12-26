@@ -8,13 +8,16 @@
 *       drawn through the baked/merged and instanced GE batch paths
 *     - metallic-roughness PBR-style materials mapped onto the GE fixed-function pipeline:
 *       per-slot albedo/metallic/roughness drive ambient, diffuse, specular (F0) and shininess
-*       (GGX roughness -> Blinn-Phong exponent); the PSP GE has no programmable shaders
+*       (roughness -> bounded Blinn-Phong exponent), plus a warm backlit emissive on sails and
+*       a shared procedural surface-detail map (weathered grain/mottling/pores, box UVs);
+*       the PSP GE has no programmable shaders
 *     - an animated, textured 3D ocean mesh with Gerstner (trochoidal) waves, horizontal
 *       orbital displacement, analytic normals and Jacobian crest foam, updated every frame
 *       with VFPU PSP_SinCos; buoyancy spring-damper dynamics move ships and buoys
 *     - a close chase camera behind the lead galleon (pad orbit/zoom offsets stay on the
 *       open-water side so other ships pass ahead and alongside)
-*     - GE fixed-function lighting (sun), material specular, linear fog
+*     - GE fixed-function lighting (warm sun key + cool camera-facing fill, cool ambient),
+*       material specular, linear fog
 *     - procedural 5650/8888 textures, textured/rippling Jolly Roger flags, 2D sky gradient,
 *       drifting clouds, sun halo, distant birds, additive lantern/beacon glows
 *     - cannon broadside particles (muzzle flash, smoke, foam wake billboards)
@@ -177,6 +180,7 @@ static Texture2D texFoam;
 static Texture2D texFlag;
 static Texture2D texCrest;
 static Texture2D texSand;
+static Texture2D texDetail;
 
 static Texture2D texFromRGBA(unsigned char *px, int w, int h, int pspFormat, int filter)
 {
@@ -496,6 +500,42 @@ static Texture2D buildSandTexture(void)
     return t;
 }
 
+// Tileable surface-detail map shared by all lit model parts (one GE texture bind per
+// frame; each distinct texture bind costs ~80 us of GE/driver state). Weathered streaks,
+// mottling and pores break up the flat albedo without needing per-material maps; per-slot
+// UV scales give each material its own feature size. All harmonics use integer cycles.
+static Texture2D buildDetailTexture(void)
+{
+    const int W = 64, H = 64;
+    unsigned char *px = (unsigned char *)malloc((size_t)W*H*4);
+    if (px == NULL) return (Texture2D){ 0 };
+    for (int y = 0; y < H; y++)
+    {
+        float v = ((float)y + 0.5f)/(float)H;
+        for (int x = 0; x < W; x++)
+        {
+            float u = ((float)x + 0.5f)/(float)W;
+            // directional grain / brushed streaks along U
+            float g1 = 0.5f + 0.5f*sinf(2.0f*PI_*(v*14.0f + 0.45f*sinf(2.0f*PI_*(u + 0.13f))) + 0.9f);
+            // broad mottling / stains
+            float m1 = 0.5f + 0.30f*sinf(2.0f*PI_*(2.0f*u + v) + 0.5f)
+                           + 0.20f*sinf(2.0f*PI_*(5.0f*u - 3.0f*v) + 2.2f);
+            // sparse dark pores
+            float sp = sinf(2.0f*PI_*(9.0f*u + 5.0f*v))*sinf(2.0f*PI_*(11.0f*v - 3.0f*u));
+            float pore = smoothf(0.72f, 0.94f, sp);
+            float val = 255.0f * (0.86f + 0.14f*g1) * (0.82f + 0.18f*clampf(m1, 0.0f, 1.0f)) * (1.0f - 0.30f*pore);
+            int o = (y*W + x)*4;
+            px[o + 0] = (unsigned char)clampf(val, 0.0f, 255.0f);
+            px[o + 1] = (unsigned char)clampf(val*0.985f, 0.0f, 255.0f);
+            px[o + 2] = (unsigned char)clampf(val*0.965f, 0.0f, 255.0f);
+            px[o + 3] = 255;
+        }
+    }
+    Texture2D t = texFromRGBA(px, W, H, PSP_TEXTURE_5650, TEXTURE_FILTER_BILINEAR);
+    if (t.id != 0) SetTextureWrap(t, TEXTURE_WRAP_REPEAT);
+    return t;
+}
+
 static void buildTextures(void)
 {
     texClouds = buildCloudTexture();
@@ -507,6 +547,7 @@ static void buildTextures(void)
     texCrest = buildCrestTexture();
     texSand = buildSandTexture();
     texFlag = buildFlagTexture();
+    texDetail = buildDetailTexture();
 }
 
 /* ------------------------------------------------------------------------------------------
@@ -586,7 +627,8 @@ typedef struct {
     Color color;        // slot albedo (also the unlit glow colour)
     Color pbrDiffuse;   // metallic-roughness -> GE model diffuse
     Color pbrSpec;      // metallic-roughness -> GE model specular (F0)
-    float pbrShininess; // GGX roughness -> Blinn-Phong exponent (GU 4..90)
+    Color pbrEmissive;  // fake backlit canvas glow for sails
+    float pbrShininess; // roughness -> Blinn-Phong exponent (GU 4..64)
     float metal, rough;
     Vector3 center;
     int unlit;
@@ -634,6 +676,18 @@ static Color pbrScaleColor(Color c, float k)
     return (Color){ (unsigned char)r, (unsigned char)g, (unsigned char)b, 255 };
 }
 
+// Per-slot detail UV scale (texture tiles per model metre) so each material family picks
+// up the shared detail map at a sensible feature size.
+static float slotUVScale(const char *slot)
+{
+    if (!strcmp(slot, "sail_cream") || !strcmp(slot, "sail_red") || !strcmp(slot, "rope")) return 0.4f;
+    if (!strcmp(slot, "iron") || !strcmp(slot, "gold")) return 0.5f;
+    if (!strcmp(slot, "foliage") || !strcmp(slot, "palm_leaf") || !strcmp(slot, "palm_leaf_dark")) return 0.667f;
+    if (!strcmp(slot, "sand") || !strcmp(slot, "rock_dark") || !strcmp(slot, "rock_light") ||
+        !strcmp(slot, "tower_stone")) return 0.4f;
+    return 0.3125f;
+}
+
 static void loadScultaModels(void)
 {
     for (int i = 0; i < SCULTA_MODEL_PART_COUNT; i++)
@@ -652,51 +706,85 @@ static void loadScultaModels(void)
             if (z < minz) minz = z; if (z > maxz) maxz = z;
         }
         float cx = (minx + maxx)*0.5f, cy = (miny + maxy)*0.5f, cz = (minz + maxz)*0.5f;
+        ModelPart *mp = &mparts[mpartCount];
+        slotStyle(p->slot, &mp->color, &mp->unlit, &mp->metal, &mp->rough);
+        float uvScale = slotUVScale(p->slot);
+        if (mp->unlit) uvScale = 0.0f;
         for (int v = 0; v < p->vcount; v++)
-            mbVert(&b, p->verts[v*3 + 0] - cx, p->verts[v*3 + 1] - cy, p->verts[v*3 + 2] - cz,
-                   p->norms[v*3 + 0], p->norms[v*3 + 1], p->norms[v*3 + 2], 0.0f, 0.0f);
+        {
+            float x = p->verts[v*3 + 0] - cx;
+            float y = p->verts[v*3 + 1] - cy;
+            float z = p->verts[v*3 + 2] - cz;
+            float nx = p->norms[v*3 + 0], ny = p->norms[v*3 + 1], nz = p->norms[v*3 + 2];
+            float ax = fabsf(nx), ay = fabsf(ny), az = fabsf(nz);
+            float u, vv;
+            if ((ay >= ax) && (ay >= az)) { u = x; vv = z; }
+            else if (ax >= az) { u = z; vv = y; }
+            else { u = x; vv = y; }
+            mbVert(&b, x, y, z, nx, ny, nz, u*uvScale, vv*uvScale);
+        }
         for (int k = 0; k < p->icount; k++)
         {
             mbGrowI(&b, b.ic + 1);
             b.idx[b.ic++] = p->indices[k];
         }
-        ModelPart *mp = &mparts[mpartCount++];
         mp->model = p->model;
         mp->slot = p->slot;
         mp->center = (Vector3){ cx, cy, cz };
         mp->mesh = mbFinish(&b);
-        slotStyle(p->slot, &mp->color, &mp->unlit, &mp->metal, &mp->rough);
         mp->mat = LoadMaterialDefault();
-        mp->mat.maps[MATERIAL_MAP_DIFFUSE].texture.id = 0;
+        mp->mat.maps[MATERIAL_MAP_DIFFUSE].texture.id = (mp->unlit)? 0u : texDetail.id;
         if (mp->unlit)
         {
             mp->pbrDiffuse = mp->color;
             mp->pbrSpec = (Color){ 0, 0, 0, 255 };
+            mp->pbrEmissive = (Color){ 0, 0, 0, 255 };
             mp->pbrShininess = 0.0f;
             mp->mat.maps[MATERIAL_MAP_DIFFUSE].color = mp->color;
         }
         else
         {
-            // Metallic-roughness -> GE fixed function:
-            //   ambient/hemisphere = albedo * (1 - 0.55*metal)   (fake IBL for metals)
-            //   diffuse            = albedo * (1 - metal) * 0.38 (energy left after metal)
-            //   specular (F0)      = albedo * 1.5*metal for metals, ~4% grey for dielectrics
-            //   shininess          = 2 / roughness^4 - 2         (GGX alpha -> Blinn-Phong)
+            // Metallic-roughness -> GE fixed function, tuned for the dusk key+fill lights:
+            //   ambient            = albedo * (1 - 0.80*metal)   (metals stay dark in shade)
+            //   diffuse            = albedo * (1 - metal) * 0.85 (sun-lit energy after metal)
+            //   specular (F0)      = albedo for bright metals, lifted for dark steel,
+            //                        ~4% grey for smooth dielectrics, 0 for matte cloth/rock
+            //   shininess          = 4 + 60*(1-rough)^2.2        (bounded, no r^-4 blow-up)
+            //   emissive           = warm backlit tint on sails (fake transmission)
             float m = mp->metal, r = mp->rough;
             mp->mat.maps[MATERIAL_MAP_DIFFUSE].color = pbrScaleColor(mp->color, 1.0f - 0.55f*m);
-            mp->pbrDiffuse = pbrScaleColor(mp->color, (1.0f - m)*0.38f);
-            if (m >= 0.5f) mp->pbrSpec = pbrScaleColor(mp->color, 0.04f + 1.50f*m);
+            mp->pbrDiffuse = pbrScaleColor(mp->color, (1.0f - m)*0.50f);
+            mp->pbrEmissive = (Color){ 0, 0, 0, 255 };
+            if (m >= 0.5f)
+            {
+                int mx = mp->color.r;
+                if (mp->color.g > mx) mx = mp->color.g;
+                if (mp->color.b > mx) mx = mp->color.b;
+                mp->pbrSpec = pbrScaleColor(mp->color, (mx < 160)? 1.30f : 1.00f);
+            }
+            else if (r >= 0.86f)
+            {
+                mp->pbrSpec = (Color){ 0, 0, 0, 255 };
+            }
             else
             {
-                int g = (int)(8.0f + 26.0f*(1.0f - r)*(1.0f - r));
+                int g = (int)(6.0f + 20.0f*(1.0f - r)*(1.0f - r));
                 if (g > 255) g = 255;
                 mp->pbrSpec = (Color){ (unsigned char)g, (unsigned char)g, (unsigned char)g, 255 };
             }
-            float sh = 2.0f/(r*r*r*r) - 2.0f;
+            float sh = 4.0f + 60.0f*powf(1.0f - clampf(r, 0.0f, 1.0f), 2.2f);
             if (sh < 4.0f) sh = 4.0f;
-            if (sh > 90.0f) sh = 90.0f;
+            if (sh > 64.0f) sh = 64.0f;
             mp->pbrShininess = sh;
+            if (!strcmp(p->slot, "sail_cream") || !strcmp(p->slot, "sail_red"))
+            {
+                mp->pbrEmissive.r = (unsigned char)((float)mp->color.r*0.26f);
+                mp->pbrEmissive.g = (unsigned char)((float)mp->color.g*0.17f);
+                mp->pbrEmissive.b = (unsigned char)((float)mp->color.b*0.08f);
+                mp->pbrEmissive.a = 255;
+            }
         }
+        mpartCount++;
         mp->baked = bakeMesh(&mp->mesh);
     }
 }
@@ -762,12 +850,12 @@ static int flrTriCount;
 // Jacobian crest foam: its own camera-aligned overlay grid, finer than the ocean mesh so
 // the foaming crest triangles are small enough to read as lacy foam instead of big plates.
 #define FOAM_COLS 15
-#define FOAM_ROWS 14
+#define FOAM_ROWS 12
 #define FOAM_N    (FOAM_COLS*FOAM_ROWS)
 #define FOAM_I    ((FOAM_COLS - 1)*(FOAM_ROWS - 1)*6)
 static const float foamDist[FOAM_ROWS] = {
     4.5f, 5.5f, 6.7f, 8.2f, 10.0f, 12.2f, 14.8f, 18.0f,
-    21.9f, 26.6f, 32.3f, 39.3f, 47.8f, 58.1f
+    21.9f, 26.6f, 32.3f, 39.3f
 };
 static unsigned char foamGAlpha[FOAM_N];
 static float foamGVerts[FOAM_N*3];
@@ -1123,7 +1211,7 @@ static void foamUpdate(const Camera *cam, float t)
         float rxw = rx*hw, rzw = rz*hw;
         float fade = seaFadeAt(bz);
         // Foam fades out well before the fogged horizon so distant specks cost nothing.
-        float foamFade = (d <= 38.0f)? 1.0f : clampf((58.0f - d)/20.0f, 0.0f, 1.0f);
+        float foamFade = (d <= 28.0f)? 1.0f : clampf((42.0f - d)/14.0f, 0.0f, 1.0f);
 
         float basePh[WAVE_N], stepU[WAVE_N];
         float ampF[WAVE_N], dispX[WAVE_N], dispZ[WAVE_N];
@@ -1516,7 +1604,7 @@ static void drawModel(const char *model, const Matrix *xf, int count, int wantUn
     if (count <= 0) return;
     for (int i = 0; i < mpartCount; i++)
     {
-        ModelPart *mp = &mparts[i];
+        const ModelPart *mp = &mparts[i];
         if (strcmp(mp->model, model) != 0) continue;
         if (mp->unlit != wantUnlit) continue;
         if (!wantUnlit)
@@ -1524,7 +1612,8 @@ static void drawModel(const char *model, const Matrix *xf, int count, int wantUn
             rlpspMaterial(GE_RGBA(0, 0, 0, 255),
                           GE_RGBA(mp->pbrDiffuse.r, mp->pbrDiffuse.g, mp->pbrDiffuse.b, 255),
                           GE_RGBA(mp->pbrSpec.r, mp->pbrSpec.g, mp->pbrSpec.b, 255),
-                          GE_RGBA(0, 0, 0, 255), mp->pbrShininess);
+                          GE_RGBA(mp->pbrEmissive.r, mp->pbrEmissive.g, mp->pbrEmissive.b, 255),
+                          mp->pbrShininess);
         }
         Matrix tmp[8];
         if (count > 8) count = 8;
@@ -2361,8 +2450,8 @@ int main(void)
     rlDisableBackfaceCulling();
     rlpspEnableCulling(0);
 
-    loadScultaModels();
     buildTextures();
+    loadScultaModels();
     initAudioTables();
     seaInit();
     flagInit();
@@ -2506,10 +2595,12 @@ int main(void)
 #endif
             BeginMode3D(camera);
                 rlDisableTexture();
-                rlpspLightAmbient(GE_RGBA(224, 208, 190, 255));
+                // Cool, dim scene ambient + strong warm sun + cool sky fill so lit and shadow
+                // sides separate instead of washing out under flat ambient.
+                rlpspLightAmbient(GE_RGBA(178, 164, 156, 255));
                 {
                     // GE lighting is evaluated in view space: rotate the world sun direction
-                    // into camera space so the sun stays fixed in the sky as the chase camera turns.
+                    // into camera space so it stays fixed as the chase camera turns.
                     Matrix view = MatrixLookAt(camera.position, camera.target, camera.up);
                     Vector3 sd = Vector3Normalize((Vector3){ SUN_DIR_X, SUN_DIR_Y, SUN_DIR_Z });
                     Vector3 lv = {
@@ -2518,7 +2609,11 @@ int main(void)
                         view.m2*sd.x + view.m6*sd.y + view.m10*sd.z
                     };
                     rlpspLight(0, 1, lv.x, lv.y, lv.z,
-                               GE_RGBA(255, 198, 136, 255), GE_RGBA(255, 226, 180, 255), 1.0f, 0.0f, 0.0f);
+                               GE_RGBA(255, 196, 128, 255), GE_RGBA(255, 220, 176, 255), 1.0f, 0.0f, 0.0f);
+                    // Soft camera-facing fill: keeps sunset-backlit hulls readable while the
+                    // low sun still models the top/sun-side faces.
+                    rlpspLight(1, 1, 0.0f, 0.0f, 1.0f,
+                               GE_RGBA(150, 128, 96, 255), GE_RGBA(80, 68, 52, 255), 1.0f, 0.0f, 0.0f);
                 }
                 rlpspEnableLighting(1);
                 rlpspEnableFog(1);

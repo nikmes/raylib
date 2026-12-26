@@ -35,11 +35,14 @@ STARS=0` to sweep the load.
 **`psp_3d_pirate_seas`** — a native PSPGU 3D showpiece: pirate galleons and sloops sail a sunset open sea past an
 island with palms and a beacon, viewed from a **close chase camera** behind the lead galleon. Sculta-authored
 models (with a `ship_far` LOD for the distant ships) use **PBR-style metallic-roughness materials** mapped onto
-the GE fixed-function pipeline (albedo/metallic/roughness drive ambient, diffuse, specular F0 and Blinn-Phong
-shininess; the PSP GE has no programmable shaders). The sea is a camera-aligned **Gerstner-wave** (trochoidal)
+the GE fixed-function pipeline: cool ambient, a warm sun key and a soft camera-facing fill give lit/shadow
+separation, roughness maps to bounded Blinn-Phong shininess, metal F0 stays unclipped (gold/iron sheen instead of
+white-hot spots), sails carry a warm backlit emissive, and a shared tiled detail map with box UVs adds weathered
+grain/mottling/pores (the PSP GE has no programmable shaders; one shared detail texture avoids the ~80 µs per-bind
+GE state cost). The sea is a camera-aligned **Gerstner-wave** (trochoidal)
 ocean with horizontal orbital displacement, analytic normals, an inverse-displacement sampler for hulls/buoys/
 wakes, **buoyancy** spring-damper heave/pitch/roll, and **Jacobian crest foam** (surface-compression driven
-overlay on its own denser camera-aligned 15×14 grid with a tileable lacy crest texture, so foam reads as scattered
+overlay on its own denser camera-aligned 15×12 grid with a tileable lacy crest texture, so foam reads as scattered
 streaks instead of large faceted plates). The water is **depth-absorbed** (Beer–Lambert-style transmittance along
 the view ray drives per-vertex alpha and turquoise-to-deep-teal tint) and drawn transparent over a procedural
 **sea floor** of sand, dunes and shallow sandbar/reef shelves so the sand shows through in the shallows. Ships
@@ -47,7 +50,7 @@ sail fixed-depth lanes that wrap off-screen, so the scene loops seamlessly and n
 Roger flags, cannon broadside flash/smoke and foam wakes, additive lantern/beacon glows, drifting sky clouds,
 `PSP_TextCache` HUD and procedural ocean/wind/cannon audio on the libmeaudio ME stream complete it. It holds
 **60 fps** in continuous play (`avg 16.70 ms` over the 600-frame capture, VSYNC=1) at 480×272, with
-**~100 GE draws/frame** and `work 12.7 ms`; pad controls orbit/zoom the chase camera, X/SQUARE fire, TRIANGLE
+**~100 GE draws/frame** and `work 13.0 ms`; pad controls orbit/zoom the chase camera, X/SQUARE fire, TRIANGLE
 resets.
 
 Source: `psp-tests/samples/psp/psp_3d_pirate_seas/`. Build with `make` (FRAMES=600 VSYNC=1 capture run) or
