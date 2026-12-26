@@ -4,11 +4,11 @@
 |---|---|
 | Roadmap phase | [Phase 18 — CPU efficiency and headroom](../phases/18-cpu-efficiency/index.md) |
 | Sprint | P18-S1 |
-| Branch / base commit | `master` @ `1c1496c88` (Sprint 164 closed); native libraries Lane B `55d1ef03…` (3,706,994 B) / Lane A `db1e557a…` (3,705,978 B), `PSP_COOKED_ASSETS=1`; driver pspgu `b64` `4903f2d0…`; all builds native PSPGU |
+| Branch / base commit | `master` @ `6b74626f0` (Phase 18 written; Sprint 164 closed); native libraries Lane B `55d1ef03…` (3,706,994 B) / Lane A `db1e557a…` (3,705,978 B), `PSP_COOKED_ASSETS=1`; driver pspgu `b64` `4903f2d0…`; all builds native PSPGU |
 | Started / closed | 2026-12-25 (written) / — |
 | Build number(s) | one library build per arm; record `libraylib.a` sha256 and gate captures |
 | Tasks | 0/6 done |
-| Status | **Open** — written, not started |
+| Status | **Open** — readiness reviewed 2026-12-26 at `6b74626f0`; ready for implementation (T0 fresh baseline still to run) |
 
 ## 0. Handover
 
@@ -37,6 +37,45 @@ per-call wrapper/cull/math overhead and there is no bulk solid-rectangle API.
 5. Samples: `psp-tests/samples/psp/psp_2d_bunnymark/main.c` (MODE=1/6, QB_ARM),
    `psp-tests/samples/psp/psp_2d_storm_street/main.c` (`tr`/`vr`/`DrawRectangle*` usage),
    `psp-tests/samples/psp/psp_2d_lights/main.c`, `psp-tests/samples/psp/psp_2d_showcase/main.c`.
+
+
+**Readiness review (2026-12-26, `6b74626f0`; evidence `/home/psp/evidence/p18s1/readiness-summary.md`).**
+
+- **Base/tree:** lanes free; pspgu `b64` (`4903f2d0…`); native libraries Lane B `55d1ef03…` /
+  Lane A `db1e557a…`; all commands build native PSPGU. Fresh same-scene bunnymark A/B is in
+  `/home/psp/evidence/p17s1/bunny-m{1,6}.log`: MODE=1 median/avg 13.298/13.455 ms, work 13.377,
+  gudraws 720/120; MODE=6 `QB_ARM=1` median/avg 11.603/11.767 ms, work 7.749, gudraws 360/120.
+  The bulk arm's `swap` counter reports 4.018 ms vs 0.077 ms (GE wait moves into swap in that
+  arm); record avg/frame + gudraws + work together. `psp_batch_probe` (7000: bulk 4.278 / batch
+  4.351 ms incl. EndDrawing) is a different scene — do not equate it with bunnymark work.
+- **Cull fast path:** `rlpspNativeGetCull2D` already caches the affine result (`cull2dState`,
+  invalidated in `invalidateCurrent`, `rlpspNativeSetMatrix`, reset); the 5.3 % user cost is the
+  out-of-line call + four float stores. Expose/inline the cached fields in `rl_native_math.h`
+  while keeping all invalidation points in sync; add identity fast path.
+- **Rectangle fast paths:** `DrawRectangle`/`DrawRectangleV`/`DrawRectangleRec` chain into
+  `DrawRectanglePro` (`rshapes.c:623-642`). Any direct PSP path must keep the same cull/FBO rules,
+  negative/zero-size fallback, and batch-state side effects (`rlpsp.u/v/r/g/b/a`, `quads`,
+  `quadN`).
+- **Bulk APIs:** `rlpspDrawTextureQuadsEx(tex, src, dst, tints, count, tint)` already exists
+  (`rlpsp_2d.c:207`, `rlpsp_2d.h`): `src==NULL` = whole texture, `tints==NULL` = single tint;
+  pinned path requires `count <= RLPSP2D_MAX_SPRITES` (12288), tex <=512; slot-full/chunked and
+  alternation-budget fallbacks exist; it has no per-call screen cull and does not write
+  single-primitive raylib state. Bulk solid rects must reuse the shapes texture state in
+  `rshapes.c` (`texShapes`, `texShapesRec`, `pspSolidU0..V1`, `SetShapesTexture` updates),
+  define flush/order against ordinary calls, and be parity-tested with mixed textures/tints/chunk
+  edges. Adding only additive public declarations avoids desktop API impact.
+- **Shape trig thread contract:** default `PSP_RAYMATH_CORE=1` has `InitWindow` call
+  `PSP_RaymathInit()` (`rcore.c:609`) on the main thread, but the 2D samples set only
+  `THREAD_ATTR_USER`, and a `PSP_RAYMATH_CORE=0` build or worker thread has no VFPU attribute.
+  Use a precomputed/incremental unit-circle table (no VFPU dependency) for fixed-step loops;
+  any `PSP_SinCos` path must document/ensure the thread attribute and be gate-checked for edge
+  rounding. Showcase `TRIG_VFPU=1` reference is 6.478→5.085 ms work.
+- **Sample adoption is not an adoption gate:** storm's `tr`/`vr`/window/rain rects are interleaved
+  with other layers; batch only where draw order/state is preserved, add a dedicated bulk-rect
+  probe/benchmark first, and do not block library API adoption on rewriting storm.
+- **Baseline/gates:** T0 must still refresh current gates/captures in `p18s1`; prior gates are
+  `basic_shapes 16e3726d…`, `batch_check b69830b8…`, `blend_gate PASS`, `scene_2d`, showcase.
+  No blockers remain; proceed with T0 then T1–T3, T4 optional, T5 close.
 
 **First action.** Run T0: rebuild/record a Lane B baseline with the current default library; run
 bunnymark MODE=1 (7,000, VSYNC=0), storm 120, lights 4, 2D showcase 300; save logs/captures and
@@ -106,12 +145,12 @@ third-party code/assets.
 
 ## 4. Preconditions
 
-- [ ] Lane B free; pspgu `b64` (`4903f2d0…`); default library installed and hash recorded; all
-      builds native PSPGU.
+- [x] Lane B free; pspgu `b64` (`4903f2d0…`); default library installed and hash recorded (Lane B
+      `55d1ef03…` / Lane A `db1e557a…`); all builds native PSPGU — readiness 2026-12-26.
 - [ ] Baseline logs/captures refreshed for bunnymark MODE=1/6, storm 120, lights 4, showcase 300,
       batch probe, gates (`basic_shapes`, `batch_check`, `blend_gate`).
-- [ ] Existing rejected arms recorded (`PSP_2D_DIRECT=0`, `PSP_STATE_CACHE=0`) and not silently
-      reintroduced.
+- [x] Existing rejected arms recorded (`PSP_2D_DIRECT=0`, `PSP_STATE_CACHE=0`) and not silently
+      reintroduced — confirmed in source/plan.
 - [ ] T0 baseline archive written under `/home/psp/evidence/p18s1/` before edits.
 
 ## 5. Tasks
@@ -119,15 +158,16 @@ third-party code/assets.
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
 | T0 | **Baseline, per-call audit and profile.** Record work/user samples/call counts for bunnymark MODE=1/6, storm, lights, showcase; capture gate hashes; measure the per-primitive call cost (`DrawTexturePro`, `DrawRectangle`, `DrawRectanglePro`, cull getter) and shape-loop trig counts. | `todo` | baseline archive complete; `DrawRectanglePro`/cull shares confirmed against current library | `/home/psp/evidence/p18s1/t0-baseline.md` |
-| T1 | **Cull and wrapper fast paths.** Move/cache the affine cull getter (`rlpspNativeGetCull2D`) so the common 2D path is inline/fast on `RLPSP_NATIVE`; add an identity-transform fast path (skip four multiplies when `m0=m5=1, m12=m13=0`); add direct PSP fast paths in `DrawRectangle`/`DrawRectangleRec` so they do not chain through `DrawRectangleV`/`DrawRectanglePro`; keep rotated/FBO/3D behaviour and state side effects identical. | `todo` | gates/captures exact; bunnymark/storm/lights per-call CPU or `work` decreases; no regression in `batch_check`/`scene_2d` | diff, profile/logs |
-| T2 | **Bulk solid-rectangle and public bulk sprite API.** Add an additive public bulk solid-rect entry (for example `PSP_DrawSolidRects(const Rectangle *dst, const Color *colors, int count, Color tint)` backed by the shapes texture and the pinned 2D run, with a batch fallback) and a documented public wrapper for `rlpspDrawTextureQuadsEx` (or expose it in `raylib.h`/PSP header); preserve draw order/flush rules with ordinary calls and chunk above capacity; add parity probes (mixed order, tints, chunk edges, alpha) and measure 7,000-rect/7,000-sprite CPU vs per-call loops. | `todo` | pixel parity PASS vs per-call calls; bulk sprite/solid-rect CPU `work` lower than per-call; API misuse-safe | `psp_batch_probe`/new probe logs, captures |
-| T3 | **Shape trig fast path.** Replace repeated libm `sinf`/`cosf` in `rshapes.c` circle/arc/ellipse/ring/polygon loops and rotated-rectangle paths with a precomputed unit-circle table and/or `PSP_SinCos` (VFPU) incremental rotation; keep exact behaviour behind a switch if any edge pixel moves; measure `psp_2d_showcase` and a shape-heavy synthetic (`DrawCircleGradient`/circle/ring counts). | `todo` | shape-heavy CPU `work`/user decreases; captures exact or documented opt-in delta; no FPS gate | profile, capture hashes |
-| T4 | **Adopt in hot samples where order permits.** Use the bulk paths in `psp_2d_bunnymark` (existing MODE=6/`QB_ARM` parity) and, where draw order allows, batch storm's `tr`/`vr` rectangle layers or a dedicated storm arm; do not change scene pixels or app semantics; record the CPU delta. | `todo` | sample captures/gates same; storm/bunnymark CPU decreases; measured with and without bulk | sample logs/captures |
+| T1 | **Cull and wrapper fast paths.** Expose/inline the already-cached affine cull fields (`rl_native_math.h` + `rl_native_math.c`; keep `cull2dState` invalidated by every matrix op/reset) so `DrawTexturePro`/`DrawRectanglePro` avoid the per-call getter + four stores; add an identity-transform fast path (skip four multiplies when `m0=m5=1, m12=m13=0`); add direct PSP fast paths in `DrawRectangle`/`DrawRectangleRec` bypassing `DrawRectangleV`/`DrawRectanglePro`; preserve cull/FBO/negative-size rules and all batch-state side effects (`rlpsp.u/v/r/g/b/a`, `quads`, `quadN`). | `todo` | gates/captures exact; bunnymark/storm/lights per-call CPU or `work` decreases; no regression in `batch_check`/`scene_2d`; `PSP_RAYMATH_CORE=0` build still works | diff, profile/logs |
+| T2 | **Bulk solid-rectangle and public bulk sprite API.** Add an additive public bulk solid-rect entry (for example `PSP_DrawSolidRects(const Rectangle *dst, const Color *colors, int count, Color tint)` backed by the current shapes texture state `texShapes`/`texShapesRec`/`pspSolidU0..V1`, using the pinned 2D run with chunked/triangle fallbacks and explicit flush/order rules vs ordinary calls) and a documented public wrapper for `rlpspDrawTextureQuadsEx` (or expose it in `raylib.h`/PSP header); keep source/tint NULL semantics and `RLPSP2D_MAX_SPRITES`/512-texture limits; add parity probes (mixed order, tints, alpha, chunk edges, alternation-budget fallback) and measure 7,000-rect/7,000-sprite CPU vs per-call loops. | `todo` | pixel parity PASS vs per-call calls; bulk sprite/solid-rect CPU `work`/avg lower than per-call; API misuse-safe; shapes texture changes respected | `psp_batch_probe`/new probe logs, captures |
+| T3 | **Shape trig fast path.** Replace repeated libm `sinf`/`cosf` in `rshapes.c` circle/arc/ellipse/ring/polygon loops and rotated-rectangle paths with a precomputed/incremental unit-circle table (preferred: no VFPU thread dependency, works with `PSP_RAYMATH_CORE=0`/worker threads) and/or `PSP_SinCos` behind a clearly documented VFPU-thread path; keep exact behaviour behind a switch if any edge pixel moves; measure `psp_2d_showcase` and a shape-heavy synthetic (`DrawCircleGradient`/circle/ring counts). | `todo` | shape-heavy CPU `work`/user decreases; captures exact or documented opt-in delta; thread/no-VFPU builds safe; no FPS gate | profile, capture hashes |
+| T4 | **Adopt in hot samples where order permits (not an adoption gate).** First add/extend a dedicated bulk-rect/sprite probe benchmark; use the bulk paths in `psp_2d_bunnymark` (existing MODE=6/`QB_ARM` parity) and, only where draw order/state allows, batch storm's `tr`/`vr` layers or a dedicated storm arm; do not change scene pixels or app semantics; record CPU delta. A storm rewrite is optional and must not block API adoption. | `todo` | sample captures/gates same; bulk probe and adopted sample CPU decrease; measured with and without bulk | sample logs/captures |
 | T5 | **Validation, docs and close.** Run full gates/probes/Lane B; record work/user/draw counts; update Phase 18 page, memory-map §15 switch/API table, sample/API docs; `mkdocs build --strict`; commit/push; lanes unlocked; archive evidence. | `todo` | docs strict; commit pushed; all gates exact; no FPS gate used | commit, `/home/psp/evidence/p18s1/` |
 
 ### Task log (append-only)
 
 - 2026-12-25 — sprint written; all tasks `todo`.
+- 2026-12-26 — readiness review at `6b74626f0`: lanes free, pspgu `b64`, libs Lane B `55d1ef03…` / Lane A `db1e557a…`; fresh bunnymark A/B confirmed (MODE=1 avg 13.455/work 13.377/720 draws vs MODE=6 QB_ARM=1 avg 11.767/work 7.749/360 draws; swap-split caveat recorded); pinned cull cache/invalidation, rectangle fast-path state/FBO/negative-size rules, bulk API NULL/limits/alternation/state semantics, shapes-texture source state, and VFPU thread contract (`PSP_SinCos` needs VFPU attr; prefer table for core shape loops; `PSP_RAYMATH_CORE=0`/worker threads); T2/T3/T4 refined; storm sample rewrite explicitly optional; evidence `/home/psp/evidence/p18s1/readiness-summary.md`; T0 fresh gates/captures still to run; all tasks still `todo`.
 
 ## 6. Budgets
 
