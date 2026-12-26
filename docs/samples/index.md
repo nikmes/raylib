@@ -216,8 +216,12 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   "INTO THE" / "CAVES", built from 5×7 block glyphs where each 4×4 block is a shaded stone
   brick (lit top/left bevels, dark bottom/right, corner highlight, cracks, specks, moss) with
   a dark rock outline, and is drawn at 2× (512×128 px) over the drifting parallax backdrop.
-  The first line carries a moss strip, a hanging vine, a grass tuft, a fern, a mushroom and two
-  skeletons lying on the rock tops; the second line "CAVES" shudders slowly and smoothly like
+  **Each letter is drawn as its own quad with a small random tilt** — every letter leans 2.0–5.5°
+  left or right and sits 1.0–2.5 px higher or lower (hash-chosen per letter, e.g. A +5.1°,
+  E −3.4°, N −3.7°, O +4.4°) so the words read as hand-stacked stone; the decorations on the
+  letters (moss, vines, grass, ferns, mushrooms, skeletons) are anchored to their letter and
+  follow its tilt. The first line carries a moss strip, a hanging vine, a grass tuft, a fern, a
+  mushroom and two skeletons lying on the rock tops; the second line "CAVES" shudders slowly and smoothly like
   a small earthquake (gentle 0.5–1.3 Hz sines with a slow 0.9 rad/s envelope, integer ±1–2 px
   steps) together with its moss, mushroom, vine and the wall torch mounted on the right end of
   the S. The

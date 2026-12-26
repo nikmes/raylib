@@ -71,7 +71,10 @@
 *
 *   Title screen:
 *       "INTO THE CAVES" logo carved from rock blocks (two-line 256x64 texture built from
-*       glyph blocks and drawn 2x): line 1 "INTO THE" carries moss, a hanging vine, a grass
+*       glyph blocks and drawn 2x, each letter drawn separately with its own random
+*       tilt (+-2.0-5.5 deg lean left/right) and offset (1-2.5 px up/down) so the words read as
+*       hand-stacked stone; decorations follow their letter's tilt): line 1 "INTO THE"
+*       carries moss, a hanging vine, a grass
 *       tuft, a fern, a mushroom and two skeletons lying on the rock tops; line 2 "CAVES"
 *       shudders slowly and smoothly like a small earthquake (gentle 0.5-1.3 Hz sines, 1-2 px)
 *       with its moss,
@@ -3347,10 +3350,65 @@ static void updateTitle(float dt, const CaveInput *in, float t)
     }
 }
 
-static void titleSprite(Rectangle src, float x, float y)
+typedef struct { float cx, cy, rot; } TitleLetterXf;
+
+/* Per-letter placement of the rock logo: every letter leans a random 2.0-5.5 deg left or
+ * right and sits a random 1.0-2.5 px up or down, so the words read as hand-stacked stone. */
+static TitleLetterXf titleLetterXf(int li, int ci, float xoff, float yoff)
 {
-    DrawTexturePro(atlas, src, (Rectangle){ x, y, src.width*2.0f, src.height*2.0f },
-                   (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+    const int BS = 4, ADV = 6*BS;
+    static const char *const lines[2] = { "INTO THE", "CAVES" };
+    int len = (int)strlen(lines[li]);
+    int startX = (TITLE_W - (len*ADV - BS))/2;
+    int gx = startX + ci*ADV;
+    int sy = (li == 0)? 1 : 32;
+    int sh = (li == 0)? 30 : 31;
+    float w = 22.0f*2.0f, h = (float)sh*2.0f;
+    float dx = -16.0f + (float)(gx - 1)*2.0f + xoff;
+    float dy = ((li == 0)? (28.0f + (float)sy*2.0f) : (92.0f + (float)(sy - 32)*2.0f)) + yoff;
+    unsigned int n = hash32((unsigned)(li*97 + ci*31 + 0x4u));
+    float mag = 2.0f + 3.5f*((float)((n >> 16) & 255u)/255.0f);
+    float tilt = ((n & 1u)? mag : -mag);
+    float ox = (((float)((n >> 8) & 255u)/255.0f) - 0.5f)*2.6f;
+    float om = 1.0f + 1.5f*((float)((n >> 8) & 255u)/255.0f);
+    float oy = (((n >> 24) & 1u)? om : -om);
+    TitleLetterXf xf;
+    xf.cx = dx + ox + w*0.5f;
+    xf.cy = dy + oy + h*0.5f;
+    xf.rot = tilt;
+    return xf;
+}
+
+static void titleLetter(int li, int ci, float xoff, float yoff)
+{
+    static const char *const lines[2] = { "INTO THE", "CAVES" };
+    const int BS = 4, ADV = 6*BS;
+    if (lines[li][ci] == ' ') return;
+    int len = (int)strlen(lines[li]);
+    int startX = (TITLE_W - (len*ADV - BS))/2;
+    int gx = startX + ci*ADV;
+    int sy = (li == 0)? 1 : 32;
+    int sh = (li == 0)? 30 : 31;
+    float w = 22.0f*2.0f, h = (float)sh*2.0f;
+    TitleLetterXf xf = titleLetterXf(li, ci, xoff, yoff);
+    DrawTexturePro(titleTex, (Rectangle){ (float)(gx - 1), (float)sy, 22.0f, (float)sh },
+                   (Rectangle){ xf.cx, xf.cy, w, h },
+                   (Vector2){ w*0.5f, h*0.5f }, xf.rot, WHITE);
+}
+
+/* decoration anchored to a tilted logo letter: follows the letter's offset and rotation */
+static void titleSpriteOn(int li, int ci, Rectangle src, float x, float y, float xoff, float yoff)
+{
+    TitleLetterXf xf = titleLetterXf(li, ci, xoff, yoff);
+    float w = src.width*2.0f, h = src.height*2.0f;
+    float ax = x + w*0.5f, ay = y + h;
+    float a = xf.rot*0.01745329f;
+    float s = sinf(a), c = cosf(a);
+    float rx = ax - xf.cx, ry = ay - xf.cy;
+    float nx = xf.cx + rx*c - ry*s;
+    float ny = xf.cy + rx*s + ry*c;
+    DrawTexturePro(atlas, src, (Rectangle){ nx, ny, w, h },
+                   (Vector2){ w*0.5f, h }, xf.rot, WHITE);
 }
 
 static void drawTitleScreen(float t, int frame)
@@ -3413,20 +3471,22 @@ static void drawTitleScreen(float t, int frame)
         }
     }
 
-    // line 1 of the rock logo: "INTO THE" (static)
+    // line 1 of the rock logo: "INTO THE" - each rock letter tilted slightly at a random
+    // angle / offset so the line reads as hand-stacked blocks
     if (titleTex.id != 0)
-        DrawTexturePro(titleTex, (Rectangle){ 0.0f, 0.0f, (float)TITLE_W, 32.0f },
-                       (Rectangle){ -16.0f, 28.0f, 512.0f, 64.0f },
-                       (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
-    // vegetation + skeletons resting on / hanging from the "INTO THE" rock letters
-    titleSprite(rcMoss[0], 52.0f, 32.0f);                 // moss on I
-    titleSprite(rcVine[0], 100.0f, 30.0f);                // vine draped over N
-    titleSprite(rcGrass[0], 150.0f, -2.0f);               // grass tuft on T
-    titleSprite(rcSkel[0], 204.0f, 2.0f);                 // skeleton lying across O
-    titleSprite(rcMoss[1], 296.0f, 32.0f);                // moss on second T
-    titleSprite(rcGrass[2], 298.0f, -2.0f);               // mushroom on second T
-    titleSprite(rcGrass[1], 342.0f, -2.0f);               // fern on H
-    titleSprite(rcSkel[1], 384.0f, 2.0f);                 // skeleton lying on E
+    {
+        for (int ci = 0; ci < 8; ci++) titleLetter(0, ci, 0.0f, 0.0f);
+    }
+    // vegetation + skeletons resting on / hanging from the "INTO THE" rock letters,
+    // following the tilt of the letter they sit on
+    titleSpriteOn(0, 0, rcMoss[0], 52.0f, 32.0f, 0.0f, 0.0f);                 // moss on I
+    titleSpriteOn(0, 1, rcVine[0], 100.0f, 30.0f, 0.0f, 0.0f);                // vine draped over N
+    titleSpriteOn(0, 2, rcGrass[0], 150.0f, -2.0f, 0.0f, 0.0f);               // grass tuft on T
+    titleSpriteOn(0, 3, rcSkel[0], 204.0f, 2.0f, 0.0f, 0.0f);                 // skeleton lying across O
+    titleSpriteOn(0, 5, rcMoss[1], 296.0f, 32.0f, 0.0f, 0.0f);                // moss on second T
+    titleSpriteOn(0, 5, rcGrass[2], 298.0f, -2.0f, 0.0f, 0.0f);               // mushroom on second T
+    titleSpriteOn(0, 6, rcGrass[1], 342.0f, -2.0f, 0.0f, 0.0f);               // fern on H
+    titleSpriteOn(0, 7, rcSkel[1], 384.0f, 2.0f, 0.0f, 0.0f);                 // skeleton lying on E
 
     // "CAVES" shakes slightly like a small earthquake, with its decorations and torch
     float env = 0.78f + 0.22f*sinf(t*0.9f + 0.4f);
@@ -3434,13 +3494,13 @@ static void drawTitleScreen(float t, int frame)
     int qy = (int)floorf(env*(1.2f*sinf(t*4.1f + 0.5f) + 0.55f*sinf(t*7.9f + 2.1f)) + 0.5f);
     float fx = (float)qx, fy = (float)qy;
     if (titleTex.id != 0)
-        DrawTexturePro(titleTex, (Rectangle){ 0.0f, 32.0f, (float)TITLE_W, 32.0f },
-                       (Rectangle){ -16.0f + fx, 92.0f + fy, 512.0f, 64.0f },
-                       (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
-    titleSprite(rcMoss[0], 124.0f + fx, 94.0f + fy);      // moss on C
-    titleSprite(rcGrass[2], 236.0f + fx, 60.0f + fy);     // mushroom on V (base at 94)
-    titleSprite(rcMoss[1], 268.0f + fx, 94.0f + fy);      // moss on E
-    titleSprite(rcVine[1], 314.0f + fx, 92.0f + fy);      // vine over S
+    {
+        for (int ci = 0; ci < 5; ci++) titleLetter(1, ci, fx, fy);
+    }
+    titleSpriteOn(1, 0, rcMoss[0], 124.0f, 94.0f, fx, fy);                    // moss on C
+    titleSpriteOn(1, 2, rcGrass[2], 236.0f, 60.0f, fx, fy);                   // mushroom on V (base at 94)
+    titleSpriteOn(1, 3, rcMoss[1], 268.0f, 94.0f, fx, fy);                    // moss on E
+    titleSpriteOn(1, 4, rcVine[1], 314.0f, 92.0f, fx, fy);                    // vine over S
 
     // wall torch attached to the right end of "CAVES" (shakes with the word)
     const float tX = 352.0f + fx, tY = 105.0f + fy;
