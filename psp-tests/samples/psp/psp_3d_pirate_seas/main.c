@@ -80,6 +80,7 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 // PSP mesh bake path (rlpsp_mesh.c).
 extern void pspGePack(Mesh *mesh, bool dynamic);
 extern void *pspGeFind(unsigned int *key);
+extern void pspGeRemove(unsigned int *key);
 
 #ifndef FRAMES
     #define FRAMES 600
@@ -1245,8 +1246,8 @@ static float seaBedAt(float x, float z)
     ir = ast_rsqrt(1.0f + q*q); y += 2.6f*ir*ir;
     q = ((x + 82.0f)*(x + 82.0f) + (z - 30.0f)*(z - 30.0f))*(1.0f/(12.0f*12.0f));
     ir = ast_rsqrt(1.0f + q*q); y += 2.8f*ir*ir;
-    q = ((x + 45.0f)*(x + 45.0f) + (z + 58.0f)*(z + 58.0f))*(1.0f/(18.0f*18.0f));
-    ir = ast_rsqrt(1.0f + q*q); y += 2.2f*ir*ir;
+    q = ((x + 47.0f)*(x + 47.0f) + (z - 59.2f)*(z - 59.2f))*(1.0f/(24.0f*24.0f));
+    ir = ast_rsqrt(1.0f + q*q); y += 2.4f*ir*ir;
     if (y > -1.2f) y = -1.2f;
     return y;
 }
@@ -1725,13 +1726,23 @@ static float shipPitch[SHIP_N], shipPitchV[SHIP_N];
 static float shipRoll[SHIP_N], shipRollV[SHIP_N];
 static int shipDynReady;
 
-static const Vector3 ISLAND_POS = { -45.0f, 0.0f, 58.0f };
-#define ISLAND_SCALE 1.25f
-static Matrix islandXf;
-#define PALM_N 5
+#define ISLAND_N 2
+#define VEG_N 18
 #define ROCK_N 4
 #define BUOY_N 2
-static Matrix palmXf[PALM_N];
+// x, z, scale, yaw. Main island sits between the sloop lane (z=43) and the far lane
+// (z=75); the far low-poly island lies on the near side of the galleon lane (z=-8, clear
+// of every lane), close enough that the 42..150 m fog leaves it detailed instead of a
+// flat fog-coloured silhouette.
+static const float islandDef[ISLAND_N][4] = {
+    {  -47.0f,  59.2f, 1.80f, 0.35f },
+    {  -72.0f,  -8.0f, 3.00f, 1.10f },
+};
+static const int islandModel[ISLAND_N] = { 0, 1 };   // 0 = island, 1 = island_low
+static Matrix islandXf[ISLAND_N];
+static Matrix vegXf[VEG_N];                          // palm_low / tree_low instances
+static int vegModel[VEG_N];                          // 0 = palm_low, 1 = tree_low
+static int vegN;
 static Matrix rockXf[ROCK_N];
 static Matrix buoyXf[BUOY_N];
 static float buoyX[BUOY_N] = { -9.0f, 7.5f };
@@ -1765,6 +1776,152 @@ static void shipPosAtBack(const ShipDef *s, float t, float back, float *x, float
 static void shipPosAt(const ShipDef *s, float t, float *x, float *z)
 {
     shipPosAtBack(s, t, 0.0f, x, z);
+}
+
+// Island / plantation placement (geometry instanced at load into merged per-material
+// parts: the driver's DrawMeshInstanced costs one GU draw per instance, and the GE vertex
+// path has ~2-3k lit vertices of headroom, so many small instances are merged once instead
+// of being submitted per frame). Sources: full island (main), island_low (far skyline),
+// palm_low (60 verts) for plantation rows and tall palms, tree_low (120 verts) for
+// broadleaf trees.
+static void addVeg(int model, const Matrix *islandMat, float lx, float ly, float lz,
+                   float sc, float yaw)
+{
+    if (vegN >= VEG_N) return;
+    Matrix m = MatrixScale(sc, sc, sc);
+    m = MatrixMultiply(m, MatrixRotateY(yaw));
+    m = MatrixMultiply(m, MatrixTranslate(lx, ly, lz));
+    vegXf[vegN] = MatrixMultiply(m, *islandMat);
+    vegModel[vegN] = model;
+    vegN++;
+}
+
+static void setupIslands(void)
+{
+    for (int k = 0; k < ISLAND_N; k++)
+    {
+        float s = islandDef[k][2];
+        islandXf[k] = MatrixMultiply(MatrixScale(s, s, s),
+                      MatrixMultiply(MatrixRotateY(islandDef[k][3]),
+                                     MatrixTranslate(islandDef[k][0], 0.0f, islandDef[k][1])));
+    }
+    vegN = 0;
+
+    // Main island plantation: two neat rows of three small palms on the sand plateau.
+    for (int row = 0; row < 2; row++)
+    {
+        for (int col = 0; col < 3; col++)
+        {
+            float lx = -2.2f + (float)col*1.5f;
+            float lz = 2.8f + (float)row*1.2f;
+            float sc = 0.55f + 0.10f*hf((unsigned)(row*5 + col), 501u);
+            float yaw = 0.12f*(hf((unsigned)(row*7 + col), 503u)*2.0f - 1.0f);
+            addVeg(0, &islandXf[0], lx, 0.52f, lz, sc, yaw);
+        }
+    }
+    // Main island: tall palms around the outer ring.
+    addVeg(0, &islandXf[0], -4.5f, 0.30f, 1.2f, 1.05f, 0.4f);
+    addVeg(0, &islandXf[0],  4.6f, 0.30f, 0.9f, 0.95f, 2.1f);
+    addVeg(0, &islandXf[0],  0.2f, 0.34f, -4.9f, 0.90f, 5.0f);
+    // Main island: two broadleaf trees.
+    addVeg(1, &islandXf[0], -4.9f, 0.26f, 3.8f, 0.95f, 1.1f);
+    addVeg(1, &islandXf[0],  4.7f, 0.26f, 3.4f, 1.05f, 2.6f);
+
+    // Far island: two tall palms and two broadleaf trees (kept below the tower top).
+    addVeg(0, &islandXf[1], -3.6f, 0.50f, 3.0f, 1.15f, 0.6f);
+    addVeg(0, &islandXf[1],  3.0f, 0.50f, 3.4f, 1.25f, 3.3f);
+    addVeg(1, &islandXf[1], -2.0f, 0.55f, -2.4f, 1.05f, 0.9f);
+    addVeg(1, &islandXf[1],  2.7f, 0.55f, -1.8f, 1.15f, 2.4f);
+}
+
+// Replace every part of targetModel with the combined world-space geometry of the source
+// instances (source models' parts are matched by material slot; slots missing from a
+// source contribute nothing). The target keeps its own material parameters and one baked
+// draw per part.
+static void mergeModelInstances(const char *targetModel, const Matrix *xf, const int *srcIds,
+                                const char *const *srcModelNames, int count)
+{
+    if (count <= 0) return;
+    for (int i = 0; i < mpartCount; i++)
+    {
+        ModelPart *tp = &mparts[i];
+        if (strcmp(tp->model, targetModel) != 0) continue;
+        Mesh *tm = &tp->mesh;
+        int oldVc = tm->vertexCount;
+        int oldTris = tm->triangleCount;
+        // first pass: total vertex / triangle counts from matching source parts
+        int totV = 0, totI = 0;
+        for (int k = 0; k < count; k++)
+        {
+            const char *sn = srcModelNames[srcIds[k]];
+            for (int j = 0; j < mpartCount; j++)
+            {
+                const ModelPart *sp = &mparts[j];
+                if ((strcmp(sp->model, sn) != 0) || (strcmp(sp->slot, tp->slot) != 0)) continue;
+                totV += sp->mesh.vertexCount;
+                totI += sp->mesh.triangleCount*3;
+            }
+        }
+        float *nv = (totV > 0)? (float *)malloc((size_t)totV*3*sizeof(float)) : NULL;
+        float *nn = (totV > 0)? (float *)malloc((size_t)totV*3*sizeof(float)) : NULL;
+        float *nu = (totV > 0)? (float *)malloc((size_t)totV*2*sizeof(float)) : NULL;
+        unsigned short *ni = (totI > 0)? (unsigned short *)malloc((size_t)totI*sizeof(unsigned short)) : NULL;
+        if ((totV > 0) && ((nv == NULL) || (nn == NULL) || (nu == NULL) || (ni == NULL)))
+        {
+            free(nv); free(nn); free(nu); free(ni);
+            continue;
+        }
+        int vo = 0, io = 0;
+        for (int k = 0; k < count; k++)
+        {
+            const char *sn = srcModelNames[srcIds[k]];
+            for (int j = 0; j < mpartCount; j++)
+            {
+                const ModelPart *sp = &mparts[j];
+                if ((strcmp(sp->model, sn) != 0) || (strcmp(sp->slot, tp->slot) != 0)) continue;
+                const Mesh *sm = &sp->mesh;
+                int vc = sm->vertexCount, ic = sm->triangleCount*3;
+                Matrix lm = MatrixMultiply(MatrixTranslate(sp->center.x, sp->center.y, sp->center.z), xf[k]);
+                for (int v = 0; v < vc; v++)
+                {
+                    float x = sm->vertices[v*3 + 0], y = sm->vertices[v*3 + 1], z = sm->vertices[v*3 + 2];
+                    nv[vo*3 + 0] = lm.m0*x + lm.m4*y + lm.m8*z + lm.m12;
+                    nv[vo*3 + 1] = lm.m1*x + lm.m5*y + lm.m9*z + lm.m13;
+                    nv[vo*3 + 2] = lm.m2*x + lm.m6*y + lm.m10*z + lm.m14;
+                    float nx = sm->normals[v*3 + 0], ny = sm->normals[v*3 + 1], nz = sm->normals[v*3 + 2];
+                    float wx = lm.m0*nx + lm.m4*ny + lm.m8*nz;
+                    float wy = lm.m1*nx + lm.m5*ny + lm.m9*nz;
+                    float wz = lm.m2*nx + lm.m6*ny + lm.m10*nz;
+                    float inv = ast_rsqrt(wx*wx + wy*wy + wz*wz + 1e-8f);
+                    nn[vo*3 + 0] = wx*inv;
+                    nn[vo*3 + 1] = wy*inv;
+                    nn[vo*3 + 2] = wz*inv;
+                    nu[vo*2 + 0] = sm->texcoords[v*2 + 0];
+                    nu[vo*2 + 1] = sm->texcoords[v*2 + 1];
+                    vo++;
+                }
+                for (int q = 0; q < ic; q++)
+                    ni[io++] = (unsigned short)(sm->indices[q] + (vo - vc));
+            }
+        }
+        if (oldVc > 0)
+        {
+            pspGeRemove((unsigned int *)tm->vertices);
+            free(tm->vertices);
+            free(tm->normals);
+            free(tm->texcoords);
+            free(tm->indices);
+        }
+        (void)oldTris;
+        tm->vertices = nv;
+        tm->normals = nn;
+        tm->texcoords = nu;
+        tm->indices = ni;
+        tm->vertexCount = totV;
+        tm->triangleCount = totI/3;
+        tp->center = (Vector3){ 0.0f, 0.0f, 0.0f };
+        tp->baked = (totV > 0)? bakeMesh(tm) : 0;
+    }
 }
 
 static void updateWorldTransforms(float t, float dt)
@@ -1826,33 +1983,6 @@ static void updateWorldTransforms(float t, float dt)
         else sloopXf[sloopN++] = m;
     }
     shipDynReady = 1;
-
-    // Island: fixed landmark on the right.
-    islandXf = MatrixMultiply(MatrixScale(ISLAND_SCALE, ISLAND_SCALE, ISLAND_SCALE),
-                              MatrixTranslate(ISLAND_POS.x, ISLAND_POS.y, ISLAND_POS.z));
-
-    // Palms on the island.
-    static const float palmOff[PALM_N][3] = {
-        { -4.4f, 0.30f,  2.0f }, { 4.2f, 0.30f,  1.5f }, { -1.0f, 0.30f,  4.6f },
-        {  3.0f, 0.35f, -3.2f }, { -3.4f, 0.35f, -3.0f },
-    };
-    static const float palmScale[PALM_N] = { 1.00f, 0.86f, 0.94f, 0.80f, 0.88f };
-    static const float palmYaw[PALM_N] = { 0.4f, 2.1f, 3.8f, 1.2f, 5.0f };
-    for (int i = 0; i < PALM_N; i++)
-    {
-        float wx = ISLAND_POS.x + palmOff[i][0]*ISLAND_SCALE;
-        float wy = palmOff[i][1]*ISLAND_SCALE;
-        float wz = ISLAND_POS.z + palmOff[i][2]*ISLAND_SCALE;
-        float sc = palmScale[i];
-        float sway = 0.018f*sinf(t*0.95f + (float)i*1.3f);
-        float sway2 = 0.012f*sinf(t*1.35f + (float)i*0.7f);
-        Matrix m = MatrixScale(sc, sc, sc);
-        m = MatrixMultiply(m, MatrixRotateY(palmYaw[i] + 0.06f*sinf(t*0.3f + (float)i)));
-        m = MatrixMultiply(m, MatrixRotateZ(sway));
-        m = MatrixMultiply(m, MatrixRotateX(sway2));
-        m = MatrixMultiply(m, MatrixTranslate(wx, wy, wz));
-        palmXf[i] = m;
-    }
 
     // Sea rocks.
     static const float rockPos[ROCK_N][4] = {
@@ -1962,6 +2092,7 @@ static void drawModel(const char *model, const Matrix *xf, int count, int wantUn
         const ModelPart *mp = &mparts[i];
         if (strcmp(mp->model, model) != 0) continue;
         if (mp->unlit != wantUnlit) continue;
+        if (mp->mesh.triangleCount <= 0) continue;
         if (!wantUnlit)
         {
             rlpspMaterial(GE_RGBA(0, 0, 0, 255),
@@ -1970,11 +2101,17 @@ static void drawModel(const char *model, const Matrix *xf, int count, int wantUn
                           GE_RGBA(mp->pbrEmissive.r, mp->pbrEmissive.g, mp->pbrEmissive.b, 255),
                           mp->pbrShininess);
         }
-        Matrix tmp[8];
-        if (count > 8) count = 8;
-        for (int k = 0; k < count; k++)
-            tmp[k] = MatrixMultiply(MatrixTranslate(mp->center.x, mp->center.y, mp->center.z), xf[k]);
-        DrawMeshInstanced(mp->mesh, mp->mat, tmp, count);
+        Matrix tmp[64];
+        int off = 0;
+        while (off < count)
+        {
+            int n = count - off;
+            if (n > 64) n = 64;
+            for (int k = 0; k < n; k++)
+                tmp[k] = MatrixMultiply(MatrixTranslate(mp->center.x, mp->center.y, mp->center.z), xf[off + k]);
+            DrawMeshInstanced(mp->mesh, mp->mat, tmp, n);
+            off += n;
+        }
     }
 }
 
@@ -3110,17 +3247,18 @@ static void drawWorldGlows(const Camera *cam, float t)
         }
     }
 
-    // Island beacon.
+    // Island beacons.
+    for (int k = 0; k < ISLAND_N; k++)
     {
         Vector3 l = { 0.60f, 8.20f, -0.80f };
-        Vector3 wp = Vector3Transform(Vector3Scale(l, ISLAND_SCALE), islandXf);
+        Vector3 wp = Vector3Transform(l, islandXf[k]);
         Vector2 sp = GetWorldToScreen(wp, *cam);
         if ((sp.x > -40.0f) && (sp.x < (float)VW + 40.0f) && (sp.y > -40.0f) && (sp.y < (float)VH + 40.0f))
         {
             float dist = Vector3Distance(wp, cam->position);
-            float rpx = (291.7f/dist)*2.2f;
+            float rpx = (291.7f/dist)*(1.76f*islandDef[k][2]);
             if (rpx > 48.0f) rpx = 48.0f;
-            float flick = 0.88f + 0.12f*sinf(t*4.1f);
+            float flick = 0.88f + 0.12f*sinf(t*4.1f + (float)k);
             drawGlowSprite(sp.x, sp.y, rpx*flick*1.6f, (Color){ 255, 150, 60, 40 });
             drawGlowSprite(sp.x, sp.y, rpx*flick*0.8f, (Color){ 255, 214, 140, 130 });
         }
@@ -3608,6 +3746,13 @@ int main(void)
     loadScultaModels();
     clothInitMeshes();
     clothFillAllMeshes();
+    setupIslands();
+    {
+        static const char *const islandSrc[2] = { "island", "island_low" };
+        static const char *const vegSrc[2] = { "palm_low", "tree_low" };
+        mergeModelInstances("island", islandXf, islandModel, islandSrc, ISLAND_N);
+        mergeModelInstances("palm", vegXf, vegModel, vegSrc, vegN);
+    }
     initAudioTables();
     seaInit();
     flagInit();
@@ -3834,8 +3979,11 @@ int main(void)
                 drawModel("galleon", galleonXf, galleonN, 0);
                 drawModel("sloop", sloopXf, sloopN, 0);
                 drawModel("ship_far", farXf, farN, 0);
-                drawModel("island", &islandXf, 1, 0);
-                drawModel("palm", palmXf, PALM_N, 0);
+                {
+                    Matrix id = MatrixIdentity();
+                    drawModel("island", &id, 1, 0);
+                    drawModel("palm", &id, 1, 0);
+                }
                 drawModel("buoy", buoyXf, BUOY_N, 0);
                 drawModel("rock", rockXf, ROCK_N, 0);
 #if !defined(NO_CLOTH)
@@ -3850,7 +3998,10 @@ int main(void)
 #if !defined(NO_MODELS)
                 drawModel("galleon", galleonXf, galleonN, 1);
                 drawModel("sloop", sloopXf, sloopN, 1);
-                drawModel("island", &islandXf, 1, 1);
+                {
+                    Matrix id = MatrixIdentity();
+                    drawModel("island", &id, 1, 1);
+                }
                 drawModel("buoy", buoyXf, BUOY_N, 1);
 #endif
 

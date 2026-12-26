@@ -88,8 +88,10 @@ int rlpspDrawThinBaked(PspGeMesh *pg, unsigned int color)
 }
 
 // P10-S52: the combined GUM modelview for one instance is pgModel^T * (transform^T * view).
-// pgModel is scale+translate, so the left multiply is one scale+add per row; the transform
-// multiply is the only full 4x4.
+// GUM row-vector convention: the packed mesh's centre/scale is the affine whose translation
+// sits in the last row, so it adds t*x16's rotation rows into out's last row (the earlier
+// form folded t into rows 0..2 against x16 row 3, which only cancels when the packed centre
+// is zero - true for every original part, not for a world-space merged mesh).
 static inline void rlpspComposeModel(float out[16], const float *tm, const float *vw,
                                      float sc, float tx, float ty, float tz)
 {
@@ -105,11 +107,10 @@ static inline void rlpspComposeModel(float out[16], const float *tm, const float
 
     for (int c = 0; c < 4; c++)
     {
-        float r3 = x16[3*4 + c];
-        out[0*4 + c] = sc*x16[0*4 + c] + tx*r3;
-        out[1*4 + c] = sc*x16[1*4 + c] + ty*r3;
-        out[2*4 + c] = sc*x16[2*4 + c] + tz*r3;
-        out[3*4 + c] = r3;
+        out[0*4 + c] = sc*x16[0*4 + c];
+        out[1*4 + c] = sc*x16[1*4 + c];
+        out[2*4 + c] = sc*x16[2*4 + c];
+        out[3*4 + c] = tx*x16[0*4 + c] + ty*x16[1*4 + c] + tz*x16[2*4 + c] + x16[3*4 + c];
     }
 }
 

@@ -18,6 +18,7 @@ OUT = os.path.join(HERE, "models_data.h")
 
 MODEL_NAMES = [
     "galleon", "sloop", "island", "palm", "buoy", "rock", "ship_far",
+    "island_low", "palm_low", "tree_low",
 ]
 
 def read_glb(path):

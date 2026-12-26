@@ -32,8 +32,9 @@ link-time `--wrap` harness (`draws`, `binds`, vertices), which is what makes a b
 Source: `psp-tests/samples/psp/psp_2d_showcase/`. `make FRAMES=300` for the capture build, `make SPRITES=3000
 STARS=0` to sweep the load.
 
-**`psp_3d_pirate_seas`** — a native PSPGU 3D showpiece: pirate galleons and sloops sail a sunset open sea past an
-island with palms and a beacon, viewed from a **close chase camera** behind the lead galleon. Sculta-authored
+**`psp_3d_pirate_seas`** — a native PSPGU 3D showpiece: pirate galleons and sloops sail a sunset open sea past two
+islands with beacons and vegetation — a large main island in the mid-ground and a nearer low-poly island off the
+starboard bow — viewed from a **close chase camera** behind the lead galleon. Sculta-authored
 models (with a `ship_far` LOD for the distant ships) carry **Verlet cloth-simulated sails** (each sail a pinned
 4×3 grid solved at ~30 Hz with structural/shear constraints and gusty wind, repacked per update into its baked GE
 entry via `rlpspBakedUpdate` so it still draws through the fast instanced GE path; the `ship_far` LOD keeps static
@@ -48,7 +49,14 @@ wakes, **buoyancy** spring-damper heave/pitch/roll, and **Jacobian crest foam** 
 overlay on its own denser camera-aligned 15×12 grid with a tileable lacy crest texture, so foam reads as scattered
 streaks instead of large faceted plates). The water is **depth-absorbed** (Beer–Lambert-style transmittance along
 the view ray drives per-vertex alpha and turquoise-to-deep-teal tint) and drawn transparent over a procedural
-**sea floor** of sand, dunes and shallow sandbar/reef shelves so the sand shows through in the shallows. Ships
+**sea floor** of sand, dunes and shallow sandbar/reef shelves so the sand shows through in the shallows. The
+islands and their plantation are authored as Sculta models (`island`, `island_low`, `palm_low` — 60 verts — and
+`tree_low`) and baked once at load into the existing `island` and `palm` model parts as combined world-space
+geometry (`mergeModelInstances`), so the 15 vegetation instances (a neat two-row palm plantation plus tall palms
+and broadleaf trees on the main island; palms and trees on the far island) and both islands cost no per-frame
+instance draws: the driver's `DrawMeshInstanced` costs one GE draw per instance and the GE vertex path has only
+~2–3k lit vertices of headroom. Island placement keeps every ship lane clear, and the far island sits inside the
+42–150 m fog range so it keeps detail instead of fading to a flat fog silhouette. Ships
 sail fixed-depth lanes that wrap off-screen, so the scene loops seamlessly and never empties out. Rippling Jolly
 Roger flags, cannon broadside flash/smoke and foam wakes, additive lantern/beacon glows, drifting sky clouds,
 `PSP_TextCache` HUD and procedural ocean/wind/rain/thunder/cannon audio on the libmeaudio ME stream complete it.
@@ -65,9 +73,10 @@ by delayed low-passed thunder. The 2D cloud quads fade out by 25% storm while th
 the two cloud layers never double-fill the frame during transitions. The procedural audio mix was softened
 (-7 dB surf, gentler low-passed wind, lighter rain hiss and shorter thunder tail) and `AUDIO_BUF` is 2048 so
 storm refills stay inside the frame. It holds
-**60 fps** in continuous play (`avg 16.70 ms` over the 600-frame capture, VSYNC=1) at 480×272, with
-**~100 GE draws/frame** and `work 11.7 ms`; pad controls orbit/zoom the chase camera, X/SQUARE fire, TRIANGLE
-resets.
+**60 fps** in continuous play (`avg 16.70 ms` / 59.87 fps over the 600-frame capture, VSYNC=1; 49 of 51 continuous
+samples at 60 fps with two 58 fps samples at the cloud-crossfade/audio-refill transitions; uncapped 14.89 ms) at
+480×272, with **~100 GE draws/frame** and `work 11.75 ms`; pad controls orbit/zoom the chase camera, X/SQUARE
+fire, TRIANGLE resets.
 
 Source: `psp-tests/samples/psp/psp_3d_pirate_seas/`. Build with `make` (FRAMES=600 VSYNC=1 capture run) or
 `make FRAMES=0` for the continuous playable build; `make AUDIO=0`, `make TRIG_VFPU=0`, `make USE_PSP_RAYMATH=0`
