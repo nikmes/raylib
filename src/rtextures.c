@@ -270,6 +270,9 @@
 //----------------------------------------------------------------------------------
 extern void LoadFontDefault(void);          // [Module: text] Loads default font, required by ImageDrawText()
 extern void LoadFontDefaultGlyphImages(Font font); // [Module: text] PSP: lazy default-font glyph images
+#if defined(PLATFORM_PSP)
+extern unsigned int rlpspDefaultFontTextureId(void); // [Module: text] identity without lazy load
+#endif
 
 //----------------------------------------------------------------------------------
 // Module Internal Functions Declaration
@@ -1643,7 +1646,11 @@ Image ImageTextEx(Font font, const char *text, float fontSize, float spacing, Co
         // NOTE: Using nearest-neighbor scaling algorithm for default font
         // and bicubic scaling (better results) for other fonts, provided by stb_image_resize
         // TODO: Support configurable scaling mechanism, use flag?
+#if defined(PLATFORM_PSP)
+        if (font.texture.id == rlpspDefaultFontTextureId()) ImageResizeNN(&imText, (int)(imText.width*scaleFactor), (int)(imText.height*scaleFactor));
+#else
         if (font.texture.id == GetFontDefault().texture.id) ImageResizeNN(&imText, (int)(imText.width*scaleFactor), (int)(imText.height*scaleFactor));
+#endif
         else ImageResize(&imText, (int)(imText.width*scaleFactor), (int)(imText.height*scaleFactor));
     }
 #else

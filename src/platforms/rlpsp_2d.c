@@ -28,9 +28,12 @@ extern void pspguPinStats(unsigned int *calls, unsigned int *mismatches, unsigne
 
 // P10-S54 T1: 8192 was the P10-S53 cap; 12,288 fits both 32 MB and 64 MB profiles
 // (slots BSS 768 -> 1152 KiB) and lifts the bulk 2D ceiling past 9,500 sprites.
-// Override with make RLPSP2D_MAX_SPRITES=<n> (16,384 is opt-in, tested on 32 MB).
+// P18-S3 T3: default lowered to 8,192 sprites (slots BSS 768 KiB, saving 384 KiB);
+// it still keeps a 7,000-sprite frame pinned (16,384 vertex slot) so the 2D/bulk
+// timings do not regress. 12,288 stays available with make RLPSP2D_MAX_SPRITES=12288;
+// larger per-call counts also work through the chunked fallback path.
 #ifndef RLPSP2D_MAX_SPRITES
-    #define RLPSP2D_MAX_SPRITES 12288
+    #define RLPSP2D_MAX_SPRITES 8192
 #endif
 
 static RLPspVertex rlpsp2dSlots[2][RLPSP2D_MAX_SPRITES*2] __attribute__((aligned(64)));

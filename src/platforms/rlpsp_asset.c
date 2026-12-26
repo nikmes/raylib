@@ -13,34 +13,39 @@ static unsigned int rd32(const unsigned char *p)
 { return (unsigned int)p[0] | ((unsigned int)p[1]<<8) | ((unsigned int)p[2]<<16) | ((unsigned int)p[3]<<24); }
 static int pad16(int n) { return (n + 15) & ~15; }
 
+// P18-S3: single-open sibling read with present/invalid distinction (open fail = missing).
+extern unsigned char *pspReadFileStatus(const char *fileName, int *dataSize, int *present);
+extern Texture2D pspTextureFromCookedData(const unsigned char *data, int size);
+
 #if SUPPORT_MODULE_RMODELS
-Mesh PSP_LoadCookedMesh(const char *path)
+static Mesh pspMeshFromCookedData(const unsigned char *data, int size)
 {
     Mesh mesh = { 0 };
-    int size = 0;
-    unsigned char *data = LoadFileData(path, &size);
-    if ((data == NULL) || (size < 32 + 64)) { if (data) UnloadFileData(data); return mesh; }
+    if ((data == NULL) || (size < 32 + 64)) return mesh;
     if (memcmp(data, "PSPA1\0\0\0", 8) != 0 || rd16(data + 8) != 1 || data[10] != 2 || data[11] != 0)
-    { UnloadFileData(data); return mesh; }
+    { return mesh; }
     unsigned int payload = rd32(data + 12);
-    for (int i = 16; i < 32; i++) if (data[i]) { UnloadFileData(data); return mesh; }
-    if ((payload % 16) || ((unsigned int)size != 32 + payload)) { UnloadFileData(data); return mesh; }
+    for (int i = 16; i < 32; i++) if (data[i]) return mesh;
+    if ((payload % 16) || ((unsigned int)size != 32 + payload)) return mesh;
     const unsigned char *q = data + 32;
     unsigned int vc = rd32(q), ic = rd32(q + 4), flags = rd16(q + 8), rsv = rd16(q + 10), tc = rd32(q + 12);
     if (rsv || rd16(q + 10) != 0 || (flags & 7) != 7 || vc < 1 || vc > 65535 || ic == 0 || (ic % 3) || ic > 196605 || tc != ic / 3)
-    { UnloadFileData(data); return mesh; }
-    for (int i = 0; i < 8; i++) if (q[56 + i]) { UnloadFileData(data); return mesh; }
+    { return mesh; }
+    for (int i = 0; i < 8; i++) if (q[56 + i]) return mesh;
     int posOff = 64, norOff = posOff + pad16((int)vc * 12), uvOff = norOff + pad16((int)vc * 12);
     int idxOff = uvOff + pad16((int)vc * 8), end = idxOff + pad16((int)ic * 2);
-    if ((unsigned int)end > payload) { UnloadFileData(data); return mesh; }
+    if ((unsigned int)end > payload) return mesh;
     float *verts = (float *)RL_MALLOC((size_t)vc * 3 * sizeof(float));
     float *norms = (float *)RL_MALLOC((size_t)vc * 3 * sizeof(float));
     float *uvs = (float *)RL_MALLOC((size_t)vc * 2 * sizeof(float));
     unsigned short *indices = (unsigned short *)RL_MALLOC((size_t)ic * sizeof(unsigned short));
     if (!verts || !norms || !uvs || !indices)
     {
-        if (verts) RL_FREE(verts); if (norms) RL_FREE(norms); if (uvs) RL_FREE(uvs); if (indices) RL_FREE(indices);
-        UnloadFileData(data); return mesh;
+        if (verts) RL_FREE(verts);
+        if (norms) RL_FREE(norms);
+        if (uvs) RL_FREE(uvs);
+        if (indices) RL_FREE(indices);
+        return mesh;
     }
     memcpy(verts, q + posOff, (size_t)vc * 12);
     memcpy(norms, q + norOff, (size_t)vc * 12);
@@ -49,12 +54,24 @@ Mesh PSP_LoadCookedMesh(const char *path)
     for (unsigned int i = 0; i < ic; i++) if (indices[i] >= vc)
     {
         RL_FREE(verts); RL_FREE(norms); RL_FREE(uvs); RL_FREE(indices);
-        UnloadFileData(data); return mesh;
+        return mesh;
     }
     mesh.vertexCount = (int)vc; mesh.triangleCount = (int)tc;
     mesh.vertices = verts; mesh.normals = norms; mesh.texcoords = uvs; mesh.indices = indices;
     mesh.vboId = NULL;
-    UnloadFileData(data);
+    return mesh;
+}
+
+Mesh PSP_LoadCookedMesh(const char *path)
+{
+    Mesh mesh = { 0 };
+    int size = 0;
+    unsigned char *data = LoadFileData(path, &size);
+    if (data != NULL)
+    {
+        mesh = pspMeshFromCookedData(data, size);
+        UnloadFileData(data);
+    }
     return mesh;
 }
 
@@ -67,18 +84,6 @@ void PSP_UnloadCookedMesh(Mesh mesh) { UnloadMesh(mesh); }
         #define PSP_ASSET_PATH_MAX 1024
     #endif
 #endif
-
-// P15-S5: in the cooked-only profile there is no raw fallback, so the loader's own
-// LoadFileData (stat + open with PSP_LOAD_IO) is the single probe; skip the extra FileExists.
-static int pspCookedSiblingPresent(const char *path)
-{
-#if defined(PSP_COOKED_ONLY) && (PSP_COOKED_ONLY == 1)
-    (void)path;
-    return 1;
-#else
-    return FileExists(path);
-#endif
-}
 
 // P15-S2: transparent sibling resolution. 0 = no sibling (fall through), 1 = loaded,
 // -1 = sibling present but invalid (caller returns zeroed object, no source fallback).
@@ -104,8 +109,16 @@ int PSP_TryLoadCookedTexture(const char *path, Texture2D *out)
     int sr = pspSiblingPath(path, buf, sizeof(buf));
     if (sr == 0) return 0;
     if (sr < 0) { TraceLog(LOG_WARNING, "ASSET: path too long for cooked sibling [%s]", path); return -1; }
-    if (!pspCookedSiblingPresent(buf)) return 0;
-    Texture2D t = PSP_LoadTextureCooked(buf);
+    int size = 0, present = 0;
+    unsigned char *data = pspReadFileStatus(buf, &size, &present);
+    if (!present) return 0;
+    if (data == NULL)
+    {
+        TraceLog(LOG_WARNING, "ASSET: invalid cooked texture sibling [%s]", buf);
+        return -1;
+    }
+    Texture2D t = pspTextureFromCookedData(data, size);
+    UnloadFileData(data);
     if (t.id == 0) { TraceLog(LOG_WARNING, "ASSET: invalid cooked texture sibling [%s]", buf); return -1; }
     TraceLog(LOG_INFO, "ASSET: cooked texture [%s]", buf);
     *out = t;
@@ -120,8 +133,12 @@ int PSP_TryLoadCookedMesh(const char *path, Model *out)
     int sr = pspSiblingPath(path, buf, sizeof(buf));
     if (sr == 0) return 0;
     if (sr < 0) { TraceLog(LOG_WARNING, "ASSET: path too long for cooked sibling [%s]", path); return -1; }
-    if (!pspCookedSiblingPresent(buf)) return 0;
-    Mesh mesh = PSP_LoadCookedMesh(buf);
+    int size = 0, present = 0;
+    unsigned char *data = pspReadFileStatus(buf, &size, &present);
+    if (!present) return 0;
+    if (data == NULL) { TraceLog(LOG_WARNING, "ASSET: invalid cooked mesh sibling [%s]", buf); return -1; }
+    Mesh mesh = pspMeshFromCookedData(data, size);
+    UnloadFileData(data);
     if (mesh.vertexCount == 0) { TraceLog(LOG_WARNING, "ASSET: invalid cooked mesh sibling [%s]", buf); return -1; }
     Model model = LoadModelFromMesh(mesh);
     UploadMesh(&model.meshes[0], false);
@@ -151,20 +168,18 @@ static void wr32(unsigned char *p, unsigned int v)
     p[2] = (unsigned char)(v >> 16); p[3] = (unsigned char)(v >> 24);
 }
 
-Wave PSP_LoadCookedWave(const char *path)
+static Wave pspLoadCookedWaveEx(const char *path, int *present)
 {
     Wave wave = { 0 };
     unsigned char hdr[48];
     SceUID fd;
     int got = 0;
 
+    if (present != NULL) *present = 0;
     if (path == NULL) return wave;
     fd = sceIoOpen(path, PSP_O_RDONLY, 0777);
-    if (fd < 0)
-    {
-        TraceLog(LOG_WARNING, "ASSET: cannot read cooked wave [%s]", path);
-        return wave;
-    }
+    if (fd < 0) return wave;      // missing sibling: caller falls back to raw
+    if (present != NULL) *present = 1;
     SceOff fileSize = sceIoLseek(fd, 0, SEEK_END);
     if ((fileSize <= 0) || (fileSize > 0x7FFFFFFF) || (sceIoLseek(fd, 0, SEEK_SET) != 0))
     {
@@ -239,6 +254,14 @@ Wave PSP_LoadCookedWave(const char *path)
     return wave;
 }
 
+Wave PSP_LoadCookedWave(const char *path)
+{
+    int present = 0;
+    Wave wave = pspLoadCookedWaveEx(path, &present);
+    if ((path != NULL) && !present) TraceLog(LOG_WARNING, "ASSET: cannot read cooked wave [%s]", path);
+    return wave;
+}
+
 int PSP_TryLoadCookedWave(const char *path, Wave *out)
 {
     char buf[PSP_ASSET_PATH_MAX];
@@ -246,8 +269,9 @@ int PSP_TryLoadCookedWave(const char *path, Wave *out)
     int sr = pspSiblingPath(path, buf, sizeof(buf));
     if (sr == 0) return 0;
     if (sr < 0) { TraceLog(LOG_WARNING, "ASSET: path too long for cooked sibling [%s]", path); return -1; }
-    if (!pspCookedSiblingPresent(buf)) return 0;
-    Wave w = PSP_LoadCookedWave(buf);
+    int present = 0;
+    Wave w = pspLoadCookedWaveEx(buf, &present);
+    if (!present) return 0;
     if (w.data == NULL) return -1;
     TraceLog(LOG_INFO, "ASSET: cooked wave [%s]", buf);
     *out = w;
@@ -451,9 +475,9 @@ int PSP_TryLoadCookedFont(const char *path, int fontSize, const int *codepoints,
     int sr = pspSiblingPath(path, buf, sizeof(buf));
     if (sr == 0) return 0;
     if (sr < 0) { TraceLog(LOG_WARNING, "ASSET: path too long for cooked sibling [%s]", path); return -1; }
-    if (!pspCookedSiblingPresent(buf)) return 0;
-    int size = 0;
-    unsigned char *data = LoadFileData(buf, &size);
+    int size = 0, present = 0;
+    unsigned char *data = pspReadFileStatus(buf, &size, &present);
+    if (!present) return 0;
     if (data == NULL)
     {
         TraceLog(LOG_WARNING, "ASSET: cannot read cooked font sibling [%s]", buf);
@@ -917,9 +941,9 @@ int PSP_TryLoadCookedModel(const char *path, Model *out)
     int sr = pspSiblingPath(path, buf, sizeof(buf));
     if (sr == 0) return 0;
     if (sr < 0) { TraceLog(LOG_WARNING, "ASSET: path too long for cooked sibling [%s]", path); return -1; }
-    if (!pspCookedSiblingPresent(buf)) return 0;
-    int size = 0;
-    unsigned char *data = LoadFileData(buf, &size);
+    int size = 0, present = 0;
+    unsigned char *data = pspReadFileStatus(buf, &size, &present);
+    if (!present) return 0;
     if (data == NULL)
     {
         TraceLog(LOG_WARNING, "ASSET: cannot read cooked model sibling [%s]", buf);

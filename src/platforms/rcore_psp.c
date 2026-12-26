@@ -73,12 +73,16 @@
 // 64-byte aligned buffer (GE/DMA alignment) from the active load arena if any, else from
 // the allocator. RL_FREE on an arena buffer is a no-op until the scope is reset.
 #if (PSP_LOAD_IO == 1)
-static unsigned char *pspLoadFileDataIo(const char *fileName, int *dataSize)
+// P18-S3: `present` distinguishes an open failure (missing sibling -> raw fallback) from a
+// file that opened but failed to size/read (present invalid sibling -> warning + zero handle).
+static unsigned char *pspLoadFileDataIoEx(const char *fileName, int *dataSize, int *present)
 {
     *dataSize = 0;
+    if (present != NULL) *present = 0;
 
     SceUID fd = sceIoOpen(fileName, PSP_O_RDONLY, 0777);
     if (fd < 0) return NULL;
+    if (present != NULL) *present = 1;
 
     SceOff fileSize = sceIoLseek(fd, 0, SEEK_END);
     if ((fileSize <= 0) || (fileSize > 0x7FFFFFFF) || (sceIoLseek(fd, 0, SEEK_SET) != 0))
@@ -110,6 +114,45 @@ static unsigned char *pspLoadFileDataIo(const char *fileName, int *dataSize)
     }
 
     *dataSize = total;
+    return data;
+}
+
+static unsigned char *pspLoadFileDataIo(const char *fileName, int *dataSize)
+{
+    return pspLoadFileDataIoEx(fileName, dataSize, NULL);
+}
+
+unsigned char *pspReadFileStatus(const char *fileName, int *dataSize, int *present)
+{
+    return pspLoadFileDataIoEx(fileName, dataSize, present);
+}
+#else
+unsigned char *pspReadFileStatus(const char *fileName, int *dataSize, int *present)
+{
+    *dataSize = 0;
+    if (present != NULL) *present = 0;
+    if (fileName == NULL) return NULL;
+
+    FILE *file = fopen(fileName, "rb");
+    if (file == NULL) return NULL;
+    if (present != NULL) *present = 1;
+
+    fseek(file, 0, SEEK_END);
+    int size = ftell(file);
+    fseek(file, 0, SEEK_SET);
+
+    unsigned char *data = NULL;
+    if (size > 0)
+    {
+        data = (unsigned char *)RL_CALLOC(size, sizeof(unsigned char));
+        if (data != NULL)
+        {
+            size_t count = fread(data, sizeof(unsigned char), size, file);
+            if (count > 2147483647) { RL_FREE(data); data = NULL; }
+            else *dataSize = (int)count;
+        }
+    }
+    fclose(file);
     return data;
 }
 #endif
@@ -489,22 +532,16 @@ int PSP_GetTextureFormat(void)
 }
 
 // P10-S35: a cooked texture arrives as one blob (header + palette + pre-swizzled levels).
-Texture2D PSP_LoadTextureCooked(const char *path)
+// P18-S3: upload from an already-read sibling blob so the transparent probe opens once.
+Texture2D pspTextureFromCookedData(const unsigned char *data, int size)
 {
     Texture2D texture = { 0 };
 #if !defined(RLPSP_NATIVE)
-    (void)path;
-    TRACELOG(LOG_WARNING, "PSP_LoadTextureCooked: cooked textures require the native backend");
+    (void)data;
+    (void)size;
     return texture;
 #else
-    int size = 0;
-    unsigned char *data = LoadFileData(path, &size);
-
-    if ((data == NULL) || (size < 32))
-    {
-        if (data != NULL) UnloadFileData(data);
-        return texture;
-    }
+    if ((data == NULL) || (size < 32)) return texture;
 
     unsigned int id = pspguLoadCookedTexture(data, (unsigned int)size);
 
@@ -533,7 +570,25 @@ Texture2D PSP_LoadTextureCooked(const char *path)
         }
     }
 
-    UnloadFileData(data);
+    return texture;
+#endif
+}
+
+Texture2D PSP_LoadTextureCooked(const char *path)
+{
+    Texture2D texture = { 0 };
+#if !defined(RLPSP_NATIVE)
+    (void)path;
+    TRACELOG(LOG_WARNING, "PSP_LoadTextureCooked: cooked textures require the native backend");
+    return texture;
+#else
+    int size = 0;
+    unsigned char *data = LoadFileData(path, &size);
+    if (data != NULL)
+    {
+        texture = pspTextureFromCookedData(data, size);
+        UnloadFileData(data);
+    }
     return texture;
 #endif
 }

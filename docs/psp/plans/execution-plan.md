@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Snapshot | 2026-12-26 (Phase 18: Sprints 165–166 closed; 167–168 open) |
+| Snapshot | 2026-12-26 (Phase 18: Sprints 165–167 closed; 168 open) |
 | Baseline | `master` @ `785b842d0` (Phase 17 closed); driver pspgu `b64` content hash `4903f2d0…`; final libraries native cooked-default Lane B `55d1ef03…` / Lane A `db1e557a…` (`PSP_COOKED_ASSETS=1`) |
-| Open sprints | **2** — 167–168 (P18-S3..S4) open; 165–166 closed 2026-12-26; no FPS-increase gate |
+| Open sprints | **1** — 168 (P18-S4) open; 165–167 closed 2026-12-26; no FPS-increase gate |
 | Source of truth | Each sprint doc under `docs/psp/sprints/` and its phase page; this page records the agreed **order** and progress checklist |
 
 This page is the working order of the remaining work. It complements the sprint docs, the
@@ -239,9 +239,16 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
     ImageDrawText `1975e0ec` exact); `text_stress` 0.952→0.801 ms, bunnymark M1 work 11.694→11.538 ms;
     gates `16e3726d…`/`b69830b8…`/blend PASS/scene_2d `1124a11b…`/`4298c836…` exact; Lane B
     `36009afd…`, Lane A `0e26a13a…` (device unreachable); evidence `/home/psp/evidence/p18s2/`.
-- [ ] **32 — 167 (P18-S3)** — Asset load I/O, cooked probe and memory footprint — [sprint](../sprints/167-phase18-load-and-memory-efficiency.md)
-  - **Open 2026-12-25**: single-open cooked probe (drop `FileExists`+reopen), allocator/arena
-    adoption evaluation, BSS/pinned-slot capacity, cooked index/pack; load/boot/memory reductions.
+- [x] **32 — 167 (P18-S3)** — Asset load I/O, cooked probe and memory footprint — [sprint](../sprints/167-phase18-load-and-memory-efficiency.md)
+  - **Closed 2026-12-26**: single-open `pspReadFileStatus` + shared blob parsers remove
+    `FileExists`+reopen from texture/mesh/wave/font/model hooks; Galaga 25-asset cooked boot
+    1,919→**1,566 ms** (−18.4 %); cooked loader/media/profile load times lower, probes PASS
+    (standard + cooked-only), Sprint 166 lazy-font identity regression fixed; `PSP_ALLOC=0`
+    default kept (slab bench 13,489→7,468 µs, real load paths neutral; arena 39,120 B 0
+    overflows neutral); `RLPSP2D_MAX_SPRITES` default 12,288→**8,192** (slots 1,179,648→786,432 B;
+    BSS 4,909,448→**4,516,232**, −384 KiB), 12,288 opt-in, 4,096 trial rejected (7000 timing ~2×);
+    index/pack negative (per-file siblings kept); gates exact; Lane B `a869c13a…`, Lane A
+    `7262ff31…` (device unreachable); evidence `/home/psp/evidence/p18s3/`.
 - [ ] **33 — 168 (P18-S4)** — VFPU trig adoption, 3D CPU and codegen/I-cache — [sprint](../sprints/168-phase18-vfpu-trig-3d-and-codegen.md)
   - **Open 2026-12-25**: fast trig app path, 3D classifier/merge CPU, codegen/I-cache experiments;
     measured wins or negative records.
@@ -368,3 +375,4 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
 - 2026-12-25 — **Phase 18 opened; Sprints 165–168 written, not started**: CPU-efficiency phase (no FPS-increase/FPS gate): 165 2D fast paths/bulk APIs/shape trig; 166 text/format/UI cache/timing/default font; 167 load I/O/cooked single-open probe/allocator/BSS; 168 VFPU trig/3D/codegen; baseline evidence `/home/psp/evidence/p18s1..s4/`; open sprints 4 (165–168); docs/nav/plan updated | Phase 18 page; Sprints 165–168 |
 - 2026-12-26 — **P18-S1 (Sprint 165) closed**: inline/identity cull + direct rectangle wrappers; `PSP_DrawTextureBatch`/`PSP_DrawSolidRects` (mixed-order pending-batch flush fix, parity PASS(0) at 2050); shape trig combined `PSP_SinCos` per vertex (236 sites; table prototype rejected, `PSP_VFPU_SINCOS=0` libm control); bunnymark M1 work 13.377→11.694 ms / avg 13.455→11.971, M6 public bulk 7.745/11.765 ms, storm 9.148→7.588 ms, shape-heavy 9.598→7.870 ms/f, 7k sprites call/bulk 8.894/4.354 ms, rects 7.981/4.505 ms; gates `16e3726d…`/`b69830b8…`/blend PASS/lights `4fcf7049…`/storm `4c091358…`/scene_2d text `1124a11b…`/shapes PASS; Lane B `3f1baa32…`, Lane A `ceb7a914…` (device unreachable, build only); docs strict; open sprints 3 (166–168) | Sprint 165; `/home/psp/evidence/p18s1/final-summary.md` |
 - 2026-12-26 — **P18-S2 (Sprint 166) closed**: TextFormat fast subset (no 1 KB memset; 55-case parity PASS; 36.18→5.22 µs) + manual DrawFPS (39.15→10.23 µs); last-used cache fast paths + `psp_2d_lights` static label via `PSP_TextCacheCreate/Replay` (`text_cache_probe PASS`, hash `c0fc3866`, 160.58→139.78 µs); GetFPS per-frame `frameCounter` sampling + integer rounding (13.33→0.564 µs) and GetTime/InitTimer direct `sceKernelGetSystemTimeWide` (9.48→3.209 µs); lazy PSP default font + lazy glyph images (`LoadFontDefaultGlyphImages`): boot zone 5491→0 µs, unused VRAM −65,536 B / heap −98,144 B, used heap −20,912 B, ImageDrawText `1975e0ec` exact; `text_stress` 0.952→0.801 ms, bunnymark M1 work 11.694→11.538 ms; gates `16e3726d…`/`b69830b8…`/blend PASS/scene_2d text `1124a11b…`/font `4298c836…`/lights `4fcf7049…` exact; Lane B `36009afd…`, Lane A `0e26a13a…` (device unreachable); docs strict; open sprints 2 (167–168) | Sprint 166; `/home/psp/evidence/p18s2/final-summary.md` |
+- 2026-12-26 — **P18-S3 (Sprint 167) closed**: single-open cooked probe (`pspReadFileStatus`; missing→raw fallback, invalid→warning+zero; shared texture/mesh/wave parsers; `FileExists` gone from cooked hooks), Galaga 25-asset cooked boot **1,919→1,566 ms (−352.6 ms, −18.4 %)** with 25 cooked/0 raw/6 music, cooked loader/media/profile times lower and probes PASS (standard + cooked-only), lazy-font identity regression fixed (`rlpspDefaultFontTextureId`, profile heap 84,944→7,712 PASS); `PSP_ALLOC=0` default kept (slab 13,489→7,468 µs microbench, load_path/Galaga neutral; arena 39,120 B 0 overflows opt-in); `RLPSP2D_MAX_SPRITES` default 12,288→**8,192** (slots 1,179,648→786,432 B, BSS 4,909,448→**4,516,232**, −384 KiB), 12,288 opt-in, 4,096 trial rejected; index/pack negative; batch probe parity PASS(0) 2050/mixed/7000, timings preserved; gates `16e3726d…`/`b69830b8…`/blend PASS/scene_2d `1124a11b…`/`4298c836…` exact; `psp-cook` 33/33 OK; Lane B `a869c13a…`, Lane A `7262ff31…` (device unreachable); docs strict; open sprints 1 (168) | Sprint 167; `/home/psp/evidence/p18s3/final-summary.md` |

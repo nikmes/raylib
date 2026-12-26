@@ -644,7 +644,8 @@ ifeq ($(TARGET_PLATFORM),PLATFORM_PSP)
     CUSTOM_CFLAGS += -DPSP_CULL=$(PSP_CULL)
     PSP_BATCH_CAP ?= 4096
     CUSTOM_CFLAGS += -DRLPSP_BATCH_CAP=$(PSP_BATCH_CAP)
-    # P10-S54 T1: pinned bulk 2D slot capacity (source default 8192 sprites).
+    # P10-S54 T1 / P18-S3 T3: pinned 2D slot capacity; source default is 8192 sprites
+    # (768 KiB BSS). Set RLPSP2D_MAX_SPRITES=12288 for the former 1.18 MB ceiling.
     ifneq ($(RLPSP2D_MAX_SPRITES),)
         CUSTOM_CFLAGS += -DRLPSP2D_MAX_SPRITES=$(RLPSP2D_MAX_SPRITES)
     endif

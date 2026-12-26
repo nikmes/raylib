@@ -147,15 +147,20 @@ make -C psp-tests/samples/textures/sprite_button cook COOK=1 COOK_SRC=../../reso
 
 ### Default decision (updated P17-S1, 2026-12-25)
 
-The standard default is now **`PSP_COOKED_ASSETS=1`** (opt-out `=0`). Lane B
-`FileExists` costs ~0.26 ms per miss and ~0.57 ms per hit (per 1,000 calls).
+The standard default is now **`PSP_COOKED_ASSETS=1`** (opt-out `=0`). Since
+P18-S3 (Sprint 167) sibling resolution is a single open (`pspReadFileStatus`):
+open failure falls back to the raw loader, an opened invalid sibling warns and
+returns the zeroed handle, and the old per-asset `FileExists` probe (~0.26 ms
+miss / ~0.57 ms hit on host0, kept only as the probe G API benchmark) is gone.
 P16-S1 validated the cooked corpus 183/183 with a cooked library; P17-S1 flipped
 the standard default and verified all raylib gates exact (`basic_shapes
 16e3726d…`, `batch_check b69830b8…`, `blend_gate PASS`), 6/6 cooked probes PASS,
 and the launcher sweep 183/183 in both default and `=0` arms. Galaga boots from
-ms0 in 1924.4 ms cooked vs 1740.6 ms raw (+183.8 ms, larger .pspa reads) with
-25 cooked loads and 0 raw decodes. `LoadImage`, `LoadMusicStream` and raw CPU
-image paths remain uncooked; keep `PSP_COOKED_ONLY` an explicit profile.
+ms0 in **1,566 ms cooked** with single-open resolution (25 cooked loads, 0 raw
+decodes, 6 music), down from 1,919 ms before P18-S3; the p17s1 raw reference was
+1,740.6 ms.
+`LoadImage`, `LoadMusicStream` and raw CPU image paths remain uncooked; keep
+`PSP_COOKED_ONLY` an explicit profile.
 
 
 ## Cooked-only profile (P15-S5, Sprint 152)
@@ -194,7 +199,8 @@ siblings require matching `baseSize`/codepoint coverage.
 - Probe: `psp-tests/cooked_loader_probe` (`make fixtures` then `make NATIVE=1
   PSP_COOKED_ASSETS=1`): arms A source-only, B cooked-only (identical capture
   `2889e5d4`), C invalid sibling, D explicit loaders, E 50-cycle leak check,
-  F load-time table, G `FileExists` cost.
+  F load-time table, G `FileExists` API cost (P18-S3 removed it from the cooked hooks;
+  missing/invalid/raw-fallback cases are covered by A/B/C).
 - Media probe: `psp-tests/cooked_media_probe` (`make fixtures` then `make NATIVE=1
   PSP_COOKED_ASSETS=1`): audio/font source fallback, cooked-only, invalid siblings,
   explicit loaders, size/coverage fallback, 50-cycle leaks, load times; capture

@@ -217,6 +217,37 @@ int main(void)
                  texParity? "PASS" : "FAIL", lastTexDiff, rectParity? "PASS" : "FAIL", lastRectDiff,
                  mixParity? "PASS" : "FAIL", lastMixDiff,
                  texCallMs, texBulkMs, rectCallMs, rectBulkMs);
+
+        // P18-S3 T3: explicit >slot-cap parity (chunked fallback path) at 7,000.
+        for (int pass = 0; pass < 2; pass++) { BeginDrawing(); ClearBackground(BLACK);
+            for (int i = 0; i < 7000; i++)
+                DrawTexturePro(tr, (Rectangle){ 0.0f, 0.0f, (float)tr.width, (float)tr.height },
+                               tdst[i], (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+            EndDrawing(); }
+        Image refBigTex = LoadImageFromScreen();
+        for (int pass = 0; pass < 2; pass++) { BeginDrawing(); ClearBackground(BLACK);
+            PSP_DrawTextureBatch(tr, NULL, tdst, NULL, 7000, WHITE);
+            EndDrawing(); }
+        Image gotBigTex = LoadImageFromScreen();
+        int bigTexDiff = imageDiffPixels(refBigTex, gotBigTex);
+        UnloadImage(refBigTex); UnloadImage(gotBigTex);
+
+        for (int pass = 0; pass < 2; pass++) { BeginDrawing(); ClearBackground(BLACK);
+            for (int i = 0; i < 7000; i++)
+                DrawRectanglePro(tdst[i], (Vector2){ 0.0f, 0.0f }, 0.0f, tcol[i]);
+            EndDrawing(); }
+        Image refBigRect = LoadImageFromScreen();
+        for (int pass = 0; pass < 2; pass++) { BeginDrawing(); ClearBackground(BLACK);
+            PSP_DrawSolidRects(tdst, tcol, 7000, WHITE);
+            EndDrawing(); }
+        Image gotBigRect = LoadImageFromScreen();
+        int bigRectDiff = imageDiffPixels(refBigRect, gotBigRect);
+        UnloadImage(refBigRect); UnloadImage(gotBigRect);
+
+        TraceLog(LOG_INFO, "P18PROBE7000 texParity=%s(%d) rectParity=%s(%d)",
+                 (bigTexDiff == 0)? "PASS" : "FAIL", bigTexDiff,
+                 (bigRectDiff == 0)? "PASS" : "FAIL", bigRectDiff);
+
         free(pdst); free(psrc); free(ptint); free(tdst); free(tcol);
     }
 

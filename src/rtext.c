@@ -391,6 +391,14 @@ Font GetFontDefault()
     return defaultFont;
 }
 
+#if defined(PLATFORM_PSP)
+// P18-S2 follow-up: identity checks must not trigger the lazy default-font load.
+unsigned int rlpspDefaultFontTextureId(void)
+{
+    return defaultFont.texture.id;
+}
+#endif
+
 // Load Font from file into GPU memory (VRAM)
 // NOTE: Dependant on [rcore]: IsFileExtension()
 Font LoadFont(const char *fileName)
@@ -1146,7 +1154,7 @@ void UnloadFontData(GlyphInfo *glyphs, int glyphCount)
 void UnloadFont(Font font)
 {
     // NOTE: Make sure font is not default font (fallback)
-#if defined(PSP_COOKED_ONLY) && (PSP_COOKED_ONLY == 1)
+#if defined(PLATFORM_PSP)
     if (font.texture.id != defaultFont.texture.id)
 #else
     if (font.texture.id != GetFontDefault().texture.id)
