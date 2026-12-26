@@ -133,15 +133,20 @@ startup) and takes a PSP-1000 from ~31 fps at the default 222/111 MHz to 60 fps,
 inspecting the shallow shelf.
 
 **`psp_2d_jungle_run`** — an **infinite 2D side-scrolling jungle runner** with parallax scrolling, built for
-the native PSPGU 2D path (`PSP_BATCH=1`, ~20 GE draws/frame, **work 1.78 ms** at 60 fps on both consoles with
-no clock bump). Every asset is generated at boot into one 256×128 RGBA atlas (131 KiB VRAM): six 12×16 runner
-frames (four run, jump, dead), four obstacles (rock, log, stump, thorn bush), banana pickup, leaf particle,
-three cloud sprites, tileable strips for far mountains / mid hills / jungle canopy / near trees, ground tile,
-foreground frond strip, bushes/fern silhouettes and ground decorations (tufts, flowers, pebbles).
-- **Parallax via Camera2D**: a 240×136 virtual canvas at zoom 2, with one `Camera2D` per layer whose target
-  scrolls at that layer's factor: two cloud bands (0.04 / 0.09 + slow drift), far mountains 0.14, mid hills
-  0.27, jungle silhouette 0.45, near trees 0.65, gameplay + ground 1.0, foreground fronds/bushes/leaves 1.35.
-  Layer targets are rounded to logical pixels so the pixel art stays crisp at integer 2× scaling.
+the native PSPGU 2D path (`PSP_BATCH=1`, ~21 GE draws/frame, **work 2.75 ms** at 60 fps on the PSP-1000 at
+its default 222 MHz, no clock bump). Every asset is generated at boot into one 256×160 RGBA atlas (160 KiB
+VRAM): six 12×16 runner frames (four run, jump, dead), four **outlined high-contrast obstacles** (bright
+blue-grey rock, warm orange-brown log with cut face, ochre stump with cut top, lime/berry thorn bush), banana
+pickup, leaf particle, four cloud sprites, tileable strips for far mountains / mid hills / jungle canopy / near
+trees, ground tile, foreground frond strip, bushes/fern silhouettes, ground decorations (tufts, flowers,
+pebbles) and ground shadow sprites. Obstacles and the runner carry a 1-pixel dark outline, bright saturated
+palettes and a soft shadow ellipse on the grass so they read clearly against the green layers.
+- **Parallax via Camera2D**: a 240×136 virtual canvas at **zoom 3 with offset y = −136** (ground top at screen
+  y=176) — the 1.5× zoom makes every sprite, obstacle and parallax tile 1.5× bigger while the gameplay logic
+  stays in the same logical coordinates. One `Camera2D` per layer scrolls its target at that layer's factor:
+  two cloud bands (0.04 / 0.09 + slow drift), far mountains 0.14, mid hills 0.27, jungle silhouette 0.45, near
+  trees 0.65, gameplay + ground 1.0, foreground fronds/bushes/leaves 1.35. Layer targets are rounded to logical
+  pixels so the pixel art stays crisp at integer 3× scaling.
 - **Endless procedural world**: obstacles/bananas are streamed ahead from a deterministic hash per spawn step
   (types weighted over rock/log/stump/bush, occasional pairs, banana arcs at jump apex over obstacles, gaps
   sized for the jump arc at max speed); ground details, foreground bush/fern placements and drifting leaves are
@@ -151,9 +156,10 @@ foreground frond strip, bushes/fern silhouettes and ground decorations (tufts, f
   (gravity 900, jump 230 → 29 px apex, 0.51 s airtime); score = distance + 10 per banana; AABB hit vs obstacles,
   dust and banana-spark particles, crash overlay with score and X/START retry; static HUD labels via
   `PSP_TextCache`, dynamic score via `DrawText`.
-It holds **60 fps** on both PSPs: 600f VSYNC=1 averages **16.674 ms / 59.97 fps** (`work 1.783 ms`,
-~21 GE draws/frame), the autopilot jump bot clears 100 s style runs (600f: 6 jumps, 9 bananas, 0 deaths),
-and continuous play on the PSP-1000 (222 MHz default) and PSP Street both logged `FRAME 60…420 fps 60`.
+It holds **60 fps** at 480×272: after the 1.5× scale-up, 600f VSYNC=1 on the PSP-1000 (222 MHz default)
+averages **16.673 ms / 59.98 fps** (`work 2.752 ms`, 21.1 GE draws/frame) and the autopilot jump bot run
+averages 16.672 ms / 59.98 fps (work 2.513 ms; 5 jumps, 11 bananas, 0 deaths, score 225); continuous play on
+the PSP-1000 logged `FRAME 60…360 fps 60`.
 
 Source: `psp-tests/samples/psp/psp_2d_jungle_run/`. Build with `make` (FRAMES=600 VSYNC=1 capture run) or
 `make FRAMES=0` for the playable build; `make VSYNC=0` uncapped; `make CLOCK=333` for a PSP-1000 clock bump;

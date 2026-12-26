@@ -3,12 +3,13 @@
 *   psp_2d_jungle_run - infinite 2D side-scrolling jungle runner with parallax layers.
 *
 *   Written for this port (native PSPGU 2D path). Everything is generated procedurally:
-*     - one 256x128 RGBA atlas (pixel-art runner frames, obstacles, bananas, clouds,
-*       mountain/hill/jungle/near-tree tiles, ground tile, foreground fronds, ground deco)
-*       built at boot from code - no external assets
-*     - six parallax layers driven by Camera2D (zoom 2, virtual 240x136 canvas): two cloud
-*       bands, far mountains 0.14, mid hills 0.27, jungle silhouette 0.45, near trees 0.65,
-*       gameplay/ground 1.0, foreground fronds 1.35
+*     - one 256x160 RGBA atlas (pixel-art runner frames, outlined high-contrast obstacles,
+*       bananas, clouds, mountain/hill/jungle/near-tree tiles, ground tile, foreground
+*       fronds, ground deco, ground shadows) built at boot from code - no external assets
+*     - parallax layers driven by Camera2D (zoom 3 on a 240x136 canvas, offset -136 so the
+*       ground sits at screen y=176; the 1.5x zoom makes every sprite and tile 1.5x bigger):
+*       two cloud bands, far mountains 0.14, mid hills 0.27, jungle silhouette 0.45, near
+*       trees 0.65, gameplay/ground 1.0, foreground fronds 1.35
 *     - an endless world streamed ahead from a deterministic hash per spawn step (obstacle
 *       types rock/log/stump/bush, occasional pairs, banana arcs over obstacles); ground
 *       details (tufts, flowers, pebbles) and foreground bushes are hashed per world chunk,
@@ -66,7 +67,7 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 #define COIN_MAX 48
 #define FX_MAX   32
 #define ATLW 256
-#define ATLH 128
+#define ATLH 160
 
 static inline float clampf(float x, float a, float b) { return (x < a)? a : ((x > b)? b : x); }
 static inline float minf(float a, float b) { return (a < b)? a : b; }
@@ -128,6 +129,29 @@ static void aellipse(int cx, int cy, int rx, int ry, Color c, float soft)
             Color p = c;
             if ((soft > 0.0f) && (q > (1.0f - soft))) p.a = (unsigned char)((float)c.a*(0.55f + 0.45f*(1.0f - q)/soft));
             apx(cx + i, cy + j, p);
+        }
+}
+
+// 1-pixel dark outline around the opaque pixels inside a box (drawn into transparent
+// pixels only). Gives sprites/obstacles a crisp silhouette against busy backgrounds.
+static void aOutline(int x0, int y0, int w, int h, Color oc)
+{
+    Color *p = (Color *)atlasImg.data;
+    unsigned char src[20*20];
+    if ((w > 20) || (h > 20) || (x0 < 1) || (y0 < 1) || (x0 + w + 1 > ATLW) || (y0 + h + 1 > ATLH)) return;
+    for (int j = 0; j < h; j++)
+        for (int i = 0; i < w; i++)
+            src[j*20 + i] = (p[(y0 + j)*ATLW + (x0 + i)].a != 0)? 1 : 0;
+    for (int j = 0; j < h; j++)
+        for (int i = 0; i < w; i++)
+        {
+            if (src[j*20 + i]) continue;
+            int hit = 0;
+            if ((i > 0) && src[j*20 + i - 1]) hit = 1;
+            if ((i + 1 < w) && src[j*20 + i + 1]) hit = 1;
+            if ((j > 0) && src[(j - 1)*20 + i]) hit = 1;
+            if ((j + 1 < h) && src[(j + 1)*20 + i]) hit = 1;
+            if (hit) apx(x0 + i, y0 + j, oc);
         }
 }
 
@@ -197,89 +221,120 @@ static void genPlayerFrame(int ox, int oy, int frame)
 
 static void genObstacles(void)
 {
-    // rock 8x8 at (72,8): boulder with moss
+    const Color outl = { 26, 22, 18, 255 };
+    // rock: slot 10x9 at (88,25), content 8x7 at (89,26)
     {
-        const int ox = 72, oy = 8;
-        aellipse(ox + 4, oy + 5, 4, 3, (Color){ 118, 122, 126, 255 }, 0.0f);
-        aellipse(ox + 3, oy + 4, 3, 2, (Color){ 152, 158, 162, 255 }, 0.0f);
-        arect(ox + 2, oy + 7, 5, 1, (Color){ 78, 82, 88, 255 });
-        apx(ox + 2, oy + 2, (Color){ 72, 126, 62, 255 });
-        apx(ox + 3, oy + 2, (Color){ 88, 146, 72, 255 });
-        apx(ox + 4, oy + 2, (Color){ 60, 108, 54, 255 });
-        apx(ox + 6, oy + 5, (Color){ 88, 92, 98, 255 });
-        apx(ox + 2, oy + 5, (Color){ 150, 148, 140, 255 });
-        apx(ox + 5, oy + 3, (Color){ 132, 138, 142, 255 });
+        const int ox = 89, oy = 26;
+        const Color base = { 150, 160, 172, 255 };
+        const Color hi   = { 216, 224, 232, 255 };
+        const Color hi2  = { 242, 247, 250, 255 };
+        const Color dk   = { 92, 100, 114, 255 };
+        const Color crk  = { 62, 68, 82, 255 };
+        const Color moss = { 104, 178, 76, 255 };
+        aellipse(ox + 3, oy + 3, 3, 3, base, 0.0f);
+        aellipse(ox + 4, oy + 2, 3, 2, base, 0.0f);
+        arect(ox + 1, oy + 6, 6, 1, dk);
+        aellipse(ox + 3, oy + 2, 2, 1, hi, 0.0f);
+        apx(ox + 3, oy + 1, hi2); apx(ox + 4, oy + 1, hi2);
+        apx(ox + 2, oy + 2, hi); apx(ox + 6, oy + 2, hi);
+        apx(ox + 3, oy + 4, crk); apx(ox + 4, oy + 5, crk); apx(ox + 5, oy + 4, crk);
+        apx(ox + 2, oy + 2, moss); apx(ox + 3, oy + 2, moss); apx(ox + 1, oy + 3, moss);
+        aOutline(88, 25, 10, 9, outl);
     }
-    // log 14x7 at (80,9)
+    // log: slot 16x9 at (100,26), content 14x7 at (101,27)
     {
-        const int ox = 80, oy = 9;
-        arect(ox + 1, oy + 1, 10, 5, (Color){ 112, 74, 40, 255 });
-        arect(ox + 1, oy + 1, 10, 1, (Color){ 146, 100, 54, 255 });
-        arect(ox + 1, oy + 5, 10, 1, (Color){ 82, 52, 28, 255 });
-        for (int i = 0; i < 5; i++)
+        const int ox = 101, oy = 27;
+        const Color base = { 172, 110, 54, 255 };
+        const Color hi   = { 218, 154, 82, 255 };
+        const Color dk   = { 104, 62, 30, 255 };
+        const Color bark = { 132, 80, 38, 255 };
+        const Color cut  = { 238, 198, 130, 255 };
+        const Color ring = { 152, 98, 46, 255 };
+        const Color moss = { 112, 184, 76, 255 };
+        arect(ox + 1, oy + 1, 10, 5, base);
+        arect(ox + 1, oy + 1, 10, 1, hi);
+        arect(ox + 1, oy + 5, 10, 1, dk);
+        for (int k = 0; k < 4; k++)
         {
-            apx(ox + 2 + i*2, oy + 3, (Color){ 88, 56, 30, 255 });
-            apx(ox + 3 + i*2, oy + 4, (Color){ 134, 90, 48, 255 });
+            apx(ox + 2 + k*2, oy + 3, bark);
+            apx(ox + 3 + k*2, oy + 4, dk);
         }
-        aellipse(ox + 12, oy + 3, 2, 2, (Color){ 178, 134, 82, 255 }, 0.0f);
-        apx(ox + 12, oy + 3, (Color){ 116, 78, 40, 255 });
-        apx(ox + 3, oy + 1, (Color){ 76, 124, 62, 255 });
-        apx(ox + 4, oy + 1, (Color){ 92, 144, 74, 255 });
-        apx(ox + 8, oy + 1, (Color){ 70, 116, 58, 255 });
+        aellipse(ox + 11, oy + 3, 2, 2, cut, 0.0f);
+        apx(ox + 11, oy + 3, ring);
+        apx(ox + 12, oy + 2, ring);
+        apx(ox + 2, oy + 1, moss); apx(ox + 3, oy + 1, moss);
+        apx(ox + 7, oy + 1, moss);
+        aOutline(100, 26, 16, 9, outl);
     }
-    // stump 9x12 at (96,4)
+    // stump: slot 11x14 at (118,21), content 9x12 at (119,22)
     {
-        const int ox = 96, oy = 4;
-        arect(ox + 1, oy + 3, 7, 8, (Color){ 98, 64, 36, 255 });
-        arect(ox + 1, oy + 3, 1, 8, (Color){ 74, 46, 24, 255 });
-        arect(ox + 7, oy + 3, 1, 8, (Color){ 70, 44, 24, 255 });
-        arect(ox + 3, oy + 5, 1, 5, (Color){ 76, 48, 26, 255 });
-        arect(ox + 5, oy + 6, 1, 4, (Color){ 116, 78, 44, 255 });
-        aellipse(ox + 4, oy + 2, 4, 2, (Color){ 190, 142, 88, 255 }, 0.0f);
-        apx(ox + 4, oy + 2, (Color){ 124, 82, 44, 255 });
-        apx(ox + 3, oy + 1, (Color){ 226, 180, 120, 255 });
-        arect(ox + 0, oy + 10, 2, 2, (Color){ 84, 54, 30, 255 });
-        arect(ox + 7, oy + 10, 2, 2, (Color){ 84, 54, 30, 255 });
-        apx(ox + 1, oy + 4, (Color){ 74, 122, 58, 255 });
-        apx(ox + 2, oy + 4, (Color){ 90, 142, 70, 255 });
-        apx(ox + 6, oy + 3, (Color){ 68, 114, 54, 255 });
+        const int ox = 119, oy = 22;
+        const Color base = { 138, 88, 46, 255 };
+        const Color hi   = { 184, 126, 68, 255 };
+        const Color dk   = { 88, 54, 28, 255 };
+        const Color cut  = { 242, 200, 130, 255 };
+        const Color cutD = { 194, 146, 86, 255 };
+        const Color moss = { 112, 184, 76, 255 };
+        arect(ox + 1, oy + 3, 7, 7, base);
+        arect(ox + 1, oy + 3, 1, 7, hi);
+        arect(ox + 7, oy + 3, 1, 7, dk);
+        arect(ox + 4, oy + 4, 1, 5, dk);
+        arect(ox + 5, oy + 5, 1, 4, hi);
+        arect(ox + 1, oy + 1, 7, 2, cut);
+        arect(ox + 3, oy + 1, 3, 1, cutD);
+        apx(ox + 4, oy + 2, dk);
+        apx(ox + 2, oy + 2, cutD);
+        arect(ox + 0, oy + 9, 2, 2, dk);
+        arect(ox + 7, oy + 9, 2, 2, dk);
+        apx(ox + 1, oy + 3, moss); apx(ox + 2, oy + 3, moss);
+        apx(ox + 6, oy + 3, moss);
+        aOutline(118, 21, 11, 14, outl);
     }
-    // thorn bush 10x9 at (106,7)
+    // thorn bush: slot 12x11 at (132,24), content 10x9 at (133,25)
     {
-        const int ox = 106, oy = 7;
-        aellipse(ox + 3, oy + 5, 3, 3, (Color){ 34, 98, 44, 255 }, 0.0f);
-        aellipse(ox + 7, oy + 5, 3, 3, (Color){ 40, 110, 48, 255 }, 0.0f);
-        aellipse(ox + 5, oy + 4, 3, 3, (Color){ 52, 128, 56, 255 }, 0.0f);
-        aellipse(ox + 4, oy + 3, 2, 2, (Color){ 74, 150, 66, 255 }, 0.0f);
-        apx(ox + 3, oy + 1, (Color){ 34, 98, 44, 255 });
-        apx(ox + 6, oy + 1, (Color){ 40, 110, 48, 255 });
-        apx(ox + 8, oy + 2, (Color){ 34, 98, 44, 255 });
-        apx(ox + 1, oy + 4, (Color){ 34, 98, 44, 255 });
-        apx(ox + 4, oy + 5, (Color){ 222, 62, 50, 255 });
-        apx(ox + 7, oy + 4, (Color){ 222, 62, 50, 255 });
-        apx(ox + 6, oy + 6, (Color){ 236, 196, 84, 255 });
-        arect(ox + 2, oy + 8, 6, 1, (Color){ 24, 74, 36, 255 });
+        const int ox = 133, oy = 25;
+        const Color dgreen = { 32, 98, 44, 255 };
+        const Color mgreen = { 56, 146, 60, 255 };
+        const Color lgreen = { 110, 202, 86, 255 };
+        const Color thorn  = { 82, 58, 30, 255 };
+        const Color berry  = { 244, 60, 48, 255 };
+        const Color berryH = { 255, 150, 120, 255 };
+        const Color flower = { 252, 226, 88, 255 };
+        aellipse(ox + 2, oy + 5, 2, 3, dgreen, 0.0f);
+        aellipse(ox + 7, oy + 5, 2, 3, mgreen, 0.0f);
+        aellipse(ox + 4, oy + 4, 3, 3, mgreen, 0.0f);
+        aellipse(ox + 3, oy + 3, 2, 2, lgreen, 0.0f);
+        apx(ox + 1, oy + 1, thorn); apx(ox + 5, oy + 1, thorn); apx(ox + 8, oy + 2, thorn);
+        apx(ox + 0, oy + 4, thorn); apx(ox + 9, oy + 4, thorn);
+        arect(ox + 3, oy + 4, 2, 2, berry); apx(ox + 4, oy + 4, berryH);
+        arect(ox + 6, oy + 6, 2, 2, berry); apx(ox + 7, oy + 6, berryH);
+        apx(ox + 1, oy + 6, berry); apx(ox + 1, oy + 7, berry);
+        apx(ox + 2, oy + 2, flower); apx(ox + 6, oy + 3, flower); apx(ox + 6, oy + 4, flower);
+        arect(ox + 2, oy + 8, 6, 1, dgreen);
+        aOutline(132, 24, 12, 11, outl);
     }
-    // banana 6x6 at (118,9)
+    // banana: slot 8x8 at (146,27), content 6x6 at (147,28)
     {
-        const int ox = 118, oy = 9;
-        const Color y = { 248, 208, 72, 255 };
-        const Color yD = { 206, 160, 40, 255 };
-        const Color tip = { 122, 84, 36, 255 };
-        apx(ox + 1, oy + 1, tip); apx(ox + 2, oy + 0, y); apx(ox + 3, oy + 0, y);
+        const int ox = 147, oy = 28;
+        const Color y   = { 255, 226, 92, 255 };
+        const Color yH  = { 255, 248, 182, 255 };
+        const Color yD  = { 226, 168, 46, 255 };
+        const Color tip = { 150, 100, 40, 255 };
+        apx(ox + 1, oy + 1, tip); apx(ox + 2, oy + 0, y); apx(ox + 3, oy + 0, yH);
         apx(ox + 0, oy + 2, tip);
-        apx(ox + 2, oy + 1, y); apx(ox + 3, oy + 1, yD);
+        apx(ox + 2, oy + 1, yH); apx(ox + 3, oy + 1, yD);
         apx(ox + 1, oy + 2, y); apx(ox + 2, oy + 2, y); apx(ox + 4, oy + 1, tip);
-        apx(ox + 1, oy + 3, y); apx(ox + 2, oy + 3, yD); apx(ox + 3, oy + 2, y);
+        apx(ox + 1, oy + 3, y); apx(ox + 2, oy + 3, yD); apx(ox + 3, oy + 2, yH);
         apx(ox + 2, oy + 4, y); apx(ox + 3, oy + 3, yD); apx(ox + 4, oy + 2, tip);
         apx(ox + 3, oy + 4, y); apx(ox + 4, oy + 3, yD);
         apx(ox + 4, oy + 4, tip);
+        aOutline(146, 27, 8, 8, (Color){ 56, 36, 14, 255 });
     }
-    // leaf 5x4 at (126,11)
+    // leaf: slot 5x4 at (156,31)
     {
-        const int ox = 126, oy = 11;
-        const Color g = { 96, 164, 66, 255 };
-        const Color gD = { 58, 122, 44, 255 };
+        const int ox = 156, oy = 31;
+        const Color g = { 104, 176, 70, 255 };
+        const Color gD = { 62, 128, 46, 255 };
         apx(ox + 2, oy + 0, g);
         apx(ox + 1, oy + 1, g); apx(ox + 3, oy + 1, gD);
         apx(ox + 0, oy + 2, gD); apx(ox + 1, oy + 2, g); apx(ox + 4, oy + 2, gD);
@@ -311,7 +366,7 @@ static void genCloud(int ox, int oy, int w, int h, unsigned seed, Color top, Col
 
 static void genStrips(void)
 {
-    // Far mountains (0,16,128,32): hazy blue ridge, periodic over 128 px
+    // Far mountains (0,40,128,32): hazy blue ridge, periodic over 128 px
     for (int x = 0; x < 128; x++)
     {
         float a = 6.2831853f*(float)x/128.0f;
@@ -325,10 +380,10 @@ static void genStrips(void)
             int nz = (int)(hash32((unsigned)(x*131 + y*17)) & 7u) - 3;
             c.r = (unsigned char)((int)c.r + nz);
             c.g = (unsigned char)((int)c.g + nz);
-            apx(x, 16 + y, c);
+            apx(x, 40 + y, c);
         }
     }
-    // Mid hills (128,16,128,32): green rolling ridge
+    // Mid hills (128,40,128,32): green rolling ridge
     for (int x = 0; x < 128; x++)
     {
         float a = 6.2831853f*(float)x/128.0f;
@@ -342,10 +397,10 @@ static void genStrips(void)
             int nz = (int)(hash32((unsigned)(x*97 + y*29)) & 7u) - 3;
             c.r = (unsigned char)((int)c.r + nz);
             c.g = (unsigned char)((int)c.g + nz);
-            apx(128 + x, 16 + y, c);
+            apx(128 + x, 40 + y, c);
         }
     }
-    // Jungle canopy silhouette (0,48,128,32): ragged dark canopy, solid below
+    // Jungle canopy silhouette (0,72,128,32): ragged dark canopy, solid below
     for (int x = 0; x < 128; x++)
     {
         float a = 6.2831853f*(float)x/128.0f;
@@ -362,16 +417,16 @@ static void genStrips(void)
             }
             else if (y > 24) c = (Color){ 18, 56, 36, 255 };
             else if ((n & 7u) == 0u) c = (Color){ 38, 98, 58, 255 };
-            apx(x, 48 + y, c);
+            apx(x, 72 + y, c);
         }
     }
-    // Near trees (128,48,128,32): individual trunks + layered canopies, bottom filled
+    // Near trees (128,72,128,32): individual trunks + layered canopies, bottom filled
     for (int x = 0; x < 128; x++)
     {
         int nz = (int)(hash32((unsigned)(x*29 + 7)) & 5u);
-        apx(128 + x, 48 + 31, (Color){ 20, 64, 40, 255 });
-        apx(128 + x, 48 + 30, (Color){ 24, 74, 44, 255 });
-        if (nz == 0) apx(128 + x, 48 + 29, (Color){ 28, 82, 48, 255 });
+        apx(128 + x, 72 + 31, (Color){ 20, 64, 40, 255 });
+        apx(128 + x, 72 + 30, (Color){ 24, 74, 44, 255 });
+        if (nz == 0) apx(128 + x, 72 + 29, (Color){ 28, 82, 48, 255 });
     }
     {
         static const int tx[4] = { 12, 46, 82, 112 };
@@ -379,25 +434,23 @@ static void genStrips(void)
         {
             int cx = tx[k];
             int th = 12 + (k & 1)*5;
-            // trunk
             for (int y = 31 - th; y < 31; y++)
             {
-                apx(128 + cx, 48 + y, (Color){ 86, 60, 34, 255 });
-                apx(128 + cx + 1, 48 + y, (Color){ 68, 46, 26, 255 });
-                if ((k & 1) && (y > 22)) apx(128 + cx + 2, 48 + y, (Color){ 62, 42, 24, 255 });
+                apx(128 + cx, 72 + y, (Color){ 86, 60, 34, 255 });
+                apx(128 + cx + 1, 72 + y, (Color){ 68, 46, 26, 255 });
+                if ((k & 1) && (y > 22)) apx(128 + cx + 2, 72 + y, (Color){ 62, 42, 24, 255 });
             }
-            // canopy blobs
             int cy = 31 - th - 4;
-            aellipse(128 + cx + 1, 48 + cy - 3, 8, 6, (Color){ 30, 92, 48, 255 }, 0.0f);
-            aellipse(128 + cx - 4, 48 + cy, 6, 5, (Color){ 38, 108, 54, 255 }, 0.0f);
-            aellipse(128 + cx + 6, 48 + cy + 1, 6, 5, (Color){ 26, 84, 44, 255 }, 0.0f);
-            aellipse(128 + cx + 1, 48 + cy - 5, 5, 4, (Color){ 58, 134, 64, 255 }, 0.0f);
-            aellipse(128 + cx - 2, 48 + cy - 6, 3, 2, (Color){ 78, 154, 74, 255 }, 0.0f);
-            apx(128 + cx - 6, 48 + cy - 5, (Color){ 40, 112, 56, 255 });
-            apx(128 + cx + 8, 48 + cy - 3, (Color){ 34, 98, 50, 255 });
+            aellipse(128 + cx + 1, 72 + cy - 3, 8, 6, (Color){ 30, 92, 48, 255 }, 0.0f);
+            aellipse(128 + cx - 4, 72 + cy, 6, 5, (Color){ 38, 108, 54, 255 }, 0.0f);
+            aellipse(128 + cx + 6, 72 + cy + 1, 6, 5, (Color){ 26, 84, 44, 255 }, 0.0f);
+            aellipse(128 + cx + 1, 72 + cy - 5, 5, 4, (Color){ 58, 134, 64, 255 }, 0.0f);
+            aellipse(128 + cx - 2, 72 + cy - 6, 3, 2, (Color){ 78, 154, 74, 255 }, 0.0f);
+            apx(128 + cx - 6, 72 + cy - 5, (Color){ 40, 112, 56, 255 });
+            apx(128 + cx + 8, 72 + cy - 3, (Color){ 34, 98, 50, 255 });
         }
     }
-    // Ground tile (0,80,32,32): grass cap + soil strata + stones (seamless, function of x mod 32)
+    // Ground tile (0,104,32,32): grass cap + soil strata + stones (seamless)
     for (int x = 0; x < 32; x++)
     {
         for (int y = 0; y < 32; y++)
@@ -434,10 +487,10 @@ static void genStrips(void)
                 }
                 if (((n >> 12) & 63u) == 5u) c = (Color){ 96, 66, 36, 255 };
             }
-            apx(x, 80 + y, c);
+            apx(x, 104 + y, c);
         }
     }
-    // Foreground frond strip (32,80,128,16): dark grass/leaf blades along the bottom
+    // Foreground frond strip (32,104,128,16)
     for (int x = 0; x < 128; x++)
     {
         float a = 6.2831853f*(float)x/128.0f;
@@ -449,71 +502,82 @@ static void genStrips(void)
             Color c = (Color){ 14, 52, 36, 255 };
             if (y <= top + 1) c = (Color){ 26, 86, 52, 255 };
             else if ((hash32((unsigned)(x*19 + y*13)) & 3u) == 0u) c = (Color){ 20, 66, 42, 255 };
-            apx(32 + x, 80 + y, c);
+            apx(32 + x, 104 + y, c);
         }
     }
-    // Foreground bush (64,96,24,16) and fern (92,96,20,14)
+    // Foreground bush (160,104,24,16)
     {
-        aellipse(64 + 7, 96 + 11, 6, 4, (Color){ 18, 62, 40, 255 }, 0.0f);
-        aellipse(64 + 15, 96 + 10, 7, 5, (Color){ 14, 52, 36, 255 }, 0.0f);
-        aellipse(64 + 11, 96 + 8, 5, 3, (Color){ 26, 82, 50, 255 }, 0.0f);
-        aellipse(64 + 19, 96 + 12, 4, 3, (Color){ 18, 66, 42, 255 }, 0.0f);
-        apx(64 + 5, 96 + 7, (Color){ 34, 96, 56, 255 });
-        apx(64 + 14, 96 + 4, (Color){ 30, 88, 52, 255 });
-        arect(64 + 3, 96 + 14, 18, 2, (Color){ 12, 44, 30, 255 });
+        const int ox = 160, oy = 104;
+        aellipse(ox + 7, oy + 11, 6, 4, (Color){ 18, 62, 40, 255 }, 0.0f);
+        aellipse(ox + 15, oy + 10, 7, 5, (Color){ 14, 52, 36, 255 }, 0.0f);
+        aellipse(ox + 11, oy + 8, 5, 3, (Color){ 26, 82, 50, 255 }, 0.0f);
+        aellipse(ox + 19, oy + 12, 4, 3, (Color){ 18, 66, 42, 255 }, 0.0f);
+        apx(ox + 5, oy + 7, (Color){ 34, 96, 56, 255 });
+        apx(ox + 14, oy + 4, (Color){ 30, 88, 52, 255 });
+        arect(ox + 3, oy + 14, 18, 2, (Color){ 12, 44, 30, 255 });
     }
+    // Foreground fern (184,104,20,14)
     {
-        const int ox = 92, oy = 96;
+        const int ox = 184, oy = 104;
         for (int i = -2; i <= 2; i++)
         {
             int tipx = ox + 9 + i*4;
             int tipy = oy + 3 + ((i < 0)? -i : i);
-            for (int s = 0; s < 12; s++)
+            for (int st = 0; st < 12; st++)
             {
-                int x = ox + 9 + (int)((float)(tipx - (ox + 9))*(float)s/12.0f);
-                int y = oy + 14 - (int)((float)(14 - tipy + oy)*(float)s/12.0f);
+                int x = ox + 9 + (int)((float)(tipx - (ox + 9))*(float)st/12.0f);
+                int y = oy + 14 - (int)((float)(14 - tipy + oy)*(float)st/12.0f);
                 apx(x, y, (Color){ 16, 58, 38, 255 });
-                if (s > 7) apx(x, y + 1, (Color){ 22, 74, 46, 255 });
+                if (st > 7) apx(x, y + 1, (Color){ 22, 74, 46, 255 });
             }
         }
     }
     // Ground deco sprites
     {
-        // tuft A (32,96,6,4)
+        // tuft A (0,142,6,4)
         for (int i = 0; i < 5; i++)
         {
             int h = 2 + (int)(hash32((unsigned)(i*11 + 3)) & 1u);
-            for (int y = 4 - h; y < 4; y++) apx(32 + i, 96 + y, (y == 4 - h)? (Color){ 116, 190, 84, 255 } : (Color){ 74, 152, 58, 255 });
+            for (int y = 4 - h; y < 4; y++) apx(0 + i, 142 + y, (y == 4 - h)? (Color){ 122, 198, 88, 255 } : (Color){ 76, 156, 60, 255 });
         }
-        // tuft B (40,96,5,4)
+        // tuft B (8,142,5,4)
         for (int i = 0; i < 5; i++)
         {
             int h = 1 + (int)(hash32((unsigned)(i*13 + 9)) & 2u);
             if (h < 2) h = 2;
-            for (int y = 4 - h; y < 4; y++) apx(40 + i, 96 + y, (y == 4 - h)? (Color){ 104, 178, 78, 255 } : (Color){ 62, 136, 54, 255 });
+            for (int y = 4 - h; y < 4; y++) apx(8 + i, 142 + y, (y == 4 - h)? (Color){ 112, 186, 82, 255 } : (Color){ 66, 140, 56, 255 });
         }
-        // flower (48,96,4,6)
-        arect(49, 97, 1, 5, (Color){ 66, 142, 56, 255 });
-        arect(48, 96, 3, 2, (Color){ 236, 92, 74, 255 });
-        apx(49, 96, (Color){ 248, 214, 92, 255 });
-        apx(47, 98, (Color){ 86, 158, 66, 255 });
-        apx(51, 98, (Color){ 86, 158, 66, 255 });
-        // pebble (54,98,4,3)
-        arect(54, 98, 4, 3, (Color){ 138, 132, 122, 255 });
-        arect(54, 100, 4, 1, (Color){ 100, 96, 88, 255 });
-        apx(55, 98, (Color){ 176, 170, 158, 255 });
+        // flower (16,140,4,6)
+        arect(17, 141, 1, 5, (Color){ 68, 146, 58, 255 });
+        arect(16, 140, 3, 2, (Color){ 240, 96, 78, 255 });
+        apx(17, 140, (Color){ 252, 220, 96, 255 });
+        apx(15, 142, (Color){ 90, 162, 68, 255 });
+        apx(19, 142, (Color){ 90, 162, 68, 255 });
+        // pebble (24,143,4,3)
+        arect(24, 143, 4, 3, (Color){ 144, 138, 128, 255 });
+        arect(24, 145, 4, 1, (Color){ 104, 100, 92, 255 });
+        apx(25, 143, (Color){ 184, 178, 166, 255 });
     }
+    // Ground shadows (dark translucent ellipses): player 10x4, small 14x4, large 18x4
+    aellipse(160 + 5, 124, 5, 2, (Color){ 8, 26, 14, 140 }, 0.55f);
+    aellipse(172 + 7, 124, 7, 2, (Color){ 8, 26, 14, 140 }, 0.55f);
+    aellipse(188 + 9, 124, 9, 2, (Color){ 8, 26, 14, 140 }, 0.55f);
 }
 
 static void buildAtlas(void)
 {
     atlasImg = GenImageColor(ATLW, ATLH, BLANK);
-    for (int f = 0; f < 6; f++) genPlayerFrame(f*12, 0, f);
+    const Color plOut = { 26, 20, 18, 255 };
+    for (int f = 0; f < 6; f++)
+    {
+        genPlayerFrame(1 + f*14, 1, f);
+        aOutline(f*14, 0, 14, 18, plOut);
+    }
     genObstacles();
-    genCloud(136, 2, 32, 12, 17u, (Color){ 255, 250, 238, 225 }, (Color){ 226, 208, 198, 215 });
-    genCloud(170, 4, 22, 9, 29u, (Color){ 255, 248, 236, 215 }, (Color){ 228, 212, 202, 200 });
-    genCloud(194, 5, 16, 6, 41u, (Color){ 255, 250, 240, 190 }, (Color){ 232, 216, 206, 175 });
-    genCloud(160, 80, 40, 14, 53u, (Color){ 255, 250, 240, 230 }, (Color){ 228, 210, 200, 215 });
+    genCloud(170, 2, 32, 12, 17u, (Color){ 255, 250, 238, 225 }, (Color){ 226, 208, 198, 215 });
+    genCloud(204, 4, 22, 9, 29u, (Color){ 255, 248, 236, 215 }, (Color){ 228, 212, 202, 200 });
+    genCloud(228, 5, 16, 6, 41u, (Color){ 255, 250, 240, 190 }, (Color){ 232, 216, 206, 175 });
+    genCloud(204, 104, 40, 14, 53u, (Color){ 255, 250, 240, 230 }, (Color){ 228, 210, 200, 215 });
     genStrips();
 
     atlas = LoadTextureFromImage(atlasImg);
@@ -523,27 +587,30 @@ static void buildAtlas(void)
 
 /* atlas source rectangles */
 static const Rectangle rcPlayer[6] = {
-    { 0, 0, 12, 16 }, { 12, 0, 12, 16 }, { 24, 0, 12, 16 },
-    { 36, 0, 12, 16 }, { 48, 0, 12, 16 }, { 60, 0, 12, 16 }
+    { 1, 1, 12, 16 }, { 15, 1, 12, 16 }, { 29, 1, 12, 16 },
+    { 43, 1, 12, 16 }, { 57, 1, 12, 16 }, { 71, 1, 12, 16 }
 };
-static const Rectangle rcBanana = { 118, 9, 6, 6 };
-static const Rectangle rcLeaf   = { 126, 11, 5, 4 };
-static const Rectangle rcCloudBig   = { 136, 2, 32, 12 };
-static const Rectangle rcCloudSmall = { 170, 4, 22, 9 };
-static const Rectangle rcCloudWisp  = { 194, 5, 16, 6 };
-static const Rectangle rcCloudBig2  = { 160, 80, 40, 14 };
-static const Rectangle rcFar    = { 0, 16, 128, 32 };
-static const Rectangle rcMid    = { 128, 16, 128, 32 };
-static const Rectangle rcJungle = { 0, 48, 128, 32 };
-static const Rectangle rcNear   = { 128, 48, 128, 32 };
-static const Rectangle rcGround = { 0, 80, 32, 32 };
-static const Rectangle rcFgStrip = { 32, 80, 128, 16 };
-static const Rectangle rcFgBush = { 64, 96, 24, 16 };
-static const Rectangle rcFgFern = { 92, 96, 20, 14 };
-static const Rectangle rcTuftA  = { 32, 96, 6, 4 };
-static const Rectangle rcTuftB  = { 40, 96, 5, 4 };
-static const Rectangle rcFlower = { 48, 96, 4, 6 };
-static const Rectangle rcPebble = { 54, 98, 4, 3 };
+static const Rectangle rcBanana = { 146, 27, 8, 8 };
+static const Rectangle rcLeaf   = { 156, 31, 5, 4 };
+static const Rectangle rcCloudBig   = { 170, 2, 32, 12 };
+static const Rectangle rcCloudSmall = { 204, 4, 22, 9 };
+static const Rectangle rcCloudWisp  = { 228, 5, 16, 6 };
+static const Rectangle rcCloudBig2  = { 204, 104, 40, 14 };
+static const Rectangle rcFar    = { 0, 40, 128, 32 };
+static const Rectangle rcMid    = { 128, 40, 128, 32 };
+static const Rectangle rcJungle = { 0, 72, 128, 32 };
+static const Rectangle rcNear   = { 128, 72, 128, 32 };
+static const Rectangle rcGround = { 0, 104, 32, 32 };
+static const Rectangle rcFgStrip = { 32, 104, 128, 16 };
+static const Rectangle rcFgBush = { 160, 104, 24, 16 };
+static const Rectangle rcFgFern = { 184, 104, 20, 14 };
+static const Rectangle rcTuftA  = { 0, 142, 6, 4 };
+static const Rectangle rcTuftB  = { 8, 142, 5, 4 };
+static const Rectangle rcFlower = { 16, 140, 4, 6 };
+static const Rectangle rcPebble = { 24, 143, 4, 3 };
+static const Rectangle rcShadowP = { 160, 122, 10, 4 };
+static const Rectangle rcShadowS = { 172, 122, 14, 4 };
+static const Rectangle rcShadowL = { 188, 122, 18, 4 };
 
 /* ------------------------------------------------------------------------------------------
  * Game state, deterministic world stream
@@ -576,10 +643,10 @@ static unsigned fxSeed;
 
 static int jumps, deaths;
 
-static const int obstSrcX[4] = { 72, 80, 96, 106 };
-static const int obstSrcY[4] = {  8,  9,  4,   7 };
-static const int obstSrcW[4] = {  8, 14,  9,  10 };
-static const int obstSrcH[4] = {  8,  7, 12,   9 };
+static const int obstSrcX[4] = { 88, 100, 118, 132 };
+static const int obstSrcY[4] = { 25,  26,  21,  24 };
+static const int obstSrcW[4] = { 10,  16,  11,  12 };
+static const int obstSrcH[4] = {  9,   9,  14,  11 };
 
 static void fxSpawn(float x, float y, float vx, float vy, float life, int kind, Color col)
 {
@@ -652,7 +719,7 @@ static void spawnStep(void)
         float cx = (x + endX)*0.5f;
         int n = (hf(id, 127u) < 0.5f)? 4 : 3;
         static const float offs[4] = { -12.0f, -4.0f, 4.0f, 12.0f };
-        static const float hts[4]  = { 16.0f, 26.0f, 26.0f, 16.0f };
+        static const float hts[4]  = { 24.0f, 30.0f, 30.0f, 24.0f };
         for (int k = 0; k < n; k++)
         {
             int j = (n == 4)? k : k + 1;
@@ -782,11 +849,13 @@ static int botWantsJump(void)
 {
     if (dead) return (deadT > 0.52f) ? 1 : 0;
     if (!grounded) return 0;
-    float px = scrollX + PLAYER_X + 5.0f;
+    // jump so the apex lands on the obstacle centre (works for wide logs and pairs)
+    float px = scrollX + PLAYER_X;
     for (int i = 0; i < obstN; i++)
     {
-        float d = obst[i].x - px;
-        if ((d > -1.0f) && (d < speedCur*0.27f)) return 1;
+        float cx = obst[i].x + (float)obstSrcW[obst[i].type]*0.5f;
+        float tc = (cx - px)/speedCur;
+        if ((tc > -0.02f) && (tc < 0.26f)) return 1;
     }
     return 0;
 }
@@ -796,33 +865,36 @@ static int botWantsJump(void)
  * Rendering: Camera2D parallax layers (240x136 logical, zoom 2)
  * ---------------------------------------------------------------------------------------- */
 
+// Zoom 3 on the 240x136 canvas: every sprite/tile draws 1.5x bigger than the zoom-2 build.
+// offset.y = -136 puts logical y=136 at the bottom of the screen, so the ground top
+// (GROUND_Y=104) sits at screen y = 104*3 - 136 = 176.
 static Camera2D makeCam(float targetX)
 {
     Camera2D c = { 0 };
     c.target = (Vector2){ targetX, 0.0f };
-    c.offset = (Vector2){ 0.0f, 0.0f };
+    c.offset = (Vector2){ 0.0f, -136.0f };
     c.rotation = 0.0f;
-    c.zoom = (float)S;
+    c.zoom = 3.0f;
     return c;
 }
 
 static void drawSkyScreen(float t)
 {
     (void)t;
-    // screen-space gradient (480x272); logical horizon Y=104 maps to screen y=208
-    DrawRectangleGradientV(0, 0, VW*S, 110, (Color){ 28, 92, 148, 255 }, (Color){ 110, 174, 208, 255 });
-    DrawRectangleGradientV(0, 110, VW*S, 98, (Color){ 110, 174, 208, 255 }, (Color){ 252, 224, 166, 255 });
-    DrawRectangle(0, 208, VW*S, VH*S - 208, (Color){ 16, 44, 30, 255 });
+    // screen-space gradient (480x272); logical ground top Y=104 maps to screen y=176
+    DrawRectangleGradientV(0, 0, VW*S, 92, (Color){ 28, 92, 148, 255 }, (Color){ 110, 174, 208, 255 });
+    DrawRectangleGradientV(0, 92, VW*S, 84, (Color){ 110, 174, 208, 255 }, (Color){ 252, 224, 166, 255 });
+    DrawRectangle(0, 176, VW*S, VH*S - 176, (Color){ 16, 44, 30, 255 });
 
-    // sun + hazy halo
-    DrawCircle(392, 78, 68, (Color){ 255, 228, 158, 34 });
-    DrawCircle(392, 78, 44, (Color){ 255, 234, 176, 64 });
-    DrawCircle(392, 78, 26, (Color){ 255, 246, 198, 255 });
-    DrawCircle(386, 72, 8, (Color){ 255, 252, 230, 255 });
+    // sun + hazy halo (1.5x scene scale)
+    DrawCircle(392, 54, 92, (Color){ 255, 228, 158, 32 });
+    DrawCircle(392, 54, 60, (Color){ 255, 234, 176, 62 });
+    DrawCircle(392, 54, 36, (Color){ 255, 246, 198, 255 });
+    DrawCircle(384, 46, 11, (Color){ 255, 252, 230, 255 });
 
     // warm horizon mist bands
-    DrawRectangle(0, 168, VW*S, 10, (Color){ 255, 220, 164, 46 });
-    DrawRectangle(0, 186, VW*S, 12, (Color){ 255, 214, 150, 34 });
+    DrawRectangle(0, 138, VW*S, 12, (Color){ 255, 220, 164, 46 });
+    DrawRectangle(0, 156, VW*S, 12, (Color){ 255, 214, 150, 34 });
 }
 
 static void drawCloudLayer(float factor, float period, float yMin, float yMax,
@@ -903,6 +975,20 @@ static void drawGameplayLayer(float t)
         }
     }
 
+    // ground shadows under obstacles + player (anchor them on the grass and add contrast)
+    for (int i = 0; i < obstN; i++)
+    {
+        float dx = floorf(obst[i].x) - camX;
+        if ((dx < -24.0f) || (dx > VW + 12.0f)) continue;
+        int ty = obst[i].type;
+        const Rectangle *sh = (obstSrcW[ty] > 11)? &rcShadowL : &rcShadowS;
+        float sx = floorf(obst[i].x) + (float)obstSrcW[ty]*0.5f - (float)sh->width*0.5f;
+        DrawTexturePro(atlas, *sh, (Rectangle){ sx, GROUND_Y - 3.0f, (float)sh->width, 4.0f },
+                       (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+    }
+    DrawTexturePro(atlas, rcShadowP, (Rectangle){ camX + PLAYER_X - 5.0f, GROUND_Y - 3.0f, 10.0f, 4.0f },
+                   (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+
     // obstacles
     for (int i = 0; i < obstN; i++)
     {
@@ -923,8 +1009,8 @@ static void drawGameplayLayer(float t)
         float dx = coins[i].x - camX;
         if ((dx < -12.0f) || (dx > VW + 6.0f)) continue;
         float bob = ((int)(t*6.0f + (float)i) & 1)? 1.0f : 0.0f;
-        DrawTexturePro(atlas, rcBanana, (Rectangle){ floorf(coins[i].x - 3.0f),
-                                                     floorf(coins[i].y - 3.0f) - bob, 6.0f, 6.0f },
+        DrawTexturePro(atlas, rcBanana, (Rectangle){ floorf(coins[i].x - 4.0f),
+                                                     floorf(coins[i].y - 4.0f) - bob, 8.0f, 8.0f },
                        (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
     }
 
@@ -974,7 +1060,7 @@ static void drawForegroundLayer(float t)
             float spd = 8.0f + 9.0f*hf(id, 79u);
             float x = (float)k*period + base + t*spd;
             x = (float)k*period + fmodf(x - (float)k*period, period);
-            float y = 16.0f + 84.0f*hf(id, 83u) + 3.5f*sinf(t*1.7f + (float)k*1.3f);
+            float y = 50.0f + 66.0f*hf(id, 83u) + 3.5f*sinf(t*1.7f + (float)k*1.3f);
             Color tint = { 255, 255, 255, (unsigned char)(170 + 40*(hf(id, 89u) < 0.5f)) };
             if (hf(id, 91u) < 0.35f) tint = (Color){ 250, 226, 150, 200 };
             if ((x > camX - 8.0f) && (x < camX + VW + 8.0f))
@@ -1110,11 +1196,11 @@ int main(void)
         BeginDrawing();
             ClearBackground((Color){ 14, 40, 28, 255 });
             drawSkyScreen(t);
-            drawCloudLayer(0.04f, 340.0f, 8.0f, 42.0f, t*1.4f, 7u, (Color){ 255, 244, 232, 210 });
-            drawCloudLayer(0.09f, 430.0f, 22.0f, 60.0f, t*2.4f, 91u, (Color){ 255, 240, 228, 235 });
-            drawStripLayer(0.14f, rcFar, 60.0f, 128.0f, WHITE);
-            drawStripLayer(0.27f, rcMid, 70.0f, 128.0f, WHITE);
-            drawStripLayer(0.45f, rcJungle, 82.0f, 128.0f, WHITE);
+            drawCloudLayer(0.04f, 340.0f, 48.0f, 82.0f, t*1.4f, 7u, (Color){ 255, 244, 232, 210 });
+            drawCloudLayer(0.09f, 430.0f, 54.0f, 90.0f, t*2.4f, 91u, (Color){ 255, 240, 228, 235 });
+            drawStripLayer(0.14f, rcFar, 64.0f, 128.0f, WHITE);
+            drawStripLayer(0.27f, rcMid, 76.0f, 128.0f, WHITE);
+            drawStripLayer(0.45f, rcJungle, 84.0f, 128.0f, WHITE);
             drawStripLayer(0.65f, rcNear, 72.0f, 128.0f, WHITE);
             drawGameplayLayer(t);
             drawForegroundLayer(t);
