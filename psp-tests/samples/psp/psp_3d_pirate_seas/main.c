@@ -6,7 +6,8 @@
 *   native PSPGU feature set:
 *     - Sculta-authored low-poly models (models/<name>.sculta -> gen_models.py -> models_data.h)
 *       drawn through the baked/merged and instanced GE batch paths
-*     - an animated, textured 3D ocean mesh updated every frame with VFPU PSP_SinCos
+*     - an animated, textured 3D ocean mesh with Gerstner (trochoidal) waves, horizontal
+*       orbital displacement and analytic normals, updated every frame with VFPU PSP_SinCos
 *     - GE fixed-function lighting (sun + sky fill), material specular, linear fog
 *     - procedural 5650/8888 textures, textured/rippling Jolly Roger flags, 2D sky gradient,
 *       drifting clouds, sun halo, distant birds, additive lantern/beacon glows
@@ -593,6 +594,10 @@ static const float waveDirZ[WAVE_N] = {  0.60f,  0.94f, -0.81f };
 static const float waveAmp[WAVE_N]  = {  0.55f,  0.30f,  0.12f };
 static const float waveK[WAVE_N]    = {  0.3307f, 0.6614f, 1.3090f };
 static const float waveW[WAVE_N]    = {  0.85f,  1.45f,  2.35f };
+// Gerstner steepness: sum(Q*k*A) = 0.67 < 1 keeps the surface single-valued (no loops).
+static const float waveSteep[WAVE_N] = { 1.25f, 1.25f, 1.25f };
+
+#define SEA_HALF_K 0.97f
 
 // Horizontal distances of the grid rows. Dense where the ships sail, geometric beyond.
 static const float seaDist[SEA_ROWS] = {
@@ -615,13 +620,35 @@ static inline float seaFadeAt(float z)
     return t*t*(3.0f - 2.0f*t);
 }
 
+// Height of the Gerstner surface at world (x,z). The horizontal displacement orbits the
+// surface point, so invert it with two fixed-point steps (amplitude < 1.3 m) and evaluate
+// the crest height at the base coordinate that lands on (x,z).
 static float seaHeightAt(float x, float z, float t)
 {
+    float bx = x, bz = z;
+
+    for (int it = 0; it < 2; it++)
+    {
+        float fade = seaFadeAt(bz);
+        float ddx = 0.0f, ddz = 0.0f;
+        for (int w = 0; w < WAVE_N; w++)
+        {
+            float ph = waveK[w]*(waveDirX[w]*bx + waveDirZ[w]*bz) - waveW[w]*t;
+            float s, c;
+            ast_sincos(ph, &s, &c);
+            float qa = waveSteep[w]*waveAmp[w]*fade;
+            ddx += qa*waveDirX[w]*c;
+            ddz += qa*waveDirZ[w]*c;
+        }
+        bx = x - ddx;
+        bz = z - ddz;
+    }
+
     float h = 0.0f;
-    float fade = seaFadeAt(z);
+    float fade = seaFadeAt(bz);
     for (int w = 0; w < WAVE_N; w++)
     {
-        float ph = waveK[w]*(waveDirX[w]*x + waveDirZ[w]*z) - waveW[w]*t;
+        float ph = waveK[w]*(waveDirX[w]*bx + waveDirZ[w]*bz) - waveW[w]*t;
         float s, c;
         ast_sincos(ph, &s, &c);
         h += waveAmp[w]*s;
@@ -679,20 +706,30 @@ static void seaUpdate(const Camera *cam, float t)
         float d = seaDist[j];
         float bx = cx + fx*d;
         float bz = cz + fz*d;
-        float hw = d*0.92f;
+        float hw = d*SEA_HALF_K;
         float rxw = rx*hw, rzw = rz*hw;
         float fade = seaFadeAt(bz);
 
-        float basePh[WAVE_N], stepU[WAVE_N], ampF[WAVE_N], coefX[WAVE_N], coefZ[WAVE_N];
+        // Per-wave row constants for the Gerstner displacement and its two partial
+        // derivatives: phase(u) = basePh + u*stepU, S = sin, C = cos.
+        float basePh[WAVE_N], stepU[WAVE_N];
+        float ampF[WAVE_N], dispX[WAVE_N], dispZ[WAVE_N];
+        float txxC[WAVE_N], txzC[WAVE_N], tzzC[WAVE_N], tyxC[WAVE_N], tyzC[WAVE_N];
         for (int w = 0; w < WAVE_N; w++)
         {
             float k = waveK[w], dx = waveDirX[w], dz = waveDirZ[w];
             float a = waveAmp[w]*fade;
+            float sk = waveSteep[w]*k*a;
             basePh[w] = k*(dx*bx + dz*bz) - waveW[w]*t;
             stepU[w] = k*(dx*rxw + dz*rzw);
             ampF[w] = a;
-            coefX[w] = a*k*dx;
-            coefZ[w] = a*k*dz;
+            dispX[w] = waveSteep[w]*a*dx;
+            dispZ[w] = waveSteep[w]*a*dz;
+            txxC[w] = sk*dx*dx;
+            txzC[w] = sk*dx*dz;
+            tzzC[w] = sk*dz*dz;
+            tyxC[w] = k*a*dx;
+            tyzC[w] = k*a*dz;
         }
 
         for (int i = 0; i < SEA_COLS; i++)
@@ -702,26 +739,38 @@ static void seaUpdate(const Camera *cam, float t)
             float x = bx + rxw*u;
             float z = bz + rzw*u;
 
-            float h = 0.0f, ddx = 0.0f, ddz = 0.0f;
+            float h = 0.0f, ox = 0.0f, oz = 0.0f;
+            float txx = 1.0f, txz = 0.0f, tzz = 1.0f, tyx = 0.0f, tyz = 0.0f;
             for (int w = 0; w < WAVE_N; w++)
             {
                 float s, c;
                 ast_sincos(basePh[w] + u*stepU[w], &s, &c);
                 h += ampF[w]*s;
-                ddx += coefX[w]*c;
-                ddz += coefZ[w]*c;
+                ox += dispX[w]*c;
+                oz += dispZ[w]*c;
+                txx -= txxC[w]*s;
+                txz -= txzC[w]*s;
+                tzz -= tzzC[w]*s;
+                tyx += tyxC[w]*c;
+                tyz += tyzC[w]*c;
             }
-            float inv = ast_rsqrt(1.0f + ddx*ddx + ddz*ddz);
+
+            // N = normalize(cross(dP/dz, dP/dx)) with
+            //   dP/dx = (txx, tyx, txz), dP/dz = (txz, tyz, tzz).
+            float nx = tyz*txz - tzz*tyx;
+            float ny = tzz*txx - txz*txz;
+            float nz = txz*tyx - tyz*txx;
+            float inv = ast_rsqrt(nx*nx + ny*ny + nz*nz);
 
             float *v = &seaVerts[idx*3];
-            v[0] = x;
+            v[0] = x + ox;
             v[1] = h;
-            v[2] = z;
+            v[2] = z + oz;
 
             float *n = &seaNorms[idx*3];
-            n[0] = -ddx*inv;
-            n[1] = inv;
-            n[2] = -ddz*inv;
+            n[0] = nx*inv;
+            n[1] = ny*inv;
+            n[2] = nz*inv;
 
             float *uv = &seaUV[idx*2];
             uv[0] = x*inv12 + uvOffU;
@@ -738,20 +787,23 @@ static void seaUpdate(const Camera *cam, float t)
 
 typedef struct {
     const char *model;
-    float x0, z0;
-    float dx, dz;       // unit heading (+Z forward, +X right)
+    float x0, z0;       // x0 = loop half-span (off-screen at +/-x0), z0 = lane depth
+    float dx, dz;       // unit heading (-X across the view; +Z model forward)
     float speed;
     float scale;
     float phase;
+    float start;        // loop offset along the lane, 0..2*x0
     int fireFrames[3];
 } ShipDef;
 
+// Every ship sails across the view on a fixed-depth lane and wraps from one off-screen
+// edge to the other, so a continuous run never empties out and the wrap is never visible.
 static ShipDef shipDefs[SHIP_N] = {
-    { "galleon",   -5.2f, 20.0f,  0.55f, -0.835f, 1.25f, 1.00f, 0.0f, { 140, 500, 574 } },
-    { "sloop",    -16.5f, 31.0f,  0.70f, -0.714f, 1.55f, 0.95f, 1.3f, { 300, 545, -1 } },
-    { "sloop",     13.0f, 27.5f,  0.30f, -0.954f, 1.15f, 0.90f, 2.1f, { 420, -1, -1 } },
-    { "ship_far",  14.0f, 100.0f, -0.05f, -0.999f, 1.00f, 1.05f, 3.0f, { -1, -1, -1 } },
-    { "ship_far", -81.0f, 96.0f,  0.30f, -0.950f, 1.00f, 0.85f, 4.0f, { -1, -1, -1 } },
+    { "galleon",    46.0f,  26.0f, -1.0f, 0.0f, 1.25f, 1.00f, 0.0f,  38.0f, { 140, 500, 574 } },
+    { "sloop",      53.0f,  34.0f, -1.0f, 0.0f, 1.55f, 0.95f, 1.3f,  71.0f, { 300, 545, -1 } },
+    { "sloop",      49.0f,  30.0f, -1.0f, 0.0f, 1.15f, 0.90f, 2.1f,  30.0f, { 420, -1, -1 } },
+    { "ship_far",  125.0f, 100.0f, -1.0f, 0.0f, 2.00f, 1.05f, 3.0f, 145.7f, { -1, -1, -1 } },
+    { "ship_far",  138.0f, 115.0f, -1.0f, 0.0f, 1.60f, 0.85f, 4.0f,  75.3f, { -1, -1, -1 } },
 };
 
 static Matrix shipXf[SHIP_N];
@@ -775,12 +827,21 @@ static float buoyX[BUOY_N] = { -9.0f, 7.5f };
 static float buoyZ[BUOY_N] = { 16.0f, 29.0f };
 static float buoyPhase[BUOY_N] = { 0.7f, 2.6f };
 
-static float shipPosAt(const ShipDef *s, float t, float *x, float *z)
+// Position on the wrapping lane `back` seconds before t (unwrapped across the recent edge so
+// wakes trail off the edge instead of jumping when the ship wraps).
+static void shipPosAtBack(const ShipDef *s, float t, float back, float *x, float *z)
 {
-    float d = s->speed*t;
-    *x = s->x0 + s->dx*d;
-    *z = s->z0 + s->dz*d;
-    return d;
+    float L = 2.0f*s->x0;
+    float u = fmodf(s->start + s->speed*t, L);
+    u -= s->speed*back;
+    if (u < 0.0f) u += L;
+    *x = s->x0 - u;
+    *z = s->z0;
+}
+
+static void shipPosAt(const ShipDef *s, float t, float *x, float *z)
+{
+    shipPosAtBack(s, t, 0.0f, x, z);
 }
 
 static void updateWorldTransforms(float t)
@@ -1544,9 +1605,8 @@ static void buildFxSprites(const Camera *cam, float t)
         {
             float life = 1.9f;
             float age = fmodf(t + (float)k*life/(float)puffs + s->phase*0.37f, life);
-            float past = t - age;
             float px0, pz0;
-            shipPosAt(s, past, &px0, &pz0);
+            shipPosAtBack(s, t, age, &px0, &pz0);
             float u = age/life;
             float bx = px0 - s->dx*(sternLen + age*(1.1f + 0.25f*s->speed));
             float bz = pz0 - s->dz*(sternLen + age*(1.1f + 0.25f*s->speed));
@@ -1565,9 +1625,8 @@ static void buildFxSprites(const Camera *cam, float t)
         {
             float life = 1.15f;
             float age = fmodf(t + (float)k*life/3.0f + s->phase*0.53f, life);
-            float past = t - age;
             float px0, pz0;
-            shipPosAt(s, past, &px0, &pz0);
+            shipPosAtBack(s, t, age, &px0, &pz0);
             float bowLen = (isGalleon? 5.2f : 3.5f)*sc;
             float u = age/life;
             float bx = px0 + s->dx*(bowLen + age*0.35f);

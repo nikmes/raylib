@@ -33,16 +33,19 @@ Source: `psp-tests/samples/psp/psp_2d_showcase/`. `make FRAMES=300` for the capt
 STARS=0` to sweep the load.
 
 **`psp_3d_pirate_seas`** — a native PSPGU 3D showpiece: pirate galleons and sloops sail a sunset open sea past an
-island with palms and a beacon. Sculta-authored models (with a `ship_far` LOD for the distant ships), a
-camera-aligned animated trapezoid ocean mesh with GE lighting/fog and a specular sheen, rippling Jolly Roger
+island with palms and a beacon. Sculta-authored models (with a `ship_far` LOD for the distant ships) ride a
+camera-aligned **Gerstner-wave** (trochoidal) ocean mesh — horizontal orbital displacement plus analytic normals
+and an inverse-displacement sampler for the hulls — with GE lighting/fog and a specular sheen. Ships sail across
+fixed-depth lanes and wrap off-screen, so the scene loops seamlessly and never empties out. Rippling Jolly Roger
 flags, cannon broadside flash/smoke and foam wakes, additive lantern/beacon glows, drifting sky clouds and a
-`PSP_TextCache` HUD. Procedural ocean/wind/cannon audio runs on the libmeaudio ME stream. It holds **60 fps**
-(`avg 16.679 ms`, VSYNC=1) for a 600-frame deterministic run at 480×272, with **~100 GE draws/frame** and
-`work 11.4 ms`; pad controls orbit/zoom the camera, X/SQUARE fire, TRIANGLE resets.
+`PSP_TextCache` HUD complete it; procedural ocean/wind/cannon audio runs on the libmeaudio ME stream. It holds
+**60 fps** (`avg 16.69 ms`, VSYNC=1) for both the 600-frame deterministic run and continuous play at 480×272,
+with **~100 GE draws/frame** and `work 11.7 ms`; pad controls orbit/zoom the camera, X/SQUARE fire, TRIANGLE
+resets.
 
 Source: `psp-tests/samples/psp/psp_3d_pirate_seas/`. Build with `make` (FRAMES=600 VSYNC=1 capture run) or
-`make FRAMES=0` until power-off; `make AUDIO=0`, `make TRIG_VFPU=0`, `make USE_PSP_RAYMATH=0` and `make PROF=1`
-select the control/profile arms.
+`make FRAMES=0` for the continuous playable build; `make AUDIO=0`, `make TRIG_VFPU=0`, `make USE_PSP_RAYMATH=0`
+and `make PROF=1` select the control/profile arms.
 
 ## Core
 
