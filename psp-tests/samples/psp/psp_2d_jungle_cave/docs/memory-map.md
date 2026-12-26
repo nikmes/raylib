@@ -1,12 +1,14 @@
 # Design & architecture memory map
 
 Line anchors in §1–§3 are from commit `a1728af23` (`main.c` = 4712 lines, the pre-Vita-port
-baseline). The current working tree adds the PS Vita port guards (§4) and a hero-sprite art
-redesign, so `main.c` is **4980 lines** (4884 at the Vita port + gameplay animation frames) and every anchor shifts; §4.3 carries fresh anchors for
-the port itself. **Always re-check with `grep -n "<symbol>" main.c` before editing.**
+baseline). The current working tree adds the PS Vita port guards, the hero-sprite art
+redesign/sound-off default and the PlayOS (ROG Ally) port guards (§4.9–§4.11), so `main.c` is
+**5391 lines** and every anchor shifts; §4.3 carries Vita anchors and §4.10 PlayOS anchors for
+the current tree. **Always re-check with `grep -n "<symbol>" main.c` before editing.**
 
-- **Build systems and the single-source PSP/PS Vita contract: §4** (one `main.c` → PSP
-  `Makefile` + `vita/` CMake → v2d; guard map, shims, options, verification, evidence).
+- **Build systems and the single-source PSP / PS Vita / PlayOS contract: §4** (one `main.c` →
+  PSP `Makefile`, `vita/` CMake → v2d, root `CMakeLists.txt` → PlayOS SDK; guard maps, shims,
+  options, verification, evidence; PlayOS in §4.9–§4.11).
 
 ## 0. One-paragraph mental model
 
@@ -94,8 +96,8 @@ Exit runs `PspCountersDump`, unloads textures, `saveHighScore` (non-test), `audi
 - **GS_OPTIONS**: 3 rows `optSel` 0 music, 1 sound FX, 2 back; toggles `musicEnabled`, `sfxEnabled`
   and re-applies via `applyAudioSettings` (2668).
 - **GS_CREDITS**: `creditsScroll += dt`; confirm/back returns to `GS_TITLE`; text scrolls at 16 px/s.
-  The title backlog stays behind the credits text, and the campfire + idle explorer hero remain
-  visible (campfire light/glow/embers included).
+  The title backdrop stays behind the credits text, and the rock floor ledge, campfire (+light/
+  glow/embers), top-left ceiling ledge + hanging oil lamp and idle explorer hero remain visible.
 - **GS_HIGHSCORE**: shows best score / best cave; confirm/back returns.
 - **GS_PLAY**: `updateGame`; level complete overlay → X/START or 4 s → `nextLevel`.
 
@@ -191,12 +193,22 @@ hash tilt/offset, rounded pebble stones, anchored decorations) → trembling tor
 lightmap (same 240×136 target, ambient + fill + torch + campfire) → additive glow (torch +
 campfire) → torch/campfire embers → hero (`drawTitleHero`, mirrored idle frames at atlas y=98,
 drawn 3× = 54×72; lantern-and-shovel explorer after /tmp/explorer.png) → menu glow/tremble
-(no BEST label or bottom hint text). A campsite campfire sits on the right side (x 357..387,
-ground y 264, 30×30 two-frame `rcCamp` sprite, 5 smoke puffs, 6 flame licks, 4 embers, warm
-trembling light radius 178·flicker + additive glow; helpers `drawTitleCampfireScene` /
-`drawTitleCampfireEmbers`, constants `TITLE_CF_GX/GY/PHASE`). During GS_CREDITS the logo, torch
-and menu are skipped but the backdrop, campfire (scene + light/glow + embers) and hero stay
-under the scrolling credit text. Title camera is faked by
+(no BEST label or bottom hint text, menu items left-aligned at x=24 column y=166..236). Logo
+shifted down 16 px (line 0 top ~44, line 1 top ~108; decorations/torch follow) to leave room
+for a top-left ceiling rock ledge (`drawTitleCeilingTiles`: 3 2×-scale rock edge tiles 48×48
+px, cell top y=-24, masks S|W/S/S|E) carrying a swinging hanging oil lamp
+(`drawTitleLamp`: anchor (48,12), `TITLE_LAMP_CHAIN` 22 px, angle
+0.30 sin(2.6t+0.7) + 0.09 sin(5.6t+1.2), 30×30 `rcLamp` rotated with the chain, drawn crisp
+after the lightmap over the title letters; fourth title light radius 175·flicker colour
+(255,150·k,62·k) + additive glow). A rock floor ledge sits under the campfire and hero
+(`drawTitleFloor`: five 2×-scale rock edge tiles at 48×48 px, 18-art cell = 36 px, top surface
+y=252, left tile mask N|W = 9, rest mask N = 1; drawn before the lightmap so campfire light
+warms it) with a campsite campfire on it (x 357..387, ground y 252, 30×30 two-frame `rcCamp`
+sprite, 5 smoke puffs, 6 flame licks, 4 embers, warm trembling light radius 178·flicker +
+additive glow; helpers `drawTitleCampfireScene` / `drawTitleCampfireEmbers`, constants
+`TITLE_CF_GX/GY/PHASE`, `TITLE_FLOOR_Y`, `TITLE_LAMP_*`). During GS_CREDITS the logo, torch
+and menu are skipped but the backdrop, floor ledge, campfire (scene + light/glow + embers),
+top-left ceiling ledge + hanging oil lamp and hero stay under the scrolling credit text. Title camera is faked by
 `camTX = (100+70 sin(0.10 t))*tkz`, `camTY = 65`.
 
 ### 2.7 Art generation & atlas memory map
@@ -314,45 +326,59 @@ differ). PSP/Vita results in §4.6; the Vita runner commands are in §4.4.
 
 - PSP-1000 (222 MHz default): CAVE_TEST 600f **16.689 ms / 59.92 fps**, work **5.629 ms**,
   swap 12.407 ms (a lights=50 seed run measured 16.743 ms / 59.73 fps, work 6.219 ms); title
-  capture 600f **16.684 ms / 59.94 fps**, work **5.764 ms**, swap 12.273 ms.
+  capture 600f **16.684 ms / 59.94 fps**, work **6.108 ms**, swap 11.928 ms.
 - PSP Street: CAVE_TEST 600f **16.678 ms / 59.96 fps**, work **3.749 ms**, swap 13.816 ms.
 - Play build (`FRAMES=0`): `FRAME 60..840 fps 60` on both lanes; ME audio
   `backend=0 blocks=0 underruns=0 clips=0` with sound off by default.
-- Artifacts: capture PRX 1,455,522 B; play PRX 1,447,106 B; EBOOT 1,447,470 B.
+- Artifacts: capture PRX 1,458,610 B; play PRX 1,450,258 B; EBOOT 1,450,622 B.
 - New features must not break 60 fps on PSP-1000; watch `SPLIT work` and GE fill (full-screen
   quads are expensive — a 4-layer backdrop once dropped the game to 52 fps).
 
 
-## 4. Build system — one source for PSP and PS Vita
+## 4. Build system — one source for PSP, PS Vita and PlayOS (ROG Ally)
 
 ### 4.1 Mental model
 
-One checkout, one game source (`main.c` + `audio_data.h` + `psp_counters.{c,h}`), two build
-systems in the sample directory:
+One checkout, one game source (`main.c` + `audio_data.h` + `psp_counters.{c,h}`), three build
+systems in the sample directory (the PlayOS build keeps everything in the same directory — no
+separate source base or project folder):
 
 | Platform | Entry point | Toolchain / libraries | Output |
 |---|---|---|---|
 | PSP | `Makefile` (+ `../../Makefile.inc`, PSPSDK `build.mak`) | `PSPDEV=/home/psp/pspdev` (`psp-gcc`, raylib-psp `libraylib.a`) | `psp_2d_jungle_cave.prx` → `EBOOT.PBP` (480×272 native PSPGU) |
 | PS Vita | `vita/CMakeLists.txt` (+ `vita/CMakePresets.json`) | `VITASDK=/home/psvita/vitasdk` + external v2d 2.2.0 checkout (`V2D_DIR`) | `build-vita/psp_2d_jungle_cave.vpk` (title `VJCV00001`, 960×544 SceGxm) |
+| ROG Ally / PlayOS | `CMakeLists.txt` (sample root) + `manifest.json` | `PLAYOS_SDK=/home/nikmes/playos/playos-tools/sdk` (raylib 6.0.0 `PLATFORM_PLAYOS`, libplayos 0.7.0, musl cross toolchain) | `build-playos-device/bin/game` (musl) + `manifest.json`/`assets/icon.png` → `/data/games/com.playos.sample-jungle-cave/` (1920×1080 Wayland/EGL/GLES3) |
 
-- **PSP build is untouched by the port**: same `Makefile`, same flags; `PLATFORM_PSP` is defined
-  by the shared CFLAGS and `CAVE_VITA` is never defined, so every `#if defined(CAVE_VITA)` block
-  preprocesses out. Verified: `psp-gcc -E` output has 0 `CAVE_VITA`/`vita_`/`v2d_` tokens; default
-  + scripted builds compile with 0 warnings; default `EBOOT.PBP` was byte-stable (`efa63504…`, measured
-  on the guard-only tree before the hero-sprite redesign in the same working tree).
+- **PSP build is untouched by the ports**: same `Makefile`, same flags; `PLATFORM_PSP` is defined
+  by the shared CFLAGS and `CAVE_VITA`/`CAVE_PLAYOS` are never defined, so every `#if defined(CAVE_VITA)`
+  and `#if defined(CAVE_PLAYOS)` block preprocesses out. Verified: `psp-gcc -E` output has 0
+  `CAVE_VITA`/`vita_`/`v2d_`/`CAVE_PLAYOS`/`playos_`/`cave_playos_` tokens; default + scripted
+  builds compile with 0 warnings (default `EBOOT.PBP` was byte-stable `efa63504…` on the
+  guard-only tree before the hero-sprite redesign).
 - **Vita build** compiles the same `main.c` target-scoped with `CAVE_VITA=1`; all PSP-only
   symbols are satisfied by `vita/` shims (4.5), and v2d provides the raylib 6.2 2D surface,
   audio, input, render targets and stats (§4.4–§4.5).
+- **PlayOS build** compiles the same `main.c` target-scoped with `CAVE_PLAYOS=1`; PSP-only
+  symbols are satisfied by `playos_compat.*` and the PlayOS lightmap/counters shims at the sample
+  root; raylib 6.0 `PLATFORM_PLAYOS` + libplayos provide the 2D surface, audio, controller,
+  lifecycle and storage (§4.9–§4.11; sprint-002).
 - **Single-source rule:** game logic, art generation, layout and draw coordinates stay in
-  480×272 logical units; platform differences live only in guarded blocks, `vita/` shims and the
-  two camera projections (§4.5). New features go into the shared paths; if a platform needs
-  different behaviour it is a small `#if defined(CAVE_VITA)` branch, never a forked `main.c`.
+  480×272 logical units; platform differences live only in guarded blocks, the `vita/` shims,
+  the PlayOS root shims and the camera projections (§4.5, §4.10). New features go into the
+  shared paths; if a platform needs different behaviour it is a small `#if defined(CAVE_VITA)` /
+  `#if defined(CAVE_PLAYOS)` branch, never a forked `main.c`.
 
 ### 4.2 Directory and artifact map
 
 | Path (relative to the sample dir) | Role | Built by |
 |---|---|---|
-| `main.c` | shared game (4980 lines in the current tree; guards + hero anim frames) | PSP `make` and Vita `cmake` |
+| `main.c` | shared game (5391 lines in the current tree; `CAVE_VITA`/`CAVE_PLAYOS` guards + hero anim frames) | PSP `make`, Vita `cmake`, PlayOS `cmake` (root) |
+| `CMakeLists.txt` | PlayOS SDK CMake project at the sample root (sources `main.c` + PlayOS shims; options `CAVE_*`, `PLAYOS_PROFILE`, `PLAYOS_RAYLIB_VARIANT`) | PlayOS device/desktop/emulator |
+| `manifest.json` | PlayOS game manifest (`com.playos.sample-jungle-cave`, `bin/game`, `gles3`, `x86_64`, `api_version` 1) | staged by `playos deploy` or manual ustar |
+| `assets/icon.png` | PlayOS library icon (copy of `vita/sce_sys/icon0.png`, 128×128); shell loads `<game>/assets/icon.png` | payload |
+| `playos_compat.{h,c}` | PSP→PlayOS shims (`PSP_MODULE_INFO`, `PSP_TEXTURE_*`, `PSP_SetTextureFormat`/`SetVsync` no-ops, `PSP_TextCache*`), `cave_playos_screen_camera()`/`cave_playos_world_camera()`, `cave_playos_save_path()`, `cave_playos_log_startup()`, `cave_playos_set_pacing()`, signal/quit helper | PlayOS only |
+| `rlpsp_light2d_playos.c` | PlayOS lightmap on a 240×136 `LoadRenderTexture` + 64×64 falloff + ADDITIVE/MULTIPLIED composite (RT flip, screen camera re-applied after `EndTextureMode`) | PlayOS only |
+| `psp_counters_playos.c` | PlayOS `PspCountersReset/Dump/Swap*` stubs + `COUNT <tag> frames=N playos=1` | PlayOS only |
 | `audio_data.h` | WAV byte arrays (both) + XM (PSP only) | shared header |
 | `psp_counters.c` | PSP `--wrap` GL/GU/swap counters | PSP only (`OBJS`) |
 | `psp_counters.h` | shared counter API; `<GL/gl.h>` guarded by `PLATFORM_PSP` (line 18) | both |
@@ -369,10 +395,11 @@ systems in the sample directory:
 | `build-vita*/` | CMake build trees (ignored by repo `.gitignore` `build-*/`): `build-vita` release interactive; `build-vita-capture` CAVE_TEST capture/soak; `build-vita-title` TITLE_TEST+shots; `build-vita-nolights` LIGHTS=0 | generated |
 | `docs/` | `index.md`, `memory-map.md` (this file), `sprint-001-psvita-port.md` | docs |
 
-### 4.3 Single-source guard map (`main.c` = 4980 lines, working tree 2026-12-26)
+### 4.3 Single-source guard map (`main.c` = 5391 lines, working tree 2026-12-26)
 
 Every shared-file Vita branch is `#if defined(CAVE_VITA)` (or `#if !defined(CAVE_VITA)` around
-PSP-only code). Anchors below were re-grepped on the 4980-line tree; re-grep before editing.
+PSP-only code). Anchors below were re-grepped on the 5391-line tree (2026-12-26, after the
+PlayOS port); PlayOS anchors are in §4.10. Re-grep before editing.
 `psp_counters.h` line 18 is the only guard in a shared header.
 
 | Concern | `main.c` anchor | PSP path (`CAVE_VITA` unset) | Vita path (`CAVE_VITA=1`) |
@@ -529,24 +556,27 @@ Evidence archive: `/home/psvita/vita-work/cave-vita-evidence/` (`README.md`, `*.
 `probes.txt`, `screenshots/` 14 PNGs, `vpk/`). Full task/evidence/sprint result:
 [sprint-001-psvita-port.md](sprint-001-psvita-port.md).
 
-### 4.7 Invariants when changing the game (both builds)
+### 4.7 Invariants when changing the game (all builds)
 
-1. **Edit the shared file once.** Put platform differences in a small guard; keep `Makefile`
-   and `vita/` files out of the PSP `OBJS`.
+1. **Edit the shared file once.** Put platform differences in a small guard; keep `Makefile`,
+   `vita/` and the PlayOS root shims out of the PSP `OBJS`.
 2. **Keep logical coordinates.** Gameplay, camera logic (`updateCamera`), light positions
    (`buildFrameLights`) and draw calls stay in 480×272 logical units; only `makeCaveCam`, the
-   screen-camera wrapping and `vita_screen_camera()` encode the 2× Vita scale. Do not replace the
-   camera scheme with a canvas RT (v2d rejects nested `BeginTextureMode`; the lightmap pass is an
-   RT switch).
-3. **New draw paths must work under both cameras.** Screen-space drawing belongs inside the
-   `vita_screen_camera()` sections; world drawing inside `drawWorld`/`makeCaveCam`. Anything drawn
-   between `BeginTextureMode`/`EndTextureMode` gets a cleared camera on v2d — re-apply it.
-4. **Text:** v2d has a different default font (metrics), same size clamp; check screenshots for
-   fixed-layout HUD text when changing strings/sizes.
-5. **Before committing:** PSP `make clean && make` 0 warnings; PSP-preprocessed source 0 Vita
-   tokens; Vita `cmake --build build-vita`, `check_vpk.py`, `check_no_gl.sh`; fixed-seed
-   `CAVE_TEST` 600 f + `TITLE_TEST` on Vita (and PSP when the lane is available); update §4.6
-   numbers and the sprint/evidence if behaviour or perf changes.
+   screen-camera wrapping and `vita_screen_camera()` / `cave_playos_screen_camera()` encode the
+   target scale. Do not replace the camera scheme with a canvas RT (v2d and PlayOS raylib both
+   have single-level `BeginTextureMode`; the lightmap pass is the only RT switch).
+3. **New draw paths must work under all cameras.** Screen-space drawing belongs inside the
+   `vita_screen_camera()` / `cave_playos_screen_camera()` sections; world drawing inside
+   `drawWorld`/`makeCaveCam`. Anything drawn between `BeginTextureMode`/`EndTextureMode` gets a
+   cleared camera — re-apply it (both v2d and PlayOS raylib).
+4. **Text:** v2d has a different default font (metrics), same size clamp; PlayOS raylib uses the
+   built-in bitmap font; check screenshots for fixed-layout HUD text when changing strings/sizes.
+5. **Before committing:** PSP `make clean && make` 0 warnings; PSP-preprocessed source 0
+   Vita/PlayOS tokens; Vita `cmake --build build-vita`, `check_vpk.py`, `check_no_gl.sh`;
+   PlayOS `playos validate .`, `playos build . --profile device --variant es3` (musl, 0 warnings)
+   and `--profile desktop`; fixed-seed `CAVE_TEST` 600 f + `TITLE_TEST` on Vita/PlayOS (and PSP
+   when the lane is available); update §4.6/§4.11 numbers and the sprint/evidence if behaviour or
+   perf changes.
 
 ### 4.8 Dual-build traps (new in the port)
 
@@ -571,6 +601,150 @@ Evidence archive: `/home/psvita/vita-work/cave-vita-evidence/` (`README.md`, `*.
   lines for 60 fps claims.
 - PSP hardware parity runs need write access to the PSPLink `host0:` lane directory (psp-owned);
   the Vita CMake build and checks need only `VITASDK` + `V2D_DIR`.
+
+### 4.9 PlayOS (ROG Ally) build — CMake contract (sprint-002)
+
+Everything stays in the sample directory root — no `playos/` project folder, no forked source:
+`CMakeLists.txt`, `manifest.json`, `assets/icon.png`, `playos_compat.{h,c}`,
+`rlpsp_light2d_playos.c`, `psp_counters_playos.c`; the shared `vita/include/platforms/rlpsp_light2d.h`
+shadow header and `../../../profile/psp_selfreport.h` are reused via include paths. Generated
+`build-playos-*` trees are ignored by `build-*/`.
+
+```sh
+export PLAYOS_SDK=/home/nikmes/playos/playos-tools/sdk
+export PATH="$PLAYOS_SDK/bin:$PATH"
+cd psp-tests/samples/psp/psp_2d_jungle_cave
+playos validate .                                    # manifest v1 (id com.playos.sample-jungle-cave)
+playos build . --profile device  --variant es3 --build-dir build-playos-device
+playos build . --profile desktop             --build-dir build-playos-desktop
+"$PLAYOS_SDK/scripts/build-device.sh" . build-playos-capture \
+  -DCAVE_TEST=ON -DCAVE_FRAMES=600 -DCAVE_FIXED_SEED=0x5EED1234u
+"$PLAYOS_SDK/scripts/build-desktop.sh" . build-playos-desktop-capture \
+  -DCAVE_TEST=ON -DCAVE_FRAMES=600 -DCAVE_FIXED_SEED=0x5EED1234u
+PLAYOS_REFDISTRO=/home/nikmes/playos/playos-refdistro \
+  "$PLAYOS_SDK/scripts/build-emulator.sh" . build-playos-emulator --timeout 150
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `PLAYOS_PROFILE` | `device` | `device` (musl + `PLATFORM_PLAYOS` + real libplayos) or `desktop` (host gcc + desktop raylib + host libplayos shim); sets `CAVE_PLAYOS_DEVICE` for non-desktop |
+| `PLAYOS_RAYLIB_VARIANT` | `es3` | `es3` (`raylib-playos.pc`) or `gl43` (`raylib-playos-gl43.pc`); optional, es3 used for all evidence |
+| `CAVE_FRAMES` | `0` | `-DFRAMES=`; interactive when ≤ 0; 600 capture/title, 18000 soak |
+| `CAVE_VSYNC` | `1` | `-DVSYNC=`; device: `platform_playos_set_frame_pacing(VSYNC, 60)` + `SetTargetFPS(0)`; desktop: `SetTargetFPS(60/0)` |
+| `CAVE_LIGHTS` / `CAVE_LIGHT_DOWNSCALE` | `1` / `2` | light pass on/off (0 = control arm) + 240×136 RT (3 = 160×91, optional unrun) |
+| `CAVE_TEST` / `TITLE_TEST` | OFF | defined only when ON (main.c tests use `#if defined(...)`; never pass `=0`) |
+| `CAVE_FIXED_SEED` | empty | e.g. `0x5EED1234u` for cross-target log diffs |
+
+`playos validate --installed <payload-dir>/com.playos.sample-jungle-cave` validates id ==
+directory, executable and icon before staging. On a dev image with S94 `playos-devd`:
+`playos deploy . --host $ALLY --build-dir build-playos-device --json`, `playos run . --profile
+device --host $ALLY --build-dir build-playos-device --no-build`, `playos logs <id> --profile device
+--host $ALLY`. The Ally dev image `0.3.49` predates S94 (`playos deploy` → `not_a_dev_device`):
+stage a deterministic ustar (`playos_cli.deploy.make_ustar`) of `manifest.json` + `bin/game` +
+`assets/icon.png` into `/data/games/com.playos.sample-jungle-cave`, `chmod -R a+rX`, then
+`playos-dev games launch <id>` / `logs game:<id>` / `shot --out`.
+
+### 4.10 PlayOS guard map and shims (`main.c` = 5391 lines, 2026-12-26)
+
+Every shared-file PlayOS branch is `#if defined(CAVE_PLAYOS)` / `#elif defined(CAVE_PLAYOS)`;
+PSP-only code is `#if !defined(CAVE_VITA) && !defined(CAVE_PLAYOS)`.
+
+| Concern | `main.c` anchor | PlayOS path (`CAVE_PLAYOS=1`) |
+|---|---|---|
+| PSP-only headers | 157 | omitted (`!defined(CAVE_VITA) && !defined(CAVE_PLAYOS)`) |
+| PlayOS includes | 172–176 | `#elif defined(CAVE_PLAYOS) #include "playos_compat.h"` (before module macros 186–187) |
+| Save load | 2805–2859 (`CAVE_VITA` 2808; `CAVE_PLAYOS` 2823) | `cave_playos_save_path()` → `playos_storage_get_saves_path()/intothecaves.sav`; `fopen`/2-int validation; skips when path empty; log `CAVE highscore loaded … path=%s` |
+| Save store | 2860–2894 (`CAVE_PLAYOS` 2874) | `playos_storage_atomic_write(path, v, sizeof(v))`; log `CAVE highscore saved … path=%s` / warning on failure |
+| World camera `makeCaveCam` | 3213–3228 (`CAVE_PLAYOS` 3222) | `return cave_playos_world_camera((Vector2){camTX,camTY}, ZOOM)` (offset = letterbox centre, zoom = `ZOOM * scale`) |
+| `PSP_SetTextureFormat` | 3466/3488, 4263/4265 | no-op in `playos_compat.c` |
+| Audio init/close | 4011–4067 (`CAVE_VITA` 4037/4048) | non-Vita XM path: `LoadMusicStreamFromMemory(".xm", audio_creepy_cavern_xm, sizeof)`; log `CAVE audio … xmBytes=180963` |
+| HUD text cache | `hudInit` 4069, calls 4073–4079; `drawHud` 4083–4089 | 8-slot static table + `DrawTextEx` in `playos_compat.c` |
+| On-screen hints/credits | 4117/4119 (completion hint), 4704/4706 (credits line) | PlayOS labels (`A / START: NEXT CAVE`, `BUILT ON RAYLIB 6.0 - PLAYOS SDK`); PSP/Vita unchanged |
+| Title quit | 4274–4295 (`CAVE_VITA` 4290) | Vita-only; PlayOS exits via lifecycle `TERMINATE`/SIGTERM (no title quit binding) |
+| PlayOS helpers | 5036–5107 | static `playos_bg`/`playos_quit`, `playos_audio_set_active()` (`SetMasterVolume`/`PauseMusicStream`/`ResumeMusicStream`, keeps OPTIONS prefs), `playos_handle_lifecycle()` (`playos_lifecycle_poll`, logs `CAVE lifecycle event=…`, SUSPEND saves+pauses, BACKGROUND pauses, FOREGROUND/RESUME resumes, TERMINATE sets quit) |
+| `main()` init | 5109–5140 (`CAVE_VITA` 5113; `CAVE_PLAYOS` 5117–5121; `PSP_SetVsync` 5126; `SetTargetFPS(0)` guard 5127; light load 5132) | `SetExitKey(KEY_NULL)`, `cave_playos_install_signals()`, `cave_playos_set_pacing(VSYNC)`, `cave_playos_log_startup()` (`CAVE playos api=… os=… device=… window=WxH`); PSP `SetTargetFPS(0)` excluded |
+| Loop condition / top | 5176–5180 (`CAVE_PLAYOS` 5178–5179), 5184–5195 | loop includes `FRAMES`, `!cave_playos_quit_requested()`, `!playos_quit`, `!WindowShouldClose()`; top: `playos_handle_lifecycle()`, break on quit, background cheap frame (`BeginDrawing/ClearBackground/EndDrawing`, `WaitTime(0.05f)`, `frame--`, `lastFrameLogT` update, `continue`) |
+| Input poll | 5210–5213 (`CAVE_VITA`) | none (raylib polls inside `EndDrawing()`; no mid-frame `PollInputEvents`) |
+| Draw blocks | 5241/5268/5290 (`CAVE_PLAYOS` branches) | wrap `drawBackdrop`, `drawLighting`+`drawHud`, `drawTitleScreen` in `BeginMode2D(cave_playos_screen_camera())`; `drawWorld(t)` uses `makeCaveCam` |
+| Screenshot hook | 5301–5332 (`CAVE_VITA_SHOTS`) | Vita-only; PlayOS evidence via `playos-dev shot` (shell wlr-screencopy; includes running game) |
+| FRAME log | 5336–5342 (`CAVE_PLAYOS`) | wall-clock 60-frame rate (`60.0/(now-lastFrameLogT)`), avoiding raylib `GetFPS` low-sample bias |
+| Power tick | 5346–5347 | `scePowerTick` excluded on PlayOS |
+| Atlas unload / shutdown | 5370–5388 | atlas unloaded; `DONE frames N`; `CAVE shutdown complete`; `CloseWindow(); return 0` (no PSP park loop) |
+
+PlayOS shims: `rlpsp_light2d_playos.c` implements `platforms/rlpsp_light2d.h` on a 240×136
+`LoadRenderTexture` (64×64 white-RGB/alpha `(1-d)^2` falloff, bilinear/clamp, log `LIGHT2D target
+240x136 downscale=2 ready=1 fallback=0`); additive lights into the RT, then `EndTextureMode` →
+`BeginMode2D(cave_playos_screen_camera())` → `BLEND_MULTIPLIED` compositing
+`DrawTexturePro(rt.texture, {0,0,w,-h}, {0,0,480,272})` (negative source height unflips the
+bottom-up FBO) → leaves the screen camera active for the following glow/HUD/menu draws; additive
+fallback if the RT is invalid. `playos_compat.c` cameras: `scale = min(w/480, h/272)`, screen
+camera `offset=(letterbox x,y), zoom=scale`, world camera `offset=(letterbox + 240/136*scale),
+zoom=ZOOM*scale`; save path; startup log; SIGTERM/SIGINT flag; pacing.
+
+### 4.11 PlayOS verification (ROG Ally dev image, 2026-12-26) and traps
+
+- Device: ROG Ally RC71L, dev image (`PLAYOS_VERSION=dev`, kernel 7.4, build date
+  2026-12-26T18:41:38Z), libplayos 0.7.0, profile `default`; install via manual ustar on the
+  pre-S94 devd (`0.3.49`), launcher `playos-dev games launch`; `/data/games/com.playos.sample-jungle-cave`
+  = `manifest.json` + `bin/game` + `assets/icon.png`; library lists "Creepy Cavern Crawl".
+- Boot/title/gameplay: `CAVE playos api=1 os=unknown device=ROG Ally RC71L_RC71L window=1920x1080`,
+  `LIGHT2D target 240x136 downscale=2 ready=1 fallback=0`, `CAVE lights ready=1 240x136 downscale=2
+  fallback=0 lights=44 glow=5`, `CAVE audio jump=1 coin=1 music=1 xmBytes=180963` (ALSA 48000 Hz
+  stereo, STREAM total 2158986 frames).
+- Pacing/perf: `platform_playos_set_frame_pacing(1, 60)`; `FRAME n fps 60`; `CAVE_TEST` 600 f
+  `STATS avg_ms=16.672 fps=59.98`; `TITLE_TEST` 150 f `16.691 / 59.91`; clean interactive run
+  `16.668 / 59.99`; desktop `16.662 / 60.02`; `playos-dev perf` game metrics fps_avg 60, p50 16 ms,
+  p95 20 ms, max 21 ms, 300 frames/5001 ms, CPU 4%, RSS 39,668 KB. `CAVE_LIGHTS=0` arm:
+  `16.659 / 60.03`, no `LIGHT2D` log.
+- Saves: `/data/profiles/default/saves/com.playos.sample-jungle-cave/intothecaves.sav`; seeded
+  `(1234,7)` loaded (`CAVE highscore loaded score=1234 cave=7 path=…`), HIGH SCORE screen
+  `001234` / `BEST CAVE 07`, resaved `(1234,7)` at exit; `CAVE_TEST` skips saves.
+- Fixed-seed parity (`0x5EED1234u`): device and desktop `CAVE_TEST` 600 f logs identical for
+  shared lines (`CAVE level=1 seed=5eed1234`, `CAVE TEST frame=0 pos=(18.0,72.0) …`,
+  `CAVE complete level=1 chicks=23/23 potions=2 score=450`, `CAVE level=2 seed=195b7aa6`,
+  `CAVE next level=2 …`, frame 599 `pos=(208.2,168.0) … score=800`, `DONE frames 600`);
+  `TITLE_TEST` 150 f device: states 0→3→0→2→0→4, `music=0 sfx=1` from frame 40, `CAVE start run
+  seed=…`, `DONE frames 150`.
+- Lifecycle/input: virtual pad `SOUTH` starts, `DPAD_Y`/`DPAD_X` axes navigate/move, `WEST`
+  shoots, `KEY_PROG1` uinput keyboard toggles the PlayOS overlay (`reserved button 0x94 action=1`,
+  `CAVE lifecycle event=BACKGROUND`/`FOREGROUND`); `playos-dev games terminate` (SIGTERM) exits
+  cleanly (`DONE` + `CAVE shutdown complete`, exit 0). Overlay "Quit Game" TERMINATE path not
+  navigated (overlay started before the virtual pad); parked.
+- Screenshots (`playos-dev shot`, shell `SIGUSR1` → `wlr-screencopy`, 1920×1080): title, options
+  (MUSIC OFF / SOUND FX OFF), credits, HIGH SCORE `001234 / BEST CAVE 07`, gameplay, overlay;
+  probes: lamp pool 240.3 vs dark 19.6 (12.2×), title torch 102.6 vs dark 20.8 (4.9×); backdrop
+  layers are 512 logical px wide so they fill the 7 px side margins; HUD 1-px border ≈ 4 physical
+  px. Evidence: `/home/nikmes/playos-evidence/jungle-cave-playos/`.
+- Emulator: `build-emulator.sh` PASSED (autostart, manifest/exec/sandbox checks, compositor
+  rendered; QEMU/TCG, boot/schema only).
+- PSP regression: default/`CAVE_TEST`/`TITLE_TEST` 0 warnings; PSP-preprocessed `main.c` 0
+  `CAVE_PLAYOS`/`playos_`/`cave_playos_` tokens. Vita regression not rerun (vitasdk/v2d
+  permission-denied for this account; no Vita sources changed).
+
+PlayOS traps:
+
+- **Single-level render targets.** PlayOS raylib `BeginTextureMode`/`EndTextureMode` have no FBO
+  stack (`EndTextureMode` restores the window); never add a canvas RT around the scene/lightmap —
+  use the camera-scaling scheme. Re-apply the screen camera after `EndTextureMode` (the shim does).
+- **Render-target flip.** FBO textures sample bottom-up; composite the lightmap with a
+  negative-height source rect (`{0,0,w,-h}`) or lighting is mirrored vertically.
+- **Pacing.** `SetTargetFPS(60)` nanosleep pacing measured ~55.6 fps on the Ally; use the
+  backend's `platform_playos_set_frame_pacing(VSYNC, 60)` with `SetTargetFPS(0)` on device
+  (`cave_playos_set_pacing`). Desktop keeps `SetTargetFPS(60)`.
+- **`GetFPS()` sampling.** raylib's `GetFPS` is a 30-sample average that reads low when sampled
+  once per 60 frames; the PlayOS `FRAME` log measures the last 60 frames by wall clock. `STATS`
+  uses wall elapsed, so a run that was backgrounded includes background time.
+- **Screenshots.** Do not use raylib `TakeScreenshot()` on device — it prefixes the read-only
+  game cwd (`CORE.Storage.basePath`). Use `playos-dev shot` (devd `screenshot` → shell `SIGUSR1`
+  → wlr-screencopy, includes a running game; lands in the profile screenshots dir).
+- **Devd virtual pad.** `input button DPAD_*` (BTN_DPAD) did not move the selection; use
+  `input axis DPAD_Y ±1` / `DPAD_X ±1` (ABS_HAT) and `SOUTH`/`WEST`/`EAST` buttons. The virtual pad
+  is only selected by a process started after `input attach` and with the physical xpad unbound
+  (`echo 1-2:1.0 > /sys/bus/usb/drivers/xpad/unbind`, rebind after).
+- **Deploy path.** `0.3.49` devd lacks S94 `games_deploy` (`not_a_dev_device`): use manual ustar
+  staging + `playos-dev games launch`. `playos deploy/run` use `--build-dir build-playos-device`.
+- **Test defines.** `main.c` uses `#if defined(CAVE_TEST)` / `#if defined(TITLE_TEST)`; the CMake
+  project defines them only when ON (passing `=0` would enable the test arms).
 
 ## 5. Traps / invariants for AI agents
 
@@ -619,5 +793,11 @@ Evidence archive: `/home/psvita/vita-work/cave-vita-evidence/` (`README.md`, `*.
 - PS Vita port sprint (closed, evidence, commands): [sprint-001-psvita-port.md](sprint-001-psvita-port.md);
   Vita build/shim notes: `vita/README.md`; evidence archive:
   `/home/psvita/vita-work/cave-vita-evidence/` (logs, `probes.txt`, 14 screenshots, VPK).
+- ROG Ally / PlayOS port sprint (closed, evidence, commands):
+  [sprint-002-rog-ally-playos.md](sprint-002-rog-ally-playos.md); PlayOS contract/traps: §4.9–§4.11
+  above; evidence archive: `/home/nikmes/playos-evidence/jungle-cave-playos/` (logs, `probes.txt`,
+  screenshots, `README.md`).
 - v2d 2.2.0 lessons from this port: `LL-130`..`LL-133` and recipe
   `psp-sample-to-v2d-port.md` in `/home/psvita/vita-work/v2d/docs/`.
+- PlayOS portability notes: `playos-memorymap` `08-gotchas.md` / `RECIPES/` (PlayOS raylib RT,
+  pacing, lifecycle, devd deploy/screenshot/input) and `playos-raylib` skill.

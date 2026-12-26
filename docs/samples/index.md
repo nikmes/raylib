@@ -263,25 +263,40 @@ bones) and two 18×15 treasure chests (closed, open with gold glint).
   (255, 150·k, 62·k) capped at k 1.0 so the hot core is a warm fire orange) and an orange additive
   radial glow (core (255,194,86) → edge (255,132,44), alpha 40+g·0.24 capped at 120), plus 8
   rising embers; the wall-torch flame palette is warmed (yellows/whites shifted to orange).
-  A **campsite campfire** sits on the right side next to the hero (x 357..387, ground y 264,
-  30×30 px two-frame campfire sprite alternating at 9 Hz, ground shadow, 5 drifting smoke
-  puffs, 6 flame licks and 4 rising embers drawn crisp after the lightmap) with its own
+  A **campsite campfire** sits on the right side next to the hero on a **cobblestone rock floor
+  ledge** (five 2×-scale rock edge tiles: 48×48 px each with the 18-art-px cell = 36 px, top
+  surface y=252, left tile with its rounded west face mask N|W, the rest top-only mask N;
+  `drawTitleFloor` draws it before the lightmap so the campfire light warms the stones; campfire
+  at x 357..387, ground y 252, 30×30 px two-frame campfire sprite alternating at 9 Hz, ground
+  shadow, 5 drifting smoke puffs, 6 flame licks and 4 rising embers drawn crisp after the
+  lightmap) with its own
   trembling warm light in the title lightmap (radius 178·flicker, colour (255, 146·k, 54·k),
   12.7/27.3/5.1 Hz flicker, ±2.5/1.8 px jitter) and a matching additive radial glow
   (0.40 r / 0.74 r passes); the campfire is rendered via `drawTitleCampfireScene` /
-  `drawTitleCampfireEmbers` helpers. The background weather adds **140 slanted rain streaks** drawn
+  `drawTitleCampfireEmbers` helpers. A **top-left ceiling rock ledge**
+  (3 rock edge tiles at 2× art scale, 48×48 px, cell top y=−24 so underside cobbles show at
+  y≈0..18, masks S|W / S / S|E; `drawTitleCeilingTiles`, drawn before the lightmap) carries a
+  **swinging hanging oil lamp**: anchor (48,12), 22 px chain following the pendulum angle
+  `0.30 sin(2.6t+0.7) + 0.09 sin(5.6t+1.2)` rad, 30×30 `rcLamp` body rotated with the chain and
+  drawn crisp after the lightmap (`drawTitleLamp`) so it hangs and swings over the CREEPY
+  letters; it adds a fourth trembling warm light to the title lightmap (radius 175·flicker,
+  colour (255, 150·k, 62·k), 9.7/21.3/4.1 Hz flicker, ±1.5/1.0 px jitter) plus additive glow
+  (0.40 r / 0.74 r). To make room for the ceiling + lamp the rock logo is shifted down 16 px
+  (line 0 top ≈44, line 1 top ≈108; decorations and wall torch follow). The background weather adds **140 slanted rain streaks** drawn
   before the scrolling backdrop layers (so the rock silhouettes hide them and they only show
   through gaps) and a **lightning strike every ~5.2 s** (fast attack + decay double
   flash that lifts the lightmap ambient to cool blue-white and reveals a jagged bolt behind the
   logo). Menu: **START GAME**, **OPTIONS** (music ON/OFF, sound FX ON/OFF),
   **CREDITS** (the rock logo, torch, decorations and menu disappear; the storm backdrop, the
-  campfire (with its light/glow/embers) and the idle explorer hero stay on screen while the
+  rock floor ledge, campfire (with its light/glow/embers), top-left ceiling ledge + hanging oil
+  lamp and the idle explorer hero stay on screen while the
   credit lines - procedural art, rFXGen CC0 SFX, the Creepy Cavern Crawl track - scroll up
   slowly from the bottom of the screen at 16 px/s, looping, with no fixed hint text)
   and **HIGH SCORE** (best
   score + best cave, persisted to `intothecaves.sav` when writable); D-pad up/down moves,
-  X/START selects, Circle goes back. The four menu items sit lower on screen (y 166–236, clear
-  of the CRAWL letters) in bright yellow; the selected item has **no box or bullet** — it is
+  X/START selects, Circle goes back. The four menu items are **left-aligned in a column on the
+  left side** of the screen (x=24; y 166–236: START GAME / OPTIONS / CREDITS / HIGH SCORE) in
+  bright yellow; the selected item has **no box or bullet** — it is
   drawn with a soft additive glow halo (4 edge + 4 diagonal additive text passes) and a very
   gentle tremble (±1–2 px from slow 4–10 rad/s sines) so it is easy to spot.
   Scoring: chick +100, potion +50, cave clear +250; the
@@ -455,7 +470,7 @@ bones) and two 18×15 treasure chests (closed, open with gold glint).
   rope=… chicks=… potions=… pots=… bullets=… level=… complete=…` every 60 frames and
   `CAVE pot broken / chick / potion / complete / next` events.
 It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.684 ms / 59.94 fps** on
-the title screen with rain + lightning + campfire (`work 5.764 ms`) and **16.689 ms / 59.92 fps**
+the title screen with rain + lightning + campfire + floor ledge + ceiling hanging lamp (`work 6.108 ms`) and **16.689 ms / 59.92 fps**
 in the CAVE_TEST gameplay run (`work 5.629 ms`, lights ~40-50 with campfires; PSP Street 16.678 ms /
 59.96 fps, `work 3.749 ms`), ME audio with sound off `backend=0 blocks=0 underruns=0 clips=0`;
 the playable build (lights ~40 per level, silent by default) logs `FRAME 60…840 fps 60` on

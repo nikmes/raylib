@@ -134,9 +134,14 @@
 *       screen cycling postures every 11 s: stand (slow 3.2 s breathing) -> scratch head ->
 *       looking up hand on hip -> resting on shovel -> stand (dedicated atlas idle frames
 *       0..5 + mirrored 6..11 in the free band at y=98), lit by the title lightmap. A campsite
-*       campfire sits on the right side next to him (two-frame sprite, flame licks, smoke,
-*       embers, its own trembling warm light + additive glow); the campfire and hero stay on
-*       screen while the CREDITS text scrolls. No BEST label or bottom hint text on the title.
+*       campfire sits on the right side next to him on a cobblestone rock floor ledge (five
+*       2x-scale rock edge tiles, top surface y=252, rounded west end) with two-frame sprite,
+*       flame licks, smoke, embers and its own trembling warm light + additive glow. A top-left
+*       ceiling rock ledge (three 2x-scale edge tiles) carries a swinging hanging oil lamp on a
+*       22 px chain over the title letters (own warm trembling light + glow). The logo is
+*       shifted down 16 px and the menu is a left-aligned column at x=24. The ceiling ledge +
+*       lamp, floor ledge, campfire and hero stay on screen while the CREDITS text scrolls.
+*       No BEST label or bottom hint text on the title.
 *       Sound (music + SFX) is OFF by default; OPTIONS toggles MUSIC / SOUND FX ON (the ME
 *       music stream starts only when enabled).
 *       CREDITS hides the logo, torch and menu: only the storm backdrop stays and the
@@ -4344,7 +4349,7 @@ static TitleLetterXf titleLetterXf(int li, int ci, float xoff, float yoff)
     int sw = TITLE_SW[li], sh = TITLE_SH[li];
     float w = (float)sw*2.0f, h = (float)sh*2.0f;
     float dx = -16.0f + (float)(gx - 1)*2.0f + xoff;
-    float dy = ((li == 0)? (28.0f + (float)sy*2.0f) : (92.0f + (float)(sy - 32)*2.0f)) + yoff;
+    float dy = ((li == 0)? (44.0f + (float)sy*2.0f) : (108.0f + (float)(sy - 32)*2.0f)) + yoff;
     unsigned int n = hash32((unsigned)(li*97 + ci*31 + 0x4u));
     float mag = 2.0f + 3.5f*((float)((n >> 16) & 255u)/255.0f);
     float tilt = ((n & 1u)? mag : -mag);
@@ -4393,14 +4398,64 @@ static void titleSpriteOn(int li, int ci, Rectangle src, float x, float y, float
 }
 
 #define TITLE_CF_GX 372.0f
-#define TITLE_CF_GY 264.0f
+#define TITLE_CF_GY 252.0f
 #define TITLE_CF_PHASE 1.3f
+#define TITLE_FLOOR_Y 252.0f
+
+#define TITLE_LAMP_AX 48.0f
+#define TITLE_LAMP_AY 12.0f
+#define TITLE_LAMP_CHAIN 22.0f
+#define TITLE_LAMP_SIZE 30.0f
+
+static void drawTitleCeilingTiles(void)
+{
+    // top-left ceiling ledge: 3 rock edge tiles at 2x art scale (48x48 px, cell top at
+    // y=-24 so the underside cobbles show at y~0..18); right tile has its east face
+    static const float cellX[3] = { 0.0f, 36.0f, 72.0f };
+    static const int masks[3] = { 12, 4, 6 };   // S|W, S, S|E
+    for (int i = 0; i < 3; i++)
+        DrawTexturePro(atlas, rcRockEdge(masks[i], (i + 1) % 3),
+                       (Rectangle){ cellX[i] - 6.0f, -24.0f - 6.0f, 48.0f, 48.0f },
+                       (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+}
+
+static void drawTitleLamp(float ang, float tx, float ty)
+{
+    // long chain from the rock anchor down to the lamp's top ring, then the swinging lamp
+    // body; drawn crisp after the lightmap so it hangs and swings over the title letters
+    for (int k = 0; k <= 11; k++)
+    {
+        float u = (float)k/11.0f;
+        int px = (int)floorf(TITLE_LAMP_AX + (tx - TITLE_LAMP_AX)*u);
+        int py = (int)floorf(TITLE_LAMP_AY + (ty - TITLE_LAMP_AY)*u);
+        DrawRectangle(px, py, 2, 2, (Color){ 112, 118, 134, 255 });
+    }
+    DrawTexturePro(atlas, rcLamp,
+                   (Rectangle){ tx, ty, TITLE_LAMP_SIZE, TITLE_LAMP_SIZE },
+                   (Vector2){ TITLE_LAMP_SIZE*0.5f, 0.0f }, -ang*57.29578f, WHITE);
+}
+
+static void drawTitleFloor(void)
+{
+    // rock floor ledge under the campfire and explorer: 5 tiles at 2x art scale (18-art
+    // cell = 36 px, 24-art edge tile = 48 px with 6 px pad), top surface at y=252; the
+    // left tile shows its west face (mask N|W = 9), the rest are top-only (mask N = 1)
+    static const float cellX[5] = { 324.0f, 360.0f, 396.0f, 432.0f, 468.0f };
+    for (int i = 0; i < 5; i++)
+    {
+        int mask = (i == 0)? 9 : 1;
+        int variant = (i*2 + 1) % 3;
+        DrawTexturePro(atlas, rcRockEdge(mask, variant),
+                       (Rectangle){ cellX[i] - 6.0f, TITLE_FLOOR_Y - 6.0f, 48.0f, 48.0f },
+                       (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+    }
+}
 
 static void drawTitleCampfireScene(float t)
 {
     const float cfGX = TITLE_CF_GX, cfGY = TITLE_CF_GY, cfPhase = TITLE_CF_PHASE;
-    DrawRectangle(354, 260, 36, 6, (Color){ 8, 8, 12, 120 });
-    DrawRectangle(360, 265, 24, 3, (Color){ 8, 8, 12, 85 });
+    DrawRectangle((int)cfGX - 18, (int)cfGY - 4, 36, 6, (Color){ 8, 8, 12, 120 });
+    DrawRectangle((int)cfGX - 12, (int)cfGY + 1, 24, 3, (Color){ 8, 8, 12, 85 });
     for (int k = 0; k < 5; k++)
     {
         float per = 1.6f + 0.35f*(float)(k % 3);
@@ -4474,10 +4529,10 @@ static void drawTitleHero(float t)
     else if (ct < 6.8f) hf = 4;                              // hand on hip, looking up
     else if (ct < 8.8f) hf = 5;                              // resting on shovel
     else hf = 0;                                             // back to stand
-    DrawRectangle(418, 263, 44, 4, (Color){ 8, 8, 12, 150 });
-    DrawRectangle(426, 267, 30, 3, (Color){ 8, 8, 12, 110 });
+    DrawRectangle(418, 247, 44, 4, (Color){ 8, 8, 12, 150 });
+    DrawRectangle(426, 251, 30, 3, (Color){ 8, 8, 12, 110 });
     DrawTexturePro(atlas, (Rectangle){ (float)((6 + hf)*20), 98.0f, 20.0f, 26.0f },
-                   (Rectangle){ 411.0f, 191.0f, 60.0f, 78.0f },
+                   (Rectangle){ 411.0f, 175.0f, 60.0f, 78.0f },
                    (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
 }
 
@@ -4547,8 +4602,23 @@ static void drawTitleScreen(float t, int frame)
         }
     }
 
-    // campsite campfire scene on the right side of the title screen (left of the hero);
-    // rendered before the lightmap and kept on screen during CREDITS too
+    // hanging oil lamp under the top-left ceiling ledge (swings on its chain); rendered
+    // before the lightmap and kept on screen during CREDITS too
+    const float lampAng = 0.30f*sinf(t*2.6f + 0.7f) + 0.09f*sinf(t*5.6f + 1.2f);
+    float lampFlick = 0.93f + 0.05f*sinf(t*9.7f + 0.4f) + 0.035f*sinf(t*21.3f + 0.8f) + 0.025f*sinf(t*4.1f + 0.2f);
+    float lampK = clampf(lampFlick, 0.78f, 1.00f);
+    unsigned char lgc = (unsigned char)clampf(150.0f*lampK, 0.0f, 255.0f);
+    unsigned char lbc = (unsigned char)clampf(62.0f*lampK, 0.0f, 255.0f);
+    float lampR = 175.0f*lampFlick;
+    float lampTx = TITLE_LAMP_AX + sinf(lampAng)*TITLE_LAMP_CHAIN;
+    float lampTy = TITLE_LAMP_AY + cosf(lampAng)*TITLE_LAMP_CHAIN;
+    float lampLx = TITLE_LAMP_AX + sinf(lampAng)*(TITLE_LAMP_CHAIN + 16.0f) + 1.5f*sinf(t*12.0f);
+    float lampLy = TITLE_LAMP_AY + cosf(lampAng)*(TITLE_LAMP_CHAIN + 16.0f) + 1.0f*sinf(t*15.0f);
+    drawTitleCeilingTiles();
+
+    // right-side rock floor ledge + campsite campfire scene (left of the hero); rendered
+    // before the lightmap and kept on screen during CREDITS too
+    drawTitleFloor();
     drawTitleCampfireScene(t);
     const float cfGX = TITLE_CF_GX, cfGY = TITLE_CF_GY, cfPhase = TITLE_CF_PHASE;
     float cfflick = 0.90f + 0.06f*sinf(t*12.7f) + 0.04f*sinf(t*27.3f + 1.7f) + 0.03f*sinf(t*5.1f + 0.6f);
@@ -4566,20 +4636,23 @@ static void drawTitleScreen(float t, int frame)
 #if CAVE_LIGHTS
         if (lightReady)
         {
-            PspLight2D tl[2];
+            PspLight2D tl[3];
             tl[0].position = (Vector2){ 190.0f, 86.0f };
             tl[0].radius = 340.0f;
             tl[0].color = (Color){ 150, 134, 128, 255 };
             tl[1].position = (Vector2){ cfLx, cfLy };
             tl[1].radius = cfr0;
             tl[1].color = (Color){ 255, cgc, cbc, 255 };
+            tl[2].position = (Vector2){ lampLx, lampLy };
+            tl[2].radius = lampR;
+            tl[2].color = (Color){ 255, lgc, lbc, 255 };
             Color amb = {
                 (unsigned char)clampf(72.0f + 150.0f*flash, 0.0f, 255.0f),
                 (unsigned char)clampf(78.0f + 162.0f*flash, 0.0f, 255.0f),
                 (unsigned char)clampf(102.0f + 148.0f*flash, 0.0f, 255.0f), 255
             };
             rlpspBeginLight2D(&lightTarget, amb);
-            rlpspDrawLight2D(&lightTarget, tl, 2);
+            rlpspDrawLight2D(&lightTarget, tl, 3);
             rlpspEndLight2D(&lightTarget);
             if (glowTex.id != 0)
             {
@@ -4593,6 +4666,15 @@ static void drawTitleScreen(float t, int frame)
                 DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
                                (Rectangle){ tl[1].position.x - cgr, tl[1].position.y - cgr, cgr*2.0f, cgr*2.0f },
                                (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(cga*0.34f) });
+                unsigned char lga = (unsigned char)clampf(45.0f + (float)lgc*0.22f, 0.0f, 115.0f);
+                float lgr = lampR*0.40f;
+                DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+                               (Rectangle){ tl[2].position.x - lgr, tl[2].position.y - lgr, lgr*2.0f, lgr*2.0f },
+                               (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, lga });
+                lgr = lampR*0.74f;
+                DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+                               (Rectangle){ tl[2].position.x - lgr, tl[2].position.y - lgr, lgr*2.0f, lgr*2.0f },
+                               (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(lga*0.34f) });
                 EndBlendMode();
             }
         }
@@ -4606,10 +4688,15 @@ static void drawTitleScreen(float t, int frame)
                 DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
                                (Rectangle){ cfLx - cgr, cfLy - cgr, cgr*2.0f, cgr*2.0f },
                                (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, 105 });
+                float lgr = lampR*0.55f;
+                DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+                               (Rectangle){ lampLx - lgr, lampLy - lgr, lgr*2.0f, lgr*2.0f },
+                               (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, 105 });
                 EndBlendMode();
             }
         }
         drawTitleCampfireEmbers(t);
+        drawTitleLamp(lampAng, lampTx, lampTy);
         drawTitleHero(t);
         camTX = saveX; camTY = saveY;
         static const char *clines[] = {
@@ -4659,13 +4746,13 @@ static void drawTitleScreen(float t, int frame)
     }
     // vegetation + skeletons resting on / hanging from the "CREEPY CAVERN" rock letters,
     // following the tilt of the letter they sit on
-    titleSpriteOn(0, 0, rcMoss[0], 8.0f, 20.0f, 0.0f, 0.0f);                  // moss on first C
-    titleSpriteOn(0, 2, rcGrass[0], 77.0f, -4.0f, 0.0f, 0.0f);                // grass tuft on first E
-    titleSpriteOn(0, 4, rcGrass[2], 146.0f, -4.0f, 0.0f, 0.0f);               // mushroom on P
-    titleSpriteOn(0, 5, rcSkel[0], 182.0f, 4.0f, 0.0f, 0.0f);                 // skeleton lying across Y
-    titleSpriteOn(0, 9, rcVine[0], 330.0f, 30.0f, 0.0f, 0.0f);                // vine draped over V
-    titleSpriteOn(0, 11, rcMoss[1], 402.0f, 20.0f, 0.0f, 0.0f);               // moss on last R
-    titleSpriteOn(0, 12, rcGrass[1], 438.0f, -4.0f, 0.0f, 0.0f);              // fern on N
+    titleSpriteOn(0, 0, rcMoss[0], 8.0f, 36.0f, 0.0f, 0.0f);                  // moss on first C
+    titleSpriteOn(0, 2, rcGrass[0], 77.0f, 12.0f, 0.0f, 0.0f);                // grass tuft on first E
+    titleSpriteOn(0, 4, rcGrass[2], 146.0f, 12.0f, 0.0f, 0.0f);               // mushroom on P
+    titleSpriteOn(0, 5, rcSkel[0], 182.0f, 20.0f, 0.0f, 0.0f);                 // skeleton lying across Y
+    titleSpriteOn(0, 9, rcVine[0], 330.0f, 46.0f, 0.0f, 0.0f);                // vine draped over V
+    titleSpriteOn(0, 11, rcMoss[1], 402.0f, 36.0f, 0.0f, 0.0f);               // moss on last R
+    titleSpriteOn(0, 12, rcGrass[1], 438.0f, 12.0f, 0.0f, 0.0f);              // fern on N
 
     // "CRAWL" shakes slightly like a small earthquake, with its decorations and torch
     float env = 0.78f + 0.22f*sinf(t*0.9f + 0.4f);
@@ -4676,13 +4763,13 @@ static void drawTitleScreen(float t, int frame)
     {
         for (int ci = 0; ci < 5; ci++) titleLetter(1, ci, fx, fy);
     }
-    titleSpriteOn(1, 0, rcMoss[0], 124.0f, 94.0f, fx, fy);                    // moss on C
-    titleSpriteOn(1, 2, rcGrass[2], 236.0f, 60.0f, fx, fy);                   // mushroom on A (base at 94)
-    titleSpriteOn(1, 3, rcMoss[1], 268.0f, 94.0f, fx, fy);                    // moss on W
-    titleSpriteOn(1, 4, rcVine[1], 314.0f, 92.0f, fx, fy);                    // vine over L
+    titleSpriteOn(1, 0, rcMoss[0], 124.0f, 110.0f, fx, fy);                    // moss on C
+    titleSpriteOn(1, 2, rcGrass[2], 236.0f, 76.0f, fx, fy);                   // mushroom on A (base at 94)
+    titleSpriteOn(1, 3, rcMoss[1], 268.0f, 110.0f, fx, fy);                    // moss on W
+    titleSpriteOn(1, 4, rcVine[1], 314.0f, 108.0f, fx, fy);                    // vine over L
 
     // wall torch attached to the right end of "CRAWL" (shakes with the word)
-    const float tX = 352.0f + fx, tY = 105.0f + fy;
+    const float tX = 352.0f + fx, tY = 121.0f + fy;
     int tf = ((int)(t*9.0f) & 1);
     DrawTexturePro(atlas, rcWallTorch[tf], (Rectangle){ tX, tY, 36.0f, 36.0f },
                    (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
@@ -4699,7 +4786,7 @@ static void drawTitleScreen(float t, int frame)
 #if CAVE_LIGHTS
     if (lightReady)
     {
-        PspLight2D tl[3];
+        PspLight2D tl[4];
         tl[0].position = (Vector2){ lx + jx, ly + jy };
         tl[0].radius = r0;
         tl[0].color = (Color){ 255, gc, bc, 255 };
@@ -4709,13 +4796,16 @@ static void drawTitleScreen(float t, int frame)
         tl[2].position = (Vector2){ cfLx, cfLy };
         tl[2].radius = cfr0;
         tl[2].color = (Color){ 255, cgc, cbc, 255 };
+        tl[3].position = (Vector2){ lampLx, lampLy };
+        tl[3].radius = lampR;
+        tl[3].color = (Color){ 255, lgc, lbc, 255 };
         Color amb = {
             (unsigned char)clampf(72.0f + 150.0f*flash, 0.0f, 255.0f),
             (unsigned char)clampf(78.0f + 162.0f*flash, 0.0f, 255.0f),
             (unsigned char)clampf(102.0f + 148.0f*flash, 0.0f, 255.0f), 255
         };
         rlpspBeginLight2D(&lightTarget, amb);
-        rlpspDrawLight2D(&lightTarget, tl, 3);
+        rlpspDrawLight2D(&lightTarget, tl, 4);
         rlpspEndLight2D(&lightTarget);
         if (glowTex.id != 0)
         {
@@ -4738,6 +4828,15 @@ static void drawTitleScreen(float t, int frame)
             DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
                            (Rectangle){ tl[2].position.x - cgr, tl[2].position.y - cgr, cgr*2.0f, cgr*2.0f },
                            (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(cga*0.34f) });
+            unsigned char lga = (unsigned char)clampf(45.0f + (float)lgc*0.22f, 0.0f, 115.0f);
+            float lgr = lampR*0.40f;
+            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+                           (Rectangle){ tl[3].position.x - lgr, tl[3].position.y - lgr, lgr*2.0f, lgr*2.0f },
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, lga });
+            lgr = lampR*0.74f;
+            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+                           (Rectangle){ tl[3].position.x - lgr, tl[3].position.y - lgr, lgr*2.0f, lgr*2.0f },
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(lga*0.34f) });
             EndBlendMode();
         }
     }
@@ -4755,6 +4854,10 @@ static void drawTitleScreen(float t, int frame)
             DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
                            (Rectangle){ cfLx - cgr, cfLy - cgr, cgr*2.0f, cgr*2.0f },
                            (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, 105 });
+            float lgr = lampR*0.55f;
+            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+                           (Rectangle){ lampLx - lgr, lampLy - lgr, lgr*2.0f, lgr*2.0f },
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, 105 });
             EndBlendMode();
         }
     }
@@ -4771,6 +4874,7 @@ static void drawTitleScreen(float t, int frame)
                       (Color){ 255, (unsigned char)(190 - (int)(80.0f*ph)), 80, (unsigned char)a });
     }
     drawTitleCampfireEmbers(t);
+    drawTitleLamp(lampAng, lampTx, lampTy);
     camTX = saveX; camTY = saveY;
 
     drawTitleHero(t);
@@ -4784,9 +4888,9 @@ static void drawTitleScreen(float t, int frame)
         int selDy = (int)floorf(1.0f*sinf(t*4.3f + 0.7f) + 0.5f*sinf(t*8.1f + 2.3f) + 0.5f);
         for (int i = 0; i < 4; i++)
         {
+            // left-aligned column on the left side of the title screen (not centred)
             int y = 166 + i*20;
-            int w = MeasureText(items[i], 10);
-            int x = 240 - w/2;
+            int x = 24;
             if (i == menuSel)
             {
                 int sx = x + selDx, sy = y + selDy;
@@ -5016,7 +5120,7 @@ int main(void)
 #elif defined(CAVE_PLAYOS)
     SetExitKey(KEY_NULL);
     cave_playos_install_signals();
-    SetTargetFPS(VSYNC ? 60 : 0);
+    cave_playos_set_pacing(VSYNC);
     cave_playos_log_startup();
 #endif
 #if defined(PSP_CLOCK_MHZ) && (PSP_CLOCK_MHZ > 0)
@@ -5068,6 +5172,9 @@ int main(void)
     double startTime = GetTime();
     double sumFrame = 0.0;
     int frame = 0;
+#if defined(CAVE_PLAYOS)
+    double lastFrameLogT = GetTime();
+#endif
 
 #if defined(CAVE_VITA)
     for (; ((FRAMES <= 0) || (frame < FRAMES)) && !WindowShouldClose(); frame++)
@@ -5086,6 +5193,7 @@ int main(void)
             ClearBackground((Color){ 5, 7, 12, 255 });
             EndDrawing();
             WaitTime(0.05f);
+            lastFrameLogT = GetTime();
             frame--;
             continue;
         }
@@ -5228,7 +5336,16 @@ int main(void)
         sumFrame += GetFrameTime();
         if ((frame % 60) == 59)
         {
+#if defined(CAVE_PLAYOS)
+            /* measure the last 60 frames by wall clock (raylib's GetFPS is a
+             * 30-sample average that reads low when sampled once per second) */
+            double nowT = GetTime();
+            int fps60 = (nowT > lastFrameLogT)? (int)(60.0/(nowT - lastFrameLogT) + 0.5) : 0;
+            lastFrameLogT = nowT;
+            if (FRAMES <= 0) TraceLog(LOG_INFO, "FRAME %d fps %d", frame + 1, fps60);
+#else
             if (FRAMES <= 0) TraceLog(LOG_INFO, "FRAME %d fps %d", frame + 1, GetFPS());
+#endif
 #if !defined(CAVE_VITA) && !defined(CAVE_PLAYOS)
             scePowerTick(PSP_POWER_TICK_ALL);
 #endif
