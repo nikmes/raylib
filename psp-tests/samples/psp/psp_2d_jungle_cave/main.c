@@ -88,7 +88,7 @@
 *       and reveals a jagged bolt behind the logo). Menu: START GAME, OPTIONS (music / sound FX toggles), CREDITS,
 *       HIGH SCORE (best score + best cave, saved to intothecaves.sav when writable).
 *       An idle cave-explorer hero (3x, 54x72 px) stands at the bottom right of the title
-*       screen cycling postures every 11 s: stand/weight shift -> scratch head -> hand on hip
+*       screen cycling postures every 11 s: stand (slow 3.2 s breathing) -> scratch head -> hand on hip
 *       looking up -> arms crossed -> stand (dedicated atlas idle frames 0..5 + mirrored 6..11
 *       in the free band at y=98), lit by the title lightmap; the BEST score moves bottom-left.
 *       CREDITS hides the logo, torch and menu: only the storm backdrop stays and the
@@ -376,9 +376,10 @@ static void genPlayerFrame(int ox, int oy, int frame)
     }
 }
 
-/* ---- hero idle frames for the title screen: 18x24 content inside 20x26 slots.
-       frames 0 stand, 1 weight shift, 2 scratch head, 3 scratch head (shifted + squint),
-       4 hand on hip looking up, 5 arms crossed ---- */
+/* ---- hero idle frames (title screen and gameplay idle breathing): 18x24 content inside
+       20x26 slots. frames 0 stand, 1 stand inhale (breathing: upper body 1 texel higher),
+       2 scratch head, 3 scratch head (shifted + squint), 4 hand on hip looking up,
+       5 arms crossed ---- */
 static void genIdleFrame(int ox, int oy, int frame)
 {
     const Color skin   = { 232, 184, 128, 255 };
@@ -402,48 +403,50 @@ static void genIdleFrame(int ox, int oy, int frame)
     const Color boot   = { 52, 38, 28, 255 };
     const Color bootL  = { 80, 58, 40, 255 };
     const Color eye    = { 28, 22, 18, 255 };
+    const int uy = (frame == 1)? -1 : 0;   // inhale: upper body 1 texel higher
 
     // backpack behind the torso
-    arect(ox + 2, oy + 11, 3, 6, pack);
-    arect(ox + 2, oy + 11, 1, 6, packD);
-    apx(ox + 3, oy + 11, packL); apx(ox + 4, oy + 11, packD);
-    apx(ox + 4, oy + 13, packL); apx(ox + 4, oy + 15, packL);
-    apx(ox + 3, oy + 16, packD);
+    arect(ox + 2, oy + uy + 11, 3, 6, pack);
+    arect(ox + 2, oy + uy + 11, 1, 6, packD);
+    apx(ox + 3, oy + uy + 11, packL); apx(ox + 4, oy + uy + 11, packD);
+    apx(ox + 4, oy + uy + 13, packL); apx(ox + 4, oy + uy + 15, packL);
+    apx(ox + 3, oy + uy + 16, packD);
     // torso, shirt shading, strap, belt
-    arect(ox + 6, oy + 12, 6, 5, shirt);
-    arect(ox + 6, oy + 12, 2, 2, shirtL);
-    arect(ox + 10, oy + 15, 2, 2, shirtD);
-    arect(ox + 7, oy + 12, 4, 1, shirtD);
-    apx(ox + 9, oy + 14, shirtL); apx(ox + 10, oy + 14, shirtD);
-    apx(ox + 6, oy + 14, packD); apx(ox + 6, oy + 15, packD);
-    arect(ox + 6, oy + 17, 6, 1, belt);
-    apx(ox + 9, oy + 17, gold); apx(ox + 10, oy + 17, gold);
+    arect(ox + 6, oy + uy + 12, 6, 5, shirt);
+    arect(ox + 6, oy + uy + 12, 2, 2, shirtL);
+    arect(ox + 10, oy + uy + 15, 2, 2, shirtD);
+    arect(ox + 7, oy + uy + 12, 4, 1, shirtD);
+    apx(ox + 9, oy + uy + 14, shirtL); apx(ox + 10, oy + uy + 14, shirtD);
+    apx(ox + 6, oy + uy + 14, packD); apx(ox + 6, oy + uy + 15, packD);
+    arect(ox + 6, oy + uy + 17, 6, 1, belt);
+    apx(ox + 9, oy + uy + 17, gold); apx(ox + 10, oy + uy + 17, gold);
     // head + face
-    arect(ox + 6, oy + 6, 6, 4, skin);
-    apx(ox + 6, oy + 9, skinD); apx(ox + 11, oy + 7, skinD); apx(ox + 11, oy + 8, skinD);
-    apx(ox + 8, oy + 7, skinL); apx(ox + 9, oy + 7, skinL);
-    apx(ox + 5, oy + 7, hair); apx(ox + 5, oy + 8, hair);
-    apx(ox + 9, oy + 8, eye);
-    apx(ox + 10, oy + 9, skinD); apx(ox + 11, oy + 9, skinD);
-    apx(ox + 12, oy + 8, skinD);
+    arect(ox + 6, oy + uy + 6, 6, 4, skin);
+    apx(ox + 6, oy + uy + 9, skinD); apx(ox + 11, oy + uy + 7, skinD); apx(ox + 11, oy + uy + 8, skinD);
+    apx(ox + 8, oy + uy + 7, skinL); apx(ox + 9, oy + uy + 7, skinL);
+    apx(ox + 5, oy + uy + 7, hair); apx(ox + 5, oy + uy + 8, hair);
+    apx(ox + 9, oy + uy + 8, eye);
+    apx(ox + 10, oy + uy + 9, skinD); apx(ox + 11, oy + uy + 9, skinD);
+    apx(ox + 12, oy + uy + 8, skinD);
     // hat
-    arect(ox + 6, oy + 1, 6, 3, hat);
-    arect(ox + 6, oy + 1, 4, 1, hatL);
-    arect(ox + 6, oy + 4, 6, 1, hatD);
-    arect(ox + 3, oy + 5, 11, 1, hat);
-    apx(ox + 3, oy + 5, hatD); apx(ox + 13, oy + 5, hatD);
-    arect(ox + 4, oy + 6, 4, 1, hatD);
-    apx(ox + 12, oy + 5, hatL); apx(ox + 11, oy + 2, hatL);
-    apx(ox + 5, oy + 1, hatD); apx(ox + 12, oy + 1, hatD);
+    arect(ox + 6, oy + uy + 1, 6, 3, hat);
+    arect(ox + 6, oy + uy + 1, 4, 1, hatL);
+    arect(ox + 6, oy + uy + 4, 6, 1, hatD);
+    arect(ox + 3, oy + uy + 5, 11, 1, hat);
+    apx(ox + 3, oy + uy + 5, hatD); apx(ox + 13, oy + uy + 5, hatD);
+    arect(ox + 4, oy + uy + 6, 4, 1, hatD);
+    apx(ox + 12, oy + uy + 5, hatL); apx(ox + 11, oy + uy + 2, hatL);
+    apx(ox + 5, oy + uy + 1, hatD); apx(ox + 12, oy + uy + 1, hatD);
 
     // legs
     if (frame == 1)
     {
+        arect(ox + 7, oy + 17, 2, 1, pantsD);
+        arect(ox + 10, oy + 17, 2, 1, pantsD);
         arect(ox + 7, oy + 18, 2, 4, pants); apx(ox + 7, oy + 18, pantsL);
+        arect(ox + 10, oy + 18, 2, 4, pantsD);
         arect(ox + 6, oy + 22, 4, 2, boot); apx(ox + 6, oy + 22, bootL);
-        arect(ox + 10, oy + 18, 2, 2, pantsD);
-        arect(ox + 11, oy + 20, 3, 2, pantsD); apx(ox + 11, oy + 20, pants);
-        arect(ox + 12, oy + 22, 4, 2, boot); apx(ox + 15, oy + 22, bootL);
+        arect(ox + 10, oy + 22, 4, 2, boot); apx(ox + 13, oy + 22, bootL);
     }
     else if (frame == 4)
     {
@@ -468,11 +471,11 @@ static void genIdleFrame(int ox, int oy, int frame)
             arect(ox + 12, oy + 13, 2, 3, shirt); apx(ox + 13, oy + 14, shirtD);
             arect(ox + 12, oy + 16, 2, 2, skin); apx(ox + 13, oy + 17, skinD);
             break;
-        case 1: // relaxed weight shift, left hand tucked in pocket
-            arect(ox + 4, oy + 13, 2, 2, shirt); apx(ox + 4, oy + 13, shirtL);
-            apx(ox + 5, oy + 15, shirtD); apx(ox + 6, oy + 16, skin);
-            arect(ox + 12, oy + 13, 2, 3, shirt); apx(ox + 13, oy + 14, shirtD);
-            arect(ox + 12, oy + 16, 2, 2, skin); apx(ox + 13, oy + 17, skinD);
+        case 1: // stand inhale (breathing): arms hang from the raised shoulders
+            arect(ox + 4, oy + uy + 13, 2, 3, shirt); apx(ox + 4, oy + uy + 13, shirtL); apx(ox + 5, oy + uy + 14, shirtD);
+            arect(ox + 4, oy + uy + 16, 2, 2, skin); apx(ox + 5, oy + uy + 17, skinD);
+            arect(ox + 12, oy + uy + 13, 2, 3, shirt); apx(ox + 13, oy + uy + 14, shirtD);
+            arect(ox + 12, oy + uy + 16, 2, 2, skin); apx(ox + 13, oy + uy + 17, skinD);
             break;
         case 2: // scratching his head: right arm up to the hat, left hand on hip
             arect(ox + 4, oy + 13, 2, 2, shirt); apx(ox + 4, oy + 13, shirtL);
@@ -3087,12 +3090,20 @@ static void drawWorld(float t)
 
     {
         int frame;
+        float srcY = 37.0f;
         if (onRope) frame = ((int)(animT*8.0f) & 1)? 5 : 1;
         else if (!grounded) frame = 4;
         else if (fabsf(plVx) > 1.0f) frame = ((int)(animDist*(1.0f/9.0f))) & 3;
-        else frame = 0;
+        else
+        {
+            // standing idle: slow breathing - exhale (idle frame 0) for ~0.9 s, inhale
+            // (idle frame 1, upper body 1 texel higher) for ~1.4 s, 3.2 s cycle (~0.31 Hz)
+            float bp = fmodf(animT, 3.2f);
+            frame = ((bp > 0.9f) && (bp < 2.3f))? 1 : 0;
+            srcY = 99.0f;
+        }
         int slot = (face >= 0)? frame : (6 + frame);
-        Rectangle src = { (float)(1 + slot*20), 37.0f, 18.0f, 24.0f };
+        Rectangle src = { (float)(1 + slot*20), srcY, 18.0f, 24.0f };
         DrawTexturePro(atlas, src, (Rectangle){ floorf(plX - 6.0f), floorf(plY) - 16.0f, 12.0f, 16.0f },
                        (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
         if (shootFlash > 0.0f)
@@ -3385,9 +3396,11 @@ static const char *const *titleGlyph(char ch)
 static const char *const TITLE_LINES[2] = { "CREEPY CAVERN", "CRAWL" };
 static const int TITLE_BS[2] = { 3, 4 };     // stone block size (texels)
 static const int TITLE_GY[2] = { 2, 33 };    // glyph top row in the texture
+#if !defined(CAVE_TEST)
 static const int TITLE_SY[2] = { 1, 32 };    // letter sprite src y (glyph top - 1)
 static const int TITLE_SH[2] = { 23, 31 };   // letter sprite src height (glyph h + 2)
 static const int TITLE_SW[2] = { 17, 22 };   // letter sprite src width (glyph w + 2)
+#endif
 
 static void buildTitleTexture(void)
 {
@@ -3830,7 +3843,11 @@ static void drawTitleScreen(float t, int frame)
     {
         float ct = fmodf(t, 11.0f);
         int hf;
-        if (ct < 2.4f) hf = (fmodf(t, 1.2f) < 0.6f)? 0 : 1;      // stand / relaxed weight shift
+        if (ct < 2.4f)
+        {
+            float bp = fmodf(t, 3.2f);                           // slow breathing stand
+            hf = ((bp > 0.9f) && (bp < 2.3f))? 1 : 0;
+        }
         else if (ct < 4.8f) hf = ((int)(t*8.0f) & 1)? 2 : 3;     // scratch head (hand jitter)
         else if (ct < 6.8f) hf = 4;                              // hand on hip, looking up
         else if (ct < 8.8f) hf = 5;                              // arms crossed

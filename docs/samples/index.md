@@ -227,10 +227,14 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   stone; the decorations on the letters (moss, vines, grass, ferns, mushrooms, skeletons) are
   anchored to their letter and follow its tilt. **Idle hero**: the cave explorer stands at the bottom right of the title
   screen (mirrored atlas idle frames at y=98, drawn 3× = 54×72 px, crisp after the lightmap)
-  with a soft ground shadow under his boots and cycles postures every 11 s: stand / relaxed
-  weight shift → scratches his head (two hand-jitter frames with a squint) → hand on hip looking
-  up → arms crossed → stand. Six new 18×24 idle frames (+ mirrored copies) were added to the
-  free atlas band y=98..123; the BEST score label moved to the bottom left.
+  with a soft ground shadow under his boots and cycles postures every 11 s: stand (slow
+  3.2 s breathing: exhale frame → inhale frame with the upper body 1 texel higher) → scratches
+  his head (two hand-jitter frames with a squint) → hand on hip looking up → arms crossed →
+  stand. Six new 18×24 idle frames (+ mirrored copies) were added to the free atlas band
+  y=98..123; the BEST score label moved to the bottom left. **Gameplay idle breathing**: when
+  the player stands still on the ground the gameplay sprite switches to the same idle frames
+  (atlas y=99) and breathes slowly — exhale for ~0.9 s, inhale (upper body 1 texel up, legs and
+  boots planted) for ~1.4 s, 3.2 s cycle (~0.31 Hz); walking/jumping/rope frames are unchanged.
   The first line carries moss on the first C, a grass tuft on the first E, a mushroom on the P,
   a skeleton lying across the Y, a hanging vine over the V, moss on the last R and a fern on the
   N; the second line "CRAWL" shudders slowly and smoothly like a small earthquake (gentle
