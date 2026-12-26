@@ -312,23 +312,24 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
 - **Camera and background**: `Camera2D` on a 240×136 canvas, **zoom 3** (1.5× sprites), offset
   centred, target clamped to the level and rounded to integer logical pixels; the visible area is
   ~160×90.7 logical px (13×8 tiles) and only that tile window is drawn, with per-tile rock
-  brightness tint from a cell hash. The parallax backdrop is three procedural **256×128** POT
+  brightness tint from a cell hash. The parallax backdrop is four procedural **256×128** POT
   silhouette layers (point filtered, drawn at 2× = 512×256 from the bottom of the screen,
-  periodic in x, stored as 16-bit **5551** = 64 KiB each; POT dimensions avoid the driver's
-  padding to 256×256, and the lightmap FBO is allocated before other textures so VRAM never
-  fragments):
-  all three layers are built from cave-rock shapes (vertical rock columns/pillars, rock
-  arches, stalactite and stalagmite teeth, ceiling/floor bands) rather than mountain-like
-  silhouettes: the far layer (parallax 0.10; the 5 px/s drift is title-screen only) is a hazy
-  blue-grey wall with four tall rounded rock columns/pillars rising from a low rubble band,
-  small hanging ceiling teeth and a thin ceiling band; the mid layer (0.22) has three thicker
-  pillars joined by two rock arches (one arched higher), stalactite clusters hanging from the
-  ceiling band, small floor stalagmites and a rubble band; the dark near layer (0.42) has a
-  ceiling band with six big hanging teeth, a floor band with four rising teeth. Every shape is
-  textured with a vertical gradient, hash mottling/cracks/specks, a bright lit rim along
-  exposed top edges and a softer under-rim along exposed bottom edges, over a cool cave-haze
-  gradient (30,42,68 → 8,11,20) with gentle vertical parallax, so the dark interior of every
-  room shows layered blue cave shapes that light up under torches. In gameplay the parallax is
+  periodic in x, stored as 16-bit **5551** = 64 KiB each = 256 KiB total; POT dimensions avoid
+  the driver's padding to 256×256, and the lightmap FBO is allocated before other textures so
+  VRAM never fragments; requested 786,436 B, 196,096 B free, 0 evictions):
+  modelled on the *Parallax_Backgrounds_Cave* reference pack (flat-tone rock silhouettes from
+  a light far wall to a dark foreground, lighter = farther): **layer 0 far** (parallax 0.06) =
+  ceiling and floor bands joined by a row of five huge wavy rock curtains/columns (lumpy
+  flaring edges); **layer 1 mid** (0.15) = a staggered row of four rock columns plus a few
+  ceiling/floor spikes; **layer 2 frame** (0.28) = the cave frame — ceiling band with long
+  pointed stalactites, floor band with pointed stalagmites, and two full-height rock pillars;
+  **layer 3 near** (0.46) = dark foreground ceiling lip with small teeth and a low rocky floor
+  ledge. Every shape is textured with a vertical gradient, hash mottling/cracks/specks, a
+  bright lit rim along exposed top edges and a softer under-rim along exposed bottom edges,
+  over a cool cave-haze gradient (30,42,68 → 8,11,20) with gentle vertical parallax, so the
+  dark interior of every room shows layered blue cave rock that lights up under torches. The
+  title-screen backdrop layers also drift slowly over time (5/2.5/1 px/s); gameplay layers have
+  no time drift. In gameplay the parallax is
   driven only by the camera target (camTX/camTY), which is clamped and rounded to the player, so
   the backdrop stays completely still while the player stands idle and only scrolls when the
   player moves left/right or up/down. **HUD**: a compact transparent
@@ -396,7 +397,7 @@ the title screen with rain + lightning (`work 3.772 ms`, ~17 draws/frame) and **
 in the CAVE_TEST gameplay run (`work 4.225 ms`, ~22.9 draws/frame, 41–45 lights with campfires), ME audio
 0 underruns / 0 clips; the playable build (lights ~40 per level) logs `FRAME 60…1140 fps 60` on the
 PSP-1000 (222 MHz default) and `FRAME 60…900 fps 60` on the PSP Street. VRAM with 1.5× art + 256×128 5551 backdrop + 5551 rock title: requested
-720,900 B of the 982,528 B free at boot, 0 residency evictions / 0 reloads across 600 frames.
+786,436 B of the 982,528 B free at boot (196,096 B left), 0 residency evictions / 0 reloads across 600 frames.
 
 Source: `psp-tests/samples/psp/psp_2d_jungle_cave/`. Build with `make` (FRAMES=600 VSYNC=1 capture
 run) or `make FRAMES=0` for the playable build; `make DEBUG_FLAGS="-DCAVE_TEST"` enables the

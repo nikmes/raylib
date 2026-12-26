@@ -40,8 +40,9 @@
 *       or bullet hit; collecting every chick completes the cave -> next cave (new seed)
 *     - camera: Camera2D on a 240x136 canvas, zoom 3 (1.5x sprites), target clamped to the
 *       level and rounded to integer logical pixels, visible area ~160x90.7 logical px
-*       (13x8 tiles); screen-space cave gradient + three cave-rock parallax layers (rock
-*       pillars/columns, rock arches, stalactite/stalagmite teeth, ceiling/floor bands)
+*       (13x8 tiles); screen-space cave gradient + three cave-rock parallax layers
+*       (ceiling/floor bands joined by wavy full-height rock columns, lumpy
+*       stalactite/stalagmite teeth)
 *       driven only by the camera in gameplay (they move only when the player moves; the
 *       time drift is title-screen only)
 *     - audio: CC0 rFXGen jump/collect sounds (spring.wav, coin.wav) and a royalty-free
@@ -2772,18 +2773,20 @@ static Camera2D makeCaveCam(void)
 }
 
 /* ------------------------------------------------------------------------------------------
- * Parallax backdrop: three procedural 256x128 cave-rock layers (periodic in x, drawn 2x)
- * over a cool cave-haze gradient: far hazy wall with tall rounded rock columns/pillars,
- * a low ceiling band and small hanging teeth; mid rock pillars joined by two rock arches
- * with stalactite clusters and small floor stalagmites; dark near ceiling/floor bands with
- * big hanging and rising teeth. Each shape has a lit top rim, softer under-rim, gradient
- * fill and hash cracks/specks. Gentle vertical parallax; horizontal parallax driven by the
- * camera (title screen also gets a slow time drift).
+ * Parallax backdrop: four procedural 256x128 cave-rock layers (periodic in x, drawn 2x)
+ * over a cool cave-haze gradient, modelled on the Parallax_Backgrounds_Cave reference pack
+ * (flat-tone silhouettes, lighter far -> darker near): 0 far = ceiling/floor bands joined
+ * by a row of huge wavy rock curtains/columns; 1 mid = staggered column row + spikes;
+ * 2 frame = ceiling with long pointed stalactites, floor stalagmites, two full-height rock
+ * pillars; 3 near = dark foreground ceiling lip + low rocky floor ledge. Each shape has a
+ * lit top rim, softer under-rim, gradient fill and hash cracks/specks. Gentle vertical
+ * parallax; horizontal parallax driven by the camera (title screen also gets a slow drift).
  * ---------------------------------------------------------------------------------------- */
 
 #define BG_W 256
 #define BG_H 128
-static Texture2D bgLayer[3];
+#define BG_LAYERS 4
+static Texture2D bgLayer[BG_LAYERS];
 
 static float bgWrapDx(float x, float c)
 {
@@ -2793,70 +2796,62 @@ static float bgWrapDx(float x, float c)
     return d;
 }
 
-/* cave-rock backdrop mask builders (periodic in x, all within 256x128):
- * bgPillar = vertical rock column with a rounded cap rising from the bottom;
- * bgTooth  = stalactite hanging from the ceiling (fromTop=1) or stalagmite rising from
- *            the floor (fromTop=0), tapering to a rounded point;
- * bgArch   = rock arch band between two pillars (sagging/rising with thickness taper). */
-static void bgPillar(unsigned char rk[BG_H][BG_W], float cx, float hw, float top, float cap)
+/* cave-rock backdrop mask builders (periodic in x, all within 256x128), matching a
+ * cave-parallax reference pack (flat-tone silhouettes: ceiling/floor bands joined by
+ * wavy full-height rock columns, plus lumpy stalactite/stalagmite teeth):
+ * bgColumn = full-height rock column/curtain connecting ceiling and floor, flaring at both
+ *            ends and wavering in width along its height;
+ * bgTooth  = lumpy stalactite hanging from the ceiling (fromTop=1) or stalagmite rising
+ *            from the floor (fromTop=0), tapering organically with sine lobes + hash jitter. */
+static void bgColumn(unsigned char rk[BG_H][BG_W], float cx, float hw, float ph)
 {
-    for (int x = 0; x < BG_W; x++)
+    float adx[BG_W];
+    for (int x = 0; x < BG_W; x++) adx[x] = fabsf(bgWrapDx((float)x, cx));
+    for (int y = 0; y < BG_H; y++)
     {
-        float ad = fabsf(bgWrapDx((float)x, cx));
-        if (ad > hw + 1.0f) continue;
-        for (int y = (int)top; y < BG_H; y++)
-        {
-            float p = 1.0f;
-            if ((float)y < top + cap)
-            {
-                float q = (top + cap - (float)y)/cap;
-                p = sqrtf(1.0f - q*q);
-            }
-            p *= 0.93f + 0.07f*sinf((float)y*1.3f + cx*0.7f);
-            if (ad <= hw*p) rk[y][x] = 1;
-        }
+        float fl = 1.0f + 0.22f*cosf(2.0f*3.14159265f*(float)y/(float)BG_H);
+        float wv = 0.80f + 0.16f*sinf((float)y*0.17f + ph) + 0.09f*sinf((float)y*0.43f + 1.7f*ph) +
+                   0.05f*sinf((float)y*0.97f + 0.4f*ph);
+        unsigned int hn = hash32((unsigned)(y*131 + (int)cx*17 + 7));
+        float hj = 0.07f*((float)(hn & 7u)/7.0f - 0.5f);
+        float th = hw*fl*(wv + hj);
+        for (int x = 0; x < BG_W; x++)
+            if (adx[x] <= th) rk[y][x] = 1;
     }
 }
 
-static void bgTooth(unsigned char rk[BG_H][BG_W], float cx, float hw, float len, int fromTop)
+static void bgSpike(unsigned char rk[BG_H][BG_W], float cx, float hw, float len, int fromTop, float ph)
 {
-    for (int x = 0; x < BG_W; x++)
+    float adx[BG_W];
+    for (int x = 0; x < BG_W; x++) adx[x] = fabsf(bgWrapDx((float)x, cx));
+    int y0 = fromTop? 0 : BG_H - (int)len - 2;
+    int y1 = fromTop? (int)len + 2 : BG_H;
+    if (y0 < 0) y0 = 0;
+    if (y1 > BG_H) y1 = BG_H;
+    for (int y = y0; y < y1; y++)
     {
-        float ad = fabsf(bgWrapDx((float)x, cx));
-        if (ad > hw + 1.0f) continue;
-        int y0 = fromTop? 0 : BG_H - (int)len - 2;
-        int y1 = fromTop? (int)len + 2 : BG_H;
-        if (y0 < 0) y0 = 0;
-        if (y1 > BG_H) y1 = BG_H;
-        for (int y = y0; y < y1; y++)
-        {
-            float q = fromTop? ((float)y/len) : ((float)(BG_H - 1 - y)/len);
-            if (q < 0.0f) q = 0.0f;
-            if (q > 1.0f) q = 1.0f;
-            float p = powf(1.0f - q, 0.7f);
-            if (ad <= hw*p) rk[y][x] = 1;
-        }
+        float q = fromTop? ((float)y/len) : ((float)(BG_H - 1 - y)/len);
+        if (q < 0.0f) q = 0.0f;
+        if (q > 1.0f) q = 1.0f;
+        float taper = powf(1.0f - q, 1.05f);
+        float lump = 1.0f + 0.12f*sinf(q*7.0f + ph) + 0.07f*sinf(q*15.0f + 2.0f*ph);
+        unsigned int hn = hash32((unsigned)(y*97 + (int)cx*31 + 3));
+        float hj = 0.07f*((float)(hn & 7u)/7.0f - 0.5f);
+        float hwRow = hw*taper*(lump + hj);
+        for (int x = 0; x < BG_W; x++)
+            if (adx[x] <= hwRow) rk[y][x] = 1;
     }
 }
 
-static void bgArch(unsigned char rk[BG_H][BG_W], int x0, int x1, float y0, float y1, float sag, float th)
-{
-    for (int x = x0; x <= x1; x++)
-    {
-        float t = (float)(x - x0)/(float)(x1 - x0);
-        float sn = sinf(3.14159265f*t);
-        float yc = (y0 + (y1 - y0)*t) - sag*sn;
-        float hh = th*(1.0f - 0.35f*sn)*0.5f;
-        for (int y = 0; y < BG_H; y++)
-            if (fabsf((float)y - yc) <= hh) rk[y][x] = 1;
-    }
-}
-
-/* Three cave-rock parallax layers (inspired by a cave-pillar reference): far hazy wall with
- * tall rock columns + small ceiling teeth; mid rock pillars joined by arches + stalactite
- * clusters + small floor stalagmites; near dark ceiling/floor bands with big teeth. Each
- * shape is textured with a vertical gradient, hash mottling/cracks/specks, a bright lit rim
- * along exposed top edges and a softer under-rim along exposed bottom edges. */
+/* Four cave-rock parallax layers modelled on the Parallax_Backgrounds_Cave pack
+ * (flat-tone rock silhouettes, light far wall -> dark foreground):
+ *   0 far  : ceiling/floor bands joined by a row of huge wavy rock curtains/columns;
+ *   1 mid  : a staggered second row of columns + a few ceiling/floor spikes;
+ *   2 frame: cave frame - ceiling band with long pointed stalactites, floor band with
+ *            pointed stalagmites, two full-height rock pillars;
+ *   3 near : dark foreground ceiling lip + low rocky floor ledge.
+ * Shading inside each mask: vertical gradient + hash mottling/cracks/specks, bright lit rim
+ * on exposed top edges and a softer under-rim on exposed bottom edges. */
 static void genBgLayer(int layer)
 {
     static unsigned char rk[BG_H][BG_W];
@@ -2865,88 +2860,109 @@ static void genBgLayer(int layer)
     for (int x = 0; x < BG_W; x++)
     {
         float u = (float)x/(float)BG_W;
-        int baseY, ceilY;
+        float cy, by;
         if (layer == 0)
         {
-            baseY = (int)(104.0f + 6.0f*sinf(a*u*2.0f + 0.6f) + 4.0f*sinf(a*u*5.0f + 1.9f) + 2.5f*sinf(a*u*11.0f + 0.2f));
-            ceilY = (int)(5.0f + 2.5f*sinf(a*u*4.0f + 1.0f) + 1.5f*sinf(a*u*9.0f + 0.3f));
+            cy = 10.0f + 3.0f*sinf(a*u*2.0f + 0.3f) + 2.0f*sinf(a*u*5.0f + 1.1f);
+            by = 110.0f + 5.0f*sinf(a*u*2.0f + 1.3f) + 3.0f*sinf(a*u*4.0f + 0.2f);
         }
         else if (layer == 1)
         {
-            baseY = (int)(112.0f + 7.0f*sinf(a*u*3.0f + 1.4f) + 4.0f*sinf(a*u*7.0f + 0.5f));
-            ceilY = (int)(6.0f + 2.0f*sinf(a*u*3.0f + 0.5f));
+            cy = 8.0f + 3.0f*sinf(a*u*3.0f + 0.7f) + 2.0f*sinf(a*u*7.0f + 0.2f);
+            by = 114.0f + 5.0f*sinf(a*u*3.0f + 0.3f) + 3.0f*sinf(a*u*6.0f + 1.9f);
+        }
+        else if (layer == 2)
+        {
+            cy = 12.0f + 4.0f*sinf(a*u*2.0f + 1.2f) + 2.5f*sinf(a*u*6.0f + 0.3f);
+            by = 118.0f + 4.0f*sinf(a*u*3.0f + 0.8f) + 2.0f*sinf(a*u*7.0f + 2.1f);
         }
         else
         {
-            baseY = (int)(120.0f + 5.0f*sinf(a*u*4.0f + 0.2f) + 3.0f*sinf(a*u*9.0f + 1.1f));
-            ceilY = (int)(8.0f + 3.0f*sinf(a*u*2.0f + 0.9f) + 2.0f*sinf(a*u*5.0f + 0.3f));
+            cy = 7.0f + 3.0f*sinf(a*u*3.0f + 0.2f) + 2.0f*sinf(a*u*8.0f + 1.4f);
+            by = 124.0f + 4.0f*sinf(a*u*4.0f + 1.0f) + 2.5f*sinf(a*u*9.0f + 0.4f);
         }
-        for (int y = baseY; y < BG_H; y++) rk[y][x] = 1;
-        for (int y = 0; y < ceilY; y++) rk[y][x] = 1;
+        for (int y = 0; y < BG_H; y++)
+            if (((float)y < cy) || ((float)y >= by)) rk[y][x] = 1;
     }
     if (layer == 0)
     {
-        bgPillar(rk, 20.0f, 17.0f, 30.0f, 16.0f);
-        bgPillar(rk, 78.0f, 15.0f, 22.0f, 14.0f);
-        bgPillar(rk, 142.0f, 20.0f, 34.0f, 18.0f);
-        bgPillar(rk, 208.0f, 16.0f, 24.0f, 15.0f);
-        bgTooth(rk, 50.0f, 5.0f, 18.0f, 1);
-        bgTooth(rk, 112.0f, 6.0f, 24.0f, 1);
-        bgTooth(rk, 176.0f, 5.0f, 16.0f, 1);
-        bgTooth(rk, 236.0f, 6.0f, 22.0f, 1);
+        bgColumn(rk, 26.0f, 17.0f, 0.5f);
+        bgColumn(rk, 86.0f, 19.0f, 1.8f);
+        bgColumn(rk, 146.0f, 16.0f, 3.0f);
+        bgColumn(rk, 200.0f, 20.0f, 4.2f);
+        bgColumn(rk, 244.0f, 14.0f, 5.5f);
     }
     else if (layer == 1)
     {
-        bgPillar(rk, 44.0f, 20.0f, 42.0f, 20.0f);
-        bgPillar(rk, 156.0f, 24.0f, 36.0f, 22.0f);
-        bgPillar(rk, 232.0f, 18.0f, 48.0f, 18.0f);
-        bgArch(rk, 44, 156, 52.0f, 46.0f, 15.0f, 8.0f);
-        bgArch(rk, 156, 232, 48.0f, 54.0f, 8.0f, 7.0f);
-        bgTooth(rk, 12.0f, 5.0f, 16.0f, 1);
-        bgTooth(rk, 84.0f, 7.0f, 26.0f, 1);
-        bgTooth(rk, 94.0f, 6.0f, 36.0f, 1);
-        bgTooth(rk, 104.0f, 7.0f, 22.0f, 1);
-        bgTooth(rk, 126.0f, 5.0f, 18.0f, 1);
-        bgTooth(rk, 190.0f, 6.0f, 20.0f, 1);
-        bgTooth(rk, 199.0f, 7.0f, 34.0f, 1);
-        bgTooth(rk, 208.0f, 6.0f, 24.0f, 1);
-        bgTooth(rk, 246.0f, 5.0f, 20.0f, 1);
-        bgTooth(rk, 100.0f, 7.0f, 16.0f, 0);
-        bgTooth(rk, 118.0f, 6.0f, 12.0f, 0);
-        bgTooth(rk, 196.0f, 7.0f, 14.0f, 0);
+        bgColumn(rk, 52.0f, 15.0f, 0.9f);
+        bgColumn(rk, 110.0f, 13.0f, 2.3f);
+        bgColumn(rk, 162.0f, 17.0f, 3.7f);
+        bgColumn(rk, 220.0f, 14.0f, 4.9f);
+        bgSpike(rk, 30.0f, 5.0f, 18.0f, 1, 0.6f);
+        bgSpike(rk, 136.0f, 6.0f, 22.0f, 1, 2.0f);
+        bgSpike(rk, 188.0f, 5.0f, 16.0f, 1, 3.3f);
+        bgSpike(rk, 78.0f, 6.0f, 14.0f, 0, 1.2f);
+        bgSpike(rk, 140.0f, 6.0f, 16.0f, 0, 2.8f);
+        bgSpike(rk, 246.0f, 5.0f, 12.0f, 0, 4.1f);
+    }
+    else if (layer == 2)
+    {
+        bgColumn(rk, 140.0f, 9.0f, 1.1f);
+        bgColumn(rk, 40.0f, 7.0f, 3.4f);
+        bgSpike(rk, 18.0f, 6.0f, 30.0f, 1, 0.4f);
+        bgSpike(rk, 36.0f, 4.0f, 16.0f, 1, 1.2f);
+        bgSpike(rk, 66.0f, 7.0f, 44.0f, 1, 2.1f);
+        bgSpike(rk, 94.0f, 4.0f, 18.0f, 1, 3.0f);
+        bgSpike(rk, 124.0f, 8.0f, 54.0f, 1, 4.0f);
+        bgSpike(rk, 150.0f, 5.0f, 24.0f, 1, 5.0f);
+        bgSpike(rk, 184.0f, 6.0f, 34.0f, 1, 0.2f);
+        bgSpike(rk, 206.0f, 4.0f, 16.0f, 1, 1.4f);
+        bgSpike(rk, 234.0f, 7.0f, 46.0f, 1, 2.6f);
+        bgSpike(rk, 250.0f, 3.0f, 14.0f, 1, 3.8f);
+        bgSpike(rk, 12.0f, 9.0f, 22.0f, 0, 0.7f);
+        bgSpike(rk, 48.0f, 5.0f, 14.0f, 0, 1.9f);
+        bgSpike(rk, 78.0f, 7.0f, 20.0f, 0, 3.1f);
+        bgSpike(rk, 108.0f, 4.0f, 12.0f, 0, 4.3f);
+        bgSpike(rk, 168.0f, 8.0f, 30.0f, 0, 0.4f);
+        bgSpike(rk, 190.0f, 4.0f, 14.0f, 0, 1.6f);
+        bgSpike(rk, 222.0f, 9.0f, 26.0f, 0, 2.9f);
     }
     else
     {
-        bgTooth(rk, 30.0f, 11.0f, 44.0f, 1);
-        bgTooth(rk, 58.0f, 8.0f, 30.0f, 1);
-        bgTooth(rk, 150.0f, 12.0f, 58.0f, 1);
-        bgTooth(rk, 172.0f, 7.0f, 28.0f, 1);
-        bgTooth(rk, 214.0f, 10.0f, 38.0f, 1);
-        bgTooth(rk, 238.0f, 6.0f, 20.0f, 1);
-        bgTooth(rk, 96.0f, 12.0f, 30.0f, 0);
-        bgTooth(rk, 120.0f, 8.0f, 18.0f, 0);
-        bgTooth(rk, 184.0f, 11.0f, 26.0f, 0);
-        bgTooth(rk, 250.0f, 9.0f, 22.0f, 0);
+        bgSpike(rk, 34.0f, 4.0f, 12.0f, 1, 0.5f);
+        bgSpike(rk, 128.0f, 5.0f, 16.0f, 1, 1.8f);
+        bgSpike(rk, 210.0f, 4.0f, 10.0f, 1, 3.2f);
+        bgSpike(rk, 20.0f, 10.0f, 12.0f, 0, 0.9f);
+        bgSpike(rk, 64.0f, 7.0f, 8.0f, 0, 2.1f);
+        bgSpike(rk, 118.0f, 9.0f, 10.0f, 0, 3.3f);
+        bgSpike(rk, 176.0f, 11.0f, 14.0f, 0, 4.6f);
+        bgSpike(rk, 232.0f, 8.0f, 9.0f, 0, 1.5f);
     }
     Color topC, botC, rimHi, rimMid, underC;
     unsigned int hBase;
     if (layer == 0)
     {
-        topC = (Color){ 62, 82, 126, 255 }; botC = (Color){ 34, 48, 78, 255 };
-        rimHi = (Color){ 112, 140, 184, 255 }; rimMid = (Color){ 86, 110, 154, 255 };
-        underC = (Color){ 52, 70, 108, 255 }; hBase = 131u;
+        topC = (Color){ 64, 84, 128, 255 }; botC = (Color){ 36, 50, 82, 255 };
+        rimHi = (Color){ 116, 144, 188, 255 }; rimMid = (Color){ 88, 113, 158, 255 };
+        underC = (Color){ 54, 72, 110, 255 }; hBase = 131u;
     }
     else if (layer == 1)
     {
-        topC = (Color){ 42, 56, 90, 255 }; botC = (Color){ 22, 32, 54, 255 };
-        rimHi = (Color){ 80, 104, 148, 255 }; rimMid = (Color){ 60, 80, 118, 255 };
-        underC = (Color){ 38, 52, 82, 255 }; hBase = 151u;
+        topC = (Color){ 46, 62, 98, 255 }; botC = (Color){ 26, 38, 64, 255 };
+        rimHi = (Color){ 88, 114, 160, 255 }; rimMid = (Color){ 66, 88, 126, 255 };
+        underC = (Color){ 42, 58, 90, 255 }; hBase = 151u;
+    }
+    else if (layer == 2)
+    {
+        topC = (Color){ 28, 34, 52, 255 }; botC = (Color){ 12, 16, 30, 255 };
+        rimHi = (Color){ 58, 72, 106, 255 }; rimMid = (Color){ 42, 54, 82, 255 };
+        underC = (Color){ 28, 34, 56, 255 }; hBase = 199u;
     }
     else
     {
-        topC = (Color){ 24, 32, 52, 255 }; botC = (Color){ 10, 14, 24, 255 };
-        rimHi = (Color){ 46, 60, 92, 255 }; rimMid = (Color){ 34, 46, 72, 255 };
-        underC = (Color){ 24, 34, 56, 255 }; hBase = 199u;
+        topC = (Color){ 16, 20, 34, 255 }; botC = (Color){ 6, 8, 14, 255 };
+        rimHi = (Color){ 32, 42, 66, 255 }; rimMid = (Color){ 22, 30, 48, 255 };
+        underC = (Color){ 16, 22, 38, 255 }; hBase = 113u;
     }
     Image img = GenImageColor(BG_W, BG_H, BLANK);
     Color *p = (Color *)img.data;
@@ -2980,10 +2996,10 @@ static void genBgLayer(int layer)
 
 static void buildBackdropTextures(void)
 {
-    // 5551 (RGB555 + 1-bit alpha) halves the VRAM for the three silhouette layers; every
+    // 5551 (RGB555 + 1-bit alpha) halves the VRAM for the four silhouette layers; every
     // backdrop pixel is either fully opaque or fully transparent, so 1-bit alpha is exact
     PSP_SetTextureFormat(PSP_TEXTURE_5551);
-    for (int i = 0; i < 3; i++) genBgLayer(i);
+    for (int i = 0; i < BG_LAYERS; i++) genBgLayer(i);
     PSP_SetTextureFormat(PSP_TEXTURE_8888);
 }
 
@@ -2996,9 +3012,9 @@ static void drawBackdropGradient(void)
  * parallax is driven only by the camera, so it moves only when the player moves). */
 static void drawBackdropLayers(float t, float driftScale)
 {
-    const float factors[3] = { 0.10f, 0.22f, 0.42f };
-    const float drift[3] = { 5.0f, 2.0f, 0.0f };
-    for (int layer = 0; layer < 3; layer++)
+    const float factors[BG_LAYERS] = { 0.06f, 0.15f, 0.28f, 0.46f };
+    const float drift[BG_LAYERS] = { 5.0f, 2.5f, 1.0f, 0.0f };
+    for (int layer = 0; layer < BG_LAYERS; layer++)
     {
         if (bgLayer[layer].id == 0) continue;
         float cam = camTX*factors[layer] + t*drift[layer]*driftScale;
@@ -4349,7 +4365,7 @@ int main(void)
     if (lightReady) rlpspUnloadLight2DTarget(&lightTarget);
     if (glowTex.id != 0) UnloadTexture(glowTex);
 #endif
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < BG_LAYERS; i++)
         if (bgLayer[i].id != 0) UnloadTexture(bgLayer[i]);
     if (titleTex.id != 0) UnloadTexture(titleTex);
     saveHighScore();
