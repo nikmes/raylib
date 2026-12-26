@@ -378,6 +378,14 @@ void fetchPosition(float *x, float *y, float *z, int index)
 static inline __attribute__((always_inline))
 void fetchClipVertex(ClipV *out, int index, const float vm[16], int attrs)
 {
+    if (attrs)
+    {
+        // clipLerp interpolates every ClipV field; a disabled array must still hold a
+        // finite value or FPU garbage (NaN/denormal) can trap in the clipper.
+        out->u = 0.0f; out->v = 0.0f;
+        out->nx = 0.0f; out->ny = 0.0f; out->nz = 0.0f;
+    }
+
     if (attrs && (pspgu.clientBits & PSPGU_CS_TEXCOORD))
     {
         const float *uv = (const float *)(arrTexCoord.ptr + (arrTexCoord.stride? index*arrTexCoord.stride : index*8));

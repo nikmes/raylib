@@ -91,7 +91,7 @@
     #define PSPGU_VRAM_FLOOR_KB 0
 #endif
 
-#define PSPGU_BUILD "b65"   // P7-S7 + clip: indexed clean runs must carry GU_INDEX_16BIT
+#define PSPGU_BUILD "b66"   // b65 + clip: initialise disabled ClipV attributes (FPU garbage trap)
 
 // P11-S4: the per-frame clip statistics line. Off in every shipped and every benchmark
 // build; =1 for the diagnostic build that watches the classifier.

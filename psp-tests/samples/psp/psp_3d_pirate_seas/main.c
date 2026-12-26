@@ -6,9 +6,15 @@
 *   native PSPGU feature set:
 *     - Sculta-authored low-poly models (models/<name>.sculta -> gen_models.py -> models_data.h)
 *       drawn through the baked/merged and instanced GE batch paths
+*     - metallic-roughness PBR-style materials mapped onto the GE fixed-function pipeline:
+*       per-slot albedo/metallic/roughness drive ambient, diffuse, specular (F0) and shininess
+*       (GGX roughness -> Blinn-Phong exponent); the PSP GE has no programmable shaders
 *     - an animated, textured 3D ocean mesh with Gerstner (trochoidal) waves, horizontal
-*       orbital displacement and analytic normals, updated every frame with VFPU PSP_SinCos
-*     - GE fixed-function lighting (sun + sky fill), material specular, linear fog
+*       orbital displacement, analytic normals and Jacobian crest foam, updated every frame
+*       with VFPU PSP_SinCos; buoyancy spring-damper dynamics move ships and buoys
+*     - a close chase camera behind the lead galleon (pad orbit/zoom offsets stay on the
+*       open-water side so other ships pass ahead and alongside)
+*     - GE fixed-function lighting (sun), material specular, linear fog
 *     - procedural 5650/8888 textures, textured/rippling Jolly Roger flags, 2D sky gradient,
 *       drifting clouds, sun halo, distant birds, additive lantern/beacon glows
 *     - cannon broadside particles (muzzle flash, smoke, foam wake billboards)
@@ -95,9 +101,9 @@ static double profNow(void) { return (double)sceKernelGetSystemTimeWide()/100000
 #define AUDIO_BUF  4096
 
 // World: +Y up, +Z forward (camera looks toward +Z), +X screen-right.
-#define SUN_DIR_X (-0.46f)
+#define SUN_DIR_X (-0.80f)
 #define SUN_DIR_Y ( 0.17f)
-#define SUN_DIR_Z ( 0.87f)
+#define SUN_DIR_Z (-0.57f)
 
 static inline float clampf(float x, float a, float b) { return (x < a)? a : ((x > b)? b : x); }
 static inline float mixf(float a, float b, float t) { return a + (b - a)*t; }
@@ -169,6 +175,7 @@ static Texture2D texGlow;
 static Texture2D texSmoke;
 static Texture2D texFoam;
 static Texture2D texFlag;
+static Texture2D texCrest;
 
 static Texture2D texFromRGBA(unsigned char *px, int w, int h, int pspFormat, int filter)
 {
@@ -341,6 +348,40 @@ static Texture2D buildPuffTexture(int seed, int foam)
     return texFromRGBA(px, W, H, PSP_TEXTURE_8888, TEXTURE_FILTER_BILINEAR);
 }
 
+// Tileable lacy foam mask for the Jacobian crest foam overlay.
+static Texture2D buildCrestTexture(void)
+{
+    const int W = 64, H = 64;
+    unsigned char *px = (unsigned char *)malloc((size_t)W*H*4);
+    if (px == NULL) return (Texture2D){ 0 };
+    for (int y = 0; y < H; y++)
+    {
+        float v = ((float)y + 0.5f)/(float)H;
+        for (int x = 0; x < W; x++)
+        {
+            float u = ((float)x + 0.5f)/(float)W;
+            float n = 0.50f*sinf(2.0f*PI_*(2.0f*u + 1.0f*v) + 0.4f)
+                    + 0.35f*sinf(2.0f*PI_*(3.0f*u - 2.0f*v) + 2.1f)
+                    + 0.25f*sinf(2.0f*PI_*(5.0f*u + 3.0f*v) + 4.3f)
+                    + 0.15f*sinf(2.0f*PI_*(8.0f*u - 5.0f*v) + 1.2f)
+                    + 0.10f*sinf(2.0f*PI_*(13.0f*u + 7.0f*v) + 5.0f);
+            float f = 0.5f + n*0.5f;
+            float streak = 0.5f + 0.5f*sinf(2.0f*PI_*(4.0f*u + 0.35f*sinf(2.0f*PI_*2.0f*v)));
+            float a = smoothf(0.30f, 0.78f, f*0.80f + 0.20f*streak);
+            a *= 0.55f + 0.45f*smoothf(0.10f, 0.55f, f);
+            if (a < 0.03f) a = 0.0f;
+            int o = (y*W + x)*4;
+            px[o + 0] = 236;
+            px[o + 1] = 246;
+            px[o + 2] = 244;
+            px[o + 3] = (unsigned char)(clampf(a, 0.0f, 1.0f)*255.0f);
+        }
+    }
+    Texture2D t = texFromRGBA(px, W, H, PSP_TEXTURE_8888, TEXTURE_FILTER_BILINEAR);
+    if (t.id != 0) SetTextureWrap(t, TEXTURE_WRAP_REPEAT);
+    return t;
+}
+
 static float segDist2(float px, float py, float ax, float ay, float bx, float by)
 {
     float vx = bx - ax, vy = by - ay;
@@ -422,6 +463,7 @@ static void buildTextures(void)
     texGlow = buildGlowTexture();
     texSmoke = buildPuffTexture(3, 0);
     texFoam = buildPuffTexture(7, 1);
+    texCrest = buildCrestTexture();
     texFlag = buildFlagTexture();
 }
 
@@ -499,7 +541,11 @@ typedef struct {
     const char *slot;
     Mesh mesh;
     Material mat;
-    Color color;
+    Color color;        // slot albedo (also the unlit glow colour)
+    Color pbrDiffuse;   // metallic-roughness -> GE model diffuse
+    Color pbrSpec;      // metallic-roughness -> GE model specular (F0)
+    float pbrShininess; // GGX roughness -> Blinn-Phong exponent (GU 4..90)
+    float metal, rough;
     Vector3 center;
     int unlit;
     int baked;
@@ -508,29 +554,42 @@ typedef struct {
 static ModelPart mparts[SCULTA_MODEL_PART_COUNT];
 static int mpartCount;
 
-static void slotStyle(const char *slot, Color *c, int *unlit)
+static void slotStyle(const char *slot, Color *c, int *unlit, float *metal, float *rough)
 {
     *unlit = 0;
-    if (!strcmp(slot, "wood_dark"))       *c = (Color){  62,  36,  20, 255 };
-    else if (!strcmp(slot, "wood_mid"))   *c = (Color){ 106,  66,  36, 255 };
-    else if (!strcmp(slot, "trim_red"))   *c = (Color){ 172,  30,  24, 255 };
-    else if (!strcmp(slot, "gold"))       *c = (Color){ 228, 178,  62, 255 };
-    else if (!strcmp(slot, "sail_cream")) *c = (Color){ 240, 226, 190, 255 };
-    else if (!strcmp(slot, "sail_red"))   *c = (Color){ 170,  28,  22, 255 };
-    else if (!strcmp(slot, "iron"))       *c = (Color){  30,  32,  38, 255 };
-    else if (!strcmp(slot, "rope"))       *c = (Color){  38,  28,  20, 255 };
+    *metal = 0.0f;
+    *rough = 0.82f;
+    if (!strcmp(slot, "wood_dark"))       { *c = (Color){  62,  36,  20, 255 }; *rough = 0.78f; }
+    else if (!strcmp(slot, "wood_mid"))   { *c = (Color){ 106,  66,  36, 255 }; *rough = 0.76f; }
+    else if (!strcmp(slot, "trim_red"))   { *c = (Color){ 172,  30,  24, 255 }; *rough = 0.55f; }
+    else if (!strcmp(slot, "gold"))       { *c = (Color){ 228, 178,  62, 255 }; *metal = 0.95f; *rough = 0.26f; }
+    else if (!strcmp(slot, "sail_cream")) { *c = (Color){ 240, 226, 190, 255 }; *rough = 0.92f; }
+    else if (!strcmp(slot, "sail_red"))   { *c = (Color){ 170,  28,  22, 255 }; *rough = 0.92f; }
+    else if (!strcmp(slot, "iron"))       { *c = (Color){ 104, 110, 124, 255 }; *metal = 0.90f; *rough = 0.34f; }
+    else if (!strcmp(slot, "rope"))       { *c = (Color){  38,  28,  20, 255 }; *rough = 0.90f; }
     else if (!strcmp(slot, "glow"))       { *c = (Color){ 255, 198,  96, 255 }; *unlit = 1; }
-    else if (!strcmp(slot, "sand"))       *c = (Color){ 202, 172, 112, 255 };
-    else if (!strcmp(slot, "rock_dark"))  *c = (Color){  86,  80,  72, 255 };
-    else if (!strcmp(slot, "rock_light")) *c = (Color){ 116, 108,  94, 255 };
-    else if (!strcmp(slot, "foliage"))    *c = (Color){  50,  96,  42, 255 };
-    else if (!strcmp(slot, "tower_stone"))*c = (Color){ 124, 114, 100, 255 };
-    else if (!strcmp(slot, "roof_dark"))  *c = (Color){  54,  38,  30, 255 };
-    else if (!strcmp(slot, "palm_trunk")) *c = (Color){ 102,  70,  38, 255 };
-    else if (!strcmp(slot, "palm_leaf"))  *c = (Color){  52, 116,  46, 255 };
-    else if (!strcmp(slot, "palm_leaf_dark")) *c = (Color){ 34,  92,  38, 255 };
-    else if (!strcmp(slot, "float_red"))  *c = (Color){ 168,  30,  22, 255 };
-    else                                  *c = (Color){ 180, 180, 180, 255 };
+    else if (!strcmp(slot, "sand"))       { *c = (Color){ 202, 172, 112, 255 }; *rough = 0.90f; }
+    else if (!strcmp(slot, "rock_dark"))  { *c = (Color){  86,  80,  72, 255 }; *rough = 0.88f; }
+    else if (!strcmp(slot, "rock_light")) { *c = (Color){ 116, 108,  94, 255 }; *rough = 0.86f; }
+    else if (!strcmp(slot, "foliage"))    { *c = (Color){  50,  96,  42, 255 }; *rough = 0.84f; }
+    else if (!strcmp(slot, "tower_stone")){ *c = (Color){ 124, 114, 100, 255 }; *rough = 0.82f; }
+    else if (!strcmp(slot, "roof_dark"))  { *c = (Color){  54,  38,  30, 255 }; *rough = 0.80f; }
+    else if (!strcmp(slot, "palm_trunk")) { *c = (Color){ 102,  70,  38, 255 }; *rough = 0.84f; }
+    else if (!strcmp(slot, "palm_leaf"))  { *c = (Color){  52, 116,  46, 255 }; *rough = 0.86f; }
+    else if (!strcmp(slot, "palm_leaf_dark")) { *c = (Color){ 34,  92,  38, 255 }; *rough = 0.88f; }
+    else if (!strcmp(slot, "float_red"))  { *c = (Color){ 168,  30,  22, 255 }; *rough = 0.50f; }
+    else                                  { *c = (Color){ 180, 180, 180, 255 }; }
+}
+
+static Color pbrScaleColor(Color c, float k)
+{
+    int r = (int)((float)c.r*k + 0.5f);
+    int g = (int)((float)c.g*k + 0.5f);
+    int b = (int)((float)c.b*k + 0.5f);
+    if (r > 255) r = 255;
+    if (g > 255) g = 255;
+    if (b > 255) b = 255;
+    return (Color){ (unsigned char)r, (unsigned char)g, (unsigned char)b, 255 };
 }
 
 static void loadScultaModels(void)
@@ -564,10 +623,38 @@ static void loadScultaModels(void)
         mp->slot = p->slot;
         mp->center = (Vector3){ cx, cy, cz };
         mp->mesh = mbFinish(&b);
-        slotStyle(p->slot, &mp->color, &mp->unlit);
+        slotStyle(p->slot, &mp->color, &mp->unlit, &mp->metal, &mp->rough);
         mp->mat = LoadMaterialDefault();
         mp->mat.maps[MATERIAL_MAP_DIFFUSE].texture.id = 0;
-        mp->mat.maps[MATERIAL_MAP_DIFFUSE].color = mp->color;
+        if (mp->unlit)
+        {
+            mp->pbrDiffuse = mp->color;
+            mp->pbrSpec = (Color){ 0, 0, 0, 255 };
+            mp->pbrShininess = 0.0f;
+            mp->mat.maps[MATERIAL_MAP_DIFFUSE].color = mp->color;
+        }
+        else
+        {
+            // Metallic-roughness -> GE fixed function:
+            //   ambient/hemisphere = albedo * (1 - 0.55*metal)   (fake IBL for metals)
+            //   diffuse            = albedo * (1 - metal) * 0.38 (energy left after metal)
+            //   specular (F0)      = albedo * 1.5*metal for metals, ~4% grey for dielectrics
+            //   shininess          = 2 / roughness^4 - 2         (GGX alpha -> Blinn-Phong)
+            float m = mp->metal, r = mp->rough;
+            mp->mat.maps[MATERIAL_MAP_DIFFUSE].color = pbrScaleColor(mp->color, 1.0f - 0.55f*m);
+            mp->pbrDiffuse = pbrScaleColor(mp->color, (1.0f - m)*0.38f);
+            if (m >= 0.5f) mp->pbrSpec = pbrScaleColor(mp->color, 0.04f + 1.50f*m);
+            else
+            {
+                int g = (int)(8.0f + 26.0f*(1.0f - r)*(1.0f - r));
+                if (g > 255) g = 255;
+                mp->pbrSpec = (Color){ (unsigned char)g, (unsigned char)g, (unsigned char)g, 255 };
+            }
+            float sh = 2.0f/(r*r*r*r) - 2.0f;
+            if (sh < 4.0f) sh = 4.0f;
+            if (sh > 90.0f) sh = 90.0f;
+            mp->pbrShininess = sh;
+        }
         mp->baked = bakeMesh(&mp->mesh);
     }
 }
@@ -612,6 +699,17 @@ static unsigned short seaIdx[SEA_I];
 static Mesh seaMesh;
 static Material waterMat;
 
+// Jacobian crest foam: foam strength per vertex + a compacted overlay mesh that only
+// indexes the triangles where the surface compresses.
+static unsigned char seaFoam[SEA_N];
+static float foamVerts[SEA_N*3];
+static float foamUV[SEA_N*2];
+static unsigned char foamCol[SEA_N*4];
+static unsigned short foamIdx[SEA_I];
+static Mesh foamMesh;
+static Material foamMat;
+static int foamTriCount;
+
 static inline float seaFadeAt(float z)
 {
     if (z <= 70.0f) return 1.0f;
@@ -620,10 +718,11 @@ static inline float seaFadeAt(float z)
     return t*t*(3.0f - 2.0f*t);
 }
 
-// Height of the Gerstner surface at world (x,z). The horizontal displacement orbits the
-// surface point, so invert it with two fixed-point steps (amplitude < 1.3 m) and evaluate
-// the crest height at the base coordinate that lands on (x,z).
-static float seaHeightAt(float x, float z, float t)
+// Height and orbital displacement of the Gerstner surface at world (x,z). The horizontal
+// displacement orbits the surface point, so invert it with two fixed-point steps
+// (amplitude < 1.3 m) and evaluate height/orbit at the base coordinate that lands on (x,z).
+static void seaSampleAt(float x, float z, float t, float *hOut, float *oxOut, float *ozOut,
+                        float *sxOut, float *szOut)
 {
     float bx = x, bz = z;
 
@@ -644,7 +743,9 @@ static float seaHeightAt(float x, float z, float t)
         bz = z - ddz;
     }
 
-    float h = 0.0f;
+    float h = 0.0f, ox = 0.0f, oz = 0.0f;
+    float sx = 0.0f, sz = 0.0f;
+    int wantSlope = (sxOut != NULL);
     float fade = seaFadeAt(bz);
     for (int w = 0; w < WAVE_N; w++)
     {
@@ -652,8 +753,30 @@ static float seaHeightAt(float x, float z, float t)
         float s, c;
         ast_sincos(ph, &s, &c);
         h += waveAmp[w]*s;
+        ox += waveSteep[w]*waveAmp[w]*waveDirX[w]*c;
+        oz += waveSteep[w]*waveAmp[w]*waveDirZ[w]*c;
+        if (wantSlope)
+        {
+            float kf = waveK[w]*waveAmp[w];
+            sx += kf*waveDirX[w]*c;
+            sz += kf*waveDirZ[w]*c;
+        }
     }
-    return h*fade;
+    if (hOut != NULL) *hOut = h*fade;
+    if (oxOut != NULL) *oxOut = ox*fade;
+    if (ozOut != NULL) *ozOut = oz*fade;
+    if (wantSlope)
+    {
+        *sxOut = sx*fade;
+        *szOut = sz*fade;
+    }
+}
+
+static float seaHeightAt(float x, float z, float t)
+{
+    float h = 0.0f;
+    seaSampleAt(x, z, t, &h, NULL, NULL, NULL, NULL);
+    return h;
 }
 
 static void seaInit(void)
@@ -685,6 +808,18 @@ static void seaInit(void)
     seaMesh.animNormals = seaNorms;
     seaMesh.texcoords = seaUV;
     seaMesh.indices = seaIdx;
+
+    memset(&foamMesh, 0, sizeof(foamMesh));
+    foamMesh.vertexCount = 0;
+    foamMesh.triangleCount = 0;
+    foamMesh.vertices = foamVerts;
+    foamMesh.texcoords = foamUV;
+    foamMesh.colors = foamCol;
+    foamMesh.indices = foamIdx;
+    foamMat = LoadMaterialDefault();
+    foamMat.maps[MATERIAL_MAP_DIFFUSE].texture.id = texCrest.id;
+    foamMat.maps[MATERIAL_MAP_DIFFUSE].color = (Color){ 255, 255, 255, 255 };
+    foamTriCount = 0;
 }
 
 static void seaUpdate(const Camera *cam, float t)
@@ -709,6 +844,8 @@ static void seaUpdate(const Camera *cam, float t)
         float hw = d*SEA_HALF_K;
         float rxw = rx*hw, rzw = rz*hw;
         float fade = seaFadeAt(bz);
+        // Crest foam fades out before the fogged distance so no overdraw is spent there.
+        float foamFade = (d <= 80.0f)? 1.0f : clampf((140.0f - d)/60.0f, 0.0f, 1.0f);
 
         // Per-wave row constants for the Gerstner displacement and its two partial
         // derivatives: phase(u) = basePh + u*stepU, S = sin, C = cos.
@@ -775,8 +912,67 @@ static void seaUpdate(const Camera *cam, float t)
             float *uv = &seaUV[idx*2];
             uv[0] = x*inv12 + uvOffU;
             uv[1] = z*inv12 + uvOffV;
+
+            // Jacobian of the horizontal displacement map: J = txx*tzz - txz^2.
+            // The surface pinches at crests where J drops; foam gathers there.
+            unsigned char fa = 0;
+            if (foamFade > 0.0f)
+            {
+                float jac = txx*tzz - txz*txz;
+                if (jac < 0.76f)
+                {
+                    float foam = smoothf(0.76f, 0.42f, jac)*foamFade;
+                    if (foam >= 0.02f) fa = (unsigned char)(foam*235.0f);
+                }
+            }
+            seaFoam[idx] = fa;
         }
     }
+
+    // Compact the foam overlay to the foaming triangles and only their vertices, so the
+    // generic dynamic-mesh pack handles a few dozen verts instead of the whole ocean grid.
+    // Foam strengths are already bytes, so the triangle filter is integer-only.
+    static unsigned short foamMap[SEA_N];
+    int fk = 0, fvN = 0;
+    memset(foamMap, 0xFF, sizeof(foamMap));
+    // Only the first 13 row-cells can carry foam (foamFade reaches 0 beyond 140 m).
+    const int foamIdxMax = 13*(SEA_COLS - 1)*6;
+    for (int q = 0; q < foamIdxMax; q += 3)
+    {
+        unsigned short ids[3] = { seaIdx[q], seaIdx[q + 1], seaIdx[q + 2] };
+        unsigned char f = seaFoam[ids[0]];
+        if (seaFoam[ids[1]] > f) f = seaFoam[ids[1]];
+        if (seaFoam[ids[2]] > f) f = seaFoam[ids[2]];
+        if (f <= 34) continue;
+
+        for (int c = 0; c < 3; c++)
+        {
+            int id = ids[c];
+            unsigned int m = foamMap[id];
+            if (m == 0xFFFFu)
+            {
+                m = (unsigned int)fvN++;
+                foamMap[id] = (unsigned short)m;
+                const float *v = &seaVerts[id*3];
+                float *fv = &foamVerts[m*3];
+                fv[0] = v[0];
+                fv[1] = v[1] + 0.06f;
+                fv[2] = v[2];
+                float *fuv = &foamUV[m*2];
+                fuv[0] = v[0]*(1.0f/9.0f) + t*0.012f;
+                fuv[1] = v[2]*(1.0f/9.0f) - t*0.010f;
+                unsigned char *cl = &foamCol[m*4];
+                cl[0] = 238;
+                cl[1] = 247;
+                cl[2] = 245;
+                cl[3] = seaFoam[id];
+            }
+            foamIdx[fk++] = (unsigned short)m;
+        }
+    }
+    foamTriCount = fk/3;
+    foamMesh.vertexCount = fvN;
+    foamMesh.triangleCount = foamTriCount;
 }
 
 /* ------------------------------------------------------------------------------------------
@@ -800,10 +996,10 @@ typedef struct {
 // edge to the other, so a continuous run never empties out and the wrap is never visible.
 static ShipDef shipDefs[SHIP_N] = {
     { "galleon",    46.0f,  26.0f, -1.0f, 0.0f, 1.25f, 1.00f, 0.0f,  38.0f, { 140, 500, 574 } },
-    { "sloop",      53.0f,  34.0f, -1.0f, 0.0f, 1.55f, 0.95f, 1.3f,  71.0f, { 300, 545, -1 } },
-    { "sloop",      49.0f,  30.0f, -1.0f, 0.0f, 1.15f, 0.90f, 2.1f,  30.0f, { 420, -1, -1 } },
-    { "ship_far",  125.0f, 100.0f, -1.0f, 0.0f, 2.00f, 1.05f, 3.0f, 145.7f, { -1, -1, -1 } },
-    { "ship_far",  138.0f, 115.0f, -1.0f, 0.0f, 1.60f, 0.85f, 4.0f,  75.3f, { -1, -1, -1 } },
+    { "sloop",      62.0f,  43.0f, -1.0f, 0.0f, 1.55f, 0.95f, 1.3f,  95.0f, { 300, 545, -1 } },
+    { "sloop",      56.0f,  36.0f, -1.0f, 0.0f, 1.15f, 0.90f, 2.1f,  62.0f, { 420, -1, -1 } },
+    { "ship_far",  125.0f,  75.0f, -1.0f, 0.0f, 2.00f, 1.05f, 3.0f, 145.7f, { -1, -1, -1 } },
+    { "ship_far",  138.0f,  90.0f, -1.0f, 0.0f, 1.60f, 0.85f, 4.0f, 135.0f, { -1, -1, -1 } },
 };
 
 static Matrix shipXf[SHIP_N];
@@ -814,7 +1010,13 @@ static Matrix sloopXf[SHIP_N];
 static Matrix farXf[SHIP_N];
 static int galleonN, sloopN, farN;
 
-static const Vector3 ISLAND_POS = { 45.0f, 0.0f, 58.0f };
+// Buoyancy state per floating body: heave/pitch/roll with spring-damper dynamics.
+static float shipHeave[SHIP_N], shipHeaveV[SHIP_N];
+static float shipPitch[SHIP_N], shipPitchV[SHIP_N];
+static float shipRoll[SHIP_N], shipRollV[SHIP_N];
+static int shipDynReady;
+
+static const Vector3 ISLAND_POS = { -45.0f, 0.0f, 58.0f };
 #define ISLAND_SCALE 1.25f
 static Matrix islandXf;
 #define PALM_N 5
@@ -826,6 +1028,18 @@ static Matrix buoyXf[BUOY_N];
 static float buoyX[BUOY_N] = { -9.0f, 7.5f };
 static float buoyZ[BUOY_N] = { 16.0f, 29.0f };
 static float buoyPhase[BUOY_N] = { 0.7f, 2.6f };
+static float buoyHeave[BUOY_N], buoyHeaveV[BUOY_N];
+static float buoyPitch[BUOY_N], buoyPitchV[BUOY_N];
+static float buoyRoll[BUOY_N], buoyRollV[BUOY_N];
+static int buoyDynReady;
+
+static inline float buoySpring(float *x, float *v, float target, float k, float c, float dt)
+{
+    float acc = k*(target - *x) - c*(*v);
+    *v += acc*dt;
+    *x += (*v)*dt;
+    return *x;
+}
 
 // Position on the wrapping lane `back` seconds before t (unwrapped across the recent edge so
 // wakes trail off the edge instead of jumping when the ship wraps).
@@ -844,7 +1058,7 @@ static void shipPosAt(const ShipDef *s, float t, float *x, float *z)
     shipPosAtBack(s, t, 0.0f, x, z);
 }
 
-static void updateWorldTransforms(float t)
+static void updateWorldTransforms(float t, float dt)
 {
     galleonN = 0;
     sloopN = 0;
@@ -854,33 +1068,55 @@ static void updateWorldTransforms(float t)
         const ShipDef *s = &shipDefs[i];
         float x, z;
         shipPosAt(s, t, &x, &z);
-        shipPos[i] = (Vector3){ x, 0.0f, z };
         float yaw = atan2f(s->dx, s->dz) + 0.035f*sinf(t*0.37f + s->phase);
         shipHeading[i] = yaw;
 
-        // Sample the waves at bow/stern and port/starboard for pitch and roll.
+        // Sample the wave surface under the hull: bow/stern drive pitch, port/starboard
+        // drive roll, and the five points feed the heave target. The centre sample also
+        // returns the Gerstner orbital surge/sway the hull partly follows.
         float fx = s->dx, fz = s->dz;
         float rx = fz, rz = -fx;                    // ship right (local -X for +Z forward)
+        float hMid, orbX, orbZ;
+        seaSampleAt(x, z, t, &hMid, &orbX, &orbZ, NULL, NULL);
         float hBow = seaHeightAt(x + fx*4.6f, z + fz*4.6f, t);
         float hStern = seaHeightAt(x - fx*5.2f, z - fz*5.2f, t);
         float hRight = seaHeightAt(x + rx*1.9f, z + rz*1.9f, t);
         float hLeft = seaHeightAt(x - rx*1.9f, z - rz*1.9f, t);
-        float hMid = seaHeightAt(x, z, t);
-        float bob = hMid*0.78f + 0.05f*sinf(t*1.35f + s->phase);
-        float pitch = atan2f(hBow - hStern, 9.8f)*0.85f + 0.018f*sinf(t*0.55f + s->phase);
-        float roll = atan2f(hLeft - hRight, 3.8f)*0.85f + 0.030f*sinf(t*0.80f + s->phase*1.7f);
+
+        float targetHeave = (hBow + hStern + hLeft + hRight + 2.0f*hMid)*(1.0f/6.0f);
+        float targetPitch = atan2f(hBow - hStern, 9.8f);
+        float targetRoll = atan2f(hLeft - hRight, 3.8f);
+
+        if (!shipDynReady)
+        {
+            shipHeave[i] = targetHeave; shipHeaveV[i] = 0.0f;
+            shipPitch[i] = targetPitch; shipPitchV[i] = 0.0f;
+            shipRoll[i] = targetRoll;   shipRollV[i] = 0.0f;
+        }
+        buoySpring(&shipHeave[i], &shipHeaveV[i], targetHeave, 10.0f, 3.6f, dt);
+        buoySpring(&shipPitch[i], &shipPitchV[i], targetPitch, 8.0f, 2.8f, dt);
+        buoySpring(&shipRoll[i], &shipRollV[i], targetRoll, 8.0f, 2.8f, dt);
+        if (shipPitch[i] > 0.5f) shipPitch[i] = 0.5f;
+        if (shipPitch[i] < -0.5f) shipPitch[i] = -0.5f;
+        if (shipRoll[i] > 0.5f) shipRoll[i] = 0.5f;
+        if (shipRoll[i] < -0.5f) shipRoll[i] = -0.5f;
+
+        float swayX = orbX*0.55f, swayZ = orbZ*0.55f;
+        float px = x + swayX, pz = z + swayZ;
+        shipPos[i] = (Vector3){ px, shipHeave[i], pz };
 
         Matrix m = MatrixScale(s->scale, s->scale, s->scale);
         m = MatrixMultiply(m, MatrixRotateY(yaw));
-        m = MatrixMultiply(m, MatrixRotateX(pitch));
-        m = MatrixMultiply(m, MatrixRotateZ(roll));
-        m = MatrixMultiply(m, MatrixTranslate(x, bob, z));
+        m = MatrixMultiply(m, MatrixRotateX(shipPitch[i]));
+        m = MatrixMultiply(m, MatrixRotateZ(shipRoll[i]));
+        m = MatrixMultiply(m, MatrixTranslate(px, shipHeave[i], pz));
         shipXf[i] = m;
 
         if (!strcmp(s->model, "galleon")) galleonXf[galleonN++] = m;
         else if (!strcmp(s->model, "ship_far")) farXf[farN++] = m;
         else sloopXf[sloopN++] = m;
     }
+    shipDynReady = 1;
 
     // Island: fixed landmark on the right.
     islandXf = MatrixMultiply(MatrixScale(ISLAND_SCALE, ISLAND_SCALE, ISLAND_SCALE),
@@ -912,7 +1148,7 @@ static void updateWorldTransforms(float t)
     // Sea rocks.
     static const float rockPos[ROCK_N][4] = {
         { -22.0f, 46.0f, 2.4f, 0.6f }, { -36.0f, 60.0f, 3.0f, 2.2f },
-        {  16.0f, 42.0f, 1.7f, 4.0f }, {  45.0f, 28.0f, 2.0f, 1.4f },
+        { -58.0f, 40.0f, 1.7f, 4.0f }, {  -8.0f, 52.0f, 2.0f, 1.4f },
     };
     for (int i = 0; i < ROCK_N; i++)
     {
@@ -923,19 +1159,89 @@ static void updateWorldTransforms(float t)
                                                   MatrixTranslate(rockPos[i][0], y, rockPos[i][1])));
     }
 
-    // Channel buoys.
+    // Channel buoys: light bodies, so a stiffer/underdamped buoyancy spring.
     for (int i = 0; i < BUOY_N; i++)
     {
         float x = buoyX[i], z = buoyZ[i];
-        float h = seaHeightAt(x, z, t);
-        float roll = 0.10f*sinf(t*1.4f + buoyPhase[i]);
-        float pitch = 0.07f*sinf(t*1.1f + buoyPhase[i]*1.7f);
-        Matrix m = MatrixRotateY(0.4f*(float)i);
-        m = MatrixMultiply(m, MatrixRotateX(pitch));
-        m = MatrixMultiply(m, MatrixRotateZ(roll));
-        m = MatrixMultiply(m, MatrixTranslate(x, h*0.85f, z));
+        float h, orbX, orbZ, slopeX, slopeZ;
+        seaSampleAt(x, z, t, &h, &orbX, &orbZ, &slopeX, &slopeZ);
+        float targetPitch = slopeZ;
+        float targetRoll = -slopeX;
+
+        if (!buoyDynReady)
+        {
+            buoyHeave[i] = h; buoyHeaveV[i] = 0.0f;
+            buoyPitch[i] = targetPitch; buoyPitchV[i] = 0.0f;
+            buoyRoll[i] = targetRoll;   buoyRollV[i] = 0.0f;
+        }
+        buoySpring(&buoyHeave[i], &buoyHeaveV[i], h, 16.0f, 3.0f, dt);
+        buoySpring(&buoyPitch[i], &buoyPitchV[i], targetPitch, 11.0f, 2.4f, dt);
+        buoySpring(&buoyRoll[i], &buoyRollV[i], targetRoll, 11.0f, 2.4f, dt);
+        if (buoyPitch[i] > 0.45f) buoyPitch[i] = 0.45f;
+        if (buoyPitch[i] < -0.45f) buoyPitch[i] = -0.45f;
+        if (buoyRoll[i] > 0.45f) buoyRoll[i] = 0.45f;
+        if (buoyRoll[i] < -0.45f) buoyRoll[i] = -0.45f;
+
+        Matrix m = MatrixRotateY(0.4f*(float)i + 0.10f*sinf(t*0.9f + buoyPhase[i]));
+        m = MatrixMultiply(m, MatrixRotateX(buoyPitch[i]));
+        m = MatrixMultiply(m, MatrixRotateZ(buoyRoll[i]));
+        m = MatrixMultiply(m, MatrixTranslate(x + orbX*0.85f, buoyHeave[i], z + orbZ*0.85f));
         buoyXf[i] = m;
     }
+    buoyDynReady = 1;
+}
+
+// Close chase camera behind the lead galleon. The pad offsets orbit/zoom around the stern
+// anchor; the yaw clamp keeps the lens on the open-water side of the lane so the other ships
+// pass ahead rather than through the near plane.
+static void updateChaseCamera(Camera *cam, float t, float dt, float userYaw, float userPitch, float userZoom)
+{
+    const ShipDef *s = &shipDefs[0];
+    Vector3 sp = shipPos[0];
+    float fwdX = s->dx, fwdZ = s->dz;
+    float behindX = -fwdX, behindZ = -fwdZ;
+    float sideX = fwdZ, sideZ = -fwdX;
+
+    float az = -0.16f + userYaw;
+    float el = 0.17f + userPitch;
+    if (el < 0.06f) el = 0.06f;
+    if (el > 0.60f) el = 0.60f;
+    float dist = 17.5f*userZoom;
+    float ce = cosf(el), se = sinf(el);
+    float ca = cosf(az), sa = sinf(az);
+    float dirX = behindX*ca + sideX*sa;
+    float dirZ = behindZ*ca + sideZ*sa;
+
+    Vector3 anchor = { sp.x + fwdX*1.0f, sp.y + 3.1f, sp.z + fwdZ*1.0f };
+    Vector3 desired = { anchor.x + dirX*dist*ce,
+                        anchor.y + dist*se,
+                        anchor.z + dirZ*dist*ce };
+    Vector3 look = { sp.x + fwdX*4.0f, sp.y + 4.8f, sp.z + fwdZ*4.0f };
+
+    float wh = seaHeightAt(desired.x, desired.z, t);
+    if (desired.y < wh + 1.6f) desired.y = wh + 1.6f;
+
+    static Vector3 cs, ct;
+    static int camInit = 0;
+    if (!camInit) { cs = desired; ct = look; camInit = 1; }
+    else
+    {
+        float jx = desired.x - cs.x, jz = desired.z - cs.z;
+        if ((jx*jx + jz*jz) > 400.0f) { cs = desired; ct = look; }  // lane wrap: cut
+        else
+        {
+            float k = 7.0f*dt;
+            if (k > 1.0f) k = 1.0f;
+            cs.x += (desired.x - cs.x)*k;
+            cs.y += (desired.y - cs.y)*k;
+            cs.z += (desired.z - cs.z)*k;
+            ct.x += (look.x - ct.x)*k;
+            ct.y += (look.y - ct.y)*k;
+            ct.z += (look.z - ct.z)*k;
+        }
+    }
+    cam->position = cs;
+    cam->target = ct;
 }
 
 // Draw all parts of a model with a given lit/unlit state.
@@ -947,6 +1253,13 @@ static void drawModel(const char *model, const Matrix *xf, int count, int wantUn
         ModelPart *mp = &mparts[i];
         if (strcmp(mp->model, model) != 0) continue;
         if (mp->unlit != wantUnlit) continue;
+        if (!wantUnlit)
+        {
+            rlpspMaterial(GE_RGBA(0, 0, 0, 255),
+                          GE_RGBA(mp->pbrDiffuse.r, mp->pbrDiffuse.g, mp->pbrDiffuse.b, 255),
+                          GE_RGBA(mp->pbrSpec.r, mp->pbrSpec.g, mp->pbrSpec.b, 255),
+                          GE_RGBA(0, 0, 0, 255), mp->pbrShininess);
+        }
         Matrix tmp[8];
         if (count > 8) count = 8;
         for (int k = 0; k < count; k++)
@@ -1807,19 +2120,16 @@ int main(void)
     rlpspEnableLighting(1);
     rlpspEnableFog(1);
 
-    TraceLog(LOG_INFO, "PIRATE init models=%d parts=%d tex clouds=%dx%d water=%dx%d glow=%u smoke=%u foam=%u flag=%u",
+    TraceLog(LOG_INFO, "PIRATE init models=%d parts=%d tex clouds=%dx%d water=%dx%d glow=%u smoke=%u foam=%u flag=%u crest=%u",
              SCULTA_MODEL_PART_COUNT, mpartCount,
              texClouds.width, texClouds.height, texWater.width, texWater.height,
-             (unsigned)texGlow.id, (unsigned)texSmoke.id, (unsigned)texFoam.id, (unsigned)texFlag.id);
+             (unsigned)texGlow.id, (unsigned)texSmoke.id, (unsigned)texFoam.id, (unsigned)texFlag.id, (unsigned)texCrest.id);
 
     Camera camera = { 0 };
     camera.up = (Vector3){ 0.0f, 1.0f, 0.0f };
     camera.fovy = 50.0f;
     camera.projection = CAMERA_PERSPECTIVE;
 
-    Vector3 camTarget = { 0.4f, 3.2f, 9.0f };
-    const float camDist = 29.0f;
-    const float camElev = 0.0603f;      // atan(1.75 / 29)
     float userYaw = 0.0f, userPitch = 0.0f, userZoom = 1.0f;
 
     PspCountersReset();
@@ -1850,26 +2160,16 @@ int main(void)
         {
             userYaw = 0.0f; userPitch = 0.0f; userZoom = 1.0f;
         }
-        userYaw = clampf(userYaw, -0.75f, 0.75f);
+        // Chase-camera orbit stays on the open-water side of the hero lane.
+        userYaw = clampf(userYaw, -0.60f, 0.15f);
         userPitch = clampf(userPitch, -0.10f, 0.35f);
-        userZoom = clampf(userZoom, 0.62f, 1.55f);
+        userZoom = clampf(userZoom, 0.80f, 1.55f);
 
-        float yaw = userYaw + 0.032f*sinf(t*0.20f);
-        float elev = camElev + userPitch + 0.010f*sinf(t*0.17f + 0.8f);
-        if (elev < 0.03f) elev = 0.03f;
-        float dist = camDist*userZoom*(1.0f + 0.015f*sinf(t*0.13f));
-        Vector3 camPos = {
-            camTarget.x + sinf(yaw)*dist*cosf(elev),
-            camTarget.y + sinf(elev)*dist,
-            camTarget.z - cosf(yaw)*dist*cosf(elev)
-        };
-        camera.position = camPos;
-        camera.target = camTarget;
-
+        // ---- world / animation update ----
+        updateWorldTransforms(t, dt);
         PROF_ADD(0);
         PROF_T0();
-        // ---- world / animation update ----
-        updateWorldTransforms(t);
+        updateChaseCamera(&camera, t, dt, userYaw, userPitch, userZoom);
         PROF_ADD(14);
         PROF_T0();
         seaUpdate(&camera, t);
@@ -1927,30 +2227,53 @@ int main(void)
 #endif
             BeginMode3D(camera);
                 rlDisableTexture();
-                rlpspLightAmbient(GE_RGBA(204, 186, 168, 255));
-                rlpspLight(0, 1, SUN_DIR_X, SUN_DIR_Y, SUN_DIR_Z,
-                           GE_RGBA(255, 198, 136, 255), GE_RGBA(255, 226, 180, 255), 1.0f, 0.0f, 0.0f);
-                rlpspLight(1, 1, 0.32f, 0.82f, -0.46f,
-                           GE_RGBA(70, 92, 128, 255), GE_RGBA(0, 0, 0, 255), 1.0f, 0.0f, 0.0f);
+                rlpspLightAmbient(GE_RGBA(224, 208, 190, 255));
+                {
+                    // GE lighting is evaluated in view space: rotate the world sun direction
+                    // into camera space so the sun stays fixed in the sky as the chase camera turns.
+                    Matrix view = MatrixLookAt(camera.position, camera.target, camera.up);
+                    Vector3 sd = Vector3Normalize((Vector3){ SUN_DIR_X, SUN_DIR_Y, SUN_DIR_Z });
+                    Vector3 lv = {
+                        view.m0*sd.x + view.m4*sd.y + view.m8*sd.z,
+                        view.m1*sd.x + view.m5*sd.y + view.m9*sd.z,
+                        view.m2*sd.x + view.m6*sd.y + view.m10*sd.z
+                    };
+                    rlpspLight(0, 1, lv.x, lv.y, lv.z,
+                               GE_RGBA(255, 198, 136, 255), GE_RGBA(255, 226, 180, 255), 1.0f, 0.0f, 0.0f);
+                }
                 rlpspEnableLighting(1);
                 rlpspEnableFog(1);
                 rlpspFog(42.0f, 150.0f, GE_RGBA(255, 176, 112, 255));
 
                 PROF_ADD(15);
                 PROF_T0();
-                // ocean (lit, textured, special specular material)
+                // PBR-inspired water: low diffuse albedo, strong Fresnel-tinted warm specular
+                // (roughness ~0.2 mapped to a broad GU exponent so crest glints stay readable).
                 rlpspMaterial(GE_RGBA(0, 0, 0, 255), GE_RGBA(74, 92, 96, 255), GE_RGBA(255, 230, 190, 255), GE_RGBA(0, 0, 0, 255), 34.0f);
 #if !defined(NO_WATER)
                 rlpspSetForceCleanHint(1);
                 DrawMesh(seaMesh, waterMat, MatrixIdentity());
                 rlpspSetForceCleanHint(0);
-                rlDisableTexture();
+#if !defined(NO_FOAM)
+                // Jacobian crest foam: unlit alpha-blended overlay, compacted to foaming tris.
+                if (foamTriCount > 0)
+                {
+                    rlpspEnableLighting(0);
+                    rlpspSetForceCleanHint(1);
+                    BeginBlendMode(BLEND_ALPHA);
+                    PSP_SetDepthBias(0.05f, 4.0f);
+                    DrawMesh(foamMesh, foamMat, MatrixIdentity());
+                    PSP_SetDepthBias(0.0f, 0.0f);
+                    EndBlendMode();
+                    rlpspSetForceCleanHint(0);
+                    rlpspEnableLighting(1);
+                }
+#endif
                 PROF_ADD(8);
                 PROF_T0();
 #endif
 
-                // ships, island, palms, buoys, rocks (lit)
-                rlpspMaterial(GE_RGBA(0, 0, 0, 255), GE_RGBA(132, 114, 94, 255), GE_RGBA(50, 42, 34, 255), GE_RGBA(0, 0, 0, 255), 9.0f);
+                // ships, island, palms, buoys, rocks (lit, per-part PBR materials)
 #if !defined(NO_MODELS)
                 drawModel("galleon", galleonXf, galleonN, 0);
                 drawModel("sloop", sloopXf, sloopN, 0);
@@ -2035,8 +2358,8 @@ int main(void)
                      (PspCountersSwapSeconds()/(double)PspCountersSwapCalls())*1000.0 : 0.0;
 #if defined(PSP_PROFILE_PASSES)
     {
-        const char *pn[16] = { "input", "upd_rest", "begin", "sky", "3d", "glows", "hud", "enddraw",
-                               "water", "models_lit", "models_unl", "flags", "fx", "sea_upd", "world", "lights" };
+        const char *pn[16] = { "in_world", "upd_rest", "begin", "sky", "3d", "glows", "hud", "enddraw",
+                               "water", "models_lit", "models_unl", "flags", "fx", "sea_upd", "camera", "lights" };
         char line[512]; int off = 0;
         off += snprintf(line + off, sizeof(line) - (size_t)off, "PROF us/frame:");
         for (int i = 0; i < 16; i++)

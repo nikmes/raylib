@@ -19,7 +19,7 @@ hull = loft([
   (0.40, plan(1.16, 4.3, 4.15)),
   (0.85, plan(1.26, 4.45, 4.30)),
   (1.15, plan(1.18, 4.2, 4.15))
-], segs=22) | mat("wood_dark", color=(0.20,0.115,0.065))
+], segs=12) | mat("wood_dark", color=(0.20,0.115,0.065))
 deck = box(1.55, 6.0, 0.09, at=(0, 0.45, 1.195)) | mat("wood_mid", color=(0.36,0.22,0.12))
 # railings
 rail_p = tube([(0.78, -2.55, 1.44), (1.00, -1.1, 1.46), (1.16, 0.25, 1.46), (1.05, 2.0, 1.46), (0.78, 3.15, 1.46)], r=0.06) | mat("trim_red", color=(0.48,0.06,0.05))
@@ -36,32 +36,29 @@ lantern_cap = box(0.23, 0.23, 0.06, at=(0, 4.06, 2.02)) | mat("iron", color=(0.0
 fore_top = box(1.35, 0.95, 0.07, at=(0, -3.25, 1.37)) | mat("wood_mid", color=(0.36,0.22,0.12))
 bowsprit = tube([(0, -4.05, 1.45), (0, -5.2, 1.78), (0, -6.4, 2.12)], r=0.06) | mat("wood_mid", color=(0.36,0.22,0.12))
 # masts
-fore_mast = cone(0.14, 0.08, 6.9, segs=8, at=(0, -1.65, 4.60)) | mat("wood_mid", color=(0.36,0.22,0.12))
-fore_collar = cyl(0.22, 0.22, segs=6, at=(0, -1.65, 1.38)) | mat("wood_dark", color=(0.20,0.115,0.065))
-main_mast = cone(0.16, 0.09, 8.3, segs=8, at=(0, 0.85, 5.30)) | mat("wood_mid", color=(0.36,0.22,0.12))
-main_collar = cyl(0.24, 0.24, segs=6, at=(0, 0.85, 1.40)) | mat("wood_dark", color=(0.20,0.115,0.065))
+fore_mast = cone(0.14, 0.08, 6.9, segs=6, at=(0, -1.65, 4.60)) | mat("wood_mid", color=(0.36,0.22,0.12))
+fore_collar = cyl(0.22, 0.22, segs=5, at=(0, -1.65, 1.38)) | mat("wood_dark", color=(0.20,0.115,0.065))
+main_mast = cone(0.16, 0.09, 8.3, segs=6, at=(0, 0.85, 5.30)) | mat("wood_mid", color=(0.36,0.22,0.12))
+main_collar = cyl(0.24, 0.24, segs=5, at=(0, 0.85, 1.40)) | mat("wood_dark", color=(0.20,0.115,0.065))
 # yards
 yard_f0 = cyl(0.052, 3.3, segs=6, axis=x, at=(0, -1.65, 5.40)) | mat("wood_dark", color=(0.20,0.115,0.065))
 yard_f1 = cyl(0.045, 2.5, segs=6, axis=x, at=(0, -1.65, 6.75)) | mat("wood_dark", color=(0.20,0.115,0.065))
 yard_m0 = cyl(0.056, 4.1, segs=6, axis=x, at=(0, 0.85, 6.00)) | mat("wood_dark", color=(0.20,0.115,0.065))
 yard_m1 = cyl(0.048, 3.1, segs=6, axis=x, at=(0, 0.85, 7.60)) | mat("wood_dark", color=(0.20,0.115,0.065))
 # sails
-sail_f0 = sail(3.0, 3.4, 5.30, 3.20, -1.72, 0.72, 3, 4) | mat("sail_cream", color=(0.90,0.84,0.68))
+sail_f0 = sail(3.0, 3.4, 5.30, 3.20, -1.72, 0.72, 2, 3) | mat("sail_cream", color=(0.90,0.84,0.68))
 sail_f1 = sail(2.3, 2.6, 6.65, 5.55, -1.72, 0.52, 2, 3) | mat("sail_red", color=(0.60,0.075,0.065))
-sail_m0 = sail(3.8, 4.2, 5.90, 3.05, 0.78, 0.90, 3, 5) | mat("sail_cream", color=(0.90,0.84,0.68))
+sail_m0 = sail(3.8, 4.2, 5.90, 3.05, 0.78, 0.90, 2, 4) | mat("sail_cream", color=(0.90,0.84,0.68))
 sail_m1 = sail(2.9, 3.2, 7.50, 6.10, 0.78, 0.68, 2, 4) | mat("sail_red", color=(0.60,0.075,0.065))
 # rigging
 stay_bow = tube([(0, 0.85, 9.0), (0, -3.0, 4.6), (0, -6.3, 2.15)], r=0.020) | mat("rope", color=(0.11,0.085,0.065))
 stay_aft = tube([(0, 0.85, 9.0), (0, 2.8, 5.5), (0, 3.9, 2.1)], r=0.020) | mat("rope", color=(0.11,0.085,0.065))
 shroud_m_p = tube([(0.10, 0.85, 7.0), (1.10, 0.9, 1.48)], r=0.018) | mat("rope", color=(0.11,0.085,0.065))
-shroud_f_p = tube([(0.08, -1.65, 5.9), (0.85, -1.6, 1.48)], r=0.018) | mat("rope", color=(0.11,0.085,0.065))
 # cannons
 def cannon(y) = [
-  cyl(0.09, 0.75, segs=5, axis=x, at=(1.20, y, 0.86)),
-  cyl(0.09, 0.75, segs=5, axis=x, at=(-1.20, y, 0.86))
+  cyl(0.09, 0.75, segs=4, axis=x, at=(1.20, y, 0.86)),
+  cyl(0.09, 0.75, segs=4, axis=x, at=(-1.20, y, 0.86))
 ]
 can_0 = cannon(-1.15) | mat("iron", color=(0.09,0.10,0.12))
 can_1 = cannon(1.15) | mat("iron", color=(0.09,0.10,0.12))
 # deck props
-barrel_0 = cyl(0.18, 0.40, segs=6, at=(-0.55, -2.3, 1.43)) | mat("wood_dark", color=(0.20,0.115,0.065))
-crate_0 = box(0.42, 0.42, 0.38, at=(0.50, 2.0, 1.42)) | mat("wood_mid", color=(0.36,0.22,0.12))

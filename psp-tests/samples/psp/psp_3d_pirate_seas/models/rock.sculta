@@ -1,4 +1,3 @@
 smooth(45)
 rock_a = icosphere(1.9, subdiv=1) | scale(1.10, 1.25, 0.85) | move(0, 0, -0.25) | mat("rock_dark", color=(0.30,0.29,0.27))
 rock_b = icosphere(1.05, subdiv=1) | scale(1.20, 0.90, 0.90) | move(1.75, 0.50, -0.35) | mat("rock_light", color=(0.41,0.38,0.34))
-rock_c = icosphere(0.75, subdiv=1) | scale(1.00, 1.10, 0.80) | move(-1.55, -0.65, -0.40) | mat("rock_dark", color=(0.30,0.29,0.27))

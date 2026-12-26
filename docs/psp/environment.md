@@ -170,11 +170,11 @@ cp -r src/platforms $PSPDEV/psp/include/     # rlgl.h includes platforms/rlpsp_b
   `sha256 1908d153…` (4,089,948 B), Lane A `e977d7be…` (4,088,932 B), headers `RAYLIB_VERSION "6.5-dev"`.
   `PSP_COOKED_ASSETS=1` is the standard default since P17-S1 (Sprint 164); raw-default archives
   `bc08fe61…` (Lane B) / `1d3e63ca…` (Lane A) are kept in `/home/psp/evidence/p17s1/` as the `=0` control.
-- **pspgu is the installed `libGL.a` / `libpspgu_native.a`.** The in-tree driver (`tools/pspgu`, version **b65**)
+- **pspgu is the installed `libGL.a` / `libpspgu_native.a`.** The in-tree driver (`tools/pspgu`, version **b66**)
   is installed with `tools/pspgu-build.sh`; `PSPGU_VFPU` defaults to `1` (`PSPGU_VFPU=0` restores the scalar
   clip/matrix path), `PSPGU_QUEUE` defaults to `1` (P10-S53: zero-copy merged runs in the per-list arena plus
   async `GU_SEND` submission; `PSPGU_QUEUE=0` restores the direct control), and the final install verifies clean
-  with content hash `ec4f7f79…` (b65 fixes the software-clip clean-run emitter to keep `GU_INDEX_16BIT` on indexed draws). `--check` reports a **content hash over the archive's object bytes** and, on a
+  with content hash `58ed0183…` (b65 fixed the software-clip clean-run emitter to keep `GU_INDEX_16BIT` on indexed draws; b66 initialises disabled `ClipV` attributes so FPU garbage cannot trap in `clipLerp`). `--check` reports a **content hash over the archive's object bytes** and, on a
   second line, the **legacy symbol hash** that b43–b48 records quote — the two are not comparable.
   `--verify-install` compares the installed objects with a fresh build. pspGL is kept at
   `$PSPDEV/psp/lib/libGL.a.pspgl-backup`; `--restore` puts it back. Another session can switch this library: run
