@@ -15,7 +15,9 @@
 #ifndef PSP_COUNTERS_H
 #define PSP_COUNTERS_H
 
+#if defined(PLATFORM_PSP)
 #include <GL/gl.h>
+#endif
 
 typedef struct {
     unsigned int begins;        // glBegin calls, all modes

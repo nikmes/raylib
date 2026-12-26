@@ -1,0 +1,19 @@
+{
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "vita",
+      "displayName": "PS Vita (VitaSDK + v2d)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/../build-vita",
+      "toolchainFile": "$env{VITASDK}/share/vita.toolchain.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "V2D_DIR": "$env{V2D_DIR}"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "vita", "configurePreset": "vita" }
+  ]
+}

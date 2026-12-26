@@ -1,5 +1,5 @@
 site_name: Creepy Cavern Crawl — AI memory map
-site_description: AI-first design & architecture memory map for psp_2d_jungle_cave (PSP 2D game)
+site_description: AI-first design & architecture memory map for psp_2d_jungle_cave (PSP + PS Vita 2D game, single source)
 site_author: nikmes
 docs_dir: docs
 use_directory_urls: true

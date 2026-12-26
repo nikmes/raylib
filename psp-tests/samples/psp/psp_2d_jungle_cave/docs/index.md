@@ -1,10 +1,13 @@
 # AI orientation — read this first
 
 **Game:** *Creepy Cavern Crawl* (sample/internal name `psp_2d_jungle_cave`)
-**Target:** Sony PSP (PSP-1000 at 222 MHz and PSP Street), 480×272 @ 60 fps, native PSPGU via raylib-psp
-**Source:** one file — `main.c` (4712 lines, procedural art + gameplay + UI) plus
-`psp_counters.c`/`psp_counters.h` (frame/GE counters) and
-`audio_data.h` (embedded WAV/XM byte arrays). No external art assets.
+**Target:** Sony PSP (PSP-1000 at 222 MHz and PSP Street), 480×272 @ 60 fps, native PSPGU via raylib-psp —
+**and PS Vita** (PCH-1000 fw 3.70, 960×544 @ 60 fps, native SceGxm via v2d 2.2.0) from the **same
+`main.c`** and the same checkout (memory map §4)
+**Source:** one file — `main.c` (4884 lines in the ported tree: 4712-line baseline + `CAVE_VITA`
+guards + hero-sprite redesign) plus `psp_counters.c`/`psp_counters.h` (PSP frame/GE counters),
+`audio_data.h` (embedded WAV/XM byte arrays) and `vita/` (Vita shims, lightmap, counters, OGG
+asset, CMake build). No external art assets.
 
 This folder's `docs/` is an **AI-first memory map**: dense, anchored and task-oriented so an AI
 agent can get oriented fast without reading all 4712 lines. Build it with:
@@ -17,18 +20,28 @@ mkdocs build --strict -f psp-tests/samples/psp/psp_2d_jungle_cave/mkdocs.yml -d 
 
 1. **This page** — quick facts, build/verify commands, routing table.
 2. **[Design & architecture memory map](memory-map.md)** — code map with line anchors, data flow,
-   state machines, memory/VRAM layout, invariants, tests and traps.
-3. **[PS Vita port sprint plan](sprint-001-psvita-port.md)** — if the task touches the Vita port.
-4. Before editing, `grep` the symbol name in `main.c` and confirm its line anchor — line numbers
-   below are verified at commit `a1728af23` (`main.c` 4712 lines) and drift on edit.
+   state machines, memory/VRAM layout, invariants, tests and traps. **§4 is the build system /
+   single-source PSP+Vita contract** (guard map, CMake options, shims, results, traps).
+3. **[PS Vita port sprint plan](sprint-001-psvita-port.md)** — closed sprint plan, evidence,
+   commands and measured results for the Vita port (T10 PSP hardware log pending).
+4. Before editing, `grep` the symbol name in `main.c` and confirm its line anchor — memory-map
+   §1–§3 anchors are from commit `a1728af23` (`main.c` 4712 lines, pre-Vita); the ported tree is
+   4884 lines (guards + hero redesign), and memory-map §4.3 has current port guard anchors.
 
 ## Machine-readable summary
 
 ```yaml
 game: psp_2d_jungle_cave        # "Creepy Cavern Crawl"
-source: main.c                  # single translation unit, ~4.7k lines, C99-ish, PSPDEV gcc 15.2
+source: main.c                  # single translation unit, 4884 lines (4712 + CAVE_VITA guards + hero redesign); gcc 15.2
 platform: psp                   # PSP-1000 222 MHz, PSP Street; always NATIVE=1 (PSP GU)
 screen: 480x272                 # VW*S x VH*S = 240*2 x 136*2, VSYNC 1
+vita_target: psvita             # PCH-1000 fw 3.70, 960x544 = exact 2x logical, SceGxm via v2d 2.2.0
+vita_title: VJCV00001           # VPK build-vita/psp_2d_jungle_cave.vpk; data ux0:data/VJCV00001/
+vita_build: cmake -S vita -B build-vita -G Ninja -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake -DV2D_DIR=$V2D_DIR
+vita_music: OGG                 # audio/creepy_cavern_crawl.ogg 48 kHz stereo 45.05 s (v2d has no XM/MOD)
+vita_save: ux0:data/VJCV00001/intothecaves.sav
+vita_tests: CAVE_TEST / TITLE_TEST + CAVE_FIXED_SEED shared; CAVE_VITA_SHOTS for PNGs
+budgets_vita: {cave_test_avg_ms: 16.656, fps: 60.04, soak_fps: 59.60, lights_off_ms: 16.643}
 zoom: 2.25                      # visible ~213.3x120.9 logical px = 17.8x10.1 tiles (TILE=12)
 level: 4x4 rooms of 10x8 tiles  # 40x32 tiles = 480x384 logical px; 8 ASCII templates T0..T7
 atlas: 256x256 RGBA             # 256 KiB VRAM, 4 fill tiles + 45 rock edge tiles + sprites
@@ -63,8 +76,27 @@ make -C psp-tests/samples/psp/psp_2d_jungle_cave NATIVE=1 FRAMES=200 VSYNC=1 DEB
 make -C psp-tests/samples/psp/psp_2d_jungle_cave NATIVE=1 FRAMES=600 VSYNC=1
 ```
 
-Useful make switches: `LIGHTS=0`, `LIGHT_DOWNSCALE=3`, `VSYNC=0`, `CLOCK=333`,
+Useful make switches (PSP): `LIGHTS=0`, `LIGHT_DOWNSCALE=3`, `VSYNC=0`, `CLOCK=333`,
 `TRIG_VFPU=0`, `PSP_PROFILE_SELF=1`. Never build the GL path for this sample.
+
+PS Vita — same `main.c`, external v2d 2.2.0 checkout; full contract in memory-map §4:
+
+```sh
+export VITASDK=/home/psvita/vitasdk V2D_DIR=/home/psvita/vita-work/v2d
+cd psp-tests/samples/psp/psp_2d_jungle_cave
+cmake -S vita -B build-vita -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake -DV2D_DIR=$V2D_DIR
+cmake --build build-vita                      # -> build-vita/psp_2d_jungle_cave.vpk (VJCV00001)
+python3 $V2D_DIR/scripts/check_vpk.py build-vita/psp_2d_jungle_cave.vpk    # 6 entries 0/0
+$V2D_DIR/scripts/check_no_gl.sh build-vita/psp_2d_jungle_cave              # OK
+BUILD_DIR=$PWD/build-vita $V2D_DIR/scripts/deploy.sh --no-build \
+  --vpk build-vita/psp_2d_jungle_cave.vpk --log-wait=10 install           # then without install
+# variants: -DCAVE_TEST=ON -DCAVE_FRAMES=600 -DCAVE_FIXED_SEED=0x5EED1234u
+#           -DTITLE_TEST=ON -DCAVE_FRAMES=150 -DCAVE_VITA_SHOTS=ON
+#           -DCAVE_LIGHTS=0   -DCAVE_FRAMES=18000 (soak)   -DCAVE_PROFILE=ON
+```
+
+Vita controls: same as PSP, plus Circle or Select on the title screen quits (`v2d_request_close`).
 
 Hardware run: copy the PRX into the PSPLink hostfs lane (`p1000` port 11000, `street` port 10000),
 reset with `pspsh -p <port> -e reset`, send `./<prx>`, then capture with
@@ -79,6 +111,13 @@ reset with `pspsh -p <port> -e reset`, send `./<prx>`, then capture with
   final state `state=4` (GS_PLAY), 60 fps.
 - Title capture: `STATS ... fps=59.96` at `ZOOM 2.25`; VRAM `failures=0 evictions=0`.
 - Play build (`FRAMES=0`): `FRAME ... fps 60` lines and `AUDIO: music fmt=xm path=me_seq`.
+- Vita boot: `CAVE audio jump=1 coin=1 music=1 bytes=1047281`,
+  `LIGHT2D target 240x136 downscale=2 ready=1 fallback=0`, `FRAME ... fps 60`; Circle/Select on
+  title → `CAVE quit requested` → `DONE` → `shutdown: complete` (textures/RT live=0).
+- Vita CAVE_TEST fixed seed (`0x5EED1234`): `CAVE level=1 seed=5eed1234`,
+  `CAVE TEST frame=… pos=(18.0,72.0) …` at frame 0, `CAVE complete level=1 … score=450`,
+  `STATS frames=600 … avg_ms≈16.65 fps≈60.04`, `COUNT CAVE … draws=14384 verts=996384 … audio_xruns=0`,
+  `DONE frames 600`. Soak 18,000 f: `fps≈59.6`, `shutdown: complete`.
 
 ## Routing table: "where do I change X?"
 
@@ -100,5 +139,9 @@ reset with `pspsh -p <port> -e reset`, send `./<prx>`, then capture with
 | High score save | `loadHighScore` 2675, `saveHighScore` 2695 | `intothecaves.sav`, host0 fallback; off in test arms |
 | Test scripts | `testInput` 4512, `titleTestInput` 4545, `main` loop 4618 | `CAVE_TEST`, `TITLE_TEST` |
 | Performance regressions | `PspCounters*`, `psp_counters.c`, logs `SPLIT`/`STATS` | PSP-1000 222 MHz is the tight target |
+| PS Vita build / single source | memory-map §4; `vita/CMakeLists.txt`, `vita/vita_compat.*`, `vita/rlpsp_light2d_vita.c`, `vita/psp_counters_vita.c` | `CAVE_VITA` guards; exact 2x screen/world cameras; OGG music; `V2D_TITLE_ID` before `add_subdirectory(v2d)` |
+| Vita resolution / lighting | memory-map §4.3/§4.5; `makeCaveCam` 3094, draw-block guards 4759–4800 | 960x544 = 2x 480x272; 240x136 lightmap RT; re-apply screen camera after `EndTextureMode` |
+| Vita audio / saves | `vita/audio/creepy_cavern_crawl.ogg`; `main.c` 3890/3901 and 2714/2751 | OGG (v2d has no XM/MOD); save under `ux0:data/VJCV00001/` |
+| Docs / memory map | `docs/index.md`, `docs/memory-map.md`, `docs/sprint-001-psvita-port.md` | `mkdocs build --strict -f mkdocs.yml -d /tmp/jc-mkdocs` |
 
 Full details, memory layout, state machine, tests and traps: **[memory-map.md](memory-map.md)**.

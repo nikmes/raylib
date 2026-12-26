@@ -94,6 +94,14 @@
 *       make LIGHTS=0        no light pass (control arm)
 *       make LIGHT_DOWNSCALE=3  coarser lightmap target (default 2)
 *
+*   Build (PS Vita from the same main.c against v2d 2.2.0; details in vita/README.md):
+*       cmake -S vita -B build-vita -G Ninja \
+*         -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake -DV2D_DIR=/path/to/v2d
+*       cmake --build build-vita      (VPK title VJCV00001, data under ux0:data/VJCV00001)
+*       The Vita screen is fixed at 960x544; the same 480x272 logical frame is rendered at
+*       exact 2x (screen-space Camera2D zoom 2, world camera zoom ZOOM*2 / offset 2x).
+*       Vita-only control: Circle or Select on the title screen quits the game.
+*
 *   Title screen:
 *       "CREEPY CAVERN CRAWL" logo carved from rounded pebble-like rock shapes (two-line
 *       256x64 texture, each block a randomly rounded stone with 2-4 corner texels cut and
@@ -130,8 +138,10 @@
 *
 ********************************************************************************************/
 
+#if !defined(CAVE_VITA)
 #include <pspkernel.h>
 #include <psppower.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -143,6 +153,10 @@
 #include "audio_data.h"
 #include "psp_counters.h"
 #include "psp_selfreport.h"
+#if defined(CAVE_VITA)
+#include "vita_compat.h"
+#include "audio_data_vita.h"
+#endif
 
 PSP_MODULE_INFO("psp_2d_jungle_cave", 0, 1, 1);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
@@ -290,254 +304,276 @@ static void aOutline(int x0, int y0, int w, int h, Color oc)
         }
 }
 
-/* ---- player sprite: 18x24 content inside 20x26 slots (1.5x detail: 1 art px = 2 screen px),
-       frames 0-3 run, 4 jump, 5 rope climb ---- */
+/* ---- hero sprite: 18x24 content inside 20x26 slots (1 art px = 1.5 screen px at ZOOM
+       2.25). Redesigned after /tmp/explorer.png: wide-brim brown hat, long grey beard,
+       teal coat, belt with gold buckle, canvas backpack, brown boots, a glowing hanging
+       lantern in the back (left) hand and a planted shovel in the front (right) hand.
+       Frames 0-3 run, 4 jump, 5 rope climb. ---- */
+static const Color heroSkin   = { 232, 184, 128, 255 };
+static const Color heroSkinL  = { 248, 208, 156, 255 };
+static const Color heroSkinD  = { 192, 140, 94, 255 };
+static const Color heroHat    = { 118, 78, 50, 255 };
+static const Color heroHatL   = { 162, 112, 70, 255 };
+static const Color heroHatD   = { 72, 46, 30, 255 };
+static const Color heroBeard  = { 198, 196, 186, 255 };
+static const Color heroBeardL = { 234, 232, 222, 255 };
+static const Color heroBeardD = { 146, 144, 138, 255 };
+static const Color heroCoat   = { 44, 104, 92, 255 };
+static const Color heroCoatL  = { 78, 142, 122, 255 };
+static const Color heroCoatD  = { 26, 66, 60, 255 };
+static const Color heroBelt   = { 82, 54, 34, 255 };
+static const Color heroGold   = { 236, 198, 96, 255 };
+static const Color heroPack   = { 92, 94, 70, 255 };
+static const Color heroPackL  = { 128, 130, 98, 255 };
+static const Color heroPackD  = { 54, 56, 42, 255 };
+static const Color heroPants  = { 56, 56, 48, 255 };
+static const Color heroPantsL = { 80, 80, 66, 255 };
+static const Color heroPantsD = { 36, 38, 34, 255 };
+static const Color heroBoot   = { 102, 66, 40, 255 };
+static const Color heroBootL  = { 140, 96, 58, 255 };
+static const Color heroBootD  = { 62, 40, 26, 255 };
+static const Color heroWood   = { 150, 104, 58, 255 };
+static const Color heroWoodD  = { 102, 70, 38, 255 };
+static const Color heroSteel  = { 176, 184, 194, 255 };
+static const Color heroSteelL = { 214, 222, 230, 255 };
+static const Color heroSteelD = { 112, 120, 132, 255 };
+static const Color heroLanF   = { 76, 58, 38, 255 };
+static const Color heroLanY   = { 255, 220, 110, 255 };
+static const Color heroLanYl  = { 255, 244, 170, 255 };
+static const Color heroLanO   = { 232, 146, 46, 255 };
+static const Color heroEye    = { 28, 22, 18, 255 };
+
+static void heroLantern(int ox, int oy, int dy)
+{
+    int y0 = oy + dy;
+    apx(ox + 2, y0 + 16, heroWoodD); apx(ox + 3, y0 + 16, heroWoodD);
+    arect(ox + 1, y0 + 17, 4, 1, heroLanF);
+    apx(ox + 2, y0 + 17, heroLanO);
+    apx(ox + 1, y0 + 18, heroLanF); apx(ox + 2, y0 + 18, heroLanYl); apx(ox + 3, y0 + 18, heroLanYl); apx(ox + 4, y0 + 18, heroLanF);
+    apx(ox + 1, y0 + 19, heroLanF); apx(ox + 2, y0 + 19, heroLanY); apx(ox + 3, y0 + 19, heroLanY); apx(ox + 4, y0 + 19, heroLanF);
+    apx(ox + 1, y0 + 20, heroLanF); apx(ox + 2, y0 + 20, heroLanO); apx(ox + 3, y0 + 20, heroLanO); apx(ox + 4, y0 + 20, heroLanF);
+    arect(ox + 1, y0 + 21, 4, 1, heroLanF);
+}
+
+static void heroShovel(int ox, int oy, int dy)
+{
+    int y0 = oy + dy;
+    apx(ox + 14, y0 + 4, heroWood); apx(ox + 15, y0 + 4, heroWoodD); apx(ox + 16, y0 + 4, heroWoodD);
+    for (int yy = 5; yy <= 17; yy++)
+        apx(ox + 15, y0 + yy, (yy & 1)? heroWood : heroWoodD);
+    arect(ox + 14, y0 + 18, 3, 2, heroSteel);
+    apx(ox + 14, y0 + 18, heroSteelL); apx(ox + 16, y0 + 18, heroSteelD);
+    arect(ox + 14, y0 + 20, 3, 1, heroSteelD);
+    arect(ox + 15, y0 + 21, 2, 1, heroSteel);
+    apx(ox + 15, y0 + 22, heroSteelD);
+}
+
+static void heroBodyUpper(int ox, int oy, int uy)
+{
+    // canvas backpack with bedroll + dark straps (behind the coat)
+    arect(ox + 2, oy + uy + 9, 4, 1, heroPackL);
+    apx(ox + 2, oy + uy + 9, heroPackD); apx(ox + 5, oy + uy + 9, heroPackD);
+    arect(ox + 2, oy + uy + 10, 3, 5, heroPack);
+    arect(ox + 2, oy + uy + 10, 1, 5, heroPackD);
+    apx(ox + 4, oy + uy + 10, heroPackL); apx(ox + 4, oy + uy + 12, heroPackL); apx(ox + 4, oy + uy + 14, heroPackL);
+    arect(ox + 2, oy + uy + 15, 3, 1, heroPackD);
+    // teal coat torso, strap, belt with gold buckle, flared hem
+    arect(ox + 6, oy + uy + 10, 8, 6, heroCoat);
+    arect(ox + 6, oy + uy + 10, 3, 2, heroCoatL);
+    arect(ox + 12, oy + uy + 12, 2, 4, heroCoatD);
+    apx(ox + 11, oy + uy + 15, heroCoatD);
+    apx(ox + 8, oy + uy + 12, heroCoatL); apx(ox + 9, oy + uy + 14, heroCoatD);
+    apx(ox + 7, oy + uy + 11, heroBelt); apx(ox + 8, oy + uy + 12, heroBelt);
+    apx(ox + 9, oy + uy + 13, heroBelt); apx(ox + 10, oy + uy + 14, heroBelt);
+    arect(ox + 6, oy + uy + 16, 8, 1, heroBelt);
+    apx(ox + 9, oy + uy + 16, heroGold); apx(ox + 10, oy + uy + 16, heroGold);
+    arect(ox + 5, oy + uy + 17, 9, 2, heroCoat);
+    apx(ox + 5, oy + uy + 17, heroCoatD); apx(ox + 13, oy + uy + 17, heroCoatD); apx(ox + 13, oy + uy + 18, heroCoatD);
+    apx(ox + 7, oy + uy + 18, heroCoatL); apx(ox + 11, oy + uy + 18, heroCoatD);
+    // head, eye, nose, grey hair behind
+    arect(ox + 7, oy + uy + 5, 6, 3, heroSkin);
+    apx(ox + 7, oy + uy + 5, heroSkinD); apx(ox + 12, oy + uy + 5, heroSkinD);
+    apx(ox + 8, oy + uy + 5, heroSkinL); apx(ox + 9, oy + uy + 5, heroSkinL);
+    apx(ox + 10, oy + uy + 6, heroEye);
+    apx(ox + 12, oy + uy + 6, heroSkinL); apx(ox + 12, oy + uy + 7, heroSkinL);
+    apx(ox + 11, oy + uy + 7, heroSkinD);
+    arect(ox + 6, oy + uy + 5, 1, 4, heroBeardD);
+    // long grey beard over the chest
+    arect(ox + 7, oy + uy + 8, 6, 1, heroBeard);
+    apx(ox + 7, oy + uy + 8, heroBeardL); apx(ox + 12, oy + uy + 8, heroBeardD);
+    arect(ox + 6, oy + uy + 9, 7, 2, heroBeard);
+    apx(ox + 6, oy + uy + 9, heroBeardD); apx(ox + 12, oy + uy + 9, heroBeardD);
+    arect(ox + 7, oy + uy + 9, 3, 1, heroBeardL);
+    apx(ox + 11, oy + uy + 10, heroBeardD); apx(ox + 6, oy + uy + 10, heroBeardL);
+    arect(ox + 6, oy + uy + 11, 5, 1, heroBeard);
+    apx(ox + 6, oy + uy + 11, heroBeardL); apx(ox + 10, oy + uy + 11, heroBeardD);
+    arect(ox + 7, oy + uy + 12, 3, 1, heroBeard);
+    apx(ox + 7, oy + uy + 12, heroBeardL); apx(ox + 9, oy + uy + 12, heroBeardD);
+    apx(ox + 8, oy + uy + 13, heroBeardD);
+    // wide-brim brown hat with dark band
+    arect(ox + 7, oy + uy + 0, 4, 1, heroHat);
+    apx(ox + 7, oy + uy + 0, heroHatL); apx(ox + 8, oy + uy + 0, heroHatL);
+    arect(ox + 6, oy + uy + 1, 6, 1, heroHat);
+    apx(ox + 6, oy + uy + 1, heroHatL); apx(ox + 11, oy + uy + 1, heroHatD);
+    arect(ox + 6, oy + uy + 2, 6, 1, heroHatD);
+    apx(ox + 7, oy + uy + 2, heroHat);
+    arect(ox + 3, oy + uy + 3, 12, 1, heroHat);
+    arect(ox + 5, oy + uy + 3, 7, 1, heroHatL);
+    apx(ox + 3, oy + uy + 3, heroHatD); apx(ox + 14, oy + uy + 3, heroHatD);
+    arect(ox + 2, oy + uy + 4, 14, 1, heroHat);
+    arect(ox + 2, oy + uy + 4, 4, 1, heroHatD);
+    apx(ox + 15, oy + uy + 4, heroHatD);
+}
+
+static void heroArmBackDown(int ox, int oy, int uy)
+{
+    arect(ox + 4, oy + uy + 11, 2, 3, heroCoat);
+    apx(ox + 4, oy + uy + 11, heroCoatD); apx(ox + 4, oy + uy + 12, heroCoatD); apx(ox + 4, oy + uy + 13, heroCoatD);
+    arect(ox + 3, oy + uy + 14, 2, 2, heroSkin);
+    apx(ox + 3, oy + uy + 14, heroSkinL); apx(ox + 4, oy + uy + 15, heroSkinD);
+    heroLantern(ox, oy, uy);
+}
+
+static void heroArmFrontShovel(int ox, int oy, int uy)
+{
+    arect(ox + 12, oy + uy + 11, 2, 3, heroCoat);
+    apx(ox + 12, oy + uy + 11, heroCoatL); apx(ox + 13, oy + uy + 13, heroCoatD);
+    apx(ox + 13, oy + uy + 14, heroCoatL);
+    apx(ox + 14, oy + uy + 14, heroSkin); apx(ox + 14, oy + uy + 15, heroSkinD);
+}
+
 static void genPlayerFrame(int ox, int oy, int frame)
 {
-    const Color skin   = { 232, 184, 128, 255 };
-    const Color skinL  = { 250, 212, 160, 255 };
-    const Color skinD  = { 196, 144, 96, 255 };
-    const Color hat    = { 160, 108, 58, 255 };
-    const Color hatL   = { 198, 142, 82, 255 };
-    const Color hatD   = { 106, 68, 36, 255 };
-    const Color hair   = { 92, 58, 30, 255 };
-    const Color shirt  = { 206, 78, 48, 255 };
-    const Color shirtL = { 238, 116, 72, 255 };
-    const Color shirtD = { 152, 48, 28, 255 };
-    const Color belt   = { 70, 48, 30, 255 };
-    const Color gold   = { 242, 206, 98, 255 };
-    const Color pack   = { 124, 88, 48, 255 };
-    const Color packL  = { 160, 118, 68, 255 };
-    const Color packD  = { 88, 60, 32, 255 };
-    const Color pants  = { 60, 72, 92, 255 };
-    const Color pantsL = { 84, 98, 120, 255 };
-    const Color pantsD = { 42, 52, 68, 255 };
-    const Color boot   = { 52, 38, 28, 255 };
-    const Color bootL  = { 80, 58, 40, 255 };
-    const Color eye    = { 28, 22, 18, 255 };
-
-    // backpack behind the torso
-    arect(ox + 2, oy + 11, 3, 6, pack);
-    arect(ox + 2, oy + 11, 1, 6, packD);
-    apx(ox + 3, oy + 11, packL); apx(ox + 4, oy + 11, packD);
-    apx(ox + 4, oy + 13, packL); apx(ox + 4, oy + 15, packL);
-    apx(ox + 3, oy + 16, packD);
-    // torso, shirt shading, strap, belt
-    arect(ox + 6, oy + 12, 6, 5, shirt);
-    arect(ox + 6, oy + 12, 2, 2, shirtL);
-    arect(ox + 10, oy + 15, 2, 2, shirtD);
-    arect(ox + 7, oy + 12, 4, 1, shirtD);
-    apx(ox + 9, oy + 14, shirtL); apx(ox + 10, oy + 14, shirtD);
-    apx(ox + 6, oy + 14, packD); apx(ox + 6, oy + 15, packD);
-    arect(ox + 6, oy + 17, 6, 1, belt);
-    apx(ox + 9, oy + 17, gold); apx(ox + 10, oy + 17, gold);
-    // head + face
-    arect(ox + 6, oy + 6, 6, 4, skin);
-    apx(ox + 6, oy + 9, skinD); apx(ox + 11, oy + 7, skinD); apx(ox + 11, oy + 8, skinD);
-    apx(ox + 8, oy + 7, skinL); apx(ox + 9, oy + 7, skinL);
-    apx(ox + 5, oy + 7, hair); apx(ox + 5, oy + 8, hair);
-    apx(ox + 9, oy + 8, eye);
-    apx(ox + 10, oy + 9, skinD); apx(ox + 11, oy + 9, skinD);
-    apx(ox + 12, oy + 8, skinD);
-    // hat
-    arect(ox + 6, oy + 1, 6, 3, hat);
-    arect(ox + 6, oy + 1, 4, 1, hatL);
-    arect(ox + 6, oy + 4, 6, 1, hatD);
-    arect(ox + 3, oy + 5, 11, 1, hat);
-    apx(ox + 3, oy + 5, hatD); apx(ox + 13, oy + 5, hatD);
-    arect(ox + 4, oy + 6, 4, 1, hatD);
-    apx(ox + 12, oy + 5, hatL); apx(ox + 11, oy + 2, hatL);
-    apx(ox + 5, oy + 1, hatD); apx(ox + 12, oy + 1, hatD);
-
+    heroBodyUpper(ox, oy, 0);
     switch (frame)
     {
         case 0: // run contact, front leg forward
-            arect(ox + 9, oy + 18, 3, 3, pants); apx(ox + 9, oy + 18, pantsL);
-            arect(ox + 10, oy + 21, 4, 2, boot); apx(ox + 10, oy + 21, bootL); apx(ox + 13, oy + 22, bootL);
-            arect(ox + 5, oy + 18, 3, 2, pantsD);
-            arect(ox + 4, oy + 20, 3, 3, boot); apx(ox + 4, oy + 20, bootL);
-            arect(ox + 3, oy + 13, 2, 3, skin); apx(ox + 3, oy + 13, skinL);
-            apx(ox + 5, oy + 13, shirtD); apx(ox + 5, oy + 14, shirtD);
-            arect(ox + 12, oy + 14, 2, 3, shirt); apx(ox + 13, oy + 14, shirtD);
-            arect(ox + 12, oy + 17, 2, 1, skin);
+            arect(ox + 10, oy + 19, 3, 2, heroPants); apx(ox + 10, oy + 19, heroPantsL);
+            arect(ox + 11, oy + 21, 4, 3, heroBoot); apx(ox + 11, oy + 21, heroBootL); apx(ox + 14, oy + 21, heroBootL);
+            arect(ox + 11, oy + 23, 4, 1, heroBootD);
+            arect(ox + 5, oy + 19, 3, 2, heroPantsD);
+            arect(ox + 4, oy + 21, 4, 3, heroBoot); apx(ox + 4, oy + 21, heroBootL);
+            arect(ox + 4, oy + 23, 4, 1, heroBootD);
+            heroShovel(ox, oy, 1);
+            heroArmBackDown(ox, oy, 0);
+            heroArmFrontShovel(ox, oy, 0);
             break;
         case 1: // run passing
-            arect(ox + 6, oy + 18, 3, 4, pants); apx(ox + 6, oy + 18, pantsL);
-            arect(ox + 6, oy + 22, 4, 1, boot); apx(ox + 6, oy + 22, bootL); apx(ox + 9, oy + 22, bootL);
-            arect(ox + 9, oy + 18, 2, 3, pantsD);
-            arect(ox + 8, oy + 21, 4, 2, boot); apx(ox + 8, oy + 21, bootL);
-            arect(ox + 4, oy + 14, 2, 2, skin); apx(ox + 4, oy + 13, shirtD); apx(ox + 5, oy + 13, shirtD);
-            arect(ox + 12, oy + 15, 2, 2, skin); apx(ox + 13, oy + 14, shirtD);
+            arect(ox + 7, oy + 19, 3, 3, heroPants); apx(ox + 7, oy + 19, heroPantsL);
+            arect(ox + 7, oy + 22, 4, 2, heroBoot); apx(ox + 7, oy + 22, heroBootL);
+            arect(ox + 10, oy + 19, 2, 3, heroPantsD);
+            arect(ox + 10, oy + 22, 4, 2, heroBoot); apx(ox + 10, oy + 22, heroBootL); apx(ox + 13, oy + 23, heroBootD);
+            heroShovel(ox, oy, 0);
+            heroArmBackDown(ox, oy, 0);
+            heroArmFrontShovel(ox, oy, 0);
             break;
         case 2: // run contact, back leg forward
-            arect(ox + 5, oy + 18, 3, 3, pants); apx(ox + 5, oy + 18, pantsL);
-            arect(ox + 4, oy + 21, 4, 2, boot); apx(ox + 4, oy + 21, bootL); apx(ox + 7, oy + 22, bootL);
-            arect(ox + 9, oy + 18, 3, 2, pantsD);
-            arect(ox + 10, oy + 20, 4, 3, boot); apx(ox + 10, oy + 20, bootL);
-            arect(ox + 3, oy + 15, 2, 2, skin); apx(ox + 5, oy + 15, shirtD);
-            arect(ox + 12, oy + 13, 2, 2, skin); apx(ox + 12, oy + 12, shirtD); apx(ox + 13, oy + 12, shirtD);
+            arect(ox + 6, oy + 19, 3, 3, heroPants); apx(ox + 6, oy + 19, heroPantsL);
+            arect(ox + 5, oy + 22, 4, 2, heroBoot); apx(ox + 5, oy + 22, heroBootL);
+            arect(ox + 10, oy + 19, 3, 2, heroPantsD);
+            arect(ox + 11, oy + 21, 4, 3, heroBoot); apx(ox + 11, oy + 21, heroBootL); apx(ox + 14, oy + 21, heroBootL);
+            arect(ox + 11, oy + 23, 4, 1, heroBootD);
+            heroShovel(ox, oy, 0);
+            heroArmBackDown(ox, oy, 0);
+            heroArmFrontShovel(ox, oy, 0);
             break;
         case 3: // run passing other
-            arect(ox + 7, oy + 18, 3, 4, pants); apx(ox + 7, oy + 18, pantsL);
-            arect(ox + 7, oy + 22, 4, 1, boot); apx(ox + 7, oy + 22, bootL); apx(ox + 10, oy + 22, bootL);
-            arect(ox + 5, oy + 19, 2, 2, pantsD); apx(ox + 4, oy + 21, boot);
-            arect(ox + 12, oy + 14, 2, 3, shirt); arect(ox + 12, oy + 17, 2, 1, skin);
-            arect(ox + 3, oy + 14, 2, 2, skin);
+            arect(ox + 8, oy + 19, 3, 3, heroPants); apx(ox + 8, oy + 19, heroPantsL);
+            arect(ox + 8, oy + 22, 4, 2, heroBoot); apx(ox + 8, oy + 22, heroBootL);
+            arect(ox + 6, oy + 20, 2, 2, heroPantsD);
+            arect(ox + 5, oy + 22, 3, 2, heroBoot);
+            heroShovel(ox, oy, 0);
+            heroArmBackDown(ox, oy, 0);
+            heroArmFrontShovel(ox, oy, 0);
             break;
-        case 4: // jump: tucked legs, arms out
-            arect(ox + 5, oy + 19, 3, 2, pants); apx(ox + 5, oy + 19, pantsL);
-            arect(ox + 4, oy + 21, 4, 2, boot); apx(ox + 4, oy + 21, bootL);
-            arect(ox + 10, oy + 19, 3, 2, pantsD);
-            arect(ox + 11, oy + 20, 4, 2, boot); apx(ox + 11, oy + 20, bootL);
-            arect(ox + 2, oy + 10, 3, 2, shirt); apx(ox + 2, oy + 10, shirtL);
-            arect(ox + 2, oy + 12, 2, 2, skin);
-            arect(ox + 12, oy + 11, 3, 2, shirt); apx(ox + 14, oy + 11, shirtD);
-            arect(ox + 14, oy + 13, 2, 2, skin);
+        case 4: // jump: tucked legs, back arm out with lantern, shovel held forward
+            arect(ox + 6, oy + 19, 3, 2, heroPantsD);
+            arect(ox + 5, oy + 21, 4, 2, heroBoot); apx(ox + 5, oy + 21, heroBootL);
+            arect(ox + 10, oy + 19, 3, 2, heroPants); apx(ox + 10, oy + 19, heroPantsL);
+            arect(ox + 11, oy + 20, 4, 2, heroBoot); apx(ox + 11, oy + 20, heroBootL);
+            heroShovel(ox, oy, -1);
+            arect(ox + 4, oy + 11, 2, 2, heroCoat); apx(ox + 4, oy + 11, heroCoatD);
+            arect(ox + 2, oy + 12, 2, 2, heroSkin); apx(ox + 2, oy + 12, heroSkinL);
+            heroLantern(ox, oy, -2);
+            heroArmFrontShovel(ox, oy, -1);
             break;
-        default: // frame 5: climbing rope, arms up gripping
-            arect(ox + 6, oy + 20, 3, 3, pants); arect(ox + 6, oy + 23, 3, 1, boot);
-            arect(ox + 9, oy + 20, 3, 2, pantsD); arect(ox + 9, oy + 22, 3, 2, boot);
-            apx(ox + 6, oy + 20, pantsL); apx(ox + 9, oy + 22, bootL);
-            arect(ox + 3, oy + 8, 3, 3, skin); apx(ox + 3, oy + 8, skinL); apx(ox + 5, oy + 10, skinD);
-            arect(ox + 12, oy + 8, 3, 3, skin); apx(ox + 12, oy + 8, skinL); apx(ox + 14, oy + 10, skinD);
-            arect(ox + 5, oy + 11, 2, 2, shirtD);
-            arect(ox + 12, oy + 11, 2, 2, shirtD);
+        default: // frame 5: climbing rope, both arms up gripping, lantern on the pack
+            arect(ox + 7, oy + 19, 3, 3, heroPants); arect(ox + 6, oy + 22, 4, 2, heroBoot);
+            arect(ox + 10, oy + 19, 2, 3, heroPantsD); arect(ox + 10, oy + 22, 4, 2, heroBoot);
+            apx(ox + 7, oy + 19, heroPantsL); apx(ox + 11, oy + 22, heroBootL);
+            arect(ox + 4, oy + 10, 2, 3, heroCoat); apx(ox + 4, oy + 10, heroCoatD);
+            arect(ox + 3, oy + 7, 3, 3, heroSkin); apx(ox + 3, oy + 7, heroSkinL); apx(ox + 5, oy + 9, heroSkinD);
+            arect(ox + 12, oy + 10, 2, 3, heroCoat); apx(ox + 13, oy + 10, heroCoatD);
+            arect(ox + 12, oy + 7, 3, 3, heroSkin); apx(ox + 12, oy + 7, heroSkinL); apx(ox + 14, oy + 9, heroSkinD);
+            heroLantern(ox, oy, 0);
             break;
     }
 }
 
-/* ---- hero idle frames (title screen and gameplay idle breathing): 18x24 content inside
-       20x26 slots. frames 0 stand, 1 stand inhale (breathing: upper body 1 texel higher),
-       2 scratch head, 3 scratch head (shifted + squint), 4 hand on hip looking up,
-       5 arms crossed ---- */
+/* ---- hero idle frames (title screen and gameplay idle breathing): same 18x24 explorer.
+       frames 0 stand, 1 stand inhale (upper body 1 texel higher), 2 scratch head,
+       3 scratch head (shifted + squint), 4 looking up hand on hip, 5 resting on shovel ---- */
 static void genIdleFrame(int ox, int oy, int frame)
 {
-    const Color skin   = { 232, 184, 128, 255 };
-    const Color skinL  = { 250, 212, 160, 255 };
-    const Color skinD  = { 196, 144, 96, 255 };
-    const Color hat    = { 160, 108, 58, 255 };
-    const Color hatL   = { 198, 142, 82, 255 };
-    const Color hatD   = { 106, 68, 36, 255 };
-    const Color hair   = { 92, 58, 30, 255 };
-    const Color shirt  = { 206, 78, 48, 255 };
-    const Color shirtL = { 238, 116, 72, 255 };
-    const Color shirtD = { 152, 48, 28, 255 };
-    const Color belt   = { 70, 48, 30, 255 };
-    const Color gold   = { 242, 206, 98, 255 };
-    const Color pack   = { 124, 88, 48, 255 };
-    const Color packL  = { 160, 118, 68, 255 };
-    const Color packD  = { 88, 60, 32, 255 };
-    const Color pants  = { 60, 72, 92, 255 };
-    const Color pantsL = { 84, 98, 120, 255 };
-    const Color pantsD = { 42, 52, 68, 255 };
-    const Color boot   = { 52, 38, 28, 255 };
-    const Color bootL  = { 80, 58, 40, 255 };
-    const Color eye    = { 28, 22, 18, 255 };
-    const int uy = (frame == 1)? -1 : 0;   // inhale: upper body 1 texel higher
-
-    // backpack behind the torso
-    arect(ox + 2, oy + uy + 11, 3, 6, pack);
-    arect(ox + 2, oy + uy + 11, 1, 6, packD);
-    apx(ox + 3, oy + uy + 11, packL); apx(ox + 4, oy + uy + 11, packD);
-    apx(ox + 4, oy + uy + 13, packL); apx(ox + 4, oy + uy + 15, packL);
-    apx(ox + 3, oy + uy + 16, packD);
-    // torso, shirt shading, strap, belt
-    arect(ox + 6, oy + uy + 12, 6, 5, shirt);
-    arect(ox + 6, oy + uy + 12, 2, 2, shirtL);
-    arect(ox + 10, oy + uy + 15, 2, 2, shirtD);
-    arect(ox + 7, oy + uy + 12, 4, 1, shirtD);
-    apx(ox + 9, oy + uy + 14, shirtL); apx(ox + 10, oy + uy + 14, shirtD);
-    apx(ox + 6, oy + uy + 14, packD); apx(ox + 6, oy + uy + 15, packD);
-    arect(ox + 6, oy + uy + 17, 6, 1, belt);
-    apx(ox + 9, oy + uy + 17, gold); apx(ox + 10, oy + uy + 17, gold);
-    // head + face
-    arect(ox + 6, oy + uy + 6, 6, 4, skin);
-    apx(ox + 6, oy + uy + 9, skinD); apx(ox + 11, oy + uy + 7, skinD); apx(ox + 11, oy + uy + 8, skinD);
-    apx(ox + 8, oy + uy + 7, skinL); apx(ox + 9, oy + uy + 7, skinL);
-    apx(ox + 5, oy + uy + 7, hair); apx(ox + 5, oy + uy + 8, hair);
-    apx(ox + 9, oy + uy + 8, eye);
-    apx(ox + 10, oy + uy + 9, skinD); apx(ox + 11, oy + uy + 9, skinD);
-    apx(ox + 12, oy + uy + 8, skinD);
-    // hat
-    arect(ox + 6, oy + uy + 1, 6, 3, hat);
-    arect(ox + 6, oy + uy + 1, 4, 1, hatL);
-    arect(ox + 6, oy + uy + 4, 6, 1, hatD);
-    arect(ox + 3, oy + uy + 5, 11, 1, hat);
-    apx(ox + 3, oy + uy + 5, hatD); apx(ox + 13, oy + uy + 5, hatD);
-    arect(ox + 4, oy + uy + 6, 4, 1, hatD);
-    apx(ox + 12, oy + uy + 5, hatL); apx(ox + 11, oy + uy + 2, hatL);
-    apx(ox + 5, oy + uy + 1, hatD); apx(ox + 12, oy + uy + 1, hatD);
-
-    // legs
-    if (frame == 1)
-    {
-        arect(ox + 7, oy + 17, 2, 1, pantsD);
-        arect(ox + 10, oy + 17, 2, 1, pantsD);
-        arect(ox + 7, oy + 18, 2, 4, pants); apx(ox + 7, oy + 18, pantsL);
-        arect(ox + 10, oy + 18, 2, 4, pantsD);
-        arect(ox + 6, oy + 22, 4, 2, boot); apx(ox + 6, oy + 22, bootL);
-        arect(ox + 10, oy + 22, 4, 2, boot); apx(ox + 13, oy + 22, bootL);
-    }
-    else if (frame == 4)
-    {
-        arect(ox + 6, oy + 18, 2, 4, pants); apx(ox + 6, oy + 18, pantsL);
-        arect(ox + 11, oy + 18, 2, 4, pantsD);
-        arect(ox + 5, oy + 22, 4, 2, boot); apx(ox + 5, oy + 22, bootL);
-        arect(ox + 11, oy + 22, 4, 2, boot); apx(ox + 14, oy + 22, bootL);
-    }
-    else
-    {
-        arect(ox + 7, oy + 18, 2, 4, pants); apx(ox + 7, oy + 18, pantsL);
-        arect(ox + 10, oy + 18, 2, 4, pantsD);
-        arect(ox + 6, oy + 22, 4, 2, boot); apx(ox + 6, oy + 22, bootL);
-        arect(ox + 10, oy + 22, 4, 2, boot); apx(ox + 13, oy + 22, bootL);
-    }
+    const int uy = (frame == 1)? -1 : 0;
+    heroBodyUpper(ox, oy, uy);
+    // planted legs and chunky boots
+    arect(ox + 6, oy + 19, 3, 2, heroPantsD);
+    arect(ox + 10, oy + 19, 3, 2, heroPants); apx(ox + 10, oy + 19, heroPantsL);
+    arect(ox + 5, oy + 21, 4, 3, heroBoot);
+    apx(ox + 5, oy + 21, heroBootL); apx(ox + 8, oy + 21, heroBootL);
+    arect(ox + 5, oy + 23, 4, 1, heroBootD);
+    arect(ox + 10, oy + 21, 5, 3, heroBoot);
+    apx(ox + 10, oy + 21, heroBootL); apx(ox + 14, oy + 21, heroBootL);
+    arect(ox + 10, oy + 23, 5, 1, heroBootD);
 
     switch (frame)
     {
-        case 0: // standing, both arms hanging
-            arect(ox + 4, oy + 13, 2, 3, shirt); apx(ox + 4, oy + 13, shirtL); apx(ox + 5, oy + 14, shirtD);
-            arect(ox + 4, oy + 16, 2, 2, skin); apx(ox + 5, oy + 17, skinD);
-            arect(ox + 12, oy + 13, 2, 3, shirt); apx(ox + 13, oy + 14, shirtD);
-            arect(ox + 12, oy + 16, 2, 2, skin); apx(ox + 13, oy + 17, skinD);
+        case 0: // standing: lantern in back hand, front hand on the planted shovel
+            heroShovel(ox, oy, 0);
+            heroArmBackDown(ox, oy, uy);
+            heroArmFrontShovel(ox, oy, uy);
             break;
-        case 1: // stand inhale (breathing): arms hang from the raised shoulders
-            arect(ox + 4, oy + uy + 13, 2, 3, shirt); apx(ox + 4, oy + uy + 13, shirtL); apx(ox + 5, oy + uy + 14, shirtD);
-            arect(ox + 4, oy + uy + 16, 2, 2, skin); apx(ox + 5, oy + uy + 17, skinD);
-            arect(ox + 12, oy + uy + 13, 2, 3, shirt); apx(ox + 13, oy + uy + 14, shirtD);
-            arect(ox + 12, oy + uy + 16, 2, 2, skin); apx(ox + 13, oy + uy + 17, skinD);
+        case 1: // stand inhale (breathing): upper body raised one texel
+            heroShovel(ox, oy, 0);
+            heroArmBackDown(ox, oy, uy);
+            heroArmFrontShovel(ox, oy, uy);
             break;
-        case 2: // scratching his head: right arm up to the hat, left hand on hip
-            arect(ox + 4, oy + 13, 2, 2, shirt); apx(ox + 4, oy + 13, shirtL);
-            apx(ox + 3, oy + 15, shirt); apx(ox + 4, oy + 16, skin); apx(ox + 5, oy + 16, skin);
-            apx(ox + 6, oy + 16, skinD);
-            apx(ox + 12, oy + 12, shirt); apx(ox + 13, oy + 11, shirt); apx(ox + 13, oy + 12, shirtD);
-            arect(ox + 13, oy + 7, 2, 4, skin); apx(ox + 13, oy + 7, skinL);
-            apx(ox + 12, oy + 6, skin); apx(ox + 12, oy + 5, skinD);
-            apx(ox + 12, oy + 4, skinL); apx(ox + 13, oy + 4, skin);
+        case 2: // scratching hat with the front hand, shovel planted, lantern hand down
+            heroShovel(ox, oy, 0);
+            heroArmBackDown(ox, oy, 0);
+            arect(ox + 12, oy + 11, 2, 2, heroCoat); apx(ox + 12, oy + 11, heroCoatL);
+            apx(ox + 13, oy + 10, heroCoat); apx(ox + 14, oy + 9, heroCoat);
+            arect(ox + 14, oy + 6, 2, 3, heroSkin); apx(ox + 14, oy + 6, heroSkinL);
+            apx(ox + 13, oy + 5, heroSkin); apx(ox + 13, oy + 4, heroSkinD);
             break;
-        case 3: // scratching, hand shifted up on the hat + thinking squint
-            arect(ox + 4, oy + 13, 2, 2, shirt); apx(ox + 4, oy + 13, shirtL);
-            apx(ox + 3, oy + 15, shirt); apx(ox + 4, oy + 16, skin); apx(ox + 5, oy + 16, skin);
-            apx(ox + 6, oy + 16, skinD);
-            apx(ox + 12, oy + 12, shirt); apx(ox + 13, oy + 10, shirt); apx(ox + 13, oy + 11, shirtD);
-            arect(ox + 13, oy + 6, 2, 4, skin); apx(ox + 13, oy + 6, skinL);
-            apx(ox + 12, oy + 3, skin); apx(ox + 11, oy + 2, skinL); apx(ox + 11, oy + 1, skinD);
-            apx(ox + 9, oy + 7, skinD);
+        case 3: // scratching shifted up + thinking squint
+            heroShovel(ox, oy, 0);
+            heroArmBackDown(ox, oy, 0);
+            arect(ox + 12, oy + 11, 2, 2, heroCoat); apx(ox + 12, oy + 11, heroCoatL);
+            apx(ox + 13, oy + 9, heroCoat); apx(ox + 14, oy + 8, heroCoat);
+            arect(ox + 14, oy + 5, 2, 3, heroSkin); apx(ox + 14, oy + 5, heroSkinL);
+            apx(ox + 13, oy + 3, heroSkin); apx(ox + 12, oy + 2, heroSkinL); apx(ox + 12, oy + 1, heroSkinD);
+            apx(ox + 10, oy + 6, heroSkinD);
             break;
-        case 4: // hand on hip, other arm hanging, looking up
-            arect(ox + 12, oy + 13, 2, 3, shirt); apx(ox + 13, oy + 13, shirtL);
-            apx(ox + 14, oy + 15, shirt); apx(ox + 13, oy + 16, skin); apx(ox + 12, oy + 16, skin);
-            apx(ox + 11, oy + 17, skinD);
-            arect(ox + 4, oy + 13, 2, 3, shirt); apx(ox + 4, oy + 13, shirtL);
-            arect(ox + 4, oy + 16, 2, 2, skin); apx(ox + 5, oy + 17, skinD);
-            apx(ox + 9, oy + 8, skin); apx(ox + 9, oy + 7, eye); apx(ox + 10, oy + 6, skinL);
+        case 4: // looking up, front hand on hip, lantern hand down
+            heroShovel(ox, oy, 0);
+            heroArmBackDown(ox, oy, 0);
+            arect(ox + 12, oy + 11, 2, 3, heroCoat); apx(ox + 12, oy + 11, heroCoatL);
+            apx(ox + 13, oy + 14, heroCoat); apx(ox + 12, oy + 14, heroSkin); apx(ox + 13, oy + 15, heroSkin);
+            apx(ox + 11, oy + 15, heroSkinD);
+            apx(ox + 10, oy + 6, heroSkin); apx(ox + 10, oy + 5, heroEye); apx(ox + 11, oy + 4, heroSkinL);
             break;
-        default: // frame 5: arms crossed over the chest
-            arect(ox + 5, oy + 13, 7, 2, shirt); apx(ox + 5, oy + 13, shirtL); apx(ox + 11, oy + 13, shirtD);
-            arect(ox + 6, oy + 15, 6, 2, shirtD); apx(ox + 6, oy + 15, shirt);
-            apx(ox + 11, oy + 14, skin); apx(ox + 12, oy + 14, skin); apx(ox + 12, oy + 15, skinD);
-            apx(ox + 4, oy + 15, skin); apx(ox + 5, oy + 15, skinL); apx(ox + 4, oy + 16, skinD);
+        default: // frame 5: both hands resting on the shovel, lantern hanging from the pack
+            heroShovel(ox, oy, 0);
+            heroLantern(ox, oy, 0);
+            arect(ox + 12, oy + 11, 2, 2, heroCoat); apx(ox + 12, oy + 11, heroCoatL);
+            apx(ox + 13, oy + 12, heroCoat); apx(ox + 14, oy + 13, heroCoatL);
+            apx(ox + 14, oy + 13, heroSkin); apx(ox + 14, oy + 14, heroSkin);
+            arect(ox + 4, oy + 12, 2, 2, heroCoat); apx(ox + 4, oy + 12, heroCoatD);
+            arect(ox + 6, oy + 14, 6, 1, heroCoat);
+            apx(ox + 6, oy + 14, heroCoatL); apx(ox + 9, oy + 14, heroCoatD);
+            apx(ox + 12, oy + 14, heroSkin); apx(ox + 13, oy + 15, heroSkin); apx(ox + 13, oy + 14, heroSkinL);
             break;
     }
 }
@@ -2675,6 +2711,22 @@ static void applyAudioSettings(void)
 static void loadHighScore(void)
 {
 #if !defined(CAVE_TEST)
+#if defined(CAVE_VITA)
+    char path[128];
+    vita_save_path(path, (int)sizeof(path));
+    FILE *f = fopen(path, "rb");
+    if (f != NULL)
+    {
+        int v[2] = { 0, 0 };
+        if (fread(v, sizeof(int), 2, f) == 2)
+        {
+            if (v[0] > highScore) highScore = v[0];
+            if ((v[1] > highCave) && (v[1] < 1000)) highCave = v[1];
+        }
+        fclose(f);
+        TraceLog(LOG_INFO, "CAVE highscore loaded score=%d cave=%d path=%s", highScore, highCave, path);
+    }
+#else
     static const char *paths[2] = { "intothecaves.sav", "host0:/intothecaves.sav" };
     for (int i = 0; i < 2; i++)
     {
@@ -2690,11 +2742,24 @@ static void loadHighScore(void)
         break;
     }
 #endif
+#endif
 }
 
 static void saveHighScore(void)
 {
 #if !defined(CAVE_TEST)
+#if defined(CAVE_VITA)
+    char path[128];
+    vita_save_path(path, (int)sizeof(path));
+    int v[2] = { highScore, highCave };
+    FILE *f = fopen(path, "wb");
+    if (f != NULL)
+    {
+        fwrite(v, sizeof(int), 2, f);
+        fclose(f);
+        TraceLog(LOG_INFO, "CAVE highscore saved score=%d cave=%d path=%s", highScore, highCave, path);
+    }
+#else
     static const char *paths[2] = { "intothecaves.sav", "host0:/intothecaves.sav" };
     int v[2] = { highScore, highCave };
     for (int i = 0; i < 2; i++)
@@ -2705,6 +2770,7 @@ static void saveHighScore(void)
         fclose(f);
         break;
     }
+#endif
 #endif
 }
 
@@ -3025,9 +3091,16 @@ static Camera2D makeCaveCam(void)
 {
     Camera2D c = { 0 };
     c.target = (Vector2){ camTX, camTY };
+#if defined(CAVE_VITA)
+    // v2d screen is fixed at 960x544: same logical view, exact 2x world scale
+    c.offset = (Vector2){ VW*S, VH*S };
+    c.rotation = 0.0f;
+    c.zoom = ZOOM*2.0f;
+#else
     c.offset = (Vector2){ VW*S*0.5f, VH*S*0.5f };
     c.rotation = 0.0f;
     c.zoom = ZOOM;
+#endif
     return c;
 }
 
@@ -3814,15 +3887,24 @@ static void audioInit(void)
             if (IsSoundValid(sCoin)) { SetSoundVolume(sCoin, 0.65f); coinOk = 1; }
         }
     }
+#if defined(CAVE_VITA)
+    bgm = LoadMusicStreamFromMemory(".ogg", audio_creepy_cavern_ogg, (int)audio_creepy_cavern_ogg_size);
+#else
     bgm = LoadMusicStreamFromMemory(".xm", audio_creepy_cavern_xm, (int)sizeof(audio_creepy_cavern_xm));
+#endif
     if (IsMusicValid(bgm))
     {
         SetMusicVolume(bgm, 0.5f);
         PlayMusicStream(bgm);
         musicOk = 1;
     }
+#if defined(CAVE_VITA)
+    TraceLog(LOG_INFO, "CAVE audio jump=%d coin=%d music=%d bytes=%d",
+             jumpOk, coinOk, musicOk, (int)audio_creepy_cavern_ogg_size);
+#else
     TraceLog(LOG_INFO, "CAVE audio jump=%d coin=%d music=%d xmBytes=%d",
              jumpOk, coinOk, musicOk, (int)sizeof(audio_creepy_cavern_xm));
+#endif
 }
 
 static void audioClose(void)
@@ -4054,6 +4136,14 @@ static void updateTitle(float dt, const CaveInput *in, float t)
 
     if (gameState == GS_TITLE)
     {
+#if defined(CAVE_VITA)
+        if (back)
+        {
+            TraceLog(LOG_INFO, "CAVE quit requested");
+            v2d_request_close();
+            return;
+        }
+#endif
         if (up) { menuSel = (menuSel + 3) & 3; if (coinOk && sfxEnabled) PlaySound(sCoin); }
         if (down) { menuSel = (menuSel + 1) & 3; if (coinOk && sfxEnabled) PlaySound(sCoin); }
         if (confirm)
@@ -4571,11 +4661,18 @@ int main(void)
 {
     InitWindow(VW*S, VH*S, "jungle cave");
     PSP_PROFILE_SELF_REPORT("psp_2d_jungle_cave");
+#if defined(CAVE_VITA)
+    SetExitKey(KEY_NULL);
+    v2d_set_input_deadzone(0.0f);
+    TraceLog(LOG_INFO, "CAVE vita v2d=%s build=%s", v2d_version(), v2d_build_id());
+#endif
 #if defined(PSP_CLOCK_MHZ) && (PSP_CLOCK_MHZ > 0)
     scePowerSetClockFrequency(PSP_CLOCK_MHZ, PSP_CLOCK_MHZ, PSP_CLOCK_MHZ/2);
 #endif
     PSP_SetVsync(VSYNC);
+#if !defined(CAVE_VITA)
     SetTargetFPS(0);
+#endif
 
 #if CAVE_LIGHTS
     lightTarget = rlpspLoadLight2DTarget(CAVE_LIGHT_DOWNSCALE);
@@ -4591,9 +4688,13 @@ int main(void)
     loadHighScore();
     applyAudioSettings();
 
+#if defined(CAVE_FIXED_SEED)
+    unsigned int seed = (unsigned int)(CAVE_FIXED_SEED);
+#else
     unsigned int seed = (unsigned int)((long long)(GetTime()*1000000.0))*2654435761u;
     seed ^= (unsigned int)(uintptr_t)&seed;
     seed ^= 0xC0FFEE11u;
+#endif
     if (seed == 0u) seed = 1u;
     bootSeed = seed;
     levelNo = 1;
@@ -4615,7 +4716,11 @@ int main(void)
     double sumFrame = 0.0;
     int frame = 0;
 
+#if defined(CAVE_VITA)
+    for (; ((FRAMES <= 0) || (frame < FRAMES)) && !WindowShouldClose(); frame++)
+#else
     for (; (FRAMES <= 0) || (frame < FRAMES); frame++)
+#endif
     {
         const float dt = 1.0f/60.0f;
         const float t = (float)frame/60.0f;
@@ -4629,6 +4734,10 @@ int main(void)
 #if defined(TITLE_TEST)
         in = titleTestInput(frame);
 #else
+#if defined(CAVE_VITA)
+        // v2d's frame guard makes this the frame's single poll (BeginDrawing skips its own)
+        PollInputEvents();
+#endif
         in = readInput();
 #endif
         if (gameState == GS_PLAY) updateGame(dt, &in);
@@ -4647,24 +4756,77 @@ int main(void)
         BeginDrawing();
             ClearBackground((Color){ 5, 7, 12, 255 });
 #if defined(CAVE_TEST)
+#if defined(CAVE_VITA)
+            BeginMode2D(vita_screen_camera());
+            drawBackdrop();
+            EndMode2D();
+            drawWorld(t);
+            BeginMode2D(vita_screen_camera());
+            drawLighting(t);
+            drawHud(t, frame);
+            EndMode2D();
+#else
             drawBackdrop();
             drawWorld(t);
             drawLighting(t);
             drawHud(t, frame);
+#endif
 #else
             if (gameState == GS_PLAY)
             {
+#if defined(CAVE_VITA)
+                BeginMode2D(vita_screen_camera());
+                drawBackdrop();
+                EndMode2D();
+                drawWorld(t);
+                BeginMode2D(vita_screen_camera());
+                drawLighting(t);
+                drawHud(t, frame);
+                EndMode2D();
+#else
                 drawBackdrop();
                 drawWorld(t);
                 drawLighting(t);
                 drawHud(t, frame);
+#endif
             }
             else
             {
+#if defined(CAVE_VITA)
+                BeginMode2D(vita_screen_camera());
                 drawTitleScreen(t, frame);
+                EndMode2D();
+#else
+                drawTitleScreen(t, frame);
+#endif
             }
 #endif
         EndDrawing();
+
+#if defined(CAVE_VITA) && defined(CAVE_VITA_SHOTS)
+        {
+            const char *shot = NULL;
+#if defined(CAVE_TEST)
+            if (frame == 0) shot = "cave_gp_000.png";
+            else if (frame == 60) shot = "cave_gp_060.png";
+            else if (frame == 150) shot = "cave_gp_150.png";
+            else if (frame == 300) shot = "cave_gp_300.png";
+            else if (frame == 599) shot = "cave_gp_599.png";
+            else if (frame == 340) shot = "cave_complete_340.png";
+            else if (frame == 365) shot = "cave_complete_365.png";
+#elif defined(TITLE_TEST)
+            if (frame == 5) shot = "cave_title_005.png";
+            else if (frame == 25) shot = "cave_options_025.png";
+            else if (frame == 85) shot = "cave_credits_085.png";
+            else if (frame == 115) shot = "cave_highscore_115.png";
+            else if (frame == 131) shot = "cave_play_131.png";
+#else
+            if (frame == 30) shot = "cave_title_030.png";
+            else if (frame == 120) shot = "cave_title_120.png";
+#endif
+            if (shot != NULL) v2d_screenshot(shot);
+        }
+#endif
 
 #if defined(CAVE_TEST)
         if (((frame % 60) == 0) || (frame == 599))
@@ -4677,7 +4839,9 @@ int main(void)
         if ((frame % 60) == 59)
         {
             if (FRAMES <= 0) TraceLog(LOG_INFO, "FRAME %d fps %d", frame + 1, GetFPS());
+#if !defined(CAVE_VITA)
             scePowerTick(PSP_POWER_TICK_ALL);
+#endif
         }
     }
 
@@ -4699,14 +4863,22 @@ int main(void)
     for (int i = 0; i < BG_LAYERS; i++)
         if (bgLayer[i].id != 0) UnloadTexture(bgLayer[i]);
     if (titleTex.id != 0) UnloadTexture(titleTex);
+#if defined(CAVE_VITA)
+    if (atlas.id != 0) UnloadTexture(atlas);
+#endif
     saveHighScore();
     audioClose();
     TraceLog(LOG_INFO, "DONE frames %d", frame);
 
+#if defined(CAVE_VITA)
+    CloseWindow();
+    return 0;
+#else
     while (1)
     {
         scePowerTick(PSP_POWER_TICK_ALL);
         sceKernelDelayThread(500000);
     }
     return 0;
+#endif
 }

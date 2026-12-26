@@ -1,7 +1,12 @@
 # Design & architecture memory map
 
-Anchors are line numbers in `main.c` at commit `a1728af23` (`main.c` = 4712 lines).
-Always re-check with `grep -n "<symbol>" main.c` before editing; line numbers drift.
+Line anchors in §1–§3 are from commit `a1728af23` (`main.c` = 4712 lines, the pre-Vita-port
+baseline). The current working tree adds the PS Vita port guards (§4) and a hero-sprite art
+redesign, so `main.c` is **4884 lines** and every anchor shifts; §4.3 carries fresh anchors for
+the port itself. **Always re-check with `grep -n "<symbol>" main.c` before editing.**
+
+- **Build systems and the single-source PSP/PS Vita contract: §4** (one `main.c` → PSP
+  `Makefile` + `vita/` CMake → v2d; guard map, shims, options, verification, evidence).
 
 ## 0. One-paragraph mental model
 
@@ -14,7 +19,8 @@ cave (tile grid 40×32, tile = 12 logical px) generated from 8 ASCII room templa
 spanning tree; the player runs with acceleration, jumps, climbs ropes/ladders, shoots pots and
 collects every chick to advance to a new cave. Camera is a smooth dead-zone `Camera2D` at
 `zoom 2.25` (visible ~213×121 logical px = 17.8×10.1 tiles). Lighting is a 240×136 lightmap
-multiplied over the scene plus additive radial glow.
+multiplied over the scene plus additive radial glow. The same `main.c` also builds for PS Vita
+through `CAVE_VITA` guards and `vita/` shims (§4).
 
 ## 1. Source file map (reading order for agents)
 
@@ -52,7 +58,9 @@ multiplied over the scene plus additive radial glow.
 Supporting files: `psp_counters.c`/`psp_counters.h` wrap
 `sceGuDrawArray`/`eglSwapBuffers` (via `--wrap`, see `Makefile`) to measure work /
 swap time; `audio_data.h` embeds `audio_jump_wav`, `audio_coin_wav` and
-`audio_creepy_cavern_xm` (180,963 B).
+`audio_creepy_cavern_xm` (180,963 B). On PS Vita the same file is built with `CAVE_VITA`
+guards plus shims under `vita/` (`vita_compat`, `rlpsp_light2d_vita`, `psp_counters_vita`,
+embedded OGG); see §4.
 
 ## 2. Runtime architecture
 
@@ -225,6 +233,8 @@ Totals: **requested 851,972 B**, used 1,966,592 B of reserved 1,114,112 B? (log 
 resident assets, 0 evictions / 0 reloads / 0 allocation failures. Texture format is switched to
 `PSP_TEXTURE_5551` around backdrop/title creation and restored to `PSP_TEXTURE_8888` afterward.
 Dominant RAM consumer besides the executable is the audio pool (`AUDIO: libmeaudio pool=1024 KiB`).
+PS Vita uses RGBA8 textures with v2d-generated mips instead of 5551: peak texture bytes
+2,053,444 B and CDRAM 2,347,844 B / 33,554,432 B (9 textures incl. 1 MiB font page; see §4.6).
 
 ### 2.9 Audio, save, input
 
@@ -233,8 +243,9 @@ Dominant RAM consumer besides the executable is the audio pool (`AUDIO: libmeaud
   logged as `AUDIO: music fmt=xm path=me_seq`. `applyAudioSettings` 2668 starts/stops/volume by
   `musicEnabled/sfxEnabled`; `UpdateMusicStream` every frame if `musicOk`; `audioClose` 3828.
 - Save: `loadHighScore` 2675 / `saveHighScore` 2695 use `intothecaves.sav` then
-  `host0:/intothecaves.sav`; stores 3 ints (`highScore`, `highCave`, ...); compiled out under
-  `CAVE_TEST`/`TITLE_TEST`.
+  `host0:/intothecaves.sav`; stores 2 ints (`highScore`, `highCave`); compiled out under
+  `CAVE_TEST` (`TITLE_TEST` keeps saves enabled). Vita writes
+  `v2d_user_dir()/intothecaves.sav` = `ux0:data/VJCV00001/intothecaves.sav` (§4.5).
 - Input: `readInput` 4489 reads `GAMEPAD_BUTTON_LEFT_FACE_{LEFT,RIGHT,UP,DOWN}` (D-pad),
   `RIGHT_FACE_DOWN` (X jump, pressed/held), `RIGHT_FACE_LEFT` (Square shoot), `MIDDLE_RIGHT`
   (START) and `RIGHT_FACE_RIGHT`/`MIDDLE_LEFT` (Circle/Select back). Analog:
@@ -274,7 +285,16 @@ SCORE, back, DOWN to START GAME, confirm → `CAVE start run seed=...`, ends in 
 (`GS_PLAY`). Logs `TITLE TEST frame=… state=… menu=… opt=… music=… sfx=… level=… score=…` every
 10 frames. 200-frame build expected ~60 fps.
 
-### 3.3 Perf budget (measured, latest)
+### 3.3 Fixed-seed cross-device runs (both builds)
+
+`#if defined(CAVE_FIXED_SEED)` replaces the time/address boot seed with
+`(unsigned int)(CAVE_FIXED_SEED)` (works for PSP `DEBUG_FLAGS="-DCAVE_FIXED_SEED=0x5EED1234u"`
+and Vita `-DCAVE_FIXED_SEED=0x5EED1234u`); `seed == 0` still becomes 1. Use the same seed to
+diff `CAVE level=1 seed=…`, `CAVE TEST`, `CAVE complete`, `CAVE next level` and `TITLE TEST`
+lines across PSP and Vita (gameplay/light state is shared simulation; time-derived stats
+differ). PSP/Vita results in §4.6; the Vita runner commands are in §4.4.
+
+### 3.4 Perf budget (measured, latest)
 
 - PSP-1000 (222 MHz default): CAVE_TEST 600f **16.683 ms / 59.94 fps**, work **5.048 ms**,
   swap 12.988 ms; title capture 600f **16.678 ms / 59.96 fps**, work **4.906 ms**, swap 13.131
@@ -285,7 +305,257 @@ SCORE, back, DOWN to START GAME, confirm → `CAVE start run seed=...`, ends in 
 - New features must not break 60 fps on PSP-1000; watch `SPLIT work` and GE fill (full-screen
   quads are expensive — a 4-layer backdrop once dropped the game to 52 fps).
 
-## 4. Traps / invariants for AI agents
+
+## 4. Build system — one source for PSP and PS Vita
+
+### 4.1 Mental model
+
+One checkout, one game source (`main.c` + `audio_data.h` + `psp_counters.{c,h}`), two build
+systems in the sample directory:
+
+| Platform | Entry point | Toolchain / libraries | Output |
+|---|---|---|---|
+| PSP | `Makefile` (+ `../../Makefile.inc`, PSPSDK `build.mak`) | `PSPDEV=/home/psp/pspdev` (`psp-gcc`, raylib-psp `libraylib.a`) | `psp_2d_jungle_cave.prx` → `EBOOT.PBP` (480×272 native PSPGU) |
+| PS Vita | `vita/CMakeLists.txt` (+ `vita/CMakePresets.json`) | `VITASDK=/home/psvita/vitasdk` + external v2d 2.2.0 checkout (`V2D_DIR`) | `build-vita/psp_2d_jungle_cave.vpk` (title `VJCV00001`, 960×544 SceGxm) |
+
+- **PSP build is untouched by the port**: same `Makefile`, same flags; `PLATFORM_PSP` is defined
+  by the shared CFLAGS and `CAVE_VITA` is never defined, so every `#if defined(CAVE_VITA)` block
+  preprocesses out. Verified: `psp-gcc -E` output has 0 `CAVE_VITA`/`vita_`/`v2d_` tokens; default
+  + scripted builds compile with 0 warnings; default `EBOOT.PBP` was byte-stable (`efa63504…`, measured
+  on the guard-only tree before the hero-sprite redesign in the same working tree).
+- **Vita build** compiles the same `main.c` target-scoped with `CAVE_VITA=1`; all PSP-only
+  symbols are satisfied by `vita/` shims (4.5), and v2d provides the raylib 6.2 2D surface,
+  audio, input, render targets and stats (§4.4–§4.5).
+- **Single-source rule:** game logic, art generation, layout and draw coordinates stay in
+  480×272 logical units; platform differences live only in guarded blocks, `vita/` shims and the
+  two camera projections (§4.5). New features go into the shared paths; if a platform needs
+  different behaviour it is a small `#if defined(CAVE_VITA)` branch, never a forked `main.c`.
+
+### 4.2 Directory and artifact map
+
+| Path (relative to the sample dir) | Role | Built by |
+|---|---|---|
+| `main.c` | shared game (4884 lines in the ported tree; guards only) | PSP `make` and Vita `cmake` |
+| `audio_data.h` | WAV byte arrays (both) + XM (PSP only) | shared header |
+| `psp_counters.c` | PSP `--wrap` GL/GU/swap counters | PSP only (`OBJS`) |
+| `psp_counters.h` | shared counter API; `<GL/gl.h>` guarded by `PLATFORM_PSP` (line 18) | both |
+| `Makefile` | PSP build switches (`NATIVE`, `FRAMES`, `VSYNC`, `LIGHTS`, `LIGHT_DOWNSCALE`, `DEBUG_FLAGS`, …) | PSP |
+| `vita/CMakeLists.txt` | Vita CMake project: v2d subdir, options, generated audio header, target, `v2d_add_vpk` | Vita |
+| `vita/CMakePresets.json` | `cmake --preset vita` (Ninja, `$VITASDK` toolchain, `V2D_DIR=$env{V2D_DIR}`, `../build-vita`) | Vita |
+| `vita/vita_compat.{h,c}` | PSP shims: vsync, texture format/constants, text-cache table, empty module macros, `vita_screen_camera()`, `vita_save_path()` | Vita |
+| `vita/include/platforms/rlpsp_light2d.h` | shadow header with the same `PspLight2D*` API/struct fields as raylib-psp | Vita |
+| `vita/rlpsp_light2d_vita.c` | lightmap on a v2d 240×136 RT + falloff + ADDITIVE/MULTIPLIED composite | Vita |
+| `vita/psp_counters_vita.c` | same `PspCountersReset/Dump/Swap*` functions from v2d stats/audio/memory | Vita |
+| `vita/audio/creepy_cavern_crawl.ogg` | 45.05 s 48 kHz stereo Vorbis, 1,047,281 B, sha256 `1266d026…` (same 8-ch/6-pattern/23-sample track as the PSP XM) | embedded at build via `v2d/tools/embed_blob.py` → `build-vita/generated/audio_data_vita.{c,h}` (`audio_creepy_cavern_ogg`, `_size`) |
+| `vita/sce_sys/` | indexed `icon0.png`, livearea `bg.png`/`startup.png`/`template.xml` (+`pic0.png`) | packed by `v2d_add_vpk` |
+| `vita/README.md` | build commands, options, controls, OGG provenance | docs |
+| `build-vita*/` | CMake build trees (ignored by repo `.gitignore` `build-*/`): `build-vita` release interactive; `build-vita-capture` CAVE_TEST capture/soak; `build-vita-title` TITLE_TEST+shots; `build-vita-nolights` LIGHTS=0 | generated |
+| `docs/` | `index.md`, `memory-map.md` (this file), `sprint-001-psvita-port.md` | docs |
+
+### 4.3 Single-source guard map (`main.c` = 4884 lines, working tree 2026-12-26)
+
+Every shared-file Vita branch is `#if defined(CAVE_VITA)` (or `#if !defined(CAVE_VITA)` around
+PSP-only code). Anchors below were re-grepped on the 4884-line tree; re-grep before editing.
+`psp_counters.h` line 18 is the only guard in a shared header.
+
+| Concern | `main.c` anchor | PSP path (`CAVE_VITA` unset) | Vita path (`CAVE_VITA=1`) |
+|---|---|---|---|
+| Build note (comment) | 94–102 | — | Vita build command, 2× scaling note, title quit note |
+| PSP-only headers | 141–144 | `<pspkernel.h>`, `<psppower.h>` | omitted |
+| Vita-only headers | 156–159 | — | `"vita_compat.h"`, `"audio_data_vita.h"` |
+| Module macros | ~161–162 | `PSP_MODULE_INFO`, `PSP_MAIN_THREAD_ATTR` | empty `extern int …` declarations from `vita_compat.h` |
+| Save load | 2714 | `intothecaves.sav`, `host0:/intothecaves.sav` | `vita_save_path()` → `v2d_user_dir()/intothecaves.sav`, logs `CAVE highscore loaded score/cave/path` |
+| Save store | 2751 | same two paths, 2 ints | `vita_save_path()` + logs `CAVE highscore saved …`; note `CAVE_TEST` skips both, `TITLE_TEST` saves |
+| World camera `makeCaveCam` | 3094 | `offset=(240,136)`, `zoom=ZOOM` (2.25) | `offset=(480,272)`, `zoom=ZOOM*2` (4.5); exact 2× world projection; `updateCamera`/margins/snap/culling/light math stay logical |
+| Music load | 3890 | `LoadMusicStreamFromMemory(".xm", audio_creepy_cavern_xm, sizeof)` | `LoadMusicStreamFromMemory(".ogg", audio_creepy_cavern_ogg, audio_creepy_cavern_ogg_size)` |
+| Music log | 3901 | `CAVE audio … xmBytes=…` | `CAVE audio … bytes=1047281` (same WAV loads/logic shared) |
+| Title quit | 4139 | unused | in `GS_TITLE`: `backPressed` (Circle/Select) → `CAVE quit requested` + `v2d_request_close()` |
+| `main()` init | 4664 | — | `SetExitKey(KEY_NULL)`, `v2d_set_input_deadzone(0.0f)`, log `CAVE vita v2d=… build=…` |
+| FPS cap | 4673 | `SetTargetFPS(0)` after `PSP_SetVsync(VSYNC)` | `SetTargetFPS(0)` compiled out (v2d treats 0 as uncapped; `PSP_SetVsync` shim sets vblank 1); `PSP_CLOCK_MHZ` block never defined on Vita |
+| Boot seed | 4691–4697 | time/address seed | same, or `CAVE_FIXED_SEED` (works on both platforms when defined) |
+| Loop condition | 4719–4723 | `for (; (FRAMES <= 0) \|\| (frame < FRAMES); frame++)` | same **&& `!WindowShouldClose()`** |
+| Input poll | 4737 | — | `PollInputEvents()` before `readInput()` (becomes the frame's single poll; `BeginDrawing` skips its own) |
+| Draw block (CAVE_TEST) | 4759 | plain calls | `BeginMode2D(vita_screen_camera()); drawBackdrop(); EndMode2D(); drawWorld(t); BeginMode2D(vita_screen_camera()); drawLighting(t); drawHud(…); EndMode2D();` |
+| Draw block (gameplay / title) | 4777 / 4795 | plain calls / `drawTitleScreen` | same screen-camera wrapping around `drawBackdrop`+`drawLighting`+`drawHud`; title/credits branch wraps `drawTitleScreen` in `vita_screen_camera()` (zoom 2) |
+| Screenshot hook | 4806–4840 | — | `#if defined(CAVE_VITA) && defined(CAVE_VITA_SHOTS)`: after `EndDrawing()` call `v2d_screenshot()` at pinned frames (CAVE_TEST 0/60/150/300/599/340/365; TITLE_TEST 5/25/85/115/131; play 30/120) |
+| Power tick | 4842 | `scePowerTick` every 60 frames | compiled out |
+| Atlas unload | 4866 | — | `UnloadTexture(atlas)` so v2d shutdown reports `textures: live=0` (PSP didn't unload it) |
+| Shutdown | 4873–4883 | unloads/save/`audioClose`/`DONE`, then `while(1)` tick+delay | same cleanup then `CloseWindow()` + return (logs `shutdown: complete`, exits process) |
+| Shared header | `psp_counters.h:18` | `#include <GL/gl.h>` | skipped (`PLATFORM_PSP` not defined) |
+
+### 4.4 Vita CMake contract
+
+```sh
+export VITASDK=/home/psvita/vitasdk
+export V2D_DIR=/home/psvita/vita-work/v2d          # v2d 2.2.0 checkout (external dependency)
+cd psp-tests/samples/psp/psp_2d_jungle_cave
+cmake -S vita -B build-vita -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake \
+  -DV2D_DIR=$V2D_DIR
+cmake --build build-vita                           # -> build-vita/psp_2d_jungle_cave.vpk
+```
+
+| Cache option | Default | Meaning |
+|---|---|---|
+| `V2D_DIR` | `$ENV{V2D_DIR}` (fatal if unset/missing) | external v2d source tree, added with `add_subdirectory` |
+| `GAME_TITLE_ID` | `VJCV00001` | 9-char title ID → VPK + `V2D_TITLE_ID` compile define → `ux0:data/VJCV00001/` |
+| `CAVE_FRAMES` | `0` (interactive) | frame limit → `-DFRAMES=`; capture `600`, title test `150`, soak `18000` |
+| `CAVE_VSYNC` | `1` | → `-DVSYNC=1` (shim sets `v2d_set_vblank_interval`) |
+| `CAVE_LIGHTS` / `CAVE_LIGHT_DOWNSCALE` | `1` / `2` | lightmap pass + 240×136 target (0 = control arm, 3 = 160×91) |
+| `CAVE_FIXED_SEED` | empty | fixed boot seed, e.g. `0x5EED1234u`, passed as `-DCAVE_FIXED_SEED=…` |
+| `CAVE_TEST` | OFF | scripted 600-frame gameplay input, `GS_PLAY` at boot, saves off |
+| `TITLE_TEST` | OFF | scripted menu input, saves stay on |
+| `CAVE_VITA_SHOTS` | OFF | blocking `v2d_screenshot()` shots at pinned frames (never timing/soak) |
+| `CAVE_PROFILE` | OFF | `V2D_PROFILING=ON` (v2d) + `CAVE_PROFILE=1` → `SPLIT` submit timing from prof spans |
+
+Key CMake rules (see `vita/CMakeLists.txt`):
+
+- **Title ID scope:** `add_compile_definitions(V2D_VITA=1 V2D_TITLE_ID="${GAME_TITLE_ID}")`
+  before `add_subdirectory("${V2D_DIR}" …)` — v2d compiles `v2d_user_dir()`, log and shader-cache
+  paths from `V2D_TITLE_ID`; wrong/missing scope sends data to `ux0:data/VITD00001`.
+- **Game defines target-only:** `target_compile_definitions(psp_2d_jungle_cave PRIVATE
+  CAVE_VITA=1 FRAMES=… VSYNC=… CAVE_LIGHTS=… CAVE_LIGHT_DOWNSCALE=… [conditionals])` so they do
+  not leak into the v2d subtree. `V2D_BUILD_EXAMPLES OFF`, `V2D_BUILD_TESTS OFF`.
+- **Include paths:** `vita/` (`vita_compat.h`), `vita/include` (shadow `platforms/rlpsp_light2d.h`),
+  `../../../../profile` (`psp_selfreport.h`; `PSP_PROFILE_SELF` undefined → empty macro),
+  `${build}/generated` (`audio_data_vita.h`), v2d `include/` transitively via the `v2d` target.
+  Quoted includes resolve from `main.c`'s own directory first (`audio_data.h`, `psp_counters.h`),
+  so `psp_counters.h` carries its own `PLATFORM_PSP` guard and cannot be shadowed with `-I`.
+- **Compile/link:** template flags (`-mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -mthumb -O2 -g
+  -ffunction-sections -fdata-sections -Wall -Wextra -Wno-unused-parameter -fsigned-char`),
+  `-Wl,--gc-sections -Wl,--defsym=__sce_headroom=0x1000`; link `v2d` +
+  `SceDisplay_stub SceGxm_stub SceShaccCg_stub SceLibKernel_stub SceSysmem_stub
+  SceIofilemgr_stub ScePower_stub SceAudio_stub SceCtrl_stub SceTouch_stub`.
+- **Generated OGG header:** `add_custom_command` (`make_directory` + `DEPENDS` on OGG and
+  `embed_blob.py`) runs `python3 ${V2D_DIR}/tools/embed_blob.py --input
+  vita/audio/creepy_cavern_crawl.ogg --out generated/audio_data_vita.c --header
+  generated/audio_data_vita.h --symbol audio_creepy_cavern_ogg`; the generated `.c` is compiled
+  into the target (`extern const unsigned char audio_creepy_cavern_ogg[];` +
+  `#define audio_creepy_cavern_ogg_size N`). Python 3 also drives v2d's font/shader blobs.
+- **Packaging:** `include("${V2D_DIR}/cmake/v2d_vita.cmake")`;
+  `v2d_add_vpk(psp_2d_jungle_cave TITLEID ${GAME_TITLE_ID} APP_NAME "Jungle Cave" VERSION 01.00
+  SCE_SYS vita/sce_sys)` → `build-vita/psp_2d_jungle_cave.vpk`; `deploy.sh` reads `VITA_TITLEID`
+  from `$BUILD_DIR/CMakeCache.txt` (always pass `BUILD_DIR=$PWD/build-vita*`).
+
+### 4.5 PSP → Vita behaviour mapping (shims and platform differences)
+
+| Concern | PSP build | Vita build |
+|---|---|---|
+| Initialisation | PSP module macros from `<pspkernel.h>`; `scePowerSetClockFrequency` if `CLOCK`; `PSP_SetVsync(VSYNC)`; `SetTargetFPS(0)` | `vita_compat.h` empty module macros (valid `extern int` declarations); `SetExitKey(KEY_NULL)`; `v2d_set_input_deadzone(0.0f)`; `PSP_SetVsync` → `v2d_set_vblank_interval(VSYNC?1:0)`; `SetTargetFPS(0)` compiled out (v2d 0 = uncapped) |
+| Screen / pixel art | 480×272 framebuffer, `Camera2D` zoom 2.25 world; PSP screen-space draws at 1× | v2d fixed 960×544; screen-space draws under `vita_screen_camera()` `{offset 0, target 0, zoom 2}` (1 logical px → 2×2 physical); world `zoom=ZOOM*2=4.5, offset=(480,272)` → exactly 2× PSP projection; world art texel 3 physical px (tile 54 px, player 54×72); point filters unchanged; HUD 1-logical-px border = 2 physical px |
+| Texture format | `PSP_SetTextureFormat(5551)` around backdrop/title, else 8888 (VRAM map §2.8) | shim no-op; v2d uploads RGBA8 + generated mips (textures peak 2,053,444 B, CDRAM 2,347,844 B) |
+| Text cache | `PSP_TextCacheCreate/Replay` (PSP texture cache for 4 HUD labels) | `vita_compat.c` static table (8 slots, 4 used) replayed with `DrawTextEx`; v2d default font = DejaVu subset base 10 with the same `<10→10` clamp/spacing rule as raylib-psp, glyph metrics differ slightly |
+| Lighting | `rlpsp_light2d` FBO 240×136 (downscale 2): clear ambient, additive 64×64 falloff quads, `GL_ZERO, GL_SRC_COLOR` multiply composite | `vita/rlpsp_light2d_vita.c`: same API on `LoadRenderTexture(240,136)` + 64×64 white-RGB `(1-d)^2` falloff (bilinear, clamp); premultiplied textures + `BLEND_ADDITIVE` `(ONE,ONE)` = alpha-weighted light (raylib `SRC_ALPHA,ONE` equivalent); opaque ambient (alpha 255) + `BLEND_MULTIPLIED` = `src*dst`; one RT switch/frame; `EndTextureMode` clears the batch camera → shim re-`BeginMode2D(vita_screen_camera())`; `CAVE_LIGHTS=0` compiles it out |
+| Sound FX | `spring.wav` 16-bit / `coin.wav` 8-bit, 22.05 kHz mono, `LoadWaveFromMemory` → ME audio | same `audio_data.h` arrays through v2d `LoadWaveFromMemory`/`dr_wav` (supports 8-bit; linear 22.05→48 kHz resample); volumes identical |
+| Music | 8-ch XM `audio_creepy_cavern_xm` via ME sequencer (`AUDIO: music fmt=xm path=me_seq`) | 48 kHz stereo OGG `audio_creepy_cavern_ogg` via v2d streaming decoder (no XM/MOD in v2d); compressed copy + 16 KiB scratch on newlib heap, 64 KiB ring + PCM in the 4 MiB audio block; loop/seek/underruns in `V2dAudioStats` |
+| Save path | `intothecaves.sav` in cwd, then `host0:` | `vita_save_path()` = `v2d_user_dir()/intothecaves.sav` → `ux0:data/VJCV00001/` (created at `InitWindow`); same 2-int format; logs `CAVE highscore loaded/saved … path=…` |
+| Input | raylib-psp `IsGamepadButton*`/`GetGamepadAxisMovement` on native PSP pad | v2d maps Vita pad to the same `GAMEPAD_*` enums (Cross=jump, Square=shoot, Start=next, Circle/Select=back, D-pad + left stick); `PollInputEvents()` before `readInput()` (frame guard makes it the single poll; zero added latency); `v2d_set_input_deadzone(0)` leaves the game's own 0.30 deadzone/rescale; default exit key START cleared by `SetExitKey(KEY_NULL)` |
+| Counters / logs | `psp_counters.c` wraps `gl*`/`sceGuDrawArray`/`eglSwapBuffers` (`--wrap`); `COUNT` fields are GL/GU/swap | `psp_counters_vita.c` fills the same 4 functions from `v2d_stats`/`v2d_texture_get_stats`/`v2d_audio_stats`/`v2d_memory_stats`; `COUNT CAVE frames=… draws=… verts=… commands=… tex_switches=… tex_live=… tex_bytes=… tex_peak=… font_pages=… audio_xruns=… audio_underruns=… audio_clipped=… audio_decode_errors=… audio_mix_avg_us=… cdram/main/audio=…`; `Swap*` = 0 unless `CAVE_PROFILE` (prof submit span) |
+| Lifecycle | after `DONE` parks in `while(1) { scePowerTick; sceKernelDelayThread(500000); }` | loop checks `!WindowShouldClose()`; after cleanup calls `CloseWindow()` (logs `shutdown: complete`, exits process); interactive quit = Circle/Select on `GS_TITLE` → `v2d_request_close()` (`CAVE quit requested`) |
+| Profiling self-report | `PSP_PROFILE_SELF_REPORT` (`psp_selfreport.h`, off unless `PSP_PROFILE_SELF=1`) | header expands empty (`PSP_PROFILE_SELF` undefined) |
+
+### 4.6 Verification workflow and measured results
+
+**PSP (from repo root; toolchain via `export PSPDEV=/home/psp/pspdev; export PATH=$PSPDEV/bin:$PATH`)**
+
+```sh
+cd psp-tests/samples/psp/psp_2d_jungle_cave
+make clean && make                                            # default 600-frame capture build
+make clean && make DEBUG_FLAGS="-DCAVE_TEST -DCAVE_FIXED_SEED=0x5EED1234u" FRAMES=600
+make clean && make DEBUG_FLAGS="-DTITLE_TEST -DCAVE_FIXED_SEED=0x5EED1234u" FRAMES=150
+make clean && make LIGHTS=0                                   # control arm
+```
+
+Post-port PSP regression (2026-12-26): default, `CAVE_TEST` and `TITLE_TEST` builds **0
+warnings**; PSP-preprocessed `main.c` **0** `CAVE_VITA`/`vita_`/`v2d_` tokens. On the guard-only
+tree (before the hero-sprite redesign now in the same working tree) the default `EBOOT.PBP` was
+1,452,630 B / PRX 1,452,266 B, sha256
+`efa63504eab5229d86f2a020bf4076087ca0077ded6a3c3940844576069396b7`, byte-stable across rebuilds;
+a default rebuild with the hero redesign gives PRX 1,450,610 B / EBOOT 1,450,974 B (artifact
+hashes change with art/code edits, so re-measure after shared-source changes). Previous PSP
+budgets (§3.4): PSP-1000 CAVE_TEST 600 f
+16.683 ms / 59.94 fps, work 5.048 ms; title 16.678 ms / 59.96 fps, work 4.906 ms; Street 3.008 ms
+work. PSP hardware parity log (same fixed seed) is pending PSP-lane write access (the PSPLink
+`host0:` lane dir `/home/psp/psp-lanes/p1000` is psp-owned); run the `CAVE_TEST` build on the
+PSP side and diff `CAVE TEST` lines against the Vita capture log.
+
+**PS Vita (PCH-1000 fw 3.70, default clocks; v2d 2.2.0 @ `1b4df0d`)**
+
+```sh
+export VITASDK=/home/psvita/vitasdk V2D_DIR=/home/psvita/vita-work/v2d
+cd psp-tests/samples/psp/psp_2d_jungle_cave
+cmake -S vita -B build-vita -G Ninja -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake -DV2D_DIR=$V2D_DIR
+cmake --build build-vita
+python3 $V2D_DIR/scripts/check_vpk.py build-vita/psp_2d_jungle_cave.vpk   # 6 entries, 0/0
+$V2D_DIR/scripts/check_no_gl.sh build-vita/psp_2d_jungle_cave              # OK
+BUILD_DIR=$PWD/build-vita $V2D_DIR/scripts/deploy.sh --no-build \
+  --vpk build-vita/psp_2d_jungle_cave.vpk --log-wait=10 install           # first time; then fast loop without install
+# variants (separate build dirs): -DCAVE_TEST=ON -DCAVE_FRAMES=600 -DCAVE_FIXED_SEED=0x5EED1234u
+#                                 -DTITLE_TEST=ON -DCAVE_FRAMES=150 -DTITLE_TEST=ON -DCAVE_VITA_SHOTS=ON ...
+```
+
+Measured on PCH-1000 fw 3.70 (2026-12-26), all from the same `main.c`:
+
+| Run | Config | Result |
+|---|---|---|
+| Release VPK | default (`CAVE_FRAMES=0`, lights on) | `build-vita/psp_2d_jungle_cave.vpk`, 1,322,356 B, sha256 `93ff7c262afa3081fdea3eedb005df94f68c62b53547c663b296d7b0d3346d25`; `check_vpk` 6 entries 0/0, `check_no_gl` OK |
+| Clean capture | `CAVE_TEST=ON FRAMES=600 CAVE_FIXED_SEED=0x5EED1234u`, no shots | `STATS frames=600 vsync=1 avg_ms=16.656 fps=60.04`; frame logs 16.61–16.76 ms; `COUNT … draws=14384 verts=996384 commands=14384 tex_switches=4800 tex_live=9 tex_bytes=2053444 tex_peak=2053444 font_pages=1 audio_xruns=0 audio_underruns=0 audio_clipped=0 audio_decode_errors=0 cdram=2347844/33554432 main=0/8388608`; `render targets: live=0`, `textures: live=0 created=9 freed=9`, `shutdown: complete` |
+| Soak | `CAVE_TEST=ON FRAMES=18000 CAVE_FIXED_SEED=0x5EED1234u` | 302.004 s, 59.60 avg fps (`STATS 16.746 ms / 59.72 fps`), 0 audio errors over 28,274 buffers, memory/textures constant, clean shutdown |
+| Lights off control | `CAVE_LIGHTS=0 CAVE_TEST=600` seed | `avg_ms=16.643 fps=60.09`, draws 11,984, textures 6 (2,009,756 B), no `LIGHT2D` log |
+| Scripted + shots | `CAVE_TEST=600` + `CAVE_VITA_SHOTS=ON` | full scripted events (pot→potion, chick, rope, completion, next cave), `l0=191/150,62` at frame 0, 7 PNGs; `TITLE_TEST` 150 f + 5 PNGs (states 0→3→0→2→0→1→0→4, `music=1 sfx=0` after toggle) |
+| Saves | TITLE_TEST with FTP-seeded `intothecaves.sav` (1234,7) | `CAVE highscore loaded score=1234 cave=7 path=ux0:data/VJCV00001/intothecaves.sav`; title `BEST 001234`, high score `001234 / BEST CAVE 07`; resaved at exit; save reset to (0,0) afterwards |
+| Input / quit | release VPK + VitaCompanion synthetic input | Cross start (`CAVE start run`), Square pots broken (hold ≥0.3–0.6 s), D-pad + left stick collect, Start no exit, Circle on title → `CAVE quit requested` → `DONE` → `shutdown: complete` |
+| Pixel probes | 960×544 screenshots | ~99% non-black fill; HUD 1-logical-px border = 2 physical px; lightmap `LIGHT2D target 240x136 downscale=2 ready=1 fallback=0`; lamp pool luminance 237 vs dark 19, title torch glow 97 vs dark 25 |
+| Audio | release/capture logs | `MUSIC: loaded type=2 rate=48000 ch=2 frames=2162400 compressed=1047281 bytes`; `CAVE audio jump=1 coin=1 music=1 bytes=1047281`; `sounds_live=0`, `music: live=0 underruns=0 decode_errors=0`; `audio=132912` block, music mem max 1,063,665 B |
+
+Evidence archive: `/home/psvita/vita-work/cave-vita-evidence/` (`README.md`, `*.log`,
+`probes.txt`, `screenshots/` 14 PNGs, `vpk/`). Full task/evidence/sprint result:
+[sprint-001-psvita-port.md](sprint-001-psvita-port.md).
+
+### 4.7 Invariants when changing the game (both builds)
+
+1. **Edit the shared file once.** Put platform differences in a small guard; keep `Makefile`
+   and `vita/` files out of the PSP `OBJS`.
+2. **Keep logical coordinates.** Gameplay, camera logic (`updateCamera`), light positions
+   (`buildFrameLights`) and draw calls stay in 480×272 logical units; only `makeCaveCam`, the
+   screen-camera wrapping and `vita_screen_camera()` encode the 2× Vita scale. Do not replace the
+   camera scheme with a canvas RT (v2d rejects nested `BeginTextureMode`; the lightmap pass is an
+   RT switch).
+3. **New draw paths must work under both cameras.** Screen-space drawing belongs inside the
+   `vita_screen_camera()` sections; world drawing inside `drawWorld`/`makeCaveCam`. Anything drawn
+   between `BeginTextureMode`/`EndTextureMode` gets a cleared camera on v2d — re-apply it.
+4. **Text:** v2d has a different default font (metrics), same size clamp; check screenshots for
+   fixed-layout HUD text when changing strings/sizes.
+5. **Before committing:** PSP `make clean && make` 0 warnings; PSP-preprocessed source 0 Vita
+   tokens; Vita `cmake --build build-vita`, `check_vpk.py`, `check_no_gl.sh`; fixed-seed
+   `CAVE_TEST` 600 f + `TITLE_TEST` on Vita (and PSP when the lane is available); update §4.6
+   numbers and the sprint/evidence if behaviour or perf changes.
+
+### 4.8 Dual-build traps (new in the port)
+
+- File-scope PSP module macros stubbed as `((void)0)` are invalid C at file scope — use
+  declarations (`extern int cave_vita_…_dummy`); see `vita_compat.h`.
+- `V2D_TITLE_ID` compiles into v2d: define it before `add_subdirectory(v2d)` or logs/saves land
+  in `ux0:data/VITD00001`.
+- `SetTargetFPS(0)` on v2d sets uncapped vblank and undoes `PSP_SetVsync`; compile it out on Vita.
+- `SetExitKey(KEY_NULL)` is mandatory (v2d default exit key `KEY_ESCAPE` = START).
+- Call `PollInputEvents()` before `readInput()` (outside an open frame); a poll inside an open
+  frame is ignored by the guard.
+- RT scene switches (`BeginTextureMode`/`EndTextureMode`) clear the batch camera and reset batch
+  blend; the lightmap shim re-applies the 2× camera and sets blends explicitly.
+- `psp_counters.h` is next to `main.c`, so quoted-include resolution finds it before any `-I`
+  shadow; guard its `<GL/gl.h>` with `PLATFORM_PSP` instead of shadowing.
+- `CAVE_TEST` disables save/load; `TITLE_TEST` keeps them enabled (do not assume both disable
+  saves). `CAVE_FIXED_SEED` applies to both platforms; unpinned runs randomise the level.
+- `v2d_screenshot()` blocks on readback and must run after `EndDrawing()`; keep `CAVE_VITA_SHOTS`
+  out of timing/soak builds (blocking shots inflate the window fps).
+- v2d's first `GetFrameTime()` spans boot setup (`InitWindow`→first `EndDrawing`), so `STAT`/`SPLIT`
+  over short runs read ~0.5–0.7 ms higher than `STATS`/frame logs; use `STATS` and steady frame
+  lines for 60 fps claims.
+- PSP hardware parity runs need write access to the PSPLink `host0:` lane directory (psp-owned);
+  the Vita CMake build and checks need only `VITASDK` + `V2D_DIR`.
+
+## 5. Traps / invariants for AI agents
 
 1. **Build native only:** always `NATIVE=1`; this sample targets the PSPGU native 2D path
    (`GL_VERSION: 1.1 pspgu-native`). Clean after changing `FRAMES`/`DEBUG_FLAGS`.
@@ -312,14 +582,23 @@ SCORE, back, DOWN to START GAME, confirm → `CAVE start run seed=...`, ends in 
    positions/timings are asserted via logs. Re-run the full 600f script after physics changes.
 9. **Frame rate traps:** the lightmap pass, additive glow and backdrop layers are GE-fill
    sensitive on the PSP-1000. Measure with `STATS`/`SPLIT` on both lanes after any draw change.
-10. **Save in tests:** `loadHighScore`/`saveHighScore` are excluded in `CAVE_TEST`/`TITLE_TEST`;
-    normal play writes `intothecaves.sav` in the hostfs first, then `host0:`.
+10. **Save in tests:** `loadHighScore`/`saveHighScore` are excluded in `CAVE_TEST` only
+    (`TITLE_TEST` saves, which is how the Vita save roundtrip was verified); normal play writes
+    `intothecaves.sav` in the hostfs first, then `host0:` (Vita: `ux0:data/VJCV00001/`).
+11. **Dual-build rules:** keep all new Vita-only code under `vita/` and every shared-file edit
+    inside `CAVE_VITA`/`PLATFORM_PSP` guards; PSP-preprocessed `main.c` must stay free of Vita
+    tokens and compile with 0 warnings. Never set `V2D_TITLE_ID` after `add_subdirectory(v2d)`.
+    Full contract, trap list and commands: §4.7–§4.8.
 
-## 5. Related references
+## 6. Related references
 
 - Repo sample docs: `docs/samples/index.md` (feature and
   measurement history, images `psp_2d_jungle_cave.png` / `psp_2d_jungle_cave_gameplay.png`).
 - Engine memory map / ledger: `docs/psp/memory-map.md`
   (search `psp_2d_jungle_cave` for the change ledger).
 - Evidence: `/home/psp/evidence/jungle-cave/final-summary.md` and `run-*` captures/logs.
-- PS Vita port plan: [sprint-001-psvita-port.md](sprint-001-psvita-port.md).
+- PS Vita port sprint (closed, evidence, commands): [sprint-001-psvita-port.md](sprint-001-psvita-port.md);
+  Vita build/shim notes: `vita/README.md`; evidence archive:
+  `/home/psvita/vita-work/cave-vita-evidence/` (logs, `probes.txt`, 14 screenshots, VPK).
+- v2d 2.2.0 lessons from this port: `LL-130`..`LL-133` and recipe
+  `psp-sample-to-v2d-port.md` in `/home/psvita/vita-work/v2d/docs/`.
