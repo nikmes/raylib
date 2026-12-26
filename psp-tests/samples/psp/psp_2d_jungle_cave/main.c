@@ -127,7 +127,9 @@
 *       lightmap as gameplay. The backdrop also has 140 drifting rain streaks drawn behind the
 *       scrolling backdrop layers (visible only through the gaps) and a lightning
 *       strike every ~5.2 s (double flash that lifts the lightmap ambient to cool blue-white
-*       and reveals a jagged bolt behind the logo). Menu: START GAME, OPTIONS (music / sound FX toggles), CREDITS,
+*       and reveals a jagged bolt behind the logo); each strike also plays a procedural thunder
+*       crack-boom (synthesized at boot, 2.0 s mono 22.05 kHz: two noise cracks at 0 and 0.21 s
+*       then a rolling low-passed rumble; played when SOUND FX is enabled). Menu: START GAME, OPTIONS (music / sound FX toggles), CREDITS,
 *       HIGH SCORE (best score + best cave, saved to intothecaves.sav when writable).
 *       An idle lantern-and-shovel cave-explorer hero (3x, 54x72 px: wide-brim hat, grey
 *       beard, teal coat, canvas pack, brown boots) stands at the bottom right of the title
@@ -1893,8 +1895,9 @@ static int runScore = 0, highScore = 0, highCave = 0;
 
 static Sound sJump = { 0 };
 static Sound sCoin = { 0 };
+static Sound sThunder = { 0 };
 static Music bgm = { 0 };
-static int jumpOk = 0, coinOk = 0, musicOk = 0;
+static int jumpOk = 0, coinOk = 0, musicOk = 0, thunderOk = 0;
 
 static unsigned int rnd32(void)
 {
@@ -2803,6 +2806,7 @@ static void applyAudioSettings(void)
     }
     if (jumpOk) SetSoundVolume(sJump, sfxEnabled? 0.55f : 0.0f);
     if (coinOk) SetSoundVolume(sCoin, sfxEnabled? 0.65f : 0.0f);
+    if (thunderOk) SetSoundVolume(sThunder, sfxEnabled? 0.80f : 0.0f);
 }
 
 static void loadHighScore(void)
@@ -4011,6 +4015,71 @@ static void drawLighting(float t)
  * Audio: jump/collect SFX + background XM module (ME sequencer, royalty-free assets)
  * ---------------------------------------------------------------------------------------- */
 
+#if !defined(CAVE_VITA) && !defined(CAVE_PLAYOS)
+/* procedural thunder: two sharp high-passed noise cracks followed by a rolling low-passed
+ * rumble with sub-bass thump and decaying echoes; 2.0 s mono 22.05 kHz 16-bit (88 KiB heap),
+ * loaded as a Sound at boot and played on each title-screen lightning strike */
+static Sound genThunderSound(void)
+{
+    const unsigned int sr = 22050;
+    const float dur = 2.0f;
+    const unsigned int n = (unsigned int)(sr*dur);
+    short *pcm = (short *)MemAlloc(n*sizeof(short));
+    if (pcm == NULL) return (Sound){ 0 };
+    unsigned int seed = 0x9E3779B9u;
+    float lpfast = 0.0f, lp1 = 0.0f, lp2 = 0.0f, lp3 = 0.0f;
+    float peak = 0.0f;
+    for (unsigned int i = 0; i < n; i++)
+    {
+        float tt = (float)i/(float)sr;
+        seed = seed*1664525u + 1013904223u;
+        float nz = (float)((int)((seed >> 9) & 0x7FFFu) - 16384)/16384.0f;
+        lpfast += (nz - lpfast)*0.35f;
+        float crack = nz - lpfast;
+        float c1 = expf(-tt/0.030f)*0.95f;
+        float tc = tt - 0.21f;
+        float c2 = (tc > 0.0f)? expf(-tc/0.045f)*0.55f : 0.0f;
+        float crackSig = crack*(c1 + c2);
+        lp1 += (nz - lp1)*0.10f;
+        lp2 += (lp1 - lp2)*0.035f;
+        lp3 += (lp2 - lp3)*0.012f;
+        float rumble = lp3*4.2f + lp2*0.9f;
+        float u = tt - 0.03f;
+        float env = 0.0f;
+        if (u > 0.0f)
+        {
+            env = 0.95f*expf(-u*1.25f)*(0.74f + 0.26f*sinf(6.2831853f*1.35f*u + 0.7f));
+            float u2 = u - 0.55f;
+            if (u2 > 0.0f) env += 0.45f*expf(-u2*1.9f);
+            float u3 = u - 1.15f;
+            if (u3 > 0.0f) env += 0.22f*expf(-u3*2.4f);
+        }
+        float sub = sinf(6.2831853f*(46.0f - 8.0f*tt)*tt)*0.30f;
+        float boom = (rumble + sub)*env;
+        float smp = crackSig*0.85f + boom*0.80f;
+        if (smp > 1.0f) smp = 1.0f; else if (smp < -1.0f) smp = -1.0f;
+        float fade = (tt > dur - 0.12f)? (dur - tt)/0.12f : 1.0f;
+        smp *= fade;
+        if (fabsf(smp) > peak) peak = fabsf(smp);
+        pcm[i] = (short)(smp*32767.0f);
+    }
+    if (peak > 0.001f)
+    {
+        float g = 0.88f/peak;
+        for (unsigned int i = 0; i < n; i++) pcm[i] = (short)((float)pcm[i]*g);
+    }
+    Wave w = { 0 };
+    w.frameCount = n;
+    w.sampleRate = sr;
+    w.sampleSize = 16;
+    w.channels = 1;
+    w.data = pcm;
+    Sound snd = LoadSoundFromWave(w);
+    UnloadWave(w);
+    return snd;
+}
+#endif
+
 static void audioInit(void)
 {
     InitAudioDevice();
@@ -4037,6 +4106,10 @@ static void audioInit(void)
             if (IsSoundValid(sCoin)) { SetSoundVolume(sCoin, 0.65f); coinOk = 1; }
         }
     }
+#if !defined(CAVE_VITA) && !defined(CAVE_PLAYOS)
+    sThunder = genThunderSound();
+    if (IsSoundValid(sThunder)) { SetSoundVolume(sThunder, sfxEnabled? 0.80f : 0.0f); thunderOk = 1; }
+#endif
 #if defined(CAVE_VITA)
     bgm = LoadMusicStreamFromMemory(".ogg", audio_creepy_cavern_ogg, (int)audio_creepy_cavern_ogg_size);
 #else
@@ -4049,11 +4122,11 @@ static void audioInit(void)
         musicOk = 1;
     }
 #if defined(CAVE_VITA)
-    TraceLog(LOG_INFO, "CAVE audio jump=%d coin=%d music=%d bytes=%d",
-             jumpOk, coinOk, musicOk, (int)audio_creepy_cavern_ogg_size);
+    TraceLog(LOG_INFO, "CAVE audio jump=%d coin=%d music=%d thunder=%d bytes=%d",
+             jumpOk, coinOk, musicOk, thunderOk, (int)audio_creepy_cavern_ogg_size);
 #else
-    TraceLog(LOG_INFO, "CAVE audio jump=%d coin=%d music=%d xmBytes=%d",
-             jumpOk, coinOk, musicOk, (int)sizeof(audio_creepy_cavern_xm));
+    TraceLog(LOG_INFO, "CAVE audio jump=%d coin=%d music=%d thunder=%d xmBytes=%d",
+             jumpOk, coinOk, musicOk, thunderOk, (int)sizeof(audio_creepy_cavern_xm));
 #endif
 }
 
@@ -4062,6 +4135,7 @@ static void audioClose(void)
     if (musicOk) { StopMusicStream(bgm); UnloadMusicStream(bgm); musicOk = 0; }
     if (jumpOk) { UnloadSound(sJump); jumpOk = 0; }
     if (coinOk) { UnloadSound(sCoin); coinOk = 0; }
+    if (thunderOk) { UnloadSound(sThunder); thunderOk = 0; }
     CloseAudioDevice();
 }
 
@@ -4276,9 +4350,21 @@ static float creditsScroll = 0.0f;
 
 static void updateTitle(float dt, const CaveInput *in, float t)
 {
-    (void)t;
     if (gameState == GS_CREDITS) creditsScroll += dt;
     else creditsScroll = 0.0f;
+    // thunder crack-boom on each lightning strike: the flash in drawTitleScreen uses
+    // cyc = fmod(t + 1.7, 5.2) and a double strike 0.22 s later; the synthesized thunder
+    // starts with the first crack and rolls into the boom (SOUND FX must be enabled)
+    {
+        static int lastStrike = -2;
+        int strike = (int)floorf((t + 1.7f)/5.2f);
+        if (lastStrike == -2) lastStrike = strike;
+        else if (strike != lastStrike)
+        {
+            if ((strike > lastStrike) && thunderOk && sfxEnabled) PlaySound(sThunder);
+            lastStrike = strike;
+        }
+    }
     static int prevUp = 0, prevDown = 0, prevLeft = 0, prevRight = 0;
     int up = in->up && !prevUp;
     int down = in->down && !prevDown;

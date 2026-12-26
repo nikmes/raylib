@@ -286,7 +286,13 @@ bones) and two 18×15 treasure chests (closed, open with gold glint).
   before the scrolling backdrop layers (so the rock silhouettes hide them and they only show
   through gaps) and a **lightning strike every ~5.2 s** (fast attack + decay double
   flash that lifts the lightmap ambient to cool blue-white and reveals a jagged bolt behind the
-  logo). Menu: **START GAME**, **OPTIONS** (music ON/OFF, sound FX ON/OFF),
+  logo); every strike also plays a **procedural thunder crack-boom** (synthesized at boot: 2.0 s
+  mono 22.05 kHz 16-bit, two high-passed noise cracks at t=0 and 0.21 s matching the double
+  strike, then a rolling low-passed rumble with sub-bass thump and decaying echoes, normalized
+  to 0.88 peak, 88 KiB heap; `genThunderSound` -> `sThunder`/`thunderOk`, loaded with
+  `LoadSoundFromWave`). `updateTitle` detects each strike crossing `floor((t+1.7)/5.2)` and
+  plays it when SOUND FX is enabled (title and credits; sound is off by default); the boot log
+  now reads `CAVE audio jump=1 coin=1 music=1 thunder=1 xmBytes=180963`. Menu: **START GAME**, **OPTIONS** (music ON/OFF, sound FX ON/OFF),
   **CREDITS** (the rock logo, torch, decorations and menu disappear; the storm backdrop, the
   rock floor ledge, campfire (with its light/glow/embers), top-left ceiling ledge + hanging oil
   lamp and the idle explorer hero stay on screen while the
@@ -470,9 +476,9 @@ bones) and two 18×15 treasure chests (closed, open with gold glint).
   rope=… chicks=… potions=… pots=… bullets=… level=… complete=…` every 60 frames and
   `CAVE pot broken / chick / potion / complete / next` events.
 It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.684 ms / 59.94 fps** on
-the title screen with rain + lightning + campfire + floor ledge + ceiling hanging lamp (`work 6.108 ms`) and **16.689 ms / 59.92 fps**
+the title screen with rain + lightning + campfire + floor ledge + ceiling hanging lamp (`work 7.606 ms`) and **16.689 ms / 59.92 fps**
 in the CAVE_TEST gameplay run (`work 5.629 ms`, lights ~40-50 with campfires; PSP Street 16.678 ms /
-59.96 fps, `work 3.749 ms`), ME audio with sound off `backend=0 blocks=0 underruns=0 clips=0`;
+59.92 fps, `work 4.572 ms`), ME audio with sound off `backend=0 blocks=0 underruns=0 clips=0`;
 the playable build (lights ~40 per level, silent by default) logs `FRAME 60…840 fps 60` on
 both the PSP-1000 (222 MHz default) and the PSP Street. VRAM
 with 1.5× art + 256×256 RGBA atlas (256 KiB, was 128 KiB) + 3× 256×128 5551 backdrop textures +
