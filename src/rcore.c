@@ -113,6 +113,9 @@
 #else
 #include "pico/rand.h"              // Pico doesn't implement time, and will implement its own hardware timer elsewhere.  However, we need something to get a random seed from...
 #endif
+#if defined(PLATFORM_PSP)
+    #include <pspkernel.h>          // P18-S2: sceKernelGetSystemTimeWide() timer base
+#endif
 #include <math.h>                   // Required for: tan() [Used in BeginMode3D()], atan2f() [Used in LoadVrStereoConfig()]
 
 #if defined(PLATFORM_MEMORY) || defined(PLATFORM_WEB)
@@ -707,25 +710,18 @@ void InitWindow(int width, int height, const char *title)
 #if SUPPORT_MODULE_RTEXT
     // Load default font
     // WARNING: External function: Module required: rtext
-#if defined(PLATFORM_PSP) && defined(PSP_COOKED_ONLY) && (PSP_COOKED_ONLY == 1)
-    // P15-S5: lazy default font; GetFontDefault() loads it on first use. Shapes use the
-    // driver default white texel so InitWindow does not force the font upload.
+#if defined(PLATFORM_PSP)
+    // P18-S2: lazy default font for all PSP builds; GetFontDefault() loads it on first
+    // use. Shapes use the driver default white texel so InitWindow does not force the
+    // font upload.
     #if (PSP_BOOT_ZONES == 1)
-    TRACELOG(LOG_INFO, "BOOT zone font_us=0 (lazy cooked-only)");
+    TRACELOG(LOG_INFO, "BOOT zone font_us=0 (lazy)");
     #endif
     #if SUPPORT_MODULE_RSHAPES
     SetShapesTexture((Texture2D){ 0 }, (Rectangle){ 0.0f, 0.0f, 1.0f, 1.0f });
     #endif
 #else
-#if defined(PLATFORM_PSP) && (PSP_BOOT_ZONES == 1)
-    {
-        unsigned long long fontStart = (unsigned long long)sceKernelGetSystemTimeWide();
-        LoadFontDefault();
-        TRACELOG(LOG_INFO, "BOOT zone font_us=%llu", (unsigned long long)sceKernelGetSystemTimeWide() - fontStart);
-    }
-#else
     LoadFontDefault();
-#endif
     #if SUPPORT_MODULE_RSHAPES
     // Set font white rectangle for shapes drawing, so shapes and text can be batched together
     // WARNING: rshapes module is required, if not available, default internal white rectangle is used
@@ -741,7 +737,7 @@ void InitWindow(int width, int height, const char *title)
         SetShapesTexture(GetFontDefault().texture, (Rectangle){ rec.x + 1, rec.y + 1, rec.width - 2, rec.height - 2 });
     }
     #endif
-#endif // PSP_COOKED_ONLY
+#endif // PLATFORM_PSP
 #else
     #if SUPPORT_MODULE_RSHAPES
     // Set default texture and rectangle to be used for shapes drawing
@@ -1709,14 +1705,18 @@ int GetFPS(void)
     static int index = 0;
     static unsigned int captureFramesCounted = 0;
     static float history[FPS_CAPTURE_FRAMES_COUNT] = { 0 };
-    static float average = 0, last = 0;
+    static float average = 0;
+    static float sinceSample = 0;
+    static unsigned int lastFrame = 0;
+    static int haveLastFrame = 0;
     float fpsFrame = GetFrameTime();
 
     // If reseting the window, reset the FPS info
     if (CORE.Time.frameCounter == 0)
     {
         average = 0;
-        last = 0;
+        sinceSample = 0;
+        haveLastFrame = 0;
         index = 0;
         captureFramesCounted = 0;
 
@@ -1725,18 +1725,28 @@ int GetFPS(void)
 
     if (fpsFrame != 0)
     {
-        if ((GetTime() - last) > FPS_STEP)
+        // P18-S2: sample once per completed frame from the frame deltas instead of
+        // calling GetTime() (kernel clock syscall + double) on every call.
+        if (!haveLastFrame || (CORE.Time.frameCounter != lastFrame))
         {
-            last = (float)GetTime();
-            index = (index + 1)%FPS_CAPTURE_FRAMES_COUNT;
-            average -= history[index];
-            history[index] = fpsFrame/FPS_CAPTURE_FRAMES_COUNT;
-            average += history[index];
+            lastFrame = CORE.Time.frameCounter;
+            haveLastFrame = 1;
+            sinceSample += fpsFrame;
 
-            if (captureFramesCounted < FPS_CAPTURE_FRAMES_COUNT) captureFramesCounted += 1;
+            if (sinceSample > FPS_STEP)
+            {
+                sinceSample = 0;
+                index = (index + 1)%FPS_CAPTURE_FRAMES_COUNT;
+                average -= history[index];
+                history[index] = fpsFrame/FPS_CAPTURE_FRAMES_COUNT;
+                average += history[index];
+
+                if (captureFramesCounted < FPS_CAPTURE_FRAMES_COUNT) captureFramesCounted += 1;
+            }
         }
 
-        if (captureFramesCounted > 0) fps = (int)roundf(captureFramesCounted/(average*FPS_CAPTURE_FRAMES_COUNT));
+        if (captureFramesCounted > 0)
+            fps = (int)(captureFramesCounted/(average*FPS_CAPTURE_FRAMES_COUNT) + 0.5f);
     }
     else fps = 0;
 #endif
@@ -4434,7 +4444,11 @@ void InitTimer(void)
     timeBeginPeriod(1); // Setup high-resolution timer to 1ms (granularity of 1-2 ms)
 #endif
 
-#if defined(__linux__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__EMSCRIPTEN__) || defined(PLATFORM_PSP)
+#if defined(PLATFORM_PSP)
+    // P18-S2: read the kernel time counter directly (microseconds); GetTime() uses the
+    // same counter, avoiding clock_gettime's wrapper and nanosecond scaling on every call.
+    CORE.Time.base = (unsigned long long)sceKernelGetSystemTimeWide();
+#elif defined(__linux__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__EMSCRIPTEN__)
     struct timespec now = { 0 };
 
     if (clock_gettime(CLOCK_MONOTONIC, &now) == 0) // Success

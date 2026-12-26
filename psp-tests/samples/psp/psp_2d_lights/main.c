@@ -67,6 +67,11 @@ int main(void)
     PSP_SetVsync(VSYNC);
     SetTargetFPS(0);
 
+    // P18-S2: static HUD label via the prepared text cache (same vertices as DrawText).
+    Font hudFont = GetFontDefault();
+    int labelId = (hudFont.texture.id != 0)?
+        PSP_TextCacheCreate(hudFont, "2D lights", (Vector2){ 10.0f, 8.0f }, 20.0f, 2.0f, RAYWHITE) : -1;
+
     PspLight2DTarget target = rlpspLoadLight2DTarget(LIGHT2D_DOWNSCALE);
 #if LIGHT2D_FORCE_FALLBACK
     target.ready = 0;
@@ -171,7 +176,7 @@ int main(void)
 #endif
             }
 
-            DrawText("2D lights", 10, 8, 20, RAYWHITE);
+            if (!PSP_TextCacheReplay(labelId)) DrawText("2D lights", 10, 8, 20, RAYWHITE);
             DrawText(TextFormat("LIGHTS=%d frame=%d", LIGHTS, frame), 10, 248, 16, RAYWHITE);
         EndDrawing();
 

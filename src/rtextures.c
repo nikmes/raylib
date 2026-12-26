@@ -269,6 +269,7 @@
 // Other Modules Functions Declaration (required by text)
 //----------------------------------------------------------------------------------
 extern void LoadFontDefault(void);          // [Module: text] Loads default font, required by ImageDrawText()
+extern void LoadFontDefaultGlyphImages(Font font); // [Module: text] PSP: lazy default-font glyph images
 
 //----------------------------------------------------------------------------------
 // Module Internal Functions Declaration
@@ -1576,6 +1577,10 @@ Image ImageTextEx(Font font, const char *text, float fontSize, float spacing, Co
     Image imText = { 0 };
 #if SUPPORT_MODULE_RTEXT
     if (text == NULL) return imText;
+
+#if defined(PLATFORM_PSP)
+    LoadFontDefaultGlyphImages(font);
+#endif
 
     int textLength = (int)strlen(text); // Get length of text in bytes
     int textOffsetX = 0;            // Image drawing position X

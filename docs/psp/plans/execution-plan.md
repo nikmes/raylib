@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Snapshot | 2026-12-26 (Phase 18: Sprint 165 closed; 166–168 open) |
+| Snapshot | 2026-12-26 (Phase 18: Sprints 165–166 closed; 167–168 open) |
 | Baseline | `master` @ `785b842d0` (Phase 17 closed); driver pspgu `b64` content hash `4903f2d0…`; final libraries native cooked-default Lane B `55d1ef03…` / Lane A `db1e557a…` (`PSP_COOKED_ASSETS=1`) |
-| Open sprints | **3** — 166–168 (P18-S2..S4) open; 165 closed 2026-12-26; no FPS-increase gate |
+| Open sprints | **2** — 167–168 (P18-S3..S4) open; 165–166 closed 2026-12-26; no FPS-increase gate |
 | Source of truth | Each sprint doc under `docs/psp/sprints/` and its phase page; this page records the agreed **order** and progress checklist |
 
 This page is the working order of the remaining work. It complements the sprint docs, the
@@ -230,9 +230,15 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
     storm `4c091358…`/scene_2d `1124a11b…` exact; bunnymark M1 work 13.377→11.694 ms, storm
     9.148→7.588 ms, shape-heavy 9.598→7.870 ms/f, 7k bulk sprites 8.894→4.354 ms; Lane B
     `3f1baa32…`, Lane A `ceb7a914…` (device unreachable); evidence `/home/psp/evidence/p18s1/`.
-- [ ] **31 — 166 (P18-S2)** — Text formatting, UI cache and timing overhead — [sprint](../sprints/166-phase18-text-format-and-timing.md)
-  - **Open 2026-12-25**: `TextFormat`/`DrawFPS` fast paths, cache last-used lookups/static text
-    cache, `GetFPS`/`GetTime` caching, lazy/pre-baked default font; CPU/boot/VRAM reduction.
+- [x] **31 — 166 (P18-S2)** — Text formatting, UI cache and timing overhead — [sprint](../sprints/166-phase18-text-format-and-timing.md)
+  - **Closed 2026-12-26**: fast TextFormat subset + manual DrawFPS (55-case parity PASS, 36.18→5.22 µs,
+    DrawFPS 39.15→10.23 µs); last-used cache fast paths + `psp_2d_lights` static label via
+    `PSP_TextCacheReplay` (hash `c0fc3866`, capture `4fcf7049…` exact); GetFPS per-frame sampling
+    (13.33→0.564 µs) and GetTime direct kernel counter (9.48→3.209 µs); lazy default font + lazy
+    glyph images (boot zone 5491→0 µs, unused VRAM −65,536 B / heap −98,144 B, loaded heap −20,912 B,
+    ImageDrawText `1975e0ec` exact); `text_stress` 0.952→0.801 ms, bunnymark M1 work 11.694→11.538 ms;
+    gates `16e3726d…`/`b69830b8…`/blend PASS/scene_2d `1124a11b…`/`4298c836…` exact; Lane B
+    `36009afd…`, Lane A `0e26a13a…` (device unreachable); evidence `/home/psp/evidence/p18s2/`.
 - [ ] **32 — 167 (P18-S3)** — Asset load I/O, cooked probe and memory footprint — [sprint](../sprints/167-phase18-load-and-memory-efficiency.md)
   - **Open 2026-12-25**: single-open cooked probe (drop `FileExists`+reopen), allocator/arena
     adoption evaluation, BSS/pinned-slot capacity, cooked index/pack; load/boot/memory reductions.
@@ -361,3 +367,4 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
 - 2026-12-25 — **164 (P17-S1) closed / Phase 17 done**: `PSP_COOKED_ASSETS ?= 1` standard (Lane B `55d1ef03…` / Lane A `db1e557a…`), gates exact, probes 6/6, launcher 183/183 both arms; Galaga cooked-by-default (25 `ASSET: cooked`, 0 raw decodes, 6 music raw; 25 outputs deployed; fixed-dt stage/glow 0 diff, title glyph-only diff; 60 fps 0/0; PRX 3,717,258 B; boot +183.8 ms on ms0); glow fix T10; Lane A boot gap; open sprints 0.
 - 2026-12-25 — **Phase 18 opened; Sprints 165–168 written, not started**: CPU-efficiency phase (no FPS-increase/FPS gate): 165 2D fast paths/bulk APIs/shape trig; 166 text/format/UI cache/timing/default font; 167 load I/O/cooked single-open probe/allocator/BSS; 168 VFPU trig/3D/codegen; baseline evidence `/home/psp/evidence/p18s1..s4/`; open sprints 4 (165–168); docs/nav/plan updated | Phase 18 page; Sprints 165–168 |
 - 2026-12-26 — **P18-S1 (Sprint 165) closed**: inline/identity cull + direct rectangle wrappers; `PSP_DrawTextureBatch`/`PSP_DrawSolidRects` (mixed-order pending-batch flush fix, parity PASS(0) at 2050); shape trig combined `PSP_SinCos` per vertex (236 sites; table prototype rejected, `PSP_VFPU_SINCOS=0` libm control); bunnymark M1 work 13.377→11.694 ms / avg 13.455→11.971, M6 public bulk 7.745/11.765 ms, storm 9.148→7.588 ms, shape-heavy 9.598→7.870 ms/f, 7k sprites call/bulk 8.894/4.354 ms, rects 7.981/4.505 ms; gates `16e3726d…`/`b69830b8…`/blend PASS/lights `4fcf7049…`/storm `4c091358…`/scene_2d text `1124a11b…`/shapes PASS; Lane B `3f1baa32…`, Lane A `ceb7a914…` (device unreachable, build only); docs strict; open sprints 3 (166–168) | Sprint 165; `/home/psp/evidence/p18s1/final-summary.md` |
+- 2026-12-26 — **P18-S2 (Sprint 166) closed**: TextFormat fast subset (no 1 KB memset; 55-case parity PASS; 36.18→5.22 µs) + manual DrawFPS (39.15→10.23 µs); last-used cache fast paths + `psp_2d_lights` static label via `PSP_TextCacheCreate/Replay` (`text_cache_probe PASS`, hash `c0fc3866`, 160.58→139.78 µs); GetFPS per-frame `frameCounter` sampling + integer rounding (13.33→0.564 µs) and GetTime/InitTimer direct `sceKernelGetSystemTimeWide` (9.48→3.209 µs); lazy PSP default font + lazy glyph images (`LoadFontDefaultGlyphImages`): boot zone 5491→0 µs, unused VRAM −65,536 B / heap −98,144 B, used heap −20,912 B, ImageDrawText `1975e0ec` exact; `text_stress` 0.952→0.801 ms, bunnymark M1 work 11.694→11.538 ms; gates `16e3726d…`/`b69830b8…`/blend PASS/scene_2d text `1124a11b…`/font `4298c836…`/lights `4fcf7049…` exact; Lane B `36009afd…`, Lane A `0e26a13a…` (device unreachable); docs strict; open sprints 2 (167–168) | Sprint 166; `/home/psp/evidence/p18s2/final-summary.md` |

@@ -572,14 +572,11 @@ void PSP_SetVsync(int enable)
 // Get elapsed time measure in seconds since InitTimer()
 double GetTime(void)
 {
-    double time = 0.0;
-    struct timespec ts = { 0 };
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    unsigned long long int nanoSeconds = (unsigned long long int)ts.tv_sec*1000000000LLU + (unsigned long long int)ts.tv_nsec;
+    // P18-S2: the kernel counter is already the time base InitTimer() records; calling it
+    // directly avoids clock_gettime's timespec wrapper and nanosecond double scaling.
+    unsigned long long int microSeconds = (unsigned long long int)sceKernelGetSystemTimeWide();
 
-    time = (double)(nanoSeconds - CORE.Time.base)*1e-9;  // Elapsed time since InitTimer()
-
-    return time;
+    return (double)(microSeconds - CORE.Time.base)*1e-6;  // Elapsed time since InitTimer()
 }
 
 // Open URL with default system browser (if available)
