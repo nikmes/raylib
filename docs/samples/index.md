@@ -223,8 +223,10 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   the S. The
   torch's **trembling light** uses stronger flicker (0.90 + 0.07sin11.3t + 0.05sin26.7t +
   0.035sin4.7t), radius/brightness pulses, ±7 px position jitter, the same 240×136 downscale-2
-  lightmap as gameplay (ambient (72,78,102) + a soft fill light + the torch) and additive radial
-  glow, plus 8 rising embers. The background weather adds **140 slanted rain streaks** drifting
+  lightmap as gameplay (ambient (72,78,102) + a soft fill light + the torch, torch colour
+  (255, 150·k, 62·k) capped at k 1.0 so the hot core is a warm fire orange) and an orange additive
+  radial glow (core (255,194,86) → edge (255,132,44), alpha 40+g·0.24 capped at 120), plus 8
+  rising embers; the wall-torch flame palette is warmed (yellows/whites shifted to orange). The background weather adds **140 slanted rain streaks** drifting
   down behind the rock logo and a **lightning strike every ~5.2 s** (fast attack + decay double
   flash that lifts the lightmap ambient to cool blue-white and reveals a jagged bolt behind the
   logo). Menu: **START GAME**, **OPTIONS** (music ON/OFF, sound FX ON/OFF),
@@ -307,10 +309,10 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   `(78, 84, 108)` + additive warm falloffs `(255, 168·k, 90·k)`, radius 235 px torches / 265 px
   lamps × 0.90–1.10 × flicker, multiplied over backdrop + world by `rlpspEndLight2D`). On top of
   the lightmap a 64×64 warm radial gradient (`buildGlowTexture`) is drawn twice per light with
-  `BLEND_ADDITIVE` (inner 0.40×radius at α≈110, outer 0.74×radius at ≈0.34×α) so the round light
-  pool blooms on the dark backdrop and tiles at a calmer level — measured brightness through a
-  torch falls from luma ≈162 near the flame to 50 at 80 px and 31 at 100 px, and the start-room
-  capture mean luma is ≈48 (≈74 with the earlier full-strength glow/radius). Torches tremble
+  `BLEND_ADDITIVE` (inner 0.40×radius at α≈100, outer 0.74×radius at ≈0.34×α; orange fire gradient
+  core (255,194,86) → edge (255,132,44)) with warm light colour (255, 150·k, 62·k) capped at
+  k 1.0, so the light core stays orange instead of blowing out to white (measured around a
+  gameplay torch: avg RGB (127,108,71) → (90,65,31), avg luma 110.6 → 69.7). Torches tremble
   with a per-light seed
   phase (9.7 / 21.3 / 4.1 Hz radius+brightness sines, ±3/±2 px centre jitter; CAVE_TEST logs
   `l0=radius/g,b`, 205–240 px, g 143–167 across frames). Lights cull to the visible screen;
@@ -324,10 +326,10 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   fall, re-attach/climb, jump off, forced completion, next cave, and walking through the doorway
   into room 2 — logging `CAVE TEST frame=… pos=… ground=… rope=… chicks=… potions=… pots=… bullets=…
   level=… complete=…` every 60 frames and `CAVE pot broken / chick / potion / complete / next` events.
-It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.688 ms / 59.92 fps** on
-the title screen with rain + lightning (`work 3.775 ms`, ~17 draws/frame) and **16.692 ms / 59.91 fps**
+It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.681 ms / 59.95 fps** on
+the title screen with rain + lightning (`work 3.787 ms`, ~17 draws/frame) and **16.692 ms / 59.91 fps**
 in the CAVE_TEST gameplay run (`work 3.786 ms`, ~21 draws/frame, `2.051 ms` with `LIGHTS=0`), ME audio
-0 underruns / 0 clips; the playable build logs `FRAME 60…480 fps 60` on both the PSP-1000 (222 MHz
+0 underruns / 0 clips; the playable build logs `FRAME 60…540 fps 60` on both the PSP-1000 (222 MHz
 default) and the PSP Street. VRAM with 1.5× art + 256×128 5551 backdrop + 5551 rock title: requested
 720,900 B of the 982,528 B free at boot, 0 residency evictions / 0 reloads across 600 frames.
 

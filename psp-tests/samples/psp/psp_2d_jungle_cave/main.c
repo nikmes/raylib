@@ -593,10 +593,10 @@ static void genTiles(void)
         const Color wood  = { 130, 88, 46, 255 };
         const Color woodL = { 168, 120, 66, 255 };
         const Color woodD = { 90, 60, 32, 255 };
-        const Color flO   = { 255, 150, 40, 255 };
+        const Color flO   = { 255, 146, 38, 255 };
         const Color flR   = { 236, 96, 28, 255 };
-        const Color flY   = { 255, 216, 98, 255 };
-        const Color flW   = { 255, 246, 184, 255 };
+        const Color flY   = { 255, 188, 70, 255 };
+        const Color flW   = { 255, 224, 132, 255 };
         for (int f = 0; f < 2; f++)
         {
             const int ox = 144 + f*18, oy = 18;
@@ -650,10 +650,10 @@ static void genTiles(void)
         const Color iron  = { 82, 86, 102, 255 };
         const Color ironH = { 132, 138, 156, 255 };
         const Color ironD = { 48, 52, 64, 255 };
-        const Color glowY = { 255, 228, 126, 255 };
-        const Color glowW = { 255, 250, 208, 255 };
-        const Color glowO = { 240, 166, 68, 255 };
-        const Color glowD = { 204, 122, 44, 255 };
+        const Color glowY = { 255, 216, 110, 255 };
+        const Color glowW = { 255, 236, 164, 255 };
+        const Color glowO = { 240, 160, 62, 255 };
+        const Color glowD = { 204, 118, 42, 255 };
         // ring + cap
         apx(ox + 8, oy + 0, ironH); apx(ox + 9, oy + 0, ironD);
         apx(ox + 8, oy + 1, iron);  apx(ox + 9, oy + 1, ironD);
@@ -2785,8 +2785,8 @@ static void buildGlowTexture(void)
             a = a*a;
             float core = (d < 0.4f)? (1.0f - d/0.4f) : 0.0f;
             p[y*n + x] = (Color){ 255,
-                                  (unsigned char)clampf(148.0f + 92.0f*core, 0.0f, 255.0f),
-                                  (unsigned char)clampf(56.0f + 122.0f*core, 0.0f, 255.0f),
+                                  (unsigned char)clampf(132.0f + 62.0f*core, 0.0f, 255.0f),
+                                  (unsigned char)clampf(44.0f + 42.0f*core, 0.0f, 255.0f),
                                   (unsigned char)(a*255.0f) };
         }
     glowTex = LoadTextureFromImage(img);
@@ -2821,9 +2821,9 @@ static int buildFrameLights(float t, PspLight2D *lights)
         float sx = (lx - camTX)*ZOOM + (VW*S*0.5f);
         float sy = (ly - camTY)*ZOOM + (VH*S*0.5f);
         float r = th->radius*flick;
-        float k = clampf(flick, 0.80f, 1.06f);
-        unsigned char gc = (unsigned char)clampf(168.0f*k, 0.0f, 255.0f);
-        unsigned char bc = (unsigned char)clampf(90.0f*k, 0.0f, 255.0f);
+        float k = clampf(flick, 0.78f, 1.00f);
+        unsigned char gc = (unsigned char)clampf(150.0f*k, 0.0f, 255.0f);
+        unsigned char bc = (unsigned char)clampf(62.0f*k, 0.0f, 255.0f);
 #if defined(CAVE_TEST)
         if (i == 0) { dbgLightR = r; dbgLightG = gc; dbgLightB = bc; }
 #endif
@@ -2854,7 +2854,7 @@ static void drawLighting(float t)
         for (int i = 0; i < n; i++)
         {
             float r = lights[i].radius;
-            unsigned char ga = (unsigned char)clampf(70.0f + (float)lights[i].color.g*0.27f, 0.0f, 145.0f);
+            unsigned char ga = (unsigned char)clampf(45.0f + (float)lights[i].color.g*0.22f, 0.0f, 115.0f);
             float gr = r*0.40f;
             DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
                            (Rectangle){ lights[i].position.x - gr, lights[i].position.y - gr, gr*2.0f, gr*2.0f },
@@ -3255,9 +3255,9 @@ static void drawTitleScreen(float t, int frame)
     // trembling torch light: stronger flicker + position jitter + radius pulse
     float lx = tX + 26.0f, ly = tY + 6.0f;
     float flick = 0.90f + 0.07f*sinf(t*11.3f) + 0.05f*sinf(t*26.7f + 0.8f) + 0.035f*sinf(t*4.7f + 0.3f);
-    float k = clampf(flick, 0.74f, 1.06f);
-    unsigned char gc = (unsigned char)clampf(168.0f*k, 0.0f, 255.0f);
-    unsigned char bc = (unsigned char)clampf(90.0f*k, 0.0f, 255.0f);
+    float k = clampf(flick, 0.72f, 1.00f);
+    unsigned char gc = (unsigned char)clampf(150.0f*k, 0.0f, 255.0f);
+    unsigned char bc = (unsigned char)clampf(62.0f*k, 0.0f, 255.0f);
     float r0 = 265.0f*flick;
     float jx = 6.0f*sinf(t*17.0f) + 3.0f*sinf(t*31.0f + 0.6f) + 1.5f*sinf(t*53.0f);
     float jy = 4.0f*sinf(t*13.0f + 0.7f) + 2.0f*sinf(t*37.0f + 1.9f);
@@ -3282,7 +3282,7 @@ static void drawTitleScreen(float t, int frame)
         if (glowTex.id != 0)
         {
             BeginBlendMode(BLEND_ADDITIVE);
-            unsigned char ga = (unsigned char)clampf(60.0f + (float)gc*0.33f, 0.0f, 160.0f);
+            unsigned char ga = (unsigned char)clampf(40.0f + (float)gc*0.24f, 0.0f, 120.0f);
             float gr = r0*0.40f;
             DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
                            (Rectangle){ tl[0].position.x - gr, tl[0].position.y - gr, gr*2.0f, gr*2.0f },
