@@ -4,9 +4,12 @@
 *   pots and chicks (native PSPGU 2D path).
 *
 *   Written for this port. Everything is generated procedurally at boot:
-*     - one 256x128 RGBA atlas (cave rock / one-way platform / rope / pot tiles, two chick
-*       frames, potion, 6 player frames + 6 mirrored left-facing copies, two cave silhouette
-*       parallax strips) built from code - no external assets
+*     - one 256x128 RGBA atlas (surface cave rock / four seamless deep-rock fill variants /
+*       one-way platform / rope / pot / torch tiles, two chick frames, potion, 6 player frames
+*       + 6 mirrored left-facing copies, two cave silhouette parallax strips) built from code
+*       - no external assets; rock cells with open air above (floors/ledges) use the faceted
+*       surface tile, all other rock (walls, ceilings, deep fill) uses the seamless fill
+*       variants so roofs, walls and stacked rock read as one continuous mass
 *     - level layout follows the Spelunky room-graph method: a 4x4 grid of 10x8 tile rooms
 *       (40x32 tiles = 480x384 logical px) connected by a randomized Kruskal spanning tree
 *       plus a few optional loop edges; rooms are stamped from 8 hand-designed ASCII
@@ -296,6 +299,33 @@ static void genTiles(void)
             if ((y == 0) && (((n >> 3) & 7u) == 0u)) c = (Color){ 104, 162, 100, 255 };
             apx(x, y, c);
         }
+    // continuous deep-rock fill variants 12x12 at (72..119,0): seamless periodic mottling,
+    // low contrast, no per-tile border or face highlight, picked per cell by hash so buried
+    // rock stacks into one continuous mass under the faceted surface tile
+    for (int v = 0; v < 4; v++)
+    {
+        const int ox = 72 + v*12;
+        for (int y = 0; y < 12; y++)
+            for (int x = 0; x < 12; x++)
+            {
+                float px = (float)x/12.0f, py = (float)y/12.0f;
+                float a = 6.2831853f;
+                float ph = (float)v*1.7f;
+                float f = 0.5f*sinf(a*(px + py) + ph) + 0.35f*sinf(a*(px - py) + ph*1.3f + 1.1f) +
+                          0.25f*sinf(a*(2.0f*px) + ph*0.7f) + 0.20f*sinf(a*(2.0f*py) + 0.5f);
+                f *= 0.5f;
+                Color c = mixc((Color){ 78, 82, 98, 255 }, (Color){ 92, 96, 114, 255 },
+                               clampf(f*0.5f + 0.5f, 0.0f, 1.0f));
+                unsigned int n = hash32((unsigned)(x*53 + y*101 + v*211 + 17));
+                int nz = (int)(n & 7u) - 3;
+                c.r = (unsigned char)((int)c.r + nz);
+                c.g = (unsigned char)((int)c.g + nz);
+                c.b = (unsigned char)((int)c.b + nz);
+                if (((n >> 5) & 127u) == 3u) c = (Color){ 62, 66, 82, 255 };
+                if (((n >> 12) & 255u) == 5u) c = (Color){ 100, 104, 122, 255 };
+                apx(ox + x, y, c);
+            }
+    }
     // one-way platform plank 12x12 at (12,0)
     {
         const int ox = 12;
@@ -509,6 +539,8 @@ static void buildAtlas(void)
 
 /* atlas source rectangles */
 static const Rectangle rcRock   = { 0, 0, 12, 12 };
+static const Rectangle rcRockFill[4] = { { 72, 0, 12, 12 }, { 84, 0, 12, 12 },
+                                         { 96, 0, 12, 12 }, { 108, 0, 12, 12 } };
 static const Rectangle rcPlat   = { 12, 0, 12, 12 };
 static const Rectangle rcRope   = { 24, 0, 12, 12 };
 static const Rectangle rcPot    = { 36, 0, 12, 12 };
@@ -1473,9 +1505,20 @@ static void drawWorld(float t)
                 case T_ROCK:
                 {
                     unsigned int n = hash32((unsigned int)(c*73856093) ^ (unsigned int)(r*19349663));
-                    unsigned char v = (unsigned char)(214 + (n & 31u));
-                    DrawTexturePro(atlas, rcRock, (Rectangle){ x, y, (float)TILE, (float)TILE },
-                                   (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ v, v, v, 255 });
+                    int topFace = (tileAt(c, r - 1) != T_ROCK);
+                    if (topFace)
+                    {
+                        unsigned char v = (unsigned char)(214 + (n & 31u));
+                        DrawTexturePro(atlas, rcRock, (Rectangle){ x, y, (float)TILE, (float)TILE },
+                                       (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ v, v, v, 255 });
+                    }
+                    else
+                    {
+                        unsigned char v = (unsigned char)(224 + (n & 23u));
+                        DrawTexturePro(atlas, rcRockFill[(n >> 8) & 3u],
+                                       (Rectangle){ x, y, (float)TILE, (float)TILE },
+                                       (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ v, v, v, 255 });
+                    }
                     break;
                 }
                 case T_PLAT:

@@ -183,11 +183,15 @@ Source: `psp-tests/samples/psp/psp_2d_jungle_run/`. Build with `make` (FRAMES=60
 **`psp_2d_jungle_cave`** — a **Spelunky-style cave explorer** built on the native PSPGU 2D path
 (`PSP_BATCH=1`, ~17 GE draws/frame batched into one atlas texture, **work 2.7 ms** at 60 fps with the
 torch light pass — 2.1 ms with `LIGHTS=0` — on a PSP-1000 at its default 222 MHz, no clock bump).
-Everything is generated at boot into one 256×128 RGBA atlas (128 KiB VRAM): cave rock, wooden
-one-way platform, braided rope, clay pot, two 12×12 torch frames (iron bracket/handle + two flame
-shapes), two 8×8 chick frames, 6×9 potion flask, six 12×16 player frames (four run, jump, rope
-climb) plus six mirrored left-facing copies with a 1-pixel dark outline, and two 128×32 cave
-silhouette parallax strips.
+Everything is generated at boot into one 256×128 RGBA atlas (128 KiB VRAM): faceted surface cave
+rock, four seamless deep-rock **fill** variants, wooden one-way platform, braided rope, clay pot,
+two 12×12 torch frames (iron bracket/handle + two flame shapes), two 8×8 chick frames, 6×9 potion
+flask, six 12×16 player frames (four run, jump, rope climb) plus six mirrored left-facing copies
+with a 1-pixel dark outline, and two 128×32 cave silhouette parallax strips. Rock cells with open
+air above (floors, ledges, the tops of blocks) draw the faceted surface tile with its top highlight
+and cracks; walls, ceilings, shaft rims and buried rock draw one of four seamless fill variants
+(periodic low-contrast mottling, no per-tile border, picked by cell hash with a brightness tint),
+so roofs, walls and stacked rock read as one continuous rock mass instead of a grid of tiles.
 - **Level method (Spelunky rooms)**: a 4×4 grid of 10×8 tile rooms (40×32 tiles = 480×384 logical
   px, multiple screens). A randomized **Kruskal spanning tree** over the 16 rooms (24 grid edges,
   Fisher-Yates shuffled with a per-level xorshift RNG) picks 15 connecting edges, each setting exit
@@ -241,8 +245,8 @@ silhouette parallax strips.
   fall, re-attach/climb, jump off, forced completion, next cave, and walking through the doorway
   into room 2 — logging `CAVE TEST frame=… pos=… ground=… rope=… chicks=… potions=… pots=… bullets=…
   level=… complete=…` every 60 frames and `CAVE pot broken / chick / potion / complete / next` events.
-It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.677 ms / 59.96 fps**
-(`work 2.715 ms` with torches, `2.051 ms` with `LIGHTS=0`, ~17 draws/frame, ME audio 0 underruns),
+It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.678 ms / 59.96 fps**
+(`work 2.649 ms` with torches, `2.051 ms` with `LIGHTS=0`, ~17 draws/frame, ME audio 0 underruns),
 the CAVE_TEST 600f run logs work 2.752 ms, and the playable build logs `FRAME 60…600 fps 60` on both
 the PSP-1000 (222 MHz default) and the PSP Street.
 
