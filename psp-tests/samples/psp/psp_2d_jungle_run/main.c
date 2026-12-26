@@ -10,6 +10,10 @@
 *       ground sits at screen y=176; the 1.5x zoom makes every sprite and tile 1.5x bigger):
 *       two cloud bands, far mountains 0.14, mid hills 0.27, jungle silhouette 0.45, near
 *       trees 0.65, gameplay/ground 1.0, foreground fronds 1.35
+*     - audio: CC0 rFXGen jump (spring.wav) and collect (coin.wav) sounds created in memory
+*       with LoadWaveFromMemory/LoadSoundFromWave, plus a background tracker module
+*       (mini1111.xm by tPORt, Mod Archive Distribution license, royalty-free with
+*       attribution) played through the ME sequencer via LoadMusicStreamFromMemory
 *     - an endless world streamed ahead from a deterministic hash per spawn step (obstacle
 *       types rock/log/stump/bush, occasional pairs, banana arcs over obstacles); ground
 *       details (tufts, flowers, pebbles) and foreground bushes are hashed per world chunk,
@@ -39,6 +43,7 @@
 #include <stdint.h>
 
 #include "raylib.h"
+#include "audio_data.h"
 #include "psp_counters.h"
 #include "psp_selfreport.h"
 
@@ -420,36 +425,6 @@ static void genStrips(void)
             apx(x, 72 + y, c);
         }
     }
-    // Near trees (128,72,128,32): individual trunks + layered canopies, bottom filled
-    for (int x = 0; x < 128; x++)
-    {
-        int nz = (int)(hash32((unsigned)(x*29 + 7)) & 5u);
-        apx(128 + x, 72 + 31, (Color){ 20, 64, 40, 255 });
-        apx(128 + x, 72 + 30, (Color){ 24, 74, 44, 255 });
-        if (nz == 0) apx(128 + x, 72 + 29, (Color){ 28, 82, 48, 255 });
-    }
-    {
-        static const int tx[4] = { 12, 46, 82, 112 };
-        for (int k = 0; k < 4; k++)
-        {
-            int cx = tx[k];
-            int th = 12 + (k & 1)*5;
-            for (int y = 31 - th; y < 31; y++)
-            {
-                apx(128 + cx, 72 + y, (Color){ 86, 60, 34, 255 });
-                apx(128 + cx + 1, 72 + y, (Color){ 68, 46, 26, 255 });
-                if ((k & 1) && (y > 22)) apx(128 + cx + 2, 72 + y, (Color){ 62, 42, 24, 255 });
-            }
-            int cy = 31 - th - 4;
-            aellipse(128 + cx + 1, 72 + cy - 3, 8, 6, (Color){ 30, 92, 48, 255 }, 0.0f);
-            aellipse(128 + cx - 4, 72 + cy, 6, 5, (Color){ 38, 108, 54, 255 }, 0.0f);
-            aellipse(128 + cx + 6, 72 + cy + 1, 6, 5, (Color){ 26, 84, 44, 255 }, 0.0f);
-            aellipse(128 + cx + 1, 72 + cy - 5, 5, 4, (Color){ 58, 134, 64, 255 }, 0.0f);
-            aellipse(128 + cx - 2, 72 + cy - 6, 3, 2, (Color){ 78, 154, 74, 255 }, 0.0f);
-            apx(128 + cx - 6, 72 + cy - 5, (Color){ 40, 112, 56, 255 });
-            apx(128 + cx + 8, 72 + cy - 3, (Color){ 34, 98, 50, 255 });
-        }
-    }
     // Ground tile (0,104,32,32): grass cap + soil strata + stones (seamless)
     for (int x = 0; x < 32; x++)
     {
@@ -585,6 +560,319 @@ static void buildAtlas(void)
     UnloadImage(atlasImg);
 }
 
+/* ------------------------------------------------------------------------------------------
+ * Procedural background trees: 16 unique skeletons generated at boot (8 large near trees +
+ * 8 smaller mid-distance trees) with structural alternates:
+ *   - recursive branching (L-system-style rewrite: a limb spawns 2-3 children at jittered
+ *     angles, shorter and thinner each level) for oak / tall / emergent species
+ *   - biased random-walk trunk curvature, quadratic-Bezier drooping fronds for palms
+ *   - leaf clusters at branch tips, tiered horizontal branches for the emergent species
+ * The RNG is seeded from the boot clock, so every launch gets a fresh jungle backdrop.
+ * ---------------------------------------------------------------------------------------- */
+
+#define TREE_W 32
+#define TREE_H 48
+#define TREE_COLS 8
+#define TREE_ROWS 2
+#define TREEW (TREE_W*TREE_COLS)
+#define TREEH (TREE_H*TREE_ROWS)
+
+static Image treeImg;
+static Texture2D treeTex;
+static unsigned int treeBootSeed;
+
+typedef struct { unsigned int s; } TrRng;
+
+static inline float trnd(TrRng *r)
+{
+    r->s ^= r->s << 13;
+    r->s ^= r->s >> 17;
+    r->s ^= r->s << 5;
+    return (float)(r->s & 0xFFFFFFu)/16777215.0f;
+}
+
+typedef struct { Color hi, mid, dk; } LeafPal;
+
+static void tpx(int ox, int oy, int x, int y, Color c)
+{
+    if ((x < 0) || (y < 0) || (x >= TREE_W) || (y >= TREE_H)) return;
+    Color *p = (Color *)treeImg.data;
+    p[(oy + y)*TREEW + (ox + x)] = c;
+}
+
+static void tdisc(int ox, int oy, float cx, float cy, float r, Color c)
+{
+    int ir = (int)ceilf(r);
+    for (int j = -ir; j <= ir; j++)
+        for (int i = -ir; i <= ir; i++)
+            if ((float)(i*i + j*j) <= r*r) tpx(ox, oy, (int)(cx + 0.5f) + i, (int)(cy + 0.5f) + j, c);
+}
+
+// Tapered shaded limb segment (rounded cross-section, light on the left, dark on the right)
+static void tline(int ox, int oy, float x0, float y0, float x1, float y1, float r0, float r1,
+                  Color base, Color hi, Color dk)
+{
+    float dx = x1 - x0, dy = y1 - y0;
+    float len = sqrtf(dx*dx + dy*dy);
+    int steps = (int)(len*1.5f) + 1;
+    for (int st = 0; st <= steps; st++)
+    {
+        float t = (float)st/(float)steps;
+        float x = x0 + dx*t, y = y0 + dy*t;
+        float r = r0 + (r1 - r0)*t;
+        if (r < 0.45f) r = 0.45f;
+        int ir = (int)ceilf(r);
+        for (int j = -ir; j <= ir; j++)
+            for (int i = -ir; i <= ir; i++)
+            {
+                if ((float)(i*i + j*j) > r*r) continue;
+                Color c = base;
+                if ((float)i < -r*0.30f) c = hi;
+                else if ((float)i > r*0.35f) c = dk;
+                tpx(ox, oy, (int)(x + 0.5f) + i, (int)(y + 0.5f) + j, c);
+            }
+    }
+}
+
+static void tleafCluster(int ox, int oy, float cx, float cy, float r, const LeafPal *lf, TrRng *rg)
+{
+    // dark under-blob, mid body, light top-left highlights + a few dither pixels
+    tdisc(ox, oy, cx + 0.6f, cy + 0.7f, r, lf->dk);
+    tdisc(ox, oy, cx - 0.4f, cy - 0.2f, r*0.86f, lf->mid);
+    tdisc(ox, oy, cx - r*0.35f, cy - r*0.42f, r*0.52f, lf->hi);
+    for (int k = 0; k < 4; k++)
+    {
+        int px = (int)(cx + (trnd(rg) - 0.5f)*r*2.2f);
+        int py = (int)(cy + (trnd(rg) - 0.5f)*r*1.8f);
+        tpx(ox, oy, px, py, (trnd(rg) < 0.5f)? lf->hi : lf->dk);
+    }
+}
+
+// Recursive branching skeleton: a limb (curved over 2-3 pieces) splits into 2-3 children at
+// jittered angles, shrinking in length and thickness each level; tips carry leaf clusters.
+static void growLimb(int ox, int oy, float x, float y, float ang, float len, float thick, int depth,
+                     int maxDepth, float spread, int kids, TrRng *rg,
+                     Color tBase, Color tHi, Color tDk, const LeafPal *lf)
+{
+    float px = x, py = y, a = ang;
+    int segs = (depth >= maxDepth - 1)? 3 : 2;
+    for (int sg = 0; sg < segs; sg++)
+    {
+        float segLen = len/(float)segs;
+        float na = a + (trnd(rg) - 0.5f)*0.20f;
+        float nx = px + sinf(na)*segLen;
+        float ny = py - cosf(na)*segLen;
+        float r0 = thick*(1.0f - 0.42f*(float)sg/(float)segs);
+        float r1 = thick*(1.0f - 0.42f*(float)(sg + 1)/(float)segs);
+        tline(ox, oy, px, py, nx, ny, r0, r1, tBase, tHi, tDk);
+        px = nx; py = ny; a = na;
+    }
+    if (depth <= 0)
+    {
+        tleafCluster(ox, oy, px, py, 2.9f + 2.4f*trnd(rg), lf, rg);
+        return;
+    }
+    if (depth == 1) tleafCluster(ox, oy, px + (trnd(rg) - 0.5f)*2.0f, py, 2.2f + 1.6f*trnd(rg), lf, rg);
+    int n = kids;
+    if ((depth < maxDepth) && (trnd(rg) < 0.35f)) n = 3;
+    if (thick < 0.8f) n = 1;
+    for (int k = 0; k < n; k++)
+    {
+        float t = (n == 1)? 0.0f : (float)k/(float)(n - 1) - 0.5f;
+        float ca = a + t*2.0f*spread + (trnd(rg) - 0.5f)*0.32f;
+        float cl = len*(0.56f + 0.24f*trnd(rg));
+        float ct = thick*0.66f;
+        if (ct < 0.62f) ct = 0.62f;
+        growLimb(ox, oy, px, py, ca, cl, ct, depth - 1, maxDepth, spread*0.92f, kids, rg, tBase, tHi, tDk, lf);
+    }
+}
+
+// Quadratic Bezier frond: tapered frond drooping outward from the palm crown.
+static void tfrond(int ox, int oy, float x0, float y0, float cx, float cy, float x1, float y1,
+                   float r0, const LeafPal *lf)
+{
+    float px = x0, py = y0;
+    for (int i = 1; i <= 9; i++)
+    {
+        float t = (float)i/9.0f;
+        float u = 1.0f - t;
+        float x = u*u*x0 + 2.0f*u*t*cx + t*t*x1;
+        float y = u*u*y0 + 2.0f*u*t*cy + t*t*y1;
+        float r = r0*(1.0f - 0.72f*t);
+        if (r < 0.55f) r = 0.55f;
+        tline(ox, oy, px, py, x, y, r, r*0.9f, lf->mid, lf->hi, lf->dk);
+        px = x; py = y;
+    }
+}
+
+static void mixHaze(Color *c, float k)
+{
+    const Color haze = { 146, 182, 162, 255 };
+    *c = mixc(*c, haze, k);
+}
+
+static void genTreeSprite(int col, int row, unsigned int seed)
+{
+    const int ox = col*TREE_W, oy = row*TREE_H;
+    TrRng rg; rg.s = seed? seed : 1u;
+    for (int i = 0; i < 4; i++) (void)trnd(&rg);
+
+    static const LeafPal palettes[4] = {
+        { { 78, 160, 76, 255 }, { 46, 116, 56, 255 }, { 26, 78, 42, 255 } },  // fresh jungle green
+        { { 96, 172, 86, 255 }, { 58, 130, 62, 255 }, { 32, 88, 48, 255 } },  // yellow-green
+        { { 66, 148, 100, 255 }, { 38, 104, 70, 255 }, { 22, 68, 46, 255 } }, // teal-green
+        { { 122, 174, 78, 255 }, { 78, 132, 56, 255 }, { 40, 86, 42, 255 } }, // olive
+    };
+    LeafPal lf = palettes[(int)(trnd(&rg)*4.0f) & 3];
+    Color tBase = { 86, 60, 34, 255 };
+    Color tHi   = { 118, 84, 48, 255 };
+    Color tDk   = { 52, 36, 20, 255 };
+    float tv = trnd(&rg);
+    if (tv < 0.35f) { tBase = (Color){ 92, 68, 44, 255 }; tHi = (Color){ 128, 96, 64, 255 }; tDk = (Color){ 56, 40, 26, 255 }; }
+    else if (tv < 0.6f) { tBase = (Color){ 76, 62, 48, 255 }; tHi = (Color){ 108, 90, 70, 255 }; tDk = (Color){ 46, 36, 26, 255 }; }
+    if (row == 1)
+    {
+        mixHaze(&lf.hi, 0.22f); mixHaze(&lf.mid, 0.24f); mixHaze(&lf.dk, 0.26f);
+        mixHaze(&tBase, 0.22f); mixHaze(&tHi, 0.22f); mixHaze(&tDk, 0.22f);
+    }
+
+    int species = (int)(trnd(&rg)*4.0f);
+    if (species > 3) species = 3;
+    float sc = (row == 0)? (0.92f + 0.16f*trnd(&rg)) : (0.62f + 0.12f*trnd(&rg));
+    float baseY = 46.0f;
+
+    if (species == 2)
+    {
+        // palm / banana: random-walk curved trunk + bezier fronds
+        float height = 27.0f*sc + 4.0f*trnd(&rg);
+        float lean = (trnd(&rg) - 0.5f)*0.52f;
+        float shift = sinf(lean)*(height*0.5f);
+        float px = 16.0f - shift*0.65f;
+        float py = baseY;
+        float ang = lean;
+        float segH = height/5.0f;
+        for (int i = 0; i < 5; i++)
+        {
+            ang += (trnd(&rg) - 0.5f)*0.15f;
+            float nx = px + sinf(ang)*segH;
+            float ny = py - cosf(ang)*segH;
+            tline(ox, oy, px, py, nx, ny, 2.5f - 0.42f*(float)i, 2.1f - 0.42f*(float)i, tBase, tHi, tDk);
+            px = nx; py = ny;
+        }
+        int nf = 5 + (int)(trnd(&rg)*3.0f);
+        for (int i = 0; i < nf; i++)
+        {
+            float a = -1.35f + 2.7f*(float)i/(float)(nf - 1) + (trnd(&rg) - 0.5f)*0.22f;
+            float len = 6.0f + 2.4f*trnd(&rg);
+            float ex = px + sinf(a)*len*1.15f;
+            float ey = py - cosf(a)*len*0.55f + len*0.34f;
+            float cx2 = px + sinf(a)*len*0.55f;
+            float cy2 = py - cosf(a)*len*0.95f;
+            tfrond(ox, oy, px, py, cx2, cy2, ex, ey, 1.9f, &lf);
+        }
+        // small fruit dots under the crown
+        for (int i = 0; i < 3; i++)
+            tdisc(ox, oy, px - 3.0f + 3.0f*(float)i, py + 2.2f, 1.05f, (Color){ 190, 128, 46, 255 });
+        return;
+    }
+
+    if (species == 1)
+    {
+        // tall emergent with tiered horizontal branches
+        float height = 31.0f*sc + 3.0f;
+        float lean = (trnd(&rg) - 0.5f)*0.12f;
+        float x = 16.0f - sinf(lean)*height*0.4f;
+        float y = baseY;
+        float a = lean;
+        float segH = height/4.0f;
+        float thick = 2.5f;
+        float txp[5], typ[5];
+        for (int i = 0; i < 4; i++)
+        {
+            txp[i] = x; typ[i] = y;
+            a += (trnd(&rg) - 0.5f)*0.10f;
+            float nx = x + sinf(a)*segH;
+            float ny = y - cosf(a)*segH;
+            tline(ox, oy, x, y, nx, ny, thick, thick*0.82f, tBase, tHi, tDk);
+            thick *= 0.86f;
+            x = nx; y = ny;
+        }
+        txp[4] = x; typ[4] = y;
+        int tiers = 2 + (int)(trnd(&rg)*2.0f);
+        for (int ti = 0; ti < tiers; ti++)
+        {
+            float fr = 0.55f + 0.30f*(float)ti + 0.08f*trnd(&rg);
+            if (fr > 0.92f) fr = 0.92f;
+            float sx = x + (txp[0] - x)*fr + (trnd(&rg) - 0.5f)*1.5f;
+            float sy = y + (typ[0] - y)*fr;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float ba = (float)side*(1.02f + 0.32f*trnd(&rg));
+                float bl = 5.5f*sc + 2.2f*trnd(&rg);
+                growLimb(ox, oy, sx, sy, ba, bl, 1.15f, 1, 1, 0.55f, 2, &rg, tBase, tHi, tDk, &lf);
+            }
+        }
+        tleafCluster(ox, oy, x, y - 1.0f, 3.4f + 1.6f*trnd(&rg), &lf, &rg);
+        return;
+    }
+
+    if (species == 3)
+    {
+        // broad dome oak: short trunk then a dense multi-level recursive crown
+        float trunk = 13.0f*sc + 2.0f;
+        float lean = (trnd(&rg) - 0.5f)*0.22f;
+        float x = 16.0f - sinf(lean)*trunk*0.4f;
+        float y = baseY;
+        float nx = x + sinf(lean)*trunk;
+        float ny = y - cosf(lean)*trunk;
+        tline(ox, oy, x, y, nx, ny, 3.0f, 2.2f, tBase, tHi, tDk);
+        int kids = 2 + (int)(trnd(&rg)*2.0f);
+        float spread = 0.62f + 0.16f*trnd(&rg);
+        for (int k = 0; k < kids; k++)
+        {
+            float t = (float)k/(float)(kids - 1) - 0.5f;
+            float ba = lean + t*1.9f*spread + (trnd(&rg) - 0.5f)*0.18f;
+            float bl = (9.0f + 2.5f*trnd(&rg))*sc;
+            growLimb(ox, oy, nx, ny, ba, bl, 1.9f, 3, 3, spread, 2, &rg, tBase, tHi, tDk, &lf);
+        }
+        tleafCluster(ox, oy, nx, ny - 1.5f, 3.0f + 1.4f*trnd(&rg), &lf, &rg);
+        return;
+    }
+
+    // species 0: tall broadleaf forest tree
+    {
+        float trunk = 18.0f*sc + 2.0f;
+        float lean = (trnd(&rg) - 0.5f)*0.20f;
+        float x = 16.0f - sinf(lean)*trunk*0.4f;
+        float y = baseY;
+        float nx = x + sinf(lean)*trunk;
+        float ny = y - cosf(lean)*trunk;
+        tline(ox, oy, x, y, nx, ny, 2.9f, 2.0f, tBase, tHi, tDk);
+        float spread = 0.46f + 0.16f*trnd(&rg);
+        growLimb(ox, oy, nx, ny, lean, 8.5f*sc + 2.0f, 1.8f, 4, 4, spread, 2, &rg, tBase, tHi, tDk, &lf);
+    }
+}
+
+static void buildTreeAtlas(void)
+{
+    treeImg = GenImageColor(TREEW, TREEH, BLANK);
+    unsigned int seed = (unsigned int)((long long)(GetTime()*1000000.0)) * 2654435761u;
+    seed ^= (unsigned int)(uintptr_t)&seed;
+    seed ^= 0xA53C9E1Du;
+    if (seed == 0u) seed = 1u;
+    treeBootSeed = seed;
+    for (int row = 0; row < TREE_ROWS; row++)
+        for (int col = 0; col < TREE_COLS; col++)
+        {
+            unsigned int sd = hash32(seed ^ ((unsigned int)(row*TREE_COLS + col)*0x9E3779B1u));
+            genTreeSprite(col, row, sd);
+        }
+    treeTex = LoadTextureFromImage(treeImg);
+    SetTextureFilter(treeTex, TEXTURE_FILTER_POINT);
+    UnloadImage(treeImg);
+    TraceLog(LOG_INFO, "JUNGLE trees seed=%08x variants=%d", treeBootSeed, TREE_COLS*TREE_ROWS);
+}
+
 /* atlas source rectangles */
 static const Rectangle rcPlayer[6] = {
     { 1, 1, 12, 16 }, { 15, 1, 12, 16 }, { 29, 1, 12, 16 },
@@ -599,7 +887,6 @@ static const Rectangle rcCloudBig2  = { 204, 104, 40, 14 };
 static const Rectangle rcFar    = { 0, 40, 128, 32 };
 static const Rectangle rcMid    = { 128, 40, 128, 32 };
 static const Rectangle rcJungle = { 0, 72, 128, 32 };
-static const Rectangle rcNear   = { 128, 72, 128, 32 };
 static const Rectangle rcGround = { 0, 104, 32, 32 };
 static const Rectangle rcFgStrip = { 32, 104, 128, 16 };
 static const Rectangle rcFgBush = { 160, 104, 24, 16 };
@@ -642,6 +929,11 @@ static int fxN;
 static unsigned fxSeed;
 
 static int jumps, deaths;
+
+static Sound sJump = { 0 };
+static Sound sCoin = { 0 };
+static Music bgm = { 0 };
+static int jumpOk = 0, coinOk = 0, musicOk = 0;
 
 static const int obstSrcX[4] = { 88, 100, 118, 132 };
 static const int obstSrcY[4] = { 25,  26,  21,  24 };
@@ -767,6 +1059,7 @@ static void updateGame(float t, float dt, int jumpPressed)
             plVy = -JUMP_V;
             grounded = 0;
             jumps++;
+            if (jumpOk) PlaySound(sJump);
             fxSpawn(scrollX + PLAYER_X - 3.0f, GROUND_Y - 1.0f, -14.0f, -20.0f, 0.32f, 0, (Color){ 214, 196, 158, 220 });
             fxSpawn(scrollX + PLAYER_X + 3.0f, GROUND_Y - 1.0f,  16.0f, -16.0f, 0.32f, 0, (Color){ 198, 180, 144, 220 });
         }
@@ -821,6 +1114,7 @@ static void updateGame(float t, float dt, int jumpPressed)
                     coins[i].taken = 1;
                     bananas++;
                     score = (int)(scrollX*0.125f) + bananas*10;
+                    if (coinOk) PlaySound(sCoin);
                     for (int k = 0; k < 4; k++)
                     {
                         float a = 6.2831853f*(float)k/4.0f + 0.5f;
@@ -933,6 +1227,29 @@ static void drawStripLayer(float factor, Rectangle src, float y, float period, C
     for (int k = k0; k <= k1; k++)
         DrawTexturePro(atlas, src, (Rectangle){ (float)k*period, y, src.width, src.height },
                        (Vector2){ 0.0f, 0.0f }, 0.0f, tint);
+    EndMode2D();
+}
+
+// Stream individual procedural trees on a parallax layer (row 0 = large near trees,
+// row 1 = smaller hazed mid-distance trees); hashed gaps/positions/variants per period.
+static void drawTreeLayer(float factor, float period, int row, unsigned seed)
+{
+    float tx = floorf(scrollX*factor + 0.5f);
+    Camera2D cam = makeCam(tx);
+    BeginMode2D(cam);
+    int k0 = (int)floorf((tx - TREE_W)/period);
+    int k1 = (int)floorf((tx + VW + 8.0f)/period);
+    for (int k = k0; k <= k1; k++)
+    {
+        unsigned id = (unsigned)k*73u + seed;
+        if (hf(id, 31u) < 0.22f) continue;
+        int variant = (int)(hf(id, 37u)*8.0f);
+        if (variant > 7) variant = 7;
+        float x = (float)k*period + hf(id, 41u)*(period - (float)TREE_W);
+        DrawTexturePro(treeTex, (Rectangle){ (float)(variant*TREE_W), (float)(row*TREE_H), (float)TREE_W, (float)TREE_H },
+                       (Rectangle){ floorf(x), GROUND_Y - 46.0f, (float)TREE_W, (float)TREE_H },
+                       (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+    }
     EndMode2D();
 }
 
@@ -1100,6 +1417,55 @@ static void drawForegroundLayer(float t)
 }
 
 /* ------------------------------------------------------------------------------------------
+ * Audio: jump/collect SFX + background XM module (ME sequencer, royalty-free assets)
+ * ---------------------------------------------------------------------------------------- */
+
+static void audioInit(void)
+{
+    InitAudioDevice();
+    if (!IsAudioDeviceReady())
+    {
+        TraceLog(LOG_WARNING, "JUNGLE audio device unavailable");
+        return;
+    }
+    {
+        Wave w = LoadWaveFromMemory(".wav", audio_spring_wav, (int)sizeof(audio_spring_wav));
+        if (IsWaveValid(w))
+        {
+            sJump = LoadSoundFromWave(w);
+            UnloadWave(w);
+            if (IsSoundValid(sJump)) { SetSoundVolume(sJump, 0.55f); jumpOk = 1; }
+        }
+    }
+    {
+        Wave w = LoadWaveFromMemory(".wav", audio_coin_wav, (int)sizeof(audio_coin_wav));
+        if (IsWaveValid(w))
+        {
+            sCoin = LoadSoundFromWave(w);
+            UnloadWave(w);
+            if (IsSoundValid(sCoin)) { SetSoundVolume(sCoin, 0.65f); coinOk = 1; }
+        }
+    }
+    bgm = LoadMusicStreamFromMemory(".xm", audio_mini1111_xm, (int)sizeof(audio_mini1111_xm));
+    if (IsMusicValid(bgm))
+    {
+        SetMusicVolume(bgm, 0.5f);
+        PlayMusicStream(bgm);
+        musicOk = 1;
+    }
+    TraceLog(LOG_INFO, "JUNGLE audio jump=%d coin=%d music=%d xmBytes=%d",
+             jumpOk, coinOk, musicOk, (int)sizeof(audio_mini1111_xm));
+}
+
+static void audioClose(void)
+{
+    if (musicOk) { StopMusicStream(bgm); UnloadMusicStream(bgm); musicOk = 0; }
+    if (jumpOk) { UnloadSound(sJump); jumpOk = 0; }
+    if (coinOk) { UnloadSound(sCoin); coinOk = 0; }
+    CloseAudioDevice();
+}
+
+/* ------------------------------------------------------------------------------------------
  * HUD (screen pixels)
  * ---------------------------------------------------------------------------------------- */
 
@@ -1168,7 +1534,9 @@ int main(void)
     SetTargetFPS(0);
 
     buildAtlas();
+    buildTreeAtlas();
     hudInit();
+    audioInit();
     gameReset();
 
     PspCountersReset();
@@ -1192,6 +1560,7 @@ int main(void)
 #endif
 
         updateGame(t, dt, jumpPressed);
+        if (musicOk) UpdateMusicStream(bgm);
 
         BeginDrawing();
             ClearBackground((Color){ 14, 40, 28, 255 });
@@ -1201,7 +1570,8 @@ int main(void)
             drawStripLayer(0.14f, rcFar, 64.0f, 128.0f, WHITE);
             drawStripLayer(0.27f, rcMid, 76.0f, 128.0f, WHITE);
             drawStripLayer(0.45f, rcJungle, 84.0f, 128.0f, WHITE);
-            drawStripLayer(0.65f, rcNear, 72.0f, 128.0f, WHITE);
+            drawTreeLayer(0.50f, 74.0f, 1, 0x51u);
+            drawTreeLayer(0.65f, 56.0f, 0, 0x77u);
             drawGameplayLayer(t);
             drawForegroundLayer(t);
             drawHud(t, frame);
@@ -1226,6 +1596,7 @@ int main(void)
              (frameAvg > 0.0)? 1000.0/frameAvg : 0.0);
     TraceLog(LOG_INFO, "SPLIT n=%d work=%.3f swap=%.3f", frame, frameAvg - swapAvg, swapAvg);
     PspCountersDump("JUNGLE", frame);
+    audioClose();
     TraceLog(LOG_INFO, "DONE frames %d", frame);
 
     while (1)

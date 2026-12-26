@@ -147,6 +147,20 @@ palettes and a soft shadow ellipse on the grass so they read clearly against the
   two cloud bands (0.04 / 0.09 + slow drift), far mountains 0.14, mid hills 0.27, jungle silhouette 0.45, near
   trees 0.65, gameplay + ground 1.0, foreground fronds/bushes/leaves 1.35. Layer targets are rounded to logical
   pixels so the pixel art stays crisp at integer 3× scaling.
+- **Procedural background trees** (16 unique skeletons generated at boot from a clock-seeded RNG,
+  baked into a 256×96 RGBA tree atlas): recursive branching (L-system-style rewrite — each limb
+  splits into 2–3 jittered, shorter, thinner children for oak / tall / emergent species),
+  biased random-walk curved trunks and quadratic-Bezier drooping fronds for palms, tiered
+  horizontal branches for the emergent species, leaf clusters at branch tips and per-tree
+  palettes (fresh green, yellow-green, teal, olive) with haze mixing for the mid-distance
+  row. Trees stream as individual sprites on two parallax layers (mid 0.50 small row, near
+  0.65 large row) with hashed gaps/positions/variants, so each launch gets a fresh jungle
+  backdrop.
+- **Audio**: CC0 rFXGen jump (`spring.wav`) and collect (`coin.wav`) sounds embedded from
+  upstream raylib example resources and loaded in memory (`LoadWaveFromMemory` +
+  `LoadSoundFromWave`); background tracker module `mini1111.xm` ("i wANNA wALk wiTH U" by
+  tPORt, Mod Archive Distribution license — royalty-free with attribution) played through
+  the ME sequencer (`LoadMusicStreamFromMemory`, `AUDIO: music fmt=xm path=me_seq`).
 - **Endless procedural world**: obstacles/bananas are streamed ahead from a deterministic hash per spawn step
   (types weighted over rock/log/stump/bush, occasional pairs, banana arcs at jump apex over obstacles, gaps
   sized for the jump arc at max speed); ground details, foreground bush/fern placements and drifting leaves are
@@ -156,10 +170,10 @@ palettes and a soft shadow ellipse on the grass so they read clearly against the
   (gravity 900, jump 230 → 29 px apex, 0.51 s airtime); score = distance + 10 per banana; AABB hit vs obstacles,
   dust and banana-spark particles, crash overlay with score and X/START retry; static HUD labels via
   `PSP_TextCache`, dynamic score via `DrawText`.
-It holds **60 fps** at 480×272: after the 1.5× scale-up, 600f VSYNC=1 on the PSP-1000 (222 MHz default)
-averages **16.673 ms / 59.98 fps** (`work 2.752 ms`, 21.1 GE draws/frame) and the autopilot jump bot run
-averages 16.672 ms / 59.98 fps (work 2.513 ms; 5 jumps, 11 bananas, 0 deaths, score 225); continuous play on
-the PSP-1000 logged `FRAME 60…360 fps 60`.
+It holds **60 fps** at 480×272: after the 1.5× scale-up and procedural tree/audio additions, 600f VSYNC=1
+with the autopilot bot averages **16.685 ms / 59.93 fps** (`work 2.424 ms`, ~21 draws/frame, 5 jumps,
+11 bananas, 0 deaths, score 225), ME audio reports 0 underruns / 0 clips (`me_seq=1`, 16 voices), and
+continuous play on both the PSP-1000 (222 MHz default) and PSP Street logs `FRAME 60…360 fps 60`.
 
 Source: `psp-tests/samples/psp/psp_2d_jungle_run/`. Build with `make` (FRAMES=600 VSYNC=1 capture run) or
 `make FRAMES=0` for the playable build; `make VSYNC=0` uncapped; `make CLOCK=333` for a PSP-1000 clock bump;
