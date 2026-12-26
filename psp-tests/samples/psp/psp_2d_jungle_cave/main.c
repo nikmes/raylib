@@ -40,14 +40,15 @@
 *       or bullet hit; collecting every chick completes the cave -> next cave (new seed)
 *     - camera: Camera2D on a 240x136 canvas, zoom 3 (1.5x sprites), target clamped to the
 *       level and rounded to integer logical pixels, visible area ~160x90.7 logical px
-*       (13x8 tiles); screen-space cave gradient + three cave-rock parallax layers
-*       (ceiling/floor bands joined by wavy full-height rock columns, lumpy
-*       stalactite/stalagmite teeth)
+*       (13x8 tiles); screen-space cave gradient + three cave-rock parallax textures
+*       (far+mid curtains/columns baked together, cave frame with stalactites/pillars,
+*       foreground lip/floor drawn as two strips)
 *       driven only by the camera in gameplay (they move only when the player moves; the
 *       time drift is title-screen only)
-*     - audio: CC0 rFXGen jump/collect sounds (spring.wav, coin.wav) and a royalty-free
-*       tracker module (mini1111.xm by tPORt, Mod Archive Distribution license, with
-*       attribution) via the ME sequencer
+*     - audio: CC0 rFXGen jump/collect sounds (spring.wav, coin.wav) and the user-provided
+*       track "Creepy Cavern Crawl" (creepy_cavern_crawl.mod, 8-channel ProTracker module,
+*       converted to an 8-channel XM since libmeaudio's MOD path is 4-channel only) via the
+*       ME sequencer
 *     - lighting: wall torches (mounted on side rock walls) and hanging oil lamps (hanging
 *       from rock ceilings / block undersides and swinging on their chain) are placed per
 *       room on rock surfaces, 1-2 torches + 0-1 lamp per room, with a fixed left-wall torch
@@ -2773,19 +2774,20 @@ static Camera2D makeCaveCam(void)
 }
 
 /* ------------------------------------------------------------------------------------------
- * Parallax backdrop: four procedural 256x128 cave-rock layers (periodic in x, drawn 2x)
- * over a cool cave-haze gradient, modelled on the Parallax_Backgrounds_Cave reference pack
- * (flat-tone silhouettes, lighter far -> darker near): 0 far = ceiling/floor bands joined
- * by a row of huge wavy rock curtains/columns; 1 mid = staggered column row + spikes;
- * 2 frame = ceiling with long pointed stalactites, floor stalagmites, two full-height rock
- * pillars; 3 near = dark foreground ceiling lip + low rocky floor ledge. Each shape has a
- * lit top rim, softer under-rim, gradient fill and hash cracks/specks. Gentle vertical
- * parallax; horizontal parallax driven by the camera (title screen also gets a slow drift).
+ * Parallax backdrop: three 256x128 cave-rock textures (periodic in x, drawn 2x) over a
+ * cool cave-haze gradient, modelled on the Parallax_Backgrounds_Cave reference pack
+ * (flat-tone silhouettes, lighter far -> darker near): texture 0 bakes the far curtains
+ * (ceiling/floor bands + 5 huge wavy rock columns) and the mid column row + spikes into
+ * one parallax plane; texture 1 is the cave frame (ceiling with long pointed stalactites,
+ * floor stalagmites, two full-height rock pillars); texture 2 is the dark foreground ceiling
+ * lip + low rocky floor ledge, drawn as two thin strips. Three full-screen layers instead
+ * of four keep the PSP-1000 GE fill under the 60 fps budget. Gentle vertical parallax;
+ * horizontal parallax driven by the camera (title screen also gets a slow drift).
  * ---------------------------------------------------------------------------------------- */
 
 #define BG_W 256
 #define BG_H 128
-#define BG_LAYERS 4
+#define BG_LAYERS 3
 static Texture2D bgLayer[BG_LAYERS];
 
 static float bgWrapDx(float x, float c)
@@ -2843,19 +2845,21 @@ static void bgSpike(unsigned char rk[BG_H][BG_W], float cx, float hw, float len,
     }
 }
 
-/* Four cave-rock parallax layers modelled on the Parallax_Backgrounds_Cave pack
- * (flat-tone rock silhouettes, light far wall -> dark foreground):
- *   0 far  : ceiling/floor bands joined by a row of huge wavy rock curtains/columns;
+/* Four cave-rock design layers modelled on the Parallax_Backgrounds_Cave pack (flat-tone
+ * rock silhouettes, light far wall -> dark foreground):
+ *   0 far  : ceiling/floor bands joined by a row of five huge wavy rock curtains/columns;
  *   1 mid  : a staggered second row of columns + a few ceiling/floor spikes;
  *   2 frame: cave frame - ceiling band with long pointed stalactites, floor band with
  *            pointed stalagmites, two full-height rock pillars;
- *   3 near : dark foreground ceiling lip + low rocky floor ledge.
- * Shading inside each mask: vertical gradient + hash mottling/cracks/specks, bright lit rim
- * on exposed top edges and a softer under-rim on exposed bottom edges. */
-static void genBgLayer(int layer)
+ *   3 near : dark foreground ceiling lip + low rocky floor ledge (content only in rows
+ *            0..17 and 112..127, so it is drawn as two thin strips to save GE fill rate).
+ * They are baked into 3 textures: [0] = design 0 + 1 together (far+mid share a parallax
+ * plane), [1] = design 2, [2] = design 3. Shading inside each mask: vertical gradient +
+ * hash mottling/cracks/specks, bright lit rim on exposed top edges and a softer under-rim
+ * on exposed bottom edges. */
+static void bgMask(int layer, unsigned char rk[BG_H][BG_W])
 {
-    static unsigned char rk[BG_H][BG_W];
-    memset(rk, 0, sizeof(rk));
+    memset(rk, 0, sizeof(unsigned char)*BG_H*BG_W);
     const float a = 6.2831853f;
     for (int x = 0; x < BG_W; x++)
     {
@@ -2938,6 +2942,10 @@ static void genBgLayer(int layer)
         bgSpike(rk, 176.0f, 11.0f, 14.0f, 0, 4.6f);
         bgSpike(rk, 232.0f, 8.0f, 9.0f, 0, 1.5f);
     }
+}
+
+static void bgPaint(int layer, const unsigned char rk[BG_H][BG_W], Color *p)
+{
     Color topC, botC, rimHi, rimMid, underC;
     unsigned int hBase;
     if (layer == 0)
@@ -2964,8 +2972,6 @@ static void genBgLayer(int layer)
         rimHi = (Color){ 32, 42, 66, 255 }; rimMid = (Color){ 22, 30, 48, 255 };
         underC = (Color){ 16, 22, 38, 255 }; hBase = 113u;
     }
-    Image img = GenImageColor(BG_W, BG_H, BLANK);
-    Color *p = (Color *)img.data;
     for (int y = 0; y < BG_H; y++)
         for (int x = 0; x < BG_W; x++)
         {
@@ -2989,17 +2995,37 @@ static void genBgLayer(int layer)
             else if ((y < BG_H - 2) && !rk[y + 2][x]) c = mixc(c, underC, 0.5f);
             p[y*BG_W + x] = c;
         }
-    bgLayer[layer] = LoadTextureFromImage(img);
-    SetTextureFilter(bgLayer[layer], TEXTURE_FILTER_POINT);
-    UnloadImage(img);
 }
 
 static void buildBackdropTextures(void)
 {
-    // 5551 (RGB555 + 1-bit alpha) halves the VRAM for the four silhouette layers; every
-    // backdrop pixel is either fully opaque or fully transparent, so 1-bit alpha is exact
+    // 5551 (RGB555 + 1-bit alpha) halves the VRAM for the three silhouette textures; every
+    // backdrop pixel is either fully opaque or fully transparent, so 1-bit alpha is exact.
+    // Texture 0 bakes design layers 0 (far) + 1 (mid) together (one parallax plane), texture
+    // 1 is the cave-frame design, texture 2 the foreground design.
+    static unsigned char rkA[BG_H][BG_W], rkB[BG_H][BG_W];
     PSP_SetTextureFormat(PSP_TEXTURE_5551);
-    for (int i = 0; i < BG_LAYERS; i++) genBgLayer(i);
+    for (int out = 0; out < BG_LAYERS; out++)
+    {
+        Image img = GenImageColor(BG_W, BG_H, BLANK);
+        Color *p = (Color *)img.data;
+        if (out == 0)
+        {
+            bgMask(0, rkA); bgPaint(0, rkA, p);
+            bgMask(1, rkB); bgPaint(1, rkB, p);
+        }
+        else if (out == 1)
+        {
+            bgMask(2, rkA); bgPaint(2, rkA, p);
+        }
+        else
+        {
+            bgMask(3, rkA); bgPaint(3, rkA, p);
+        }
+        bgLayer[out] = LoadTextureFromImage(img);
+        SetTextureFilter(bgLayer[out], TEXTURE_FILTER_POINT);
+        UnloadImage(img);
+    }
     PSP_SetTextureFormat(PSP_TEXTURE_8888);
 }
 
@@ -3012,14 +3038,30 @@ static void drawBackdropGradient(void)
  * parallax is driven only by the camera, so it moves only when the player moves). */
 static void drawBackdropLayers(float t, float driftScale)
 {
-    const float factors[BG_LAYERS] = { 0.06f, 0.15f, 0.28f, 0.46f };
-    const float drift[BG_LAYERS] = { 5.0f, 2.5f, 1.0f, 0.0f };
+    const float factors[BG_LAYERS] = { 0.10f, 0.28f, 0.46f };
+    const float drift[BG_LAYERS] = { 4.0f, 1.0f, 0.0f };
     for (int layer = 0; layer < BG_LAYERS; layer++)
     {
         if (bgLayer[layer].id == 0) continue;
         float cam = camTX*factors[layer] + t*drift[layer]*driftScale;
         float ox = -fmodf(cam*ZOOM, (float)(BG_W*2));
         float oy = (float)(VH*S - BG_H*2) - (camTY - 65.0f)*ZOOM*factors[layer]*0.6f;
+        if (layer == 2)
+        {
+            // foreground design only has rock in the ceiling strip (rows 0..19) and the
+            // floor strip (rows 110..127): draw two thin strips instead of the full quad
+            for (int s = 0; s < 2; s++)
+            {
+                float sy = (s == 0)? 0.0f : 110.0f;
+                float sh = (s == 0)? 20.0f : 18.0f;
+                for (int k = -1; k <= 1; k++)
+                    DrawTexturePro(bgLayer[layer], (Rectangle){ 0.0f, sy, (float)BG_W, sh },
+                                   (Rectangle){ floorf(ox + (float)(BG_W*2)*(float)k), floorf(oy + sy*2.0f),
+                                                (float)(BG_W*2), sh*2.0f },
+                                   (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+            }
+            continue;
+        }
         for (int k = -1; k <= 1; k++)
             DrawTexturePro(bgLayer[layer], (Rectangle){ 0.0f, 0.0f, (float)BG_W, (float)BG_H },
                            (Rectangle){ floorf(ox + (float)(BG_W*2)*(float)k), floorf(oy),
@@ -3501,7 +3543,7 @@ static void audioInit(void)
             if (IsSoundValid(sCoin)) { SetSoundVolume(sCoin, 0.65f); coinOk = 1; }
         }
     }
-    bgm = LoadMusicStreamFromMemory(".xm", audio_mini1111_xm, (int)sizeof(audio_mini1111_xm));
+    bgm = LoadMusicStreamFromMemory(".xm", audio_creepy_cavern_xm, (int)sizeof(audio_creepy_cavern_xm));
     if (IsMusicValid(bgm))
     {
         SetMusicVolume(bgm, 0.5f);
@@ -3509,7 +3551,7 @@ static void audioInit(void)
         musicOk = 1;
     }
     TraceLog(LOG_INFO, "CAVE audio jump=%d coin=%d music=%d xmBytes=%d",
-             jumpOk, coinOk, musicOk, (int)sizeof(audio_mini1111_xm));
+             jumpOk, coinOk, musicOk, (int)sizeof(audio_creepy_cavern_xm));
 }
 
 static void audioClose(void)
@@ -3933,8 +3975,8 @@ static void drawTitleScreen(float t, int frame)
             "ALL ART, ROOMS, LIGHTING AND SFX",
             "ARE GENERATED AT BOOT FROM CODE",
             "",
-            "MUSIC: MINI1111.XM BY TPORT",
-            "(MOD ARCHIVE DISTRIBUTION LICENSE)",
+            "MUSIC: CREEPY CAVERN CRAWL",
+            "(8-CHANNEL MODULE, USER TRACK)",
             "SFX: RFXGEN SPRING / COIN (CC0)",
             "",
             "THANKS FOR PLAYING!"
@@ -4091,26 +4133,37 @@ static void drawTitleScreen(float t, int frame)
     if (gameState == GS_TITLE)
     {
         static const char *items[4] = { "START GAME", "OPTIONS", "CREDITS", "HIGH SCORE" };
+        // selected item: no box - just a soft additive glow and a very gentle tremble
+        int selDx = (int)floorf(1.4f*sinf(t*5.2f) + 0.6f*sinf(t*9.7f + 1.1f) + 0.5f);
+        int selDy = (int)floorf(1.0f*sinf(t*4.3f + 0.7f) + 0.5f*sinf(t*8.1f + 2.3f) + 0.5f);
         for (int i = 0; i < 4; i++)
         {
-            int y = 154 + i*20;
+            int y = 166 + i*20;
             int w = MeasureText(items[i], 10);
             int x = 240 - w/2;
             if (i == menuSel)
             {
-                DrawRectangle(x - 16, y - 3, w + 32, 16, (Color){ 26, 22, 20, 150 });
-                DrawRectangleLines(x - 16, y - 3, w + 32, 16, (Color){ 226, 190, 110, 170 });
-                DrawRectangle(x - 11, y + 3, 4, 4, ((frame/12) & 1)? (Color){ 255, 226, 130, 255 } : (Color){ 255, 160, 70, 255 });
-                DrawText(items[i], x + 1, y + 1, 10, (Color){ 10, 8, 8, 170 });
-                DrawText(items[i], x, y, 10, (Color){ 255, 238, 176, 255 });
+                int sx = x + selDx, sy = y + selDy;
+                BeginBlendMode(BLEND_ADDITIVE);
+                DrawText(items[i], sx - 1, sy, 10, (Color){ 104, 82, 26, 140 });
+                DrawText(items[i], sx + 1, sy, 10, (Color){ 104, 82, 26, 140 });
+                DrawText(items[i], sx, sy - 1, 10, (Color){ 104, 82, 26, 140 });
+                DrawText(items[i], sx, sy + 1, 10, (Color){ 104, 82, 26, 140 });
+                DrawText(items[i], sx - 1, sy - 1, 10, (Color){ 88, 68, 20, 80 });
+                DrawText(items[i], sx + 1, sy - 1, 10, (Color){ 88, 68, 20, 80 });
+                DrawText(items[i], sx - 1, sy + 1, 10, (Color){ 88, 68, 20, 80 });
+                DrawText(items[i], sx + 1, sy + 1, 10, (Color){ 88, 68, 20, 80 });
+                EndBlendMode();
+                DrawText(items[i], sx + 1, sy + 1, 10, (Color){ 12, 10, 6, 190 });
+                DrawText(items[i], sx, sy, 10, (Color){ 255, 246, 140, 255 });
             }
             else
             {
                 DrawText(items[i], x + 1, y + 1, 10, (Color){ 8, 10, 16, 150 });
-                DrawText(items[i], x, y, 10, (Color){ 206, 196, 170, 205 });
+                DrawText(items[i], x, y, 10, (Color){ 236, 216, 132, 235 });
             }
         }
-        DrawText("UP/DOWN  MOVE      X  SELECT", 153, 250, 8, (Color){ 198, 190, 166, 165 });
+        DrawText("UP/DOWN  MOVE      X  SELECT", 153, 250, 8, (Color){ 220, 206, 150, 190 });
     }
     else if (gameState == GS_HIGHSCORE)
     {

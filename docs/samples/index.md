@@ -254,11 +254,15 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   flash that lifts the lightmap ambient to cool blue-white and reveals a jagged bolt behind the
   logo). Menu: **START GAME**, **OPTIONS** (music ON/OFF, sound FX ON/OFF),
   **CREDITS** (the rock logo, torch, decorations and menu disappear; only the storm backdrop
-  stays and the credit lines - procedural art, rFXGen CC0 SFX, mini1111.xm by tPORt - scroll up
-  slowly from the bottom of the screen at 16 px/s, looping, with no fixed hint text) and
-  **HIGH SCORE** (best
+  stays and the credit lines - procedural art, rFXGen CC0 SFX, the Creepy Cavern Crawl track -
+  scroll up slowly from the bottom of the screen at 16 px/s, looping, with no fixed hint text)
+  and **HIGH SCORE** (best
   score + best cave, persisted to `intothecaves.sav` when writable); D-pad up/down moves,
-  X/START selects, Circle goes back. Scoring: chick +100, potion +50, cave clear +250; the
+  X/START selects, Circle goes back. The four menu items sit lower on screen (y 166–236, clear
+  of the CRAWL letters) in bright yellow; the selected item has **no box or bullet** — it is
+  drawn with a soft additive glow halo (4 edge + 4 diagonal additive text passes) and a very
+  gentle tremble (±1–2 px from slow 4–10 rad/s sines) so it is easy to spot.
+  Scoring: chick +100, potion +50, cave clear +250; the
   gameplay status panel shows CAVE / CHICKS / POTIONS / SCORE / FPS and the completion overlay
   shows the run score. A `DEBUG_FLAGS="-DTITLE_TEST"` build steps through every menu screen and
   starts a run automatically (logged `TITLE TEST frame=… state=… menu=… opt=… music=… sfx=…`);
@@ -312,24 +316,25 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
 - **Camera and background**: `Camera2D` on a 240×136 canvas, **zoom 3** (1.5× sprites), offset
   centred, target clamped to the level and rounded to integer logical pixels; the visible area is
   ~160×90.7 logical px (13×8 tiles) and only that tile window is drawn, with per-tile rock
-  brightness tint from a cell hash. The parallax backdrop is four procedural **256×128** POT
-  silhouette layers (point filtered, drawn at 2× = 512×256 from the bottom of the screen,
-  periodic in x, stored as 16-bit **5551** = 64 KiB each = 256 KiB total; POT dimensions avoid
-  the driver's padding to 256×256, and the lightmap FBO is allocated before other textures so
-  VRAM never fragments; requested 786,436 B, 196,096 B free, 0 evictions):
-  modelled on the *Parallax_Backgrounds_Cave* reference pack (flat-tone rock silhouettes from
-  a light far wall to a dark foreground, lighter = farther): **layer 0 far** (parallax 0.06) =
-  ceiling and floor bands joined by a row of five huge wavy rock curtains/columns (lumpy
-  flaring edges); **layer 1 mid** (0.15) = a staggered row of four rock columns plus a few
-  ceiling/floor spikes; **layer 2 frame** (0.28) = the cave frame — ceiling band with long
-  pointed stalactites, floor band with pointed stalagmites, and two full-height rock pillars;
-  **layer 3 near** (0.46) = dark foreground ceiling lip with small teeth and a low rocky floor
-  ledge. Every shape is textured with a vertical gradient, hash mottling/cracks/specks, a
-  bright lit rim along exposed top edges and a softer under-rim along exposed bottom edges,
-  over a cool cave-haze gradient (30,42,68 → 8,11,20) with gentle vertical parallax, so the
-  dark interior of every room shows layered blue cave rock that lights up under torches. The
-  title-screen backdrop layers also drift slowly over time (5/2.5/1 px/s); gameplay layers have
-  no time drift. In gameplay the parallax is
+  brightness tint from a cell hash. The parallax backdrop is three **256×128** POT silhouette
+  textures (point filtered, drawn at 2× = 512×256 from the bottom of the screen, periodic in x,
+  stored as 16-bit **5551** = 64 KiB each = 192 KiB total; POT dimensions avoid the driver's
+  padding to 256×256, and the lightmap FBO is allocated before other textures so VRAM never
+  fragments; requested 720,900 B, 261,632 B free, 0 evictions), modelled on the
+  *Parallax_Backgrounds_Cave* reference pack (flat-tone rock silhouettes from a light far wall
+  to a dark foreground, lighter = farther): **texture 0** bakes the far design (ceiling/floor
+  bands joined by five huge wavy rock curtains/columns) and the mid design (a staggered row of
+  four rock columns + a few ceiling/floor spikes) into one parallax plane (factor 0.10);
+  **texture 1** (0.28) is the cave frame — ceiling band with long pointed stalactites, floor
+  band with pointed stalagmites, two full-height rock pillars; **texture 2** (0.46) is the dark
+  foreground ceiling lip with small teeth + low rocky floor ledge, drawn as two thin horizontal
+  strips (texture rows 0–19 and 110–127; the middle is empty) to save GE fill rate. Every shape
+  is textured with a vertical gradient, hash mottling/cracks/specks, a bright lit rim along
+  exposed top edges and a softer under-rim along exposed bottom edges, over a cool cave-haze
+  gradient (30,42,68 → 8,11,20) with gentle vertical parallax, so the dark interior of every
+  room shows layered blue cave rock that lights up under torches. The title-screen backdrop
+  layers also drift slowly over time (4/1/0 px/s); gameplay layers have no time drift. In
+  gameplay the parallax is
   driven only by the camera target (camTX/camTY), which is clamped and rounded to the player, so
   the backdrop stays completely still while the player stands idle and only scrolls when the
   player moves left/right or up/down. **HUD**: a compact transparent
@@ -337,9 +342,14 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   panel top-right (CAVE / CHICKS / POTIONS / FPS via `DrawText`), a fading `CAVE n` intro label at
   the top centre, and the completion overlay; the bottom controls bar was removed and static
   labels use `PSP_TextCache`.
-- **Audio**: CC0 rFXGen jump/collect sounds (`spring.wav`, `coin.wav`) and the royalty-free tracker
-  module `mini1111.xm` (tPORt, Mod Archive Distribution license, with attribution) through the ME
-  sequencer (`AUDIO: music fmt=xm path=me_seq`, 0 underruns / 0 clips).
+- **Audio**: CC0 rFXGen jump/collect sounds (`spring.wav`, `coin.wav`) and the user-provided
+  track **Creepy Cavern Crawl** (`creepy_cavern_crawl.mod`, an 8-channel ProTracker module with
+  23 samples and 6 patterns, effects 0xy/4xy/Cxx/Fxx). libmeaudio's MOD parser is 4-channel only
+  (accepts M.K./M!K!/4CHN/FLT4), so the file is converted losslessly to an 8-channel XM (same
+  channels, samples delta-encoded, effects preserved; verified with libmeaudio's own `me_xm_parse`
+  + `me_xm_pack` and against libopenmpt decoding: identical 45.076 s duration, 0.987 RMS-envelope
+  correlation) and embedded as `audio_creepy_cavern_xm` (180,963 B) through the ME sequencer
+  (`AUDIO: music fmt=xm path=me_seq`, `CAVE audio ... xmBytes=180963`, 0 underruns / 0 clips).
 - **Cave decoration** (non-interactive, placed per level seed by hash): hanging vines under rock
   ceilings (26 % of empty cells with rock above), floor plants (grass/fern/mushroom, 26 % of free
   supported cells), moss strips (18×6) on a quarter of the top-facing rock tiles, and per room a
@@ -392,12 +402,12 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   fall, re-attach/climb, jump off, forced completion, next cave, and walking through the doorway
   into room 2 — logging `CAVE TEST frame=… pos=… ground=… rope=… chicks=… potions=… pots=… bullets=…
   level=… complete=…` every 60 frames and `CAVE pot broken / chick / potion / complete / next` events.
-It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.683 ms / 59.94 fps** on
-the title screen with rain + lightning (`work 3.772 ms`, ~17 draws/frame) and **16.691 ms / 59.91 fps**
-in the CAVE_TEST gameplay run (`work 4.225 ms`, ~22.9 draws/frame, 41–45 lights with campfires), ME audio
-0 underruns / 0 clips; the playable build (lights ~40 per level) logs `FRAME 60…1140 fps 60` on the
-PSP-1000 (222 MHz default) and `FRAME 60…900 fps 60` on the PSP Street. VRAM with 1.5× art + 256×128 5551 backdrop + 5551 rock title: requested
-786,436 B of the 982,528 B free at boot (196,096 B left), 0 residency evictions / 0 reloads across 600 frames.
+It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.672 ms / 59.98 fps** on
+the title screen with rain + lightning (`work 4.688 ms`, ~20 draws/frame) and **16.680 ms / 59.95 fps**
+in the CAVE_TEST gameplay run (`work 4.195 ms`, ~21 draws/frame, lights ~40 with campfires), ME audio
+0 underruns / 0 clips; the playable build (lights ~40 per level) logs `FRAME 60…1020 fps 60` on the
+PSP-1000 (222 MHz default) and `FRAME 60…840 fps 60` on the PSP Street. VRAM with 1.5× art + 3× 256×128 5551 backdrop textures + 5551 rock title: requested
+720,900 B of the 982,528 B free at boot (261,632 B left), 0 residency evictions / 0 reloads across 600 frames.
 
 Source: `psp-tests/samples/psp/psp_2d_jungle_cave/`. Build with `make` (FRAMES=600 VSYNC=1 capture
 run) or `make FRAMES=0` for the playable build; `make DEBUG_FLAGS="-DCAVE_TEST"` enables the
