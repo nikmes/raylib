@@ -88,6 +88,10 @@
 *       strike every ~5.2 s (double flash that lifts the lightmap ambient to cool blue-white
 *       and reveals a jagged bolt behind the logo). Menu: START GAME, OPTIONS (music / sound FX toggles), CREDITS,
 *       HIGH SCORE (best score + best cave, saved to intothecaves.sav when writable).
+*       An idle cave-explorer hero (3x, 54x72 px) stands at the bottom right of the title
+*       screen cycling postures every 11 s: stand/weight shift -> scratch head -> hand on hip
+*       looking up -> arms crossed -> stand (dedicated atlas idle frames 0..5 + mirrored 6..11
+*       in the free band at y=98), lit by the title lightmap; the BEST score moves bottom-left.
 *       CREDITS hides the logo, torch and menu: only the storm backdrop stays and the
 *       credits roll up slowly from the bottom of the screen (16 px/s, looping).
 *       Score: chick +100, potion +50, cave clear +250; shown in the gameplay status panel.
@@ -369,6 +373,139 @@ static void genPlayerFrame(int ox, int oy, int frame)
             arect(ox + 12, oy + 8, 3, 3, skin); apx(ox + 12, oy + 8, skinL); apx(ox + 14, oy + 10, skinD);
             arect(ox + 5, oy + 11, 2, 2, shirtD);
             arect(ox + 12, oy + 11, 2, 2, shirtD);
+            break;
+    }
+}
+
+/* ---- hero idle frames for the title screen: 18x24 content inside 20x26 slots.
+       frames 0 stand, 1 weight shift, 2 scratch head, 3 scratch head (shifted + squint),
+       4 hand on hip looking up, 5 arms crossed ---- */
+static void genIdleFrame(int ox, int oy, int frame)
+{
+    const Color skin   = { 232, 184, 128, 255 };
+    const Color skinL  = { 250, 212, 160, 255 };
+    const Color skinD  = { 196, 144, 96, 255 };
+    const Color hat    = { 160, 108, 58, 255 };
+    const Color hatL   = { 198, 142, 82, 255 };
+    const Color hatD   = { 106, 68, 36, 255 };
+    const Color hair   = { 92, 58, 30, 255 };
+    const Color shirt  = { 206, 78, 48, 255 };
+    const Color shirtL = { 238, 116, 72, 255 };
+    const Color shirtD = { 152, 48, 28, 255 };
+    const Color belt   = { 70, 48, 30, 255 };
+    const Color gold   = { 242, 206, 98, 255 };
+    const Color pack   = { 124, 88, 48, 255 };
+    const Color packL  = { 160, 118, 68, 255 };
+    const Color packD  = { 88, 60, 32, 255 };
+    const Color pants  = { 60, 72, 92, 255 };
+    const Color pantsL = { 84, 98, 120, 255 };
+    const Color pantsD = { 42, 52, 68, 255 };
+    const Color boot   = { 52, 38, 28, 255 };
+    const Color bootL  = { 80, 58, 40, 255 };
+    const Color eye    = { 28, 22, 18, 255 };
+
+    // backpack behind the torso
+    arect(ox + 2, oy + 11, 3, 6, pack);
+    arect(ox + 2, oy + 11, 1, 6, packD);
+    apx(ox + 3, oy + 11, packL); apx(ox + 4, oy + 11, packD);
+    apx(ox + 4, oy + 13, packL); apx(ox + 4, oy + 15, packL);
+    apx(ox + 3, oy + 16, packD);
+    // torso, shirt shading, strap, belt
+    arect(ox + 6, oy + 12, 6, 5, shirt);
+    arect(ox + 6, oy + 12, 2, 2, shirtL);
+    arect(ox + 10, oy + 15, 2, 2, shirtD);
+    arect(ox + 7, oy + 12, 4, 1, shirtD);
+    apx(ox + 9, oy + 14, shirtL); apx(ox + 10, oy + 14, shirtD);
+    apx(ox + 6, oy + 14, packD); apx(ox + 6, oy + 15, packD);
+    arect(ox + 6, oy + 17, 6, 1, belt);
+    apx(ox + 9, oy + 17, gold); apx(ox + 10, oy + 17, gold);
+    // head + face
+    arect(ox + 6, oy + 6, 6, 4, skin);
+    apx(ox + 6, oy + 9, skinD); apx(ox + 11, oy + 7, skinD); apx(ox + 11, oy + 8, skinD);
+    apx(ox + 8, oy + 7, skinL); apx(ox + 9, oy + 7, skinL);
+    apx(ox + 5, oy + 7, hair); apx(ox + 5, oy + 8, hair);
+    apx(ox + 9, oy + 8, eye);
+    apx(ox + 10, oy + 9, skinD); apx(ox + 11, oy + 9, skinD);
+    apx(ox + 12, oy + 8, skinD);
+    // hat
+    arect(ox + 6, oy + 1, 6, 3, hat);
+    arect(ox + 6, oy + 1, 4, 1, hatL);
+    arect(ox + 6, oy + 4, 6, 1, hatD);
+    arect(ox + 3, oy + 5, 11, 1, hat);
+    apx(ox + 3, oy + 5, hatD); apx(ox + 13, oy + 5, hatD);
+    arect(ox + 4, oy + 6, 4, 1, hatD);
+    apx(ox + 12, oy + 5, hatL); apx(ox + 11, oy + 2, hatL);
+    apx(ox + 5, oy + 1, hatD); apx(ox + 12, oy + 1, hatD);
+
+    // legs
+    if (frame == 1)
+    {
+        arect(ox + 7, oy + 18, 2, 4, pants); apx(ox + 7, oy + 18, pantsL);
+        arect(ox + 6, oy + 22, 4, 2, boot); apx(ox + 6, oy + 22, bootL);
+        arect(ox + 10, oy + 18, 2, 2, pantsD);
+        arect(ox + 11, oy + 20, 3, 2, pantsD); apx(ox + 11, oy + 20, pants);
+        arect(ox + 12, oy + 22, 4, 2, boot); apx(ox + 15, oy + 22, bootL);
+    }
+    else if (frame == 4)
+    {
+        arect(ox + 6, oy + 18, 2, 4, pants); apx(ox + 6, oy + 18, pantsL);
+        arect(ox + 11, oy + 18, 2, 4, pantsD);
+        arect(ox + 5, oy + 22, 4, 2, boot); apx(ox + 5, oy + 22, bootL);
+        arect(ox + 11, oy + 22, 4, 2, boot); apx(ox + 14, oy + 22, bootL);
+    }
+    else
+    {
+        arect(ox + 7, oy + 18, 2, 4, pants); apx(ox + 7, oy + 18, pantsL);
+        arect(ox + 10, oy + 18, 2, 4, pantsD);
+        arect(ox + 6, oy + 22, 4, 2, boot); apx(ox + 6, oy + 22, bootL);
+        arect(ox + 10, oy + 22, 4, 2, boot); apx(ox + 13, oy + 22, bootL);
+    }
+
+    switch (frame)
+    {
+        case 0: // standing, both arms hanging
+            arect(ox + 4, oy + 13, 2, 3, shirt); apx(ox + 4, oy + 13, shirtL); apx(ox + 5, oy + 14, shirtD);
+            arect(ox + 4, oy + 16, 2, 2, skin); apx(ox + 5, oy + 17, skinD);
+            arect(ox + 12, oy + 13, 2, 3, shirt); apx(ox + 13, oy + 14, shirtD);
+            arect(ox + 12, oy + 16, 2, 2, skin); apx(ox + 13, oy + 17, skinD);
+            break;
+        case 1: // relaxed weight shift, left hand tucked in pocket
+            arect(ox + 4, oy + 13, 2, 2, shirt); apx(ox + 4, oy + 13, shirtL);
+            apx(ox + 5, oy + 15, shirtD); apx(ox + 6, oy + 16, skin);
+            arect(ox + 12, oy + 13, 2, 3, shirt); apx(ox + 13, oy + 14, shirtD);
+            arect(ox + 12, oy + 16, 2, 2, skin); apx(ox + 13, oy + 17, skinD);
+            break;
+        case 2: // scratching his head: right arm up to the hat, left hand on hip
+            arect(ox + 4, oy + 13, 2, 2, shirt); apx(ox + 4, oy + 13, shirtL);
+            apx(ox + 3, oy + 15, shirt); apx(ox + 4, oy + 16, skin); apx(ox + 5, oy + 16, skin);
+            apx(ox + 6, oy + 16, skinD);
+            apx(ox + 12, oy + 12, shirt); apx(ox + 13, oy + 11, shirt); apx(ox + 13, oy + 12, shirtD);
+            arect(ox + 13, oy + 7, 2, 4, skin); apx(ox + 13, oy + 7, skinL);
+            apx(ox + 12, oy + 6, skin); apx(ox + 12, oy + 5, skinD);
+            apx(ox + 12, oy + 4, skinL); apx(ox + 13, oy + 4, skin);
+            break;
+        case 3: // scratching, hand shifted up on the hat + thinking squint
+            arect(ox + 4, oy + 13, 2, 2, shirt); apx(ox + 4, oy + 13, shirtL);
+            apx(ox + 3, oy + 15, shirt); apx(ox + 4, oy + 16, skin); apx(ox + 5, oy + 16, skin);
+            apx(ox + 6, oy + 16, skinD);
+            apx(ox + 12, oy + 12, shirt); apx(ox + 13, oy + 10, shirt); apx(ox + 13, oy + 11, shirtD);
+            arect(ox + 13, oy + 6, 2, 4, skin); apx(ox + 13, oy + 6, skinL);
+            apx(ox + 12, oy + 3, skin); apx(ox + 11, oy + 2, skinL); apx(ox + 11, oy + 1, skinD);
+            apx(ox + 9, oy + 7, skinD);
+            break;
+        case 4: // hand on hip, other arm hanging, looking up
+            arect(ox + 12, oy + 13, 2, 3, shirt); apx(ox + 13, oy + 13, shirtL);
+            apx(ox + 14, oy + 15, shirt); apx(ox + 13, oy + 16, skin); apx(ox + 12, oy + 16, skin);
+            apx(ox + 11, oy + 17, skinD);
+            arect(ox + 4, oy + 13, 2, 3, shirt); apx(ox + 4, oy + 13, shirtL);
+            arect(ox + 4, oy + 16, 2, 2, skin); apx(ox + 5, oy + 17, skinD);
+            apx(ox + 9, oy + 8, skin); apx(ox + 9, oy + 7, eye); apx(ox + 10, oy + 6, skinL);
+            break;
+        default: // frame 5: arms crossed over the chest
+            arect(ox + 5, oy + 13, 7, 2, shirt); apx(ox + 5, oy + 13, shirtL); apx(ox + 11, oy + 13, shirtD);
+            arect(ox + 6, oy + 15, 6, 2, shirtD); apx(ox + 6, oy + 15, shirt);
+            apx(ox + 11, oy + 14, skin); apx(ox + 12, oy + 14, skin); apx(ox + 12, oy + 15, skinD);
+            apx(ox + 4, oy + 15, skin); apx(ox + 5, oy + 15, skinL); apx(ox + 4, oy + 16, skinD);
             break;
     }
 }
@@ -1189,6 +1326,20 @@ static void buildAtlas(void)
             for (int j = 0; j < 26; j++)
                 for (int i = 0; i < 20; i++)
                     p[(36 + j)*ATLW + dx + i] = p[(36 + j)*ATLW + sx + (19 - i)];
+        }
+        // title hero idle postures in the free band at y=98 (0..5 right-facing, 6..11
+        // mirrored left-facing copies used on the title screen)
+        for (int f = 0; f < 6; f++)
+        {
+            genIdleFrame(1 + f*20, 99, f);
+            aOutline(f*20, 98, 20, 26, plOut);
+        }
+        for (int f = 0; f < 6; f++)
+        {
+            int sx = f*20, dx = (6 + f)*20;
+            for (int j = 0; j < 26; j++)
+                for (int i = 0; i < 20; i++)
+                    p[(98 + j)*ATLW + dx + i] = p[(98 + j)*ATLW + sx + (19 - i)];
         }
     }
     atlas = LoadTextureFromImage(atlasImg);
@@ -3666,8 +3817,26 @@ static void drawTitleScreen(float t, int frame)
     }
     camTX = saveX; camTY = saveY;
 
+    // idle cave-explorer hero standing at the bottom right of the title screen (mirrored
+    // atlas frames 6..11, 3x = 54x72 px), drawn crisp after lighting, cycling idle postures:
+    // stand -> scratch head -> hand on hip -> arms crossed -> stand
+    {
+        float ct = fmodf(t, 11.0f);
+        int hf;
+        if (ct < 2.4f) hf = (fmodf(t, 1.2f) < 0.6f)? 0 : 1;      // stand / relaxed weight shift
+        else if (ct < 4.8f) hf = ((int)(t*8.0f) & 1)? 2 : 3;     // scratch head (hand jitter)
+        else if (ct < 6.8f) hf = 4;                              // hand on hip, looking up
+        else if (ct < 8.8f) hf = 5;                              // arms crossed
+        else hf = 0;                                             // back to stand
+        DrawRectangle(418, 263, 44, 4, (Color){ 8, 8, 12, 150 });
+        DrawRectangle(426, 267, 30, 3, (Color){ 8, 8, 12, 110 });
+        DrawTexturePro(atlas, (Rectangle){ (float)((6 + hf)*20), 98.0f, 20.0f, 26.0f },
+                       (Rectangle){ 411.0f, 191.0f, 60.0f, 78.0f },
+                       (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+    }
+
     // ---- menu / sub-screens (drawn after lighting, stays crisp) ----
-    DrawText(TextFormat("BEST %06d", highScore), 400, 254, 8, (Color){ 214, 204, 176, 185 });
+    DrawText(TextFormat("BEST %06d", highScore), 10, 256, 8, (Color){ 214, 204, 176, 185 });
     if (gameState == GS_TITLE)
     {
         static const char *items[4] = { "START GAME", "OPTIONS", "CREDITS", "HIGH SCORE" };

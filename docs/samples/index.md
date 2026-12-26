@@ -223,7 +223,13 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   left or right and sits 1.0–2.5 px higher or lower (hash-chosen per letter, e.g. A +5.1°,
   E −3.4°, N −3.7°, O +4.4°) so the words read as hand-stacked stone; the decorations on the
   letters (moss, vines, grass, ferns, mushrooms, skeletons) are anchored to their letter and
-  follow its tilt. The first line carries a moss strip, a hanging vine, a grass tuft, a fern, a
+  follow its tilt. **Idle hero**: the cave explorer stands at the bottom right of the title
+  screen (mirrored atlas idle frames at y=98, drawn 3× = 54×72 px, crisp after the lightmap)
+  with a soft ground shadow under his boots and cycles postures every 11 s: stand / relaxed
+  weight shift → scratches his head (two hand-jitter frames with a squint) → hand on hip looking
+  up → arms crossed → stand. Six new 18×24 idle frames (+ mirrored copies) were added to the
+  free atlas band y=98..123; the BEST score label moved to the bottom left.
+  The first line carries a moss strip, a hanging vine, a grass tuft, a fern, a
   mushroom and two skeletons lying on the rock tops; the second line "CAVES" shudders slowly and smoothly like
   a small earthquake (gentle 0.5–1.3 Hz sines with a slow 0.9 rad/s envelope, integer ±1–2 px
   steps) together with its moss, mushroom, vine and the wall torch mounted on the right end of
