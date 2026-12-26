@@ -728,6 +728,7 @@ RLAPI void rlpspSetPerspective(float fovy, float aspect, float znear, float zfar
 RLAPI void rlpspNativeMathFlush(void);             // native: push GUM projection/view to GE
 RLAPI void rlpspEnableCulling(int enable);              // object frustum culling in DrawMesh
 RLAPI void rlpspSetForceCleanHint(int on);              // caller guarantees the next DrawMesh is inside the guard band
+RLAPI int rlpspBakedUpdate(Mesh *mesh);                 // repack a dynamic mesh into its baked GE entry (same vertex count)
 RLAPI void pspguSetCleanHint(int on) __attribute__((weak)); // P10-S20: driver-side clip hint (absent on pspGL)
 #endif
 RLAPI void rlEnableScissorTest(void);                   // Enable scissor test

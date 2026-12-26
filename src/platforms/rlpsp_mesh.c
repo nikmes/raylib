@@ -1680,6 +1680,99 @@ void pspGePack(Mesh *mesh, bool dynamic)
 #endif
 
 
+// P18: repack a dynamic mesh into its existing baked GE entry (or create it on first
+// call). The entry's quantisation frame is fixed at creation around the origin with a
+// motion margin (centred meshes + explicit Transform, like the static model parts), so
+// per-frame updates only rotate vertices into the GE buffer: no bounds scan, no model
+// matrix rebuild, and pg->model keeps a zero translation (the batched composition the
+// static parts rely on). Indices are kept from the first pack (topology is static).
+int rlpspBakedUpdate(Mesh *mesh)
+{
+    if (!pspGeAvailable()) return 0;
+    if ((mesh == NULL) || (mesh->animVertices != NULL) || (mesh->animNormals != NULL)) return 0;
+    if (mesh->colors != NULL) return 0;
+    if ((mesh->vertices == NULL) || (mesh->texcoords == NULL) || (mesh->normals == NULL)) return 0;
+    if ((mesh->vertexCount <= 0) || (pspGeKey(mesh) == NULL)) return 0;
+
+    PspGeMesh *pg = pspGeFind(pspGeKey(mesh));
+    if (pg == NULL)
+    {
+        if (pspGeCount >= PSP_GE_MAX) return 0;
+        pspGePack(mesh, false);
+        pg = pspGeFind(pspGeKey(mesh));
+        if (pg == NULL) return 0;
+
+        // Freshly baked: re-derive a fixed origin-centred quantisation with a motion margin.
+        float amax = 0.0f;
+        for (int i = 0; i < mesh->vertexCount*3; i++)
+        {
+            float v = mesh->vertices[i];
+            if (v < 0.0f) v = -v;
+            if (v > amax) amax = v;
+        }
+        float half = amax + 1.8f;
+        if (half <= 0.0f) return 0;
+        float K = 32767.0f/half;
+        pg->cx = 0.0f; pg->cy = 0.0f; pg->cz = 0.0f;
+        pg->K = K;
+        pg->bsphere[0] = 0.0f; pg->bsphere[1] = 0.0f; pg->bsphere[2] = 0.0f;
+        pg->bsphere[3] = half;
+        float sc = 32768.0f/K;
+        float *mm = pg->model;
+        for (int i = 0; i < 16; i++) mm[i] = 0.0f;
+        mm[0] = sc; mm[5] = sc; mm[10] = sc; mm[15] = 1.0f;
+        pg->bmin[0] = pg->bmin[1] = pg->bmin[2] = -half;
+        pg->bmax[0] = pg->bmax[1] = pg->bmax[2] = half;
+    }
+    if (pg->vertCount != mesh->vertexCount) return 0;
+    if ((mesh->indices != NULL) && (mesh->triangleCount > 0) &&
+        (pg->idx == NULL || pg->idxCount != mesh->triangleCount*3)) return 0;
+
+    float K = pg->K;
+    unsigned int stride = pg->stride;
+#if PSP_BAKE_NORMAL8
+    const unsigned int positionOffset = 12;
+    const float invHalf = 32767.0f;   // p = v*K; K already carries the half extent
+#else
+    const unsigned int positionOffset = 20;
+    const float invHalf = 32767.0f;
+#endif
+    (void)invHalf;
+    for (int i = 0; i < mesh->vertexCount; i++)
+    {
+        unsigned char *o = pg->verts + (size_t)i*stride;
+        float *uv = (float *)(o + 0);
+        short *p = (short *)(o + positionOffset);
+        uv[0] = mesh->texcoords[i*2 + 0];
+        uv[1] = mesh->texcoords[i*2 + 1];
+#if PSP_BAKE_NORMAL8
+        signed char *n8 = (signed char *)(o + 8);
+        for (int c = 0; c < 3; c++)
+        {
+            float nv = mesh->normals[i*3 + c]*127.0f;
+            float q = (nv >= 0.0f)? (nv + 0.5f) : (nv - 0.5f);
+            if (q > 127.0f) q = 127.0f;
+            if (q < -127.0f) q = -127.0f;
+            n8[c] = (signed char)q;
+        }
+#else
+        float *n = (float *)(o + 8);
+        float S = 32768.0f/K;
+        n[0] = mesh->normals[i*3 + 0]*S;
+        n[1] = mesh->normals[i*3 + 1]*S;
+        n[2] = mesh->normals[i*3 + 2]*S;
+#endif
+        float px = mesh->vertices[i*3 + 0]*K;
+        float py = mesh->vertices[i*3 + 1]*K;
+        float pz = mesh->vertices[i*3 + 2]*K;
+        p[0] = (short)((px >= 0.0f)? (px + 0.5f) : (px - 0.5f));
+        p[1] = (short)((py >= 0.0f)? (py + 0.5f) : (py - 0.5f));
+        p[2] = (short)((pz >= 0.0f)? (pz + 0.5f) : (pz - 0.5f));
+    }
+    sceKernelDcacheWritebackRange(pg->verts, (unsigned int)mesh->vertexCount*stride);
+    return 1;
+}
+
 // Sprint 070 (P10-S8): measurement-only attribution for matrix_probe MODE=scene.
 // The switch is off in every shipped build; when on it adds two syscalls per segment.
 // Sprint 078 (P10-S11) adds the call-level pair under PSP_CALL_PROBE: whole DrawMesh and

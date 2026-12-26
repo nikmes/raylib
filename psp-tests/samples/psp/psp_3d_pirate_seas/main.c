@@ -11,6 +11,10 @@
 *       (roughness -> bounded Blinn-Phong exponent), plus a warm backlit emissive on sails and
 *       a shared procedural surface-detail map (weathered grain/mottling/pores, box UVs);
 *       the PSP GE has no programmable shaders
+*     - Verlet cloth-simulated sails on the galleons and sloops: each rectangular sail is a
+*       pinned 4x3 grid solved at ~30 Hz (structural + shear edges, gusty wind) and repacked
+*       into its baked GE entry each update (rlpspBakedUpdate) so it draws through the fast
+*       instanced GE path; the ship-far LOD keeps its static sails
 *     - an animated, textured 3D ocean mesh with Gerstner (trochoidal) waves, horizontal
 *       orbital displacement, analytic normals and Jacobian crest foam, updated every frame
 *       with VFPU PSP_SinCos; buoyancy spring-damper dynamics move ships and buoys
@@ -688,6 +692,196 @@ static float slotUVScale(const char *slot)
     return 0.3125f;
 }
 
+
+/* ------------------------------------------------------------------------------------------
+ * Cloth-simulated sails
+ *
+ * The Sculta export merges all cream (or red) sails of a ship into one mesh part, so the
+ * part's connected components are clustered by overlapping X/Y/Z bounds into individual
+ * sails. Each sail becomes a small Verlet cloth grid pinned along the top yard and at the
+ * two bottom corners, resting in its original cambered shape and driven by gusty local
+ * wind. The ship-far LOD keeps its static baked sails. Each frame the cloth is rebuilt into
+ * two world-space meshes (cream / red) drawn with the shared detail map and the same
+ * PBR-style material parameters as the baked model parts.
+ * ---------------------------------------------------------------------------------------- */
+
+#define SAIL_COLS  4
+#define SAIL_ROWS  3
+#define SAIL_N     (SAIL_COLS*SAIL_ROWS)
+#define SAIL_EDGES 32
+#define CLOTH_MODEL_MAX 8
+#define CLOTH_MAX  (CLOTH_MODEL_MAX*4)
+#define CLOTH_MAX_V (CLOTH_MODEL_MAX*SAIL_N)
+#define CLOTH_MAX_I (CLOTH_MODEL_MAX*(SAIL_COLS - 1)*(SAIL_ROWS - 1)*6)
+
+typedef struct {
+    int model;               // 0 galleon, 1 sloop
+    int red;
+    int meshIdx;             // sail slot inside its (model, colour) mesh
+    float phase;
+    float rest[SAIL_N][3];   // rest positions relative to the part centre
+    float pos[SAIL_N][3];
+    float prev[SAIL_N][3];
+    float gsin[SAIL_N], gcos[SAIL_N]; // per-particle gust phase (constant)
+    unsigned int pinMask;
+    int nEdges;
+    unsigned char ea[SAIL_EDGES], eb[SAIL_EDGES];
+    float elen[SAIL_EDGES];
+} ClothSail;
+
+typedef struct {
+    Color ambient, diffuse, spec, emissive;
+    float shininess;
+} ClothMat;
+
+static ClothSail clothSails[CLOTH_MAX];
+static int clothSailCount;
+static int clothCount[2][2];      // sails per (model, colour)
+static float clothCenter[2][2][3]; // fixed model-space centre of each cloth mesh
+static ClothMat clothMat[2];
+
+static void clothAddEdge(ClothSail *s, int a, int b)
+{
+    if (s->nEdges >= SAIL_EDGES) return;
+    float dx = s->rest[a][0] - s->rest[b][0];
+    float dy = s->rest[a][1] - s->rest[b][1];
+    float dz = s->rest[a][2] - s->rest[b][2];
+    s->ea[s->nEdges] = (unsigned char)a;
+    s->eb[s->nEdges] = (unsigned char)b;
+    s->elen[s->nEdges] = sqrtf(dx*dx + dy*dy + dz*dz);
+    s->nEdges++;
+}
+
+static int clothFindRoot(int *parent, int x)
+{
+    while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x]; }
+    return x;
+}
+
+static void clothAddFromPart(const ScultaModelPart *p, int model, int red)
+{
+    int nv = p->vcount;
+    if ((nv < 3) || (nv > 4096) || (p->icount < 3)) return;
+    static int parent[4096];
+    static int rid[4096];
+    for (int i = 0; i < nv; i++) { parent[i] = i; rid[i] = -1; }
+    for (int k = 0; k + 2 < p->icount; k += 3)
+    {
+        int a = p->indices[k], b = p->indices[k + 1], c = p->indices[k + 2];
+        if ((a >= nv) || (b >= nv) || (c >= nv)) continue;
+        int ra = clothFindRoot(parent, a);
+        int rb = clothFindRoot(parent, b);
+        int rc = clothFindRoot(parent, c);
+        if (rb != ra) parent[rb] = ra;
+        if (rc != ra) parent[rc] = ra;
+    }
+    enum { MAX_COMP = 48 };
+    float cb[MAX_COMP][6];
+    int nc = 0;
+    for (int i = 0; i < nv; i++)
+    {
+        int r = clothFindRoot(parent, i);
+        if (rid[r] < 0)
+        {
+            if (nc >= MAX_COMP) break;
+            rid[r] = nc;
+            float x = p->verts[i*3], y = p->verts[i*3 + 1], z = p->verts[i*3 + 2];
+            cb[nc][0] = x; cb[nc][1] = x;
+            cb[nc][2] = y; cb[nc][3] = y;
+            cb[nc][4] = z; cb[nc][5] = z;
+            nc++;
+            continue;
+        }
+        int id = rid[r];
+        float x = p->verts[i*3], y = p->verts[i*3 + 1], z = p->verts[i*3 + 2];
+        if (x < cb[id][0]) cb[id][0] = x; if (x > cb[id][1]) cb[id][1] = x;
+        if (y < cb[id][2]) cb[id][2] = y; if (y > cb[id][3]) cb[id][3] = y;
+        if (z < cb[id][4]) cb[id][4] = z; if (z > cb[id][5]) cb[id][5] = z;
+    }
+    // Cluster components (front face, back face, rim strips) into whole sails by
+    // overlapping bounds; distinct sails separate in Y and/or Z.
+    float ag[16][6];
+    int na = 0;
+    for (int c = 0; c < nc; c++)
+    {
+        float x0 = cb[c][0], x1 = cb[c][1], y0 = cb[c][2], y1 = cb[c][3], z0 = cb[c][4], z1 = cb[c][5];
+        float wx = x1 - x0, wy = y1 - y0, wz = z1 - z0;
+        int hit = -1;
+        for (int a = 0; a < na; a++)
+        {
+            float awx = ag[a][1] - ag[a][0], awy = ag[a][3] - ag[a][2], awz = ag[a][5] - ag[a][4];
+            float ox = ((x1 < ag[a][1])? x1 : ag[a][1]) - ((x0 > ag[a][0])? x0 : ag[a][0]);
+            float oy = ((y1 < ag[a][3])? y1 : ag[a][3]) - ((y0 > ag[a][2])? y0 : ag[a][2]);
+            float oz = ((z1 < ag[a][5])? z1 : ag[a][5]) - ((z0 > ag[a][4])? z0 : ag[a][4]);
+            float mwx = (wx < awx)? wx : awx;
+            float mwy = (wy < awy)? wy : awy;
+            float mwz = (wz < awz)? wz : awz;
+            if ((mwx > 0.05f) && (mwy > 0.05f) && (ox > 0.6f*mwx) && (oy > 0.6f*mwy) && (oz > 0.3f*mwz))
+            { hit = a; break; }
+        }
+        if (hit >= 0)
+        {
+            if (x0 < ag[hit][0]) ag[hit][0] = x0; if (x1 > ag[hit][1]) ag[hit][1] = x1;
+            if (y0 < ag[hit][2]) ag[hit][2] = y0; if (y1 > ag[hit][3]) ag[hit][3] = y1;
+            if (z0 < ag[hit][4]) ag[hit][4] = z0; if (z1 > ag[hit][5]) ag[hit][5] = z1;
+        }
+        else if (na < 16)
+        {
+            ag[na][0] = x0; ag[na][1] = x1; ag[na][2] = y0; ag[na][3] = y1;
+            ag[na][4] = z0; ag[na][5] = z1;
+            na++;
+        }
+    }
+    for (int a = 0; a < na && clothSailCount < CLOTH_MAX; a++)
+    {
+        float x0 = ag[a][0], x1 = ag[a][1], y0 = ag[a][2], y1 = ag[a][3], z0 = ag[a][4], z1 = ag[a][5];
+        float w = x1 - x0, h = y1 - y0, d = z1 - z0;
+        if ((w < 0.4f) || (h < 0.4f)) continue;
+        if (clothCount[model][red] >= CLOTH_MODEL_MAX) continue;
+        float camber = d*0.92f - 0.04f;
+        if (camber < 0.0f) camber = 0.0f;
+        ClothSail *s = &clothSails[clothSailCount];
+        memset(s, 0, sizeof(*s));
+        s->model = model;
+        s->red = red;
+        s->meshIdx = clothCount[model][red]++;
+        s->phase = (float)clothSailCount*1.73f;
+        for (int j = 0; j < SAIL_ROWS; j++)
+        {
+            float v = (float)j/(float)(SAIL_ROWS - 1);
+            float bell = 0.30f + 0.70f*4.0f*v*(1.0f - v);
+            for (int i = 0; i < SAIL_COLS; i++)
+            {
+                float u = (float)i/(float)(SAIL_COLS - 1);
+                int id = j*SAIL_COLS + i;
+                float x = x0 + w*u;
+                float y = y1 - h*v;
+                float z = z0 + 0.04f + camber*4.0f*u*(1.0f - u)*bell;
+                s->rest[id][0] = x; s->rest[id][1] = y; s->rest[id][2] = z;
+                s->pos[id][0] = x;  s->pos[id][1] = y;  s->pos[id][2] = z;
+                s->prev[id][0] = x; s->prev[id][1] = y; s->prev[id][2] = z;
+                ast_sincos(x*2.1f + y*1.3f, &s->gsin[id], &s->gcos[id]);
+                if ((j == 0) || ((j == SAIL_ROWS - 1) && ((i == 0) || (i == SAIL_COLS - 1))))
+                    s->pinMask |= (1u << id);
+            }
+        }
+        for (int j = 0; j < SAIL_ROWS; j++)
+        {
+            for (int i = 0; i < SAIL_COLS; i++)
+            {
+                int a = j*SAIL_COLS + i;
+                if (i + 1 < SAIL_COLS) clothAddEdge(s, a, a + 1);
+                if (j + 1 < SAIL_ROWS)
+                {
+                    clothAddEdge(s, a, a + SAIL_COLS);
+                    if (i + 1 < SAIL_COLS) clothAddEdge(s, a, a + SAIL_COLS + 1);
+                }
+            }
+        }
+        clothSailCount++;
+    }
+}
+
 static void loadScultaModels(void)
 {
     for (int i = 0; i < SCULTA_MODEL_PART_COUNT; i++)
@@ -783,6 +977,23 @@ static void loadScultaModels(void)
                 mp->pbrEmissive.b = (unsigned char)((float)mp->color.b*0.08f);
                 mp->pbrEmissive.a = 255;
             }
+        }
+        if ((!strcmp(p->slot, "sail_cream") || !strcmp(p->slot, "sail_red")) &&
+            (!strcmp(p->model, "galleon") || !strcmp(p->model, "sloop")))
+        {
+            int red = !strcmp(p->slot, "sail_red");
+            ClothMat *cm = &clothMat[red];
+            cm->ambient = mp->mat.maps[MATERIAL_MAP_DIFFUSE].color;
+            cm->diffuse = mp->pbrDiffuse;
+            cm->spec = mp->pbrSpec;
+            cm->emissive = mp->pbrEmissive;
+            cm->shininess = mp->pbrShininess;
+            clothAddFromPart(p, !strcmp(p->model, "sloop"), red);
+            free(mp->mesh.vertices);
+            free(mp->mesh.normals);
+            free(mp->mesh.texcoords);
+            free(mp->mesh.indices);
+            continue;
         }
         mpartCount++;
         mp->baked = bakeMesh(&mp->mesh);
@@ -1624,6 +1835,261 @@ static void drawModel(const char *model, const Matrix *xf, int count, int wantUn
 }
 
 /* ------------------------------------------------------------------------------------------
+ * Cloth sails: Verlet grid solve + world-space mesh rebuild/draw
+ * ---------------------------------------------------------------------------------------- */
+
+static float clothVerts[2][2][CLOTH_MAX_V*3];
+static float clothNorms[2][2][CLOTH_MAX_V*3];
+static float clothUVs[2][2][CLOTH_MAX_V*2];
+static unsigned short clothIdx[2][2][CLOTH_MAX_I];
+static Mesh clothMesh[2][2];
+static Material clothMeshMat[2];
+
+static void clothFillMesh(int m, int c)
+{
+    const int n = clothCount[m][c];
+    if (n <= 0) return;
+    float *V = clothVerts[m][c], *N = clothNorms[m][c], *U = clothUVs[m][c];
+    const float mx = clothCenter[m][c][0], my = clothCenter[m][c][1], mz = clothCenter[m][c][2];
+    for (int sI = 0; sI < clothSailCount; sI++)
+    {
+        const ClothSail *s = &clothSails[sI];
+        if ((s->model != m) || (s->red != c)) continue;
+        int base = s->meshIdx*SAIL_N;
+        for (int j = 0; j < SAIL_ROWS; j++)
+        {
+            for (int i = 0; i < SAIL_COLS; i++)
+            {
+                int id = j*SAIL_COLS + i;
+                int vi = base + id;
+                V[vi*3 + 0] = s->pos[id][0] - mx;
+                V[vi*3 + 1] = s->pos[id][1] - my;
+                V[vi*3 + 2] = s->pos[id][2] - mz;
+                int i0 = (i > 0)? i - 1 : i;
+                int i1 = (i < SAIL_COLS - 1)? i + 1 : i;
+                int j0 = (j > 0)? j - 1 : j;
+                int j1 = (j < SAIL_ROWS - 1)? j + 1 : j;
+                const float *pu0 = s->pos[j*SAIL_COLS + i0];
+                const float *pu1 = s->pos[j*SAIL_COLS + i1];
+                const float *pv0 = s->pos[j0*SAIL_COLS + i];
+                const float *pv1 = s->pos[j1*SAIL_COLS + i];
+                float dux = pu1[0] - pu0[0], duy = pu1[1] - pu0[1], duz = pu1[2] - pu0[2];
+                float dvx = pv1[0] - pv0[0], dvy = pv1[1] - pv0[1], dvz = pv1[2] - pv0[2];
+                float nx = dvy*duz - dvz*duy;
+                float ny = dvz*dux - dvx*duz;
+                float nz = dvx*duy - dvy*dux;
+                float il = ast_rsqrt(nx*nx + ny*ny + nz*nz + 1e-12f);
+                N[vi*3 + 0] = nx*il;
+                N[vi*3 + 1] = ny*il;
+                N[vi*3 + 2] = nz*il;
+                U[vi*2 + 0] = s->rest[id][0]*0.4f;
+                U[vi*2 + 1] = s->rest[id][1]*0.4f;
+            }
+        }
+    }
+    clothMesh[m][c].vertexCount = n*SAIL_N;
+    clothMesh[m][c].triangleCount = n*(SAIL_COLS - 1)*(SAIL_ROWS - 1)*2;
+}
+
+static void clothInitMeshes(void)
+{
+    for (int m = 0; m < 2; m++)
+    {
+        for (int c = 0; c < 2; c++)
+        {
+            float mn[3] = { 1e9f, 1e9f, 1e9f }, mxv[3] = { -1e9f, -1e9f, -1e9f };
+            for (int sI = 0; sI < clothSailCount; sI++)
+            {
+                const ClothSail *s = &clothSails[sI];
+                if ((s->model != m) || (s->red != c)) continue;
+                for (int id = 0; id < SAIL_N; id++)
+                    for (int k = 0; k < 3; k++)
+                    {
+                        float v = s->rest[id][k];
+                        if (v < mn[k]) mn[k] = v;
+                        if (v > mxv[k]) mxv[k] = v;
+                    }
+            }
+            for (int k = 0; k < 3; k++)
+                clothCenter[m][c][k] = (mn[k] <= mxv[k])? (mn[k] + mxv[k])*0.5f : 0.0f;
+        }
+    }
+    for (int c = 0; c < 2; c++)
+    {
+        clothMeshMat[c] = LoadMaterialDefault();
+        clothMeshMat[c].maps[MATERIAL_MAP_DIFFUSE].texture.id = texDetail.id;
+        clothMeshMat[c].maps[MATERIAL_MAP_DIFFUSE].color = clothMat[c].ambient;
+    }
+    for (int m = 0; m < 2; m++)
+    {
+        for (int c = 0; c < 2; c++)
+        {
+            Mesh *mesh = &clothMesh[m][c];
+            memset(mesh, 0, sizeof(Mesh));
+            mesh->vertices = clothVerts[m][c];
+            mesh->normals = clothNorms[m][c];
+            mesh->texcoords = clothUVs[m][c];
+            mesh->indices = clothIdx[m][c];
+            int ic = 0;
+            for (int k = 0; k < clothCount[m][c]; k++)
+            {
+                int base = k*SAIL_N;
+                for (int j = 0; j < SAIL_ROWS - 1; j++)
+                {
+                    for (int i = 0; i < SAIL_COLS - 1; i++)
+                    {
+                        int a = base + j*SAIL_COLS + i;
+                        int b = a + 1;
+                        int cc = a + SAIL_COLS;
+                        int d = cc + 1;
+                        clothIdx[m][c][ic++] = (unsigned short)a;
+                        clothIdx[m][c][ic++] = (unsigned short)cc;
+                        clothIdx[m][c][ic++] = (unsigned short)b;
+                        clothIdx[m][c][ic++] = (unsigned short)b;
+                        clothIdx[m][c][ic++] = (unsigned short)cc;
+                        clothIdx[m][c][ic++] = (unsigned short)d;
+                    }
+                }
+            }
+            mesh->vertexCount = clothCount[m][c]*SAIL_N;
+            mesh->triangleCount = ic/3;
+            if (clothCount[m][c] > 0) clothFillMesh(m, c);
+        }
+    }
+}
+
+static int clothDirty = 1;
+static float clothAccDt;
+
+static void clothUpdate(float t, float dt)
+{
+    if ((clothSailCount <= 0) || (dt <= 0.0f)) return;
+    clothAccDt += dt;
+    if (clothAccDt < 0.024f) return;
+    dt = clothAccDt;
+    clothAccDt = 0.0f;
+    if (dt > 0.04f) dt = 0.04f;
+    clothDirty = 1;
+    float dt2 = dt*dt;
+    for (int sI = 0; sI < clothSailCount; sI++)
+    {
+        ClothSail *s = &clothSails[sI];
+        float sw1, cw1, sw2, cw2, sga, cga, sg1, cg1, sg2, cg2;
+        ast_sincos(t*1.35f + s->phase, &sw1, &cw1);
+        ast_sincos(t*3.3f + s->phase*2.1f, &sw2, &cw2);
+        ast_sincos(t*4.3f + s->phase, &sga, &cga);
+        ast_sincos(t*2.2f + s->phase*1.3f, &sg1, &cg1);
+        ast_sincos(t*2.7f + s->phase*0.7f, &sg2, &cg2);
+        (void)cw1; (void)cw2; (void)cg1; (void)cg2;
+        float wind = 7.5f + 2.6f*sw1 + 1.2f*sw2;
+        float ax0 = 1.6f*sg1;
+        float ay0 = -0.7f + 0.8f*sg2;
+        for (int id = 0; id < SAIL_N; id++)
+        {
+            if (s->pinMask & (1u << id))
+            {
+                s->pos[id][0] = s->rest[id][0];
+                s->pos[id][1] = s->rest[id][1];
+                s->pos[id][2] = s->rest[id][2];
+                s->prev[id][0] = s->rest[id][0];
+                s->prev[id][1] = s->rest[id][1];
+                s->prev[id][2] = s->rest[id][2];
+                continue;
+            }
+            float px = s->pos[id][0], py = s->pos[id][1], pz = s->pos[id][2];
+            float qx = s->prev[id][0], qy = s->prev[id][1], qz = s->prev[id][2];
+            float gust = 0.75f + 0.25f*(sga*s->gcos[id] + cga*s->gsin[id]);
+            float nx = px + (px - qx)*0.965f + ax0*gust*dt2;
+            float ny = py + (py - qy)*0.965f + ay0*gust*dt2;
+            float nz = pz + (pz - qz)*0.965f + wind*gust*dt2;
+            if (nx > s->rest[id][0] + 1.2f) nx = s->rest[id][0] + 1.2f;
+            else if (nx < s->rest[id][0] - 0.8f) nx = s->rest[id][0] - 0.8f;
+            if (ny > s->rest[id][1] + 0.8f) ny = s->rest[id][1] + 0.8f;
+            else if (ny < s->rest[id][1] - 1.0f) ny = s->rest[id][1] - 1.0f;
+            if (nz > s->rest[id][2] + 1.6f) nz = s->rest[id][2] + 1.6f;
+            else if (nz < s->rest[id][2] - 1.4f) nz = s->rest[id][2] - 1.4f;
+            s->prev[id][0] = px; s->prev[id][1] = py; s->prev[id][2] = pz;
+            s->pos[id][0] = nx;  s->pos[id][1] = ny;  s->pos[id][2] = nz;
+        }
+        for (int it = 0; it < 1; it++)
+        {
+            for (int e = 0; e < s->nEdges; e++)
+            {
+                int a = s->ea[e], b = s->eb[e];
+                int pa = (int)((s->pinMask >> a) & 1u);
+                int pb = (int)((s->pinMask >> b) & 1u);
+                if (pa && pb) continue;
+                float dx = s->pos[a][0] - s->pos[b][0];
+                float dy = s->pos[a][1] - s->pos[b][1];
+                float dz = s->pos[a][2] - s->pos[b][2];
+                float d2 = dx*dx + dy*dy + dz*dz;
+                if (d2 < 1e-8f) continue;
+                float inv = ast_rsqrt(d2);
+                float corr = 1.0f - s->elen[e]*inv;
+                if (pa)
+                {
+                    s->pos[b][0] += dx*corr; s->pos[b][1] += dy*corr; s->pos[b][2] += dz*corr;
+                }
+                else if (pb)
+                {
+                    s->pos[a][0] -= dx*corr; s->pos[a][1] -= dy*corr; s->pos[a][2] -= dz*corr;
+                }
+                else
+                {
+                    float h = corr*0.5f;
+                    s->pos[a][0] -= dx*h; s->pos[a][1] -= dy*h; s->pos[a][2] -= dz*h;
+                    s->pos[b][0] += dx*h; s->pos[b][1] += dy*h; s->pos[b][2] += dz*h;
+                }
+            }
+        }
+    }
+}
+
+static void clothFillAllMeshes(void)
+{
+    for (int m = 0; m < 2; m++)
+        for (int c = 0; c < 2; c++)
+        {
+            if (clothCount[m][c] <= 0) continue;
+            clothFillMesh(m, c);
+            rlpspBakedUpdate(&clothMesh[m][c]);
+        }
+}
+
+static void drawClothSails(void)
+{
+    if (clothSailCount <= 0) return;
+    if (clothDirty)
+    {
+        clothFillAllMeshes();
+        clothDirty = 0;
+    }
+    for (int c = 0; c < 2; c++)
+    {
+        if ((clothCount[0][c] + clothCount[1][c]) <= 0) continue;
+        clothMeshMat[c].maps[MATERIAL_MAP_DIFFUSE].color = clothMat[c].ambient;
+        clothMeshMat[c].maps[MATERIAL_MAP_DIFFUSE].texture.id = texDetail.id;
+        rlpspMaterial(GE_RGBA(clothMat[c].ambient.r, clothMat[c].ambient.g, clothMat[c].ambient.b, 255),
+                      GE_RGBA(clothMat[c].diffuse.r, clothMat[c].diffuse.g, clothMat[c].diffuse.b, 255),
+                      GE_RGBA(clothMat[c].spec.r, clothMat[c].spec.g, clothMat[c].spec.b, 255),
+                      GE_RGBA(clothMat[c].emissive.r, clothMat[c].emissive.g, clothMat[c].emissive.b, 255),
+                      clothMat[c].shininess);
+        for (int m = 0; m < 2; m++)
+        {
+            if (clothCount[m][c] <= 0) continue;
+            const Matrix *xf = (m == 0)? galleonXf : sloopXf;
+            int n = (m == 0)? galleonN : sloopN;
+            Matrix tmp[SHIP_N];
+            if (n > SHIP_N) n = SHIP_N;
+            for (int k = 0; k < n; k++)
+                tmp[k] = MatrixMultiply(MatrixTranslate(clothCenter[m][c][0], clothCenter[m][c][1],
+                                                        clothCenter[m][c][2]), xf[k]);
+            if (n > 0) DrawMeshInstanced(clothMesh[m][c], clothMeshMat[c], tmp, n);
+        }
+    }
+}
+
+/* ------------------------------------------------------------------------------------------
  * Dynamic pirate flags (textured, rippling) - updated and drawn per ship
  * ---------------------------------------------------------------------------------------- */
 
@@ -2452,6 +2918,8 @@ int main(void)
 
     buildTextures();
     loadScultaModels();
+    clothInitMeshes();
+    clothFillAllMeshes();
     initAudioTables();
     seaInit();
     flagInit();
@@ -2484,8 +2952,8 @@ int main(void)
     rlpspEnableLighting(1);
     rlpspEnableFog(1);
 
-    TraceLog(LOG_INFO, "PIRATE init models=%d parts=%d tex clouds=%dx%d water=%dx%d glow=%u smoke=%u foam=%u flag=%u crest=%u sand=%u",
-             SCULTA_MODEL_PART_COUNT, mpartCount,
+    TraceLog(LOG_INFO, "PIRATE init models=%d parts=%d cloth=%d tex clouds=%dx%d water=%dx%d glow=%u smoke=%u foam=%u flag=%u crest=%u sand=%u",
+             SCULTA_MODEL_PART_COUNT, mpartCount, clothSailCount,
              texClouds.width, texClouds.height, texWater.width, texWater.height,
              (unsigned)texGlow.id, (unsigned)texSmoke.id, (unsigned)texFoam.id, (unsigned)texFlag.id,
              (unsigned)texCrest.id, (unsigned)texSand.id);
@@ -2532,6 +3000,9 @@ int main(void)
 
         // ---- world / animation update ----
         updateWorldTransforms(t, dt);
+#if !defined(NO_CLOTH)
+        clothUpdate(t, dt);
+#endif
         PROF_ADD(0);
         PROF_T0();
         updateChaseCamera(&camera, t, dt, userYaw, userPitch, userZoom);
@@ -2662,6 +3133,9 @@ int main(void)
                 drawModel("palm", palmXf, PALM_N, 0);
                 drawModel("buoy", buoyXf, BUOY_N, 0);
                 drawModel("rock", rockXf, ROCK_N, 0);
+#if !defined(NO_CLOTH)
+                drawClothSails();
+#endif
 #endif
                 PROF_ADD(9);
                 PROF_T0();

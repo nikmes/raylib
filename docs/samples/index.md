@@ -34,7 +34,10 @@ STARS=0` to sweep the load.
 
 **`psp_3d_pirate_seas`** — a native PSPGU 3D showpiece: pirate galleons and sloops sail a sunset open sea past an
 island with palms and a beacon, viewed from a **close chase camera** behind the lead galleon. Sculta-authored
-models (with a `ship_far` LOD for the distant ships) use **PBR-style metallic-roughness materials** mapped onto
+models (with a `ship_far` LOD for the distant ships) carry **Verlet cloth-simulated sails** (each sail a pinned
+4×3 grid solved at ~30 Hz with structural/shear constraints and gusty wind, repacked per update into its baked GE
+entry via `rlpspBakedUpdate` so it still draws through the fast instanced GE path; the `ship_far` LOD keeps static
+sails) and use **PBR-style metallic-roughness materials** mapped onto
 the GE fixed-function pipeline: cool ambient, a warm sun key and a soft camera-facing fill give lit/shadow
 separation, roughness maps to bounded Blinn-Phong shininess, metal F0 stays unclipped (gold/iron sheen instead of
 white-hot spots), sails carry a warm backlit emissive, and a shared tiled detail map with box UVs adds weathered
@@ -50,7 +53,7 @@ sail fixed-depth lanes that wrap off-screen, so the scene loops seamlessly and n
 Roger flags, cannon broadside flash/smoke and foam wakes, additive lantern/beacon glows, drifting sky clouds,
 `PSP_TextCache` HUD and procedural ocean/wind/cannon audio on the libmeaudio ME stream complete it. It holds
 **60 fps** in continuous play (`avg 16.70 ms` over the 600-frame capture, VSYNC=1) at 480×272, with
-**~100 GE draws/frame** and `work 13.0 ms`; pad controls orbit/zoom the chase camera, X/SQUARE fire, TRIANGLE
+**~100 GE draws/frame** and `work 13.3 ms`; pad controls orbit/zoom the chase camera, X/SQUARE fire, TRIANGLE
 resets.
 
 Source: `psp-tests/samples/psp/psp_3d_pirate_seas/`. Build with `make` (FRAMES=600 VSYNC=1 capture run) or
