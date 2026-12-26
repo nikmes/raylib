@@ -40,7 +40,8 @@
 *       or bullet hit; collecting every chick completes the cave -> next cave (new seed)
 *     - camera: Camera2D on a 240x136 canvas, zoom 3 (1.5x sprites), target clamped to the
 *       level and rounded to integer logical pixels, visible area ~160x90.7 logical px
-*       (13x8 tiles); screen-space cave gradient + three parallax silhouette layers
+*       (13x8 tiles); screen-space cave gradient + three cave-rock parallax layers (rock
+*       pillars/columns, rock arches, stalactite/stalagmite teeth, ceiling/floor bands)
 *       driven only by the camera in gameplay (they move only when the player moves; the
 *       time drift is title-screen only)
 *     - audio: CC0 rFXGen jump/collect sounds (spring.wav, coin.wav) and a royalty-free
@@ -2771,155 +2772,207 @@ static Camera2D makeCaveCam(void)
 }
 
 /* ------------------------------------------------------------------------------------------
- * Parallax backdrop: three procedural 128x64 silhouette layers (periodic in x, drawn 3x)
- * over a cool cave-haze gradient: distant arch wall with tunnel openings + foothill ridge,
- * mid rock pillars + ceiling stalactites, dark near rock lip + big hanging stalactite
- * teeth. Each layer has a lit rim edge and hash speckles, gentle vertical parallax and
- * far-layer drift.
+ * Parallax backdrop: three procedural 256x128 cave-rock layers (periodic in x, drawn 2x)
+ * over a cool cave-haze gradient: far hazy wall with tall rounded rock columns/pillars,
+ * a low ceiling band and small hanging teeth; mid rock pillars joined by two rock arches
+ * with stalactite clusters and small floor stalagmites; dark near ceiling/floor bands with
+ * big hanging and rising teeth. Each shape has a lit top rim, softer under-rim, gradient
+ * fill and hash cracks/specks. Gentle vertical parallax; horizontal parallax driven by the
+ * camera (title screen also gets a slow time drift).
  * ---------------------------------------------------------------------------------------- */
 
 #define BG_W 256
 #define BG_H 128
 static Texture2D bgLayer[3];
 
-static float bgBump(float x, float c, float w, float hgt)
+static float bgWrapDx(float x, float c)
 {
     float d = x - c;
     while (d > (float)BG_W*0.5f) d -= (float)BG_W;
     while (d < -(float)BG_W*0.5f) d += (float)BG_W;
-    float q = d/w;
-    if ((q <= -1.0f) || (q >= 1.0f)) return 0.0f;
-    float k = cosf(q*1.5707963f);
-    return hgt*k*k;
+    return d;
 }
 
+/* cave-rock backdrop mask builders (periodic in x, all within 256x128):
+ * bgPillar = vertical rock column with a rounded cap rising from the bottom;
+ * bgTooth  = stalactite hanging from the ceiling (fromTop=1) or stalagmite rising from
+ *            the floor (fromTop=0), tapering to a rounded point;
+ * bgArch   = rock arch band between two pillars (sagging/rising with thickness taper). */
+static void bgPillar(unsigned char rk[BG_H][BG_W], float cx, float hw, float top, float cap)
+{
+    for (int x = 0; x < BG_W; x++)
+    {
+        float ad = fabsf(bgWrapDx((float)x, cx));
+        if (ad > hw + 1.0f) continue;
+        for (int y = (int)top; y < BG_H; y++)
+        {
+            float p = 1.0f;
+            if ((float)y < top + cap)
+            {
+                float q = (top + cap - (float)y)/cap;
+                p = sqrtf(1.0f - q*q);
+            }
+            p *= 0.93f + 0.07f*sinf((float)y*1.3f + cx*0.7f);
+            if (ad <= hw*p) rk[y][x] = 1;
+        }
+    }
+}
+
+static void bgTooth(unsigned char rk[BG_H][BG_W], float cx, float hw, float len, int fromTop)
+{
+    for (int x = 0; x < BG_W; x++)
+    {
+        float ad = fabsf(bgWrapDx((float)x, cx));
+        if (ad > hw + 1.0f) continue;
+        int y0 = fromTop? 0 : BG_H - (int)len - 2;
+        int y1 = fromTop? (int)len + 2 : BG_H;
+        if (y0 < 0) y0 = 0;
+        if (y1 > BG_H) y1 = BG_H;
+        for (int y = y0; y < y1; y++)
+        {
+            float q = fromTop? ((float)y/len) : ((float)(BG_H - 1 - y)/len);
+            if (q < 0.0f) q = 0.0f;
+            if (q > 1.0f) q = 1.0f;
+            float p = powf(1.0f - q, 0.7f);
+            if (ad <= hw*p) rk[y][x] = 1;
+        }
+    }
+}
+
+static void bgArch(unsigned char rk[BG_H][BG_W], int x0, int x1, float y0, float y1, float sag, float th)
+{
+    for (int x = x0; x <= x1; x++)
+    {
+        float t = (float)(x - x0)/(float)(x1 - x0);
+        float sn = sinf(3.14159265f*t);
+        float yc = (y0 + (y1 - y0)*t) - sag*sn;
+        float hh = th*(1.0f - 0.35f*sn)*0.5f;
+        for (int y = 0; y < BG_H; y++)
+            if (fabsf((float)y - yc) <= hh) rk[y][x] = 1;
+    }
+}
+
+/* Three cave-rock parallax layers (inspired by a cave-pillar reference): far hazy wall with
+ * tall rock columns + small ceiling teeth; mid rock pillars joined by arches + stalactite
+ * clusters + small floor stalagmites; near dark ceiling/floor bands with big teeth. Each
+ * shape is textured with a vertical gradient, hash mottling/cracks/specks, a bright lit rim
+ * along exposed top edges and a softer under-rim along exposed bottom edges. */
 static void genBgLayer(int layer)
 {
-    Image img = GenImageColor(BG_W, BG_H, BLANK);
-    Color *p = (Color *)img.data;
+    static unsigned char rk[BG_H][BG_W];
+    memset(rk, 0, sizeof(rk));
     const float a = 6.2831853f;
     for (int x = 0; x < BG_W; x++)
     {
         float u = (float)x/(float)BG_W;
+        int baseY, ceilY;
         if (layer == 0)
         {
-            // far: hazy blue-grey cave wall with two tunnel openings + darker foothill ridge
-            float h = 86.0f + 13.3f*sinf(a*u*1.0f + 0.4f) + 8.0f*sinf(a*u*3.0f + 1.7f) +
-                      4.0f*sinf(a*u*7.0f + 0.6f) + 1.9f*sinf(a*u*13.0f + 2.2f);
-            int top = BG_H - (int)h;
-            for (int y = top; y < BG_H; y++)
-            {
-                float dx1 = ((float)x - 68.0f)/30.0f, dy1 = ((float)y - 128.0f)/83.0f;
-                float dx2 = ((float)x - 192.0f)/36.0f, dy2 = ((float)y - 130.0f)/85.0f;
-                if (((dx1*dx1 + dy1*dy1) < 1.0f) || ((dx2*dx2 + dy2*dy2) < 1.0f)) continue;
-                unsigned int n = hash32((unsigned)(x*131 + y*17));
-                int nz = (int)(n & 7u) - 3;
-                float t = (float)(y - top)/(float)(BG_H - top);
-                Color c = mixc((Color){ 60, 80, 124, 255 }, (Color){ 36, 50, 82, 255 }, t);
-                if (y <= top + 2) c = (Color){ 92, 118, 164, 255 };
-                else if (y <= top + 4) c = (Color){ 74, 96, 142, 255 };
-                c.r = (unsigned char)clampf((float)c.r + (float)nz, 0.0f, 255.0f);
-                c.g = (unsigned char)clampf((float)c.g + (float)nz, 0.0f, 255.0f);
-                c.b = (unsigned char)clampf((float)c.b + (float)nz, 0.0f, 255.0f);
-                if (((n >> 9) & 127u) == 3u) c = (Color){ 82, 104, 148, 255 };
-                if (((n >> 12) & 255u) == 5u) c = (Color){ 34, 46, 76, 255 };
-                if (((n >> 19) & 511u) == 7u) c = (Color){ 118, 144, 188, 255 };
-                p[y*BG_W + x] = c;
-            }
-            float h2 = 32.0f + 10.7f*sinf(a*u*2.0f + 1.1f) + 5.3f*sinf(a*u*5.0f + 0.3f) +
-                       2.7f*sinf(a*u*9.0f + 2.0f) + 1.4f*sinf(a*u*15.0f + 0.9f);
-            int top2 = BG_H - (int)h2;
-            for (int y = top2; y < BG_H; y++)
-            {
-                float t = (float)(y - top2)/(float)(BG_H - top2);
-                Color c = mixc((Color){ 42, 58, 94, 255 }, (Color){ 26, 36, 60, 255 }, t);
-                if (y == top2) c = (Color){ 68, 92, 136, 255 };
-                else if (y == top2 + 1) c = (Color){ 54, 74, 114, 255 };
-                unsigned int n = hash32((unsigned)(x*97 + y*29));
-                int nz = (int)(n & 7u) - 3;
-                c.r = (unsigned char)clampf((float)c.r + (float)nz, 0.0f, 255.0f);
-                c.g = (unsigned char)clampf((float)c.g + (float)nz, 0.0f, 255.0f);
-                c.b = (unsigned char)clampf((float)c.b + (float)nz, 0.0f, 255.0f);
-                if (((n >> 11) & 255u) == 3u) c = (Color){ 30, 42, 70, 255 };
-                p[y*BG_W + x] = c;
-            }
+            baseY = (int)(104.0f + 6.0f*sinf(a*u*2.0f + 0.6f) + 4.0f*sinf(a*u*5.0f + 1.9f) + 2.5f*sinf(a*u*11.0f + 0.2f));
+            ceilY = (int)(5.0f + 2.5f*sinf(a*u*4.0f + 1.0f) + 1.5f*sinf(a*u*9.0f + 0.3f));
         }
         else if (layer == 1)
         {
-            // mid: bulging rock pillars from the floor + stalactites from the ceiling
-            float h = 21.0f + bgBump((float)x, 44.0f, 44.0f, 45.0f) + bgBump((float)x, 156.0f, 58.0f, 64.0f) +
-                      bgBump((float)x, 232.0f, 32.0f, 32.0f) + 2.7f*sinf(a*u*4.0f + 0.7f);
-            int top = BG_H - (int)h;
-            for (int y = top; y < BG_H; y++)
-            {
-                float t = (float)(y - top)/(float)(BG_H - top);
-                Color c = mixc((Color){ 40, 54, 86, 255 }, (Color){ 24, 34, 56, 255 }, t);
-                if (y <= top + 1) c = (Color){ 66, 88, 130, 255 };
-                else if (y <= top + 3) c = (Color){ 52, 70, 106, 255 };
-                unsigned int n = hash32((unsigned)(x*151 + y*37));
-                int nz = (int)(n & 7u) - 3;
-                c.r = (unsigned char)clampf((float)c.r + (float)nz, 0.0f, 255.0f);
-                c.g = (unsigned char)clampf((float)c.g + (float)nz, 0.0f, 255.0f);
-                c.b = (unsigned char)clampf((float)c.b + (float)nz, 0.0f, 255.0f);
-                if (((n >> 9) & 127u) == 5u) c = (Color){ 56, 74, 112, 255 };
-                if (((n >> 13) & 255u) == 3u) c = (Color){ 22, 30, 50, 255 };
-                if (((n >> 18) & 511u) == 9u) c = (Color){ 148, 170, 204, 255 };
-                p[y*BG_W + x] = c;
-            }
-            float hc = bgBump((float)x, 28.0f, 20.0f, 29.0f) + bgBump((float)x, 108.0f, 26.0f, 45.0f) +
-                        bgBump((float)x, 196.0f, 18.0f, 27.0f);
-            int bot = (int)hc;
-            for (int y = 0; y < bot; y++)
-            {
-                float t = (float)y/(float)bot;
-                Color c = mixc((Color){ 46, 62, 98, 255 }, (Color){ 30, 42, 68, 255 }, t);
-                if (y == bot - 1) c = (Color){ 62, 82, 122, 255 };
-                else if (y == bot - 2) c = (Color){ 52, 70, 106, 255 };
-                unsigned int n = hash32((unsigned)(x*73 + y*41));
-                int nz = (int)(n & 7u) - 3;
-                c.r = (unsigned char)clampf((float)c.r + (float)nz, 0.0f, 255.0f);
-                c.g = (unsigned char)clampf((float)c.g + (float)nz, 0.0f, 255.0f);
-                c.b = (unsigned char)clampf((float)c.b + (float)nz, 0.0f, 255.0f);
-                p[y*BG_W + x] = c;
-            }
+            baseY = (int)(112.0f + 7.0f*sinf(a*u*3.0f + 1.4f) + 4.0f*sinf(a*u*7.0f + 0.5f));
+            ceilY = (int)(6.0f + 2.0f*sinf(a*u*3.0f + 0.5f));
         }
         else
         {
-            // near: darkest foreground rock lip + big hanging stalactite teeth
-            float h = 16.0f + bgBump((float)x, 36.0f, 32.0f, 15.0f) + bgBump((float)x, 132.0f, 40.0f, 20.0f) +
-                      bgBump((float)x, 224.0f, 28.0f, 13.0f);
-            int top = BG_H - (int)h;
-            for (int y = top; y < BG_H; y++)
-            {
-                float t = (float)(y - top)/(float)(BG_H - top);
-                Color c = mixc((Color){ 22, 30, 48, 255 }, (Color){ 10, 14, 24, 255 }, t);
-                if (y == top) c = (Color){ 38, 50, 78, 255 };
-                else if (y == top + 1) c = (Color){ 28, 38, 60, 255 };
-                unsigned int n = hash32((unsigned)(x*199 + y*53));
-                int nz = (int)(n & 7u) - 3;
-                c.r = (unsigned char)clampf((float)c.r + (float)nz, 0.0f, 255.0f);
-                c.g = (unsigned char)clampf((float)c.g + (float)nz, 0.0f, 255.0f);
-                c.b = (unsigned char)clampf((float)c.b + (float)nz, 0.0f, 255.0f);
-                p[y*BG_W + x] = c;
-            }
-            float hc = bgBump((float)x, 40.0f, 16.0f, 35.0f) + bgBump((float)x, 120.0f, 24.0f, 53.0f) +
-                        bgBump((float)x, 208.0f, 14.0f, 27.0f);
-            int bot = (int)hc;
-            for (int y = 0; y < bot; y++)
-            {
-                float t = (float)y/(float)bot;
-                Color c = mixc((Color){ 26, 36, 56, 255 }, (Color){ 13, 18, 30, 255 }, t);
-                if (y == bot - 1) c = (Color){ 34, 46, 70, 255 };
-                else if (y == bot - 2) c = (Color){ 26, 36, 56, 255 };
-                unsigned int n = hash32((unsigned)(x*113 + y*67));
-                int nz = (int)(n & 7u) - 3;
-                c.r = (unsigned char)clampf((float)c.r + (float)nz, 0.0f, 255.0f);
-                c.g = (unsigned char)clampf((float)c.g + (float)nz, 0.0f, 255.0f);
-                c.b = (unsigned char)clampf((float)c.b + (float)nz, 0.0f, 255.0f);
-                p[y*BG_W + x] = c;
-            }
+            baseY = (int)(120.0f + 5.0f*sinf(a*u*4.0f + 0.2f) + 3.0f*sinf(a*u*9.0f + 1.1f));
+            ceilY = (int)(8.0f + 3.0f*sinf(a*u*2.0f + 0.9f) + 2.0f*sinf(a*u*5.0f + 0.3f));
         }
+        for (int y = baseY; y < BG_H; y++) rk[y][x] = 1;
+        for (int y = 0; y < ceilY; y++) rk[y][x] = 1;
     }
+    if (layer == 0)
+    {
+        bgPillar(rk, 20.0f, 17.0f, 30.0f, 16.0f);
+        bgPillar(rk, 78.0f, 15.0f, 22.0f, 14.0f);
+        bgPillar(rk, 142.0f, 20.0f, 34.0f, 18.0f);
+        bgPillar(rk, 208.0f, 16.0f, 24.0f, 15.0f);
+        bgTooth(rk, 50.0f, 5.0f, 18.0f, 1);
+        bgTooth(rk, 112.0f, 6.0f, 24.0f, 1);
+        bgTooth(rk, 176.0f, 5.0f, 16.0f, 1);
+        bgTooth(rk, 236.0f, 6.0f, 22.0f, 1);
+    }
+    else if (layer == 1)
+    {
+        bgPillar(rk, 44.0f, 20.0f, 42.0f, 20.0f);
+        bgPillar(rk, 156.0f, 24.0f, 36.0f, 22.0f);
+        bgPillar(rk, 232.0f, 18.0f, 48.0f, 18.0f);
+        bgArch(rk, 44, 156, 52.0f, 46.0f, 15.0f, 8.0f);
+        bgArch(rk, 156, 232, 48.0f, 54.0f, 8.0f, 7.0f);
+        bgTooth(rk, 12.0f, 5.0f, 16.0f, 1);
+        bgTooth(rk, 84.0f, 7.0f, 26.0f, 1);
+        bgTooth(rk, 94.0f, 6.0f, 36.0f, 1);
+        bgTooth(rk, 104.0f, 7.0f, 22.0f, 1);
+        bgTooth(rk, 126.0f, 5.0f, 18.0f, 1);
+        bgTooth(rk, 190.0f, 6.0f, 20.0f, 1);
+        bgTooth(rk, 199.0f, 7.0f, 34.0f, 1);
+        bgTooth(rk, 208.0f, 6.0f, 24.0f, 1);
+        bgTooth(rk, 246.0f, 5.0f, 20.0f, 1);
+        bgTooth(rk, 100.0f, 7.0f, 16.0f, 0);
+        bgTooth(rk, 118.0f, 6.0f, 12.0f, 0);
+        bgTooth(rk, 196.0f, 7.0f, 14.0f, 0);
+    }
+    else
+    {
+        bgTooth(rk, 30.0f, 11.0f, 44.0f, 1);
+        bgTooth(rk, 58.0f, 8.0f, 30.0f, 1);
+        bgTooth(rk, 150.0f, 12.0f, 58.0f, 1);
+        bgTooth(rk, 172.0f, 7.0f, 28.0f, 1);
+        bgTooth(rk, 214.0f, 10.0f, 38.0f, 1);
+        bgTooth(rk, 238.0f, 6.0f, 20.0f, 1);
+        bgTooth(rk, 96.0f, 12.0f, 30.0f, 0);
+        bgTooth(rk, 120.0f, 8.0f, 18.0f, 0);
+        bgTooth(rk, 184.0f, 11.0f, 26.0f, 0);
+        bgTooth(rk, 250.0f, 9.0f, 22.0f, 0);
+    }
+    Color topC, botC, rimHi, rimMid, underC;
+    unsigned int hBase;
+    if (layer == 0)
+    {
+        topC = (Color){ 62, 82, 126, 255 }; botC = (Color){ 34, 48, 78, 255 };
+        rimHi = (Color){ 112, 140, 184, 255 }; rimMid = (Color){ 86, 110, 154, 255 };
+        underC = (Color){ 52, 70, 108, 255 }; hBase = 131u;
+    }
+    else if (layer == 1)
+    {
+        topC = (Color){ 42, 56, 90, 255 }; botC = (Color){ 22, 32, 54, 255 };
+        rimHi = (Color){ 80, 104, 148, 255 }; rimMid = (Color){ 60, 80, 118, 255 };
+        underC = (Color){ 38, 52, 82, 255 }; hBase = 151u;
+    }
+    else
+    {
+        topC = (Color){ 24, 32, 52, 255 }; botC = (Color){ 10, 14, 24, 255 };
+        rimHi = (Color){ 46, 60, 92, 255 }; rimMid = (Color){ 34, 46, 72, 255 };
+        underC = (Color){ 24, 34, 56, 255 }; hBase = 199u;
+    }
+    Image img = GenImageColor(BG_W, BG_H, BLANK);
+    Color *p = (Color *)img.data;
+    for (int y = 0; y < BG_H; y++)
+        for (int x = 0; x < BG_W; x++)
+        {
+            if (!rk[y][x]) continue;
+            float t = (float)y/(float)BG_H;
+            Color c = mixc(topC, botC, t);
+            unsigned int n = hash32((unsigned)(x*hBase + y*37u));
+            int nz = (int)(n & 7u) - 3;
+            c.r = (unsigned char)clampf((float)c.r + (float)nz, 0.0f, 255.0f);
+            c.g = (unsigned char)clampf((float)c.g + (float)nz, 0.0f, 255.0f);
+            c.b = (unsigned char)clampf((float)c.b + (float)nz, 0.0f, 255.0f);
+            if (((n >> 9) & 127u) == 5u)
+            {
+                c.r = (unsigned char)((int)c.r*4/5); c.g = (unsigned char)((int)c.g*4/5);
+                c.b = (unsigned char)((int)c.b*4/5);
+            }
+            if (((n >> 14) & 255u) == 3u) c = rimMid;
+            if ((y > 0) && !rk[y - 1][x]) c = rimHi;
+            else if ((y > 1) && !rk[y - 2][x]) c = rimMid;
+            else if ((y < BG_H - 1) && !rk[y + 1][x]) c = underC;
+            else if ((y < BG_H - 2) && !rk[y + 2][x]) c = mixc(c, underC, 0.5f);
+            p[y*BG_W + x] = c;
+        }
     bgLayer[layer] = LoadTextureFromImage(img);
     SetTextureFilter(bgLayer[layer], TEXTURE_FILTER_POINT);
     UnloadImage(img);

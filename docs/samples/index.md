@@ -317,11 +317,16 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   periodic in x, stored as 16-bit **5551** = 64 KiB each; POT dimensions avoid the driver's
   padding to 256×256, and the lightmap FBO is allocated before other textures so VRAM never
   fragments):
-  the far layer (parallax 0.10; the 5 px/s drift is title-screen only) is a hazy blue-grey cave wall with two tunnel
-  openings cut from the bottom and a darker foothill ridge in front; the mid layer (0.22) has
-  bulging rock pillars rising from the floor plus ceiling stalactites; the dark near layer (0.42)
-  adds a foreground rock lip and big hanging stalactite teeth. Each layer has a lit rim edge
-  along its top silhouette, hash speckles and a vertical gradient over a cool cave-haze
+  all three layers are built from cave-rock shapes (vertical rock columns/pillars, rock
+  arches, stalactite and stalagmite teeth, ceiling/floor bands) rather than mountain-like
+  silhouettes: the far layer (parallax 0.10; the 5 px/s drift is title-screen only) is a hazy
+  blue-grey wall with four tall rounded rock columns/pillars rising from a low rubble band,
+  small hanging ceiling teeth and a thin ceiling band; the mid layer (0.22) has three thicker
+  pillars joined by two rock arches (one arched higher), stalactite clusters hanging from the
+  ceiling band, small floor stalagmites and a rubble band; the dark near layer (0.42) has a
+  ceiling band with six big hanging teeth, a floor band with four rising teeth. Every shape is
+  textured with a vertical gradient, hash mottling/cracks/specks, a bright lit rim along
+  exposed top edges and a softer under-rim along exposed bottom edges, over a cool cave-haze
   gradient (30,42,68 → 8,11,20) with gentle vertical parallax, so the dark interior of every
   room shows layered blue cave shapes that light up under torches. In gameplay the parallax is
   driven only by the camera target (camTX/camTY), which is clamped and rounded to the player, so
