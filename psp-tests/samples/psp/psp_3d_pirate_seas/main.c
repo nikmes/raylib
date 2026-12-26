@@ -744,7 +744,7 @@ static Material waterMat;
 // Sea floor: camera-aligned seabed grid (same first rows as the ocean grid) sampled from
 // seaBedAt(). Drawn opaque before the transparent, depth-absorbed water surface.
 #define FLR_COLS SEA_COLS
-#define FLR_ROWS 9
+#define FLR_ROWS 8
 #define FLR_N    (FLR_COLS*FLR_ROWS)
 #define FLR_I    ((FLR_COLS - 1)*(FLR_ROWS - 1)*6)
 static float flrVerts[FLR_N*3];
@@ -1133,7 +1133,7 @@ static void seaUpdate(const Camera *cam, float t)
             if (flrH[b] > mh) mh = flrH[b];
             if (flrH[c] > mh) mh = flrH[c];
             if (flrH[d] > mh) mh = flrH[d];
-            if (mh < -4.8f) continue;
+            if (mh < -4.35f) continue;
             flrIdx[ft++] = (unsigned short)a;
             flrIdx[ft++] = (unsigned short)c;
             flrIdx[ft++] = (unsigned short)b;
@@ -1374,20 +1374,20 @@ static void updateChaseCamera(Camera *cam, float t, float dt, float userYaw, flo
     float sideX = fwdZ, sideZ = -fwdX;
 
     float az = -0.16f + userYaw;
-    float el = 0.17f + userPitch;
+    float el = 0.19f + userPitch;
     if (el < 0.06f) el = 0.06f;
     if (el > 0.60f) el = 0.60f;
-    float dist = 17.5f*userZoom;
+    float dist = 24.0f*userZoom;
     float ce = cosf(el), se = sinf(el);
     float ca = cosf(az), sa = sinf(az);
     float dirX = behindX*ca + sideX*sa;
     float dirZ = behindZ*ca + sideZ*sa;
 
-    Vector3 anchor = { sp.x + fwdX*1.0f, sp.y + 3.1f, sp.z + fwdZ*1.0f };
+    Vector3 anchor = { sp.x + fwdX*1.0f, sp.y + 3.2f, sp.z + fwdZ*1.0f };
     Vector3 desired = { anchor.x + dirX*dist*ce,
                         anchor.y + dist*se,
                         anchor.z + dirZ*dist*ce };
-    Vector3 look = { sp.x + fwdX*4.0f, sp.y + 4.8f, sp.z + fwdZ*4.0f };
+    Vector3 look = { sp.x + fwdX*4.5f, sp.y + 4.5f, sp.z + fwdZ*4.5f };
 
     float wh = seaHeightAt(desired.x, desired.z, t);
     if (desired.y < wh + 1.6f) desired.y = wh + 1.6f;

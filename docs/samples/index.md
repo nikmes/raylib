@@ -45,8 +45,8 @@ the view ray drives per-vertex alpha and turquoise-to-deep-teal tint) and drawn 
 sail fixed-depth lanes that wrap off-screen, so the scene loops seamlessly and never empties out. Rippling Jolly
 Roger flags, cannon broadside flash/smoke and foam wakes, additive lantern/beacon glows, drifting sky clouds,
 `PSP_TextCache` HUD and procedural ocean/wind/cannon audio on the libmeaudio ME stream complete it. It holds
-**60 fps** (`avg 16.69 ms`, VSYNC=1) for the 600-frame deterministic run and continuous play at 480×272, with
-**~100 GE draws/frame** and `work 13.5 ms`; pad controls orbit/zoom the chase camera, X/SQUARE fire, TRIANGLE
+**60 fps** in continuous play (`avg 16.74 ms` over the 600-frame capture, VSYNC=1) at 480×272, with
+**~100 GE draws/frame** and `work 13.1 ms`; pad controls orbit/zoom the chase camera, X/SQUARE fire, TRIANGLE
 resets.
 
 Source: `psp-tests/samples/psp/psp_3d_pirate_seas/`. Build with `make` (FRAMES=600 VSYNC=1 capture run) or
