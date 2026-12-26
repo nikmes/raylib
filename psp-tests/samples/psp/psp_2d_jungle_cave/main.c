@@ -5,8 +5,8 @@
 *
 *   Written for this port. Everything is generated procedurally at boot:
 *     - one 256x256 RGBA atlas built from code: world pixel art is authored at 1.5x detail
-*       (one art texel = 2x2 screen px; visible art grid 240x136 in the 480x272 window, while
-*       tiles stay 36x36 screen px and the player 36x48) - 18x18 rock fill variants, 24x24
+*       (one art texel = 1.5x1.5 screen px at Camera2D zoom 2.25; visible art grid 320x181 in
+*       the 480x272 window, tiles 27x27 screen px and the player 27x36) - 18x18 rock fill variants, 24x24
 *       exposure-mask rock edge tiles (18x18 cell + 3-art-px pad, 15 masks x 3 variants in the
 *       rows y >= 128), 18x18 platform/rope/pot/torch/lamp/vine/plant sprites, 24x15 skeletons,
 *       18x15 chests, 12x12 chicks, 9x15 potion, 18x24 player frames in 20x26 slots + 6
@@ -42,13 +42,14 @@
 *     - platformer: run, jump with height cut, one-way platforms, ladders (ropes) that span
 *       room boundaries, pistol with 0.22 s cooldown and 8 live bullets, pots break on touch
 *       or bullet hit; collecting every chick completes the cave -> next cave (new seed)
-*     - camera: Camera2D on a 240x136 canvas, zoom 3 (1.5x sprites), smooth dead-zone window
-*       camera (stays still inside a 55..88 px horizontal / 16..76 px vertical window of the
-*       ~160x90.7 logical px view, target pushed when the player leaves the window, displayed
-*       camera eased toward the target (exp ease, ~0.25 s settle, 12/16 Hz horizontal/vertical),
-*       held inside the view while it catches up, clamped to the level bounds, rounded to
-*       integer logical pixels), visible area ~160x90.7 logical px
-*       (13x8 tiles); screen-space cave gradient + three cave-rock parallax textures
+*     - camera: Camera2D on a 240x136 canvas, zoom 2.25 (visible ~213.3x120.9 logical px =
+*       17.8x10.1 tiles; 1 art texel = 1.5 screen px), smooth dead-zone window camera whose
+*       margins are fractions of the view (34.4%..55.0% horizontal, 17.6%..83.8% vertical =
+*       ~80 logical px > 52 px jump height), target pushed when the player leaves the window,
+*       displayed camera eased toward the target (exp ease, ~0.25 s settle, 12/16 Hz
+*       horizontal/vertical), held inside the view while it catches up, clamped to the level
+*       bounds, snapped to whole screen pixels (1/ZOOM logical px); screen-space cave gradient
+*       + three cave-rock parallax textures
 *       (far+mid curtains/columns baked together, cave frame with stalactites/pillars,
 *       foreground lip/floor drawn as two strips)
 *       driven only by the camera in gameplay (they move only when the player moves; the
@@ -162,7 +163,7 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 #define VW 240
 #define VH 136
 #define S  2
-#define ZOOM 3.0f
+#define ZOOM 2.25f
 
 #define ROOM_W 10
 #define ROOM_H 8
@@ -233,7 +234,7 @@ static inline Color mixc(Color a, Color b, float t)
 }
 
 /* ------------------------------------------------------------------------------------------
- * Procedural atlas (image pixels are logical pixels; Camera2D zoom 3 scales them 1.5x)
+ * Procedural atlas (image pixels are logical pixels; Camera2D zoom 2.25 scales them 1.5x)
  * ---------------------------------------------------------------------------------------- */
 
 static Image atlasImg;
@@ -2964,10 +2965,14 @@ static float camSmoothL, camSmoothT; // eased camera top-left (logical px)
  * 6 px at the bottom / 20 px from the top) and rounded to whole logical pixels so
  * world-to-screen mapping stays pixel-exact (CAM_MARGIN_* measured with plX = player centre
  * x, plY = player feet y). */
-#define CAM_MARGIN_L 55.0f
-#define CAM_MARGIN_R 88.0f
-#define CAM_MARGIN_T 16.0f
-#define CAM_MARGIN_B 76.0f
+/* Dead-zone window as fractions of the visible view so it scales with ZOOM:
+ * horizontal 34.4%..55.0% (slightly more lookahead to the right), vertical
+ * 17.6%..83.8% (the 66%-of-height window is ~80 logical px at ZOOM 2.25, larger
+ * than the 52-px jump height, so normal jumps never scroll vertically). */
+#define CAM_MARGIN_L_FRAC 0.344f
+#define CAM_MARGIN_R_FRAC 0.550f
+#define CAM_MARGIN_T_FRAC 0.176f
+#define CAM_MARGIN_B_FRAC 0.838f
 #define CAM_EASE_X 12.0f          // horizontal ease rate (95% in ~0.25 s)
 #define CAM_EASE_Y 16.0f          // vertical ease rate (95% in ~0.19 s)
 
@@ -2977,11 +2982,13 @@ static void updateCamera(float dt)
     const float halfH = (VH*S*0.5f)/ZOOM;
     const float viewW = halfW*2.0f, viewH = halfH*2.0f;
     const float levelW = (float)(LEVEL_W*TILE), levelH = (float)(LEVEL_H*TILE);
+    const float mLeft = viewW*CAM_MARGIN_L_FRAC, mRight = viewW*CAM_MARGIN_R_FRAC;
+    const float mTop = viewH*CAM_MARGIN_T_FRAC, mBottom = viewH*CAM_MARGIN_B_FRAC;
     if (!camInit)
     {
         // first frame of a level: place the window so the player starts at its bottom edge
-        camTargetL = clampf(plX - CAM_MARGIN_L, 0.0f, levelW - viewW);
-        camTargetT = clampf(plY - CAM_MARGIN_B, 0.0f, levelH - viewH);
+        camTargetL = clampf(plX - mLeft, 0.0f, levelW - viewW);
+        camTargetT = clampf(plY - mBottom, 0.0f, levelH - viewH);
         camSmoothL = camTargetL;
         camSmoothT = camTargetT;
         camInit = 1;
@@ -2989,10 +2996,10 @@ static void updateCamera(float dt)
     else
     {
         float sx = plX - camTargetL, sy = plY - camTargetT;
-        if (sx < CAM_MARGIN_L) camTargetL = plX - CAM_MARGIN_L;
-        else if (sx > CAM_MARGIN_R) camTargetL = plX - CAM_MARGIN_R;
-        if (sy < CAM_MARGIN_T) camTargetT = plY - CAM_MARGIN_T;
-        else if (sy > CAM_MARGIN_B) camTargetT = plY - CAM_MARGIN_B;
+        if (sx < mLeft) camTargetL = plX - mLeft;
+        else if (sx > mRight) camTargetL = plX - mRight;
+        if (sy < mTop) camTargetT = plY - mTop;
+        else if (sy > mBottom) camTargetT = plY - mBottom;
         camTargetL = clampf(camTargetL, 0.0f, levelW - viewW);
         camTargetT = clampf(camTargetT, 0.0f, levelH - viewH);
 
@@ -3008,8 +3015,10 @@ static void updateCamera(float dt)
     camSmoothT = clampf(camSmoothT, plY - (viewH - 6.0f), plY - 20.0f);
     camSmoothL = clampf(camSmoothL, 0.0f, levelW - viewW);
     camSmoothT = clampf(camSmoothT, 0.0f, levelH - viewH);
-    camTX = floorf(camSmoothL + 0.5f) + halfW;
-    camTY = floorf(camSmoothT + 0.5f) + halfH;
+    // snap the displayed camera to whole screen pixels (1/ZOOM logical px) so the
+    // non-integer zoom keeps a stable texel pattern while scrolling
+    camTX = floorf(camSmoothL*ZOOM + 0.5f)/ZOOM + halfW;
+    camTY = floorf(camSmoothT*ZOOM + 0.5f)/ZOOM + halfH;
 }
 
 static Camera2D makeCaveCam(void)
@@ -3722,7 +3731,7 @@ static int buildFrameLights(float t, PspLight2D *lights)
         }
         float sx = (lx - camTX)*ZOOM + (VW*S*0.5f);
         float sy = (ly - camTY)*ZOOM + (VH*S*0.5f);
-        float r = th->radius*flick;
+        float r = th->radius*flick*(ZOOM/3.0f);   // same world-space light radius at any zoom
         float k = clampf(flick, 0.78f, 1.00f);
         unsigned char gc = (unsigned char)clampf(gbase*k, 0.0f, 255.0f);
         unsigned char bc = (unsigned char)clampf(bbase*k, 0.0f, 255.0f);
@@ -4145,8 +4154,11 @@ static void titleSpriteOn(int li, int ci, Rectangle src, float x, float y, float
 static void drawTitleScreen(float t, int frame)
 {
     // ---- lit scene: drifting cave backdrop + two-line rock title + attached torch ----
+    // the title scene is screen-space (logo/menu/hero/torch do not use Camera2D zoom), so
+    // compensate the backdrop parallax to keep its original ZOOM-3 drift speed and range
+    const float tkz = 3.0f/ZOOM;
     float saveX = camTX, saveY = camTY;
-    camTX = 100.0f + 70.0f*sinf(t*0.10f);
+    camTX = (100.0f + 70.0f*sinf(t*0.10f))*tkz;
     camTY = 65.0f;
     drawBackdropGradient();
 
@@ -4169,7 +4181,7 @@ static void drawTitleScreen(float t, int frame)
                 DrawRectangle(px, py, 1, 3, rc);
         }
     }
-    drawBackdropLayers(t, 1.0f);
+    drawBackdropLayers(t, tkz);
 
     // lightning flash envelope: a double-strike every ~5.2 s (first strike ~1.5 s after boot)
     float cyc = fmodf(t + 1.7f, 5.2f);
@@ -4511,7 +4523,7 @@ static CaveInput testInput(int frame)
     if ((frame >= 305) && (frame <= 308)) in.shootHeld = 1;             // bullet flies left
     if (frame == 315) { in.jumpPressed = 1; in.jumpHeld = 1; }          // jump off rope
     if (frame == 365) { in.jumpPressed = 1; in.jumpHeld = 1; }          // next cave (complete)
-    if ((frame >= 400) && (frame <= 460)) in.right = 1;                 // walk in cave 2
+    if ((frame >= 400) && (frame <= 540)) in.right = 1;                 // walk through cave 2 doorway
     return in;
 }
 

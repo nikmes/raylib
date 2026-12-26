@@ -181,13 +181,13 @@ Source: `psp-tests/samples/psp/psp_2d_jungle_run/`. Build with `make` (FRAMES=60
 `make DEBUG_FLAGS="-DAUTOPILOT"` enables the scripted jump bot (`AUTODBG` every 120 frames).
 
 **`psp_2d_jungle_cave`** — **"Into The Caves"**, a polished **Spelunky-style cave explorer** built
-on the native PSPGU 2D path (`PSP_BATCH=1`, ~22 GE draws/frame in gameplay and ~16 on the
-title screen, **work 3.8 ms** in gameplay / **2.4 ms** on the title at 60 fps — 2.05 ms with
-`LIGHTS=0` in gameplay — on a PSP-1000 at its default 222 MHz, no clock bump). World pixel art
-is authored at **1.5× detail**: one art texel maps to **2×2 screen px** (visible art grid
-240×136 inside the 480×272 screen, up from 160×91 at 3×3 px) while every on-screen proportion
-is unchanged (tiles stay 36×36 px = 18×18 art px, the player 36×48 px = 18×24 art px, logical
-tiles 12×12, Camera2D zoom 3). Everything is generated at boot into one 256×256 RGBA atlas
+on the native PSPGU 2D path (`PSP_BATCH=1`, **work ~5.2 ms** in gameplay / **~4.9 ms** on the
+title at 60 fps on a PSP-1000 at its default 222 MHz, no clock bump; PSP Street ~3.4 ms
+gameplay). World pixel art is authored at **1.5× art detail** (18×18 art-texel tiles on a
+12×12 logical grid, 18×24 player): at **Camera2D zoom 2.25** one art texel maps to
+**1.5×1.5 screen px** (visible art grid **320×181** inside the 480×272 screen), so tiles draw
+at **27×27 px**, the player at **27×36 px**, and the visible view is **~213×121 logical px =
+17.8×10.1 tiles** (up from 13.3×7.5 tiles at zoom 3). Everything is generated at boot into one 256×256 RGBA atlas
 (256 KiB VRAM): four seamless 18×18 dark rock **fill** variants (18..89,18), 15 exposure-mask
 24×24 rock **edge tiles** × 3 variants (18×18 cell + 3-art-px pad, rows y ≥ 128, 10 per row),
 wooden one-way platform, braided
@@ -319,16 +319,19 @@ bones) and two 18×15 treasure chests (closed, open with gold glint).
 - **Completion loop**: collecting every chick marks the cave complete (`ALL CHICKS FOUND!` overlay);
   X/START or 4 s auto-advance generates the next cave from a hash of the previous seed and the
   level number (`CAVE level=… seed=… rooms=16 conn=16 chicks=… pots=… potions=…`).
-- **Camera and background**: `Camera2D` on a 240×136 canvas, **zoom 3** (1.5× sprites), offset
-  centred, **smooth dead-zone window camera**: the target stays put while the player moves inside
-  a 55..88 px horizontal / 16..76 px vertical window of the ~160×90.7 logical px view (60 px tall
-  > the 52 px jump height, so normal jumps don't scroll vertically), is pushed when the player
-  leaves the window and clamped to the level; the displayed camera eases exponentially toward
-  that target (12 Hz horizontal / 16 Hz vertical, ~95 % settled in 0.25 s), is held inside the
-  view while catching up (slack 8 px horizontal, 6 px at the bottom / 20 px from the top) and
-  rounded to integer logical pixels; the visible area is
-  ~160×90.7 logical px (13×8 tiles) and only that tile window is drawn, with per-tile rock
-  brightness tint from a cell hash. The parallax backdrop is three **256×128** POT silhouette
+- **Camera and background**: `Camera2D` on a 240×136 canvas, **zoom 2.25** (1 art texel = 1.5
+  screen px; tiles 27×27 px, player 27×36 px), offset centred, **smooth dead-zone window
+  camera**: the target stays put while the player moves inside a window of the ~213×121
+  logical px view — **34.4%..55.0% horizontally and 17.6%..83.8% vertically** (margins are
+  fractions of the view; the ~80 logical px tall vertical window is larger than the 52 px
+  jump height, so normal jumps don't scroll vertically) — is pushed when the player leaves
+  the window and clamped to the level; the displayed camera eases exponentially toward that
+  target (12 Hz horizontal / 16 Hz vertical, ~95 % settled in 0.25 s), is held inside the view
+  while catching up (slack 8 px horizontal, 6 px at the bottom / 20 px from the top) and
+  **snapped to whole screen pixels** (1/ZOOM logical px) so the non-integer zoom keeps a
+  stable texel pattern while scrolling; the visible area is ~213×121 logical px (17.8×10.1
+  tiles) and only that tile window is drawn, with per-tile rock brightness tint from a cell
+  hash. The parallax backdrop is three **256×128** POT silhouette
   textures (point filtered, drawn at 2× = 512×256 from the bottom of the screen, periodic in x,
   stored as 16-bit **5551** = 64 KiB each = 192 KiB total; POT dimensions avoid the driver's
   padding to 256×256, and the lightmap FBO is allocated before other textures so VRAM never
@@ -347,8 +350,11 @@ bones) and two 18×15 treasure chests (closed, open with gold glint).
   room shows layered blue cave rock that lights up under torches. Nearer layers always move
   faster than the ones behind them: camera parallax factors 0.10 / 0.28 / 0.55 (far+mid plane
   → cave frame → foreground), and the title-screen drift also increases toward the front
-  (2 / 4 / 7 px/s in camera units, ×3 screen px/s at ZOOM 3); gameplay layers have no time
-  drift. In
+  (2 / 4 / 7 px/s in camera units, ×2.25 screen px/s at ZOOM 2.25; the title screen scales its
+  backdrop camera by 3/ZOOM so the title backdrop keeps the original ZOOM-3 drift speed and
+  range — ZOOM 3.0 and ZOOM 2.25 title captures at frame 599 are pixel-identical, 0 diff
+  pixels); gameplay layers have no time drift. Light radii are multiplied by ZOOM/3 so
+  lights keep the same world-space radius at any zoom. In
   gameplay the parallax is
   driven only by the camera centre (camTX/camTY, the eased dead-zone camera), so the backdrop
   stays completely still while the player stands idle (or moves within the camera dead zone) and
@@ -406,7 +412,8 @@ bones) and two 18×15 treasure chests (closed, open with gold glint).
   gameplay torch: avg RGB (127,108,71) → (90,65,31), avg luma 110.6 → 69.7). Torches tremble
   with a per-light seed
   phase (9.7 / 21.3 / 4.1 Hz radius+brightness sines, ±3/±2 px centre jitter; CAVE_TEST logs
-  `l0=radius/g,b`, 205–240 px, g 143–167 across frames). Lights cull to the visible screen;
+  `l0=radius/g,b`, 150–185 screen px at ZOOM 2.25 (world radius unchanged, see ×ZOOM/3), g
+  134–150 across frames). Lights cull to the visible screen;
   `LIGHTS=0` disables the pass and `LIGHT_DOWNSCALE=3` picks a coarser target. Cost on the PSP-1000:
   the lightmap is +0.66 ms (measured before), the additive glow adds ≈+0.58 ms (work 2.849 → 3.434 ms
   with lights+glow), still 60 fps.
@@ -414,23 +421,27 @@ bones) and two 18×15 treasure chests (closed, open with gold glint).
 
 - **Test arm** `DEBUG_FLAGS="-DCAVE_TEST"`: scripted 600-frame run covering bullet→pot→potion,
   floor pickups, rope attach/climb, jump off to the ledge, wall stop, bullet-on-rock, walk off and
-  fall, re-attach/climb, jump off, forced completion, next cave, and walking through the doorway
-  into room 2 — logging `CAVE TEST frame=… pos=… ground=… rope=… chicks=… potions=… pots=… bullets=…
-  level=… complete=…` every 60 frames and `CAVE pot broken / chick / potion / complete / next` events.
+  fall, re-attach/climb, jump off, forced completion, next cave, and walking through cave 2's
+  doorway to x=227 logical (which pans the camera) — logging `CAVE TEST frame=… pos=… ground=…
+  rope=… chicks=… potions=… pots=… bullets=… level=… complete=…` every 60 frames and
+  `CAVE pot broken / chick / potion / complete / next` events.
 It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.678 ms / 59.96 fps** on
-the title screen with rain + lightning (`work 4.912 ms`, ~20 draws/frame) and **16.684 ms / 59.94 fps**
-in the CAVE_TEST gameplay run (`work 4.229 ms`, lights ~40 with campfires; PSP Street 16.676 ms /
-59.97 fps, `work 2.722 ms`), ME audio 0 underruns / 0 clips; the playable build (lights ~40 per
+the title screen with rain + lightning (`work 4.897 ms`) and **16.679 ms / 59.96 fps**
+in the CAVE_TEST gameplay run (`work 5.190 ms`, lights ~40 with campfires; PSP Street 16.674 ms /
+59.97 fps, `work 3.421 ms`), ME audio 0 underruns / 0 clips; the playable build (lights ~40 per
 level) logs `FRAME 60…840 fps 60` on both the PSP-1000 (222 MHz default) and the PSP Street. VRAM
 with 1.5× art + 256×256 RGBA atlas (256 KiB, was 128 KiB) + 3× 256×128 5551 backdrop textures +
 5551 rock title: requested 851,972 B of the 982,528 B free at boot (130,560 B left), 0 residency
 evictions / 0 reloads / 0 allocation failures across 600 frames.
-Camera smoothing and acceleration were verified on hardware: the scripted run now reads
+Camera zoom, smoothing and acceleration were verified on hardware: the scripted run reads
 `frame=60 pos=(73.5,72.0)` (was 79.5 before acceleration) and `frame=420 pos=(43.5,72.0)`
-(was 49.5) while still completing level 1 (score 450, level 2 loads); a temporary CAVE CAM trace
-shows the level-2 doorway walk pushing the camera target 0 → 19.25 logical px while the displayed
-camera steps 0,0,1,2,…,19 over ~40 frames (0.67 s) and holds at 19 (dead-zone target held at 16
-in level 1 while on the ledge).
+(was 49.5) while still completing level 1 (score 450, level 2 loads); the extended doorway walk
+reaches `frame=480 pos=(133.5,72.0)`, `frame=540 pos=(223.5,72.0)`, `frame=599 pos=(227.2,72.0)`
+and a temporary CAVE CAM trace shows the target rising 0 → 109.92 logical px (right margin
+117.3 px) while the eased, screen-pixel-snapped display (0.444 logical px steps at ZOOM 2.25)
+follows with ~7.5 px lag and settles at 109.78 / 109.92 after the player stops; the title-screen
+backdrop compensation was verified against a ZOOM 3.0 control build — frame 599 title captures
+differ in 0 pixels.
 
 Source: `psp-tests/samples/psp/psp_2d_jungle_cave/`. Build with `make` (FRAMES=600 VSYNC=1 capture
 run) or `make FRAMES=0` for the playable build; `make DEBUG_FLAGS="-DCAVE_TEST"` enables the
