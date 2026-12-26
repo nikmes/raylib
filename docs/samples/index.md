@@ -181,26 +181,30 @@ Source: `psp-tests/samples/psp/psp_2d_jungle_run/`. Build with `make` (FRAMES=60
 `make DEBUG_FLAGS="-DAUTOPILOT"` enables the scripted jump bot (`AUTODBG` every 120 frames).
 
 **`psp_2d_jungle_cave`** — a **Spelunky-style cave explorer** built on the native PSPGU 2D path
-(`PSP_BATCH=1`, ~24 GE draws/frame batched into one atlas texture, **work 3.5 ms** at 60 fps with
+(`PSP_BATCH=1`, ~22 GE draws/frame batched into one atlas texture, **work 3.6 ms** at 60 fps with
 the torch light pass, additive glow, autotile rock and parallax backdrop — 2.05 ms with `LIGHTS=0`
-— on a PSP-1000 at its default 222 MHz, no clock bump). Everything is generated at boot into one
-256×128 RGBA atlas (128 KiB VRAM): four seamless rock-slab **fill** variants (72..119,0), 16
-exposure-mask rock **rim overlays** (0..191,116), wooden one-way platform, braided rope, clay pot,
-four 12×12 wall-torch frames (left/right wall mount × two flame frames: iron wall plate + arm,
-angled wooden stick, cup, flame), a 12×12 hanging oil-lamp body, two 8×8 chick frames, 6×9 potion
-flask, six 12×16 player frames (four run, jump, rope climb) plus six mirrored left-facing copies
-with a 1-pixel dark outline, and decoration sprites:
-two hanging vines (12×12), three floor plants (grass tuft, fern, red-spotted mushroom), two moss
-strips (12×4), two lying skeletons (16×10: skull + ribs/spine, skull + crossed bones) and two
-treasure chests (12×10: closed, open with gold glint). Rock cells with open
+— on a PSP-1000 at its default 222 MHz, no clock bump). World pixel art is authored at **1.5×
+detail**: one art texel maps to **2×2 screen px** (visible art grid 240×136 inside the 480×272
+screen, up from 160×91 at 3×3 px) while every on-screen proportion is unchanged (tiles stay
+36×36 px = 18×18 art px, the player 36×48 px = 18×24 art px, logical tiles 12×12, Camera2D
+zoom 3). Everything is generated at boot into one 256×128 RGBA atlas (128 KiB VRAM): four
+seamless 18×18 rock-slab **fill** variants (18..89,18), 15 exposure-mask rock **rim overlays**
+18×18 (0..251,0 plus mask 15 at 0,18), wooden one-way platform, braided rope, clay pot, four
+18×18 wall-torch frames (left/right wall mount × two flame frames: iron wall plate + arm,
+angled wooden stick, cup, flame), an 18×18 hanging oil-lamp body, two 12×12 chick frames, 9×15
+potion flask, six 18×24 player frames (four run, jump, rope climb) in 20×26 slots plus six
+mirrored left-facing copies with a 1-pixel dark outline, and decoration sprites: two 18×18
+hanging vines, three 18×18 floor plants (grass tuft + flower, fern, red-spotted mushroom), two
+18×6 moss strips, two 24×15 lying skeletons (skull + ribs/spine, skull + crossed bones) and two
+18×15 treasure chests (closed, open with gold glint). Rock cells with open
 air above (floors, ledges, the tops of blocks) draw the faceted surface tile with its top highlight
 and cracks; walls, ceilings, shaft rims and buried rock draw one of four seamless fill variants
 (periodic low-contrast mottling, no per-tile border, picked by cell hash with a brightness tint),
 so roofs, walls and stacked rock read as one continuous rock mass instead of a grid of tiles.
 - **Autotile rock that blends** (design taken from the reference tile sheet): every rock cell
-  draws the seamless fill slab (4 variants, periodic mottling + a wrapping sinusoidal crack
-  network + sparse dark pocks / light specks, subtle 236–251 brightness tint) and then a 12×12
-  rim overlay indexed by a 4-bit exposure mask (N/E/S/W = neighbour is air). The mask overlays
+  draws the seamless 18×18 fill slab (4 variants, periodic mottling + a wrapping sinusoidal crack
+  network + fine veins + dark pocks / light specks, subtle 236–251 brightness tint) and then an
+  18×18 rim overlay indexed by a 4-bit exposure mask (N/E/S/W = neighbour is air). The mask overlays
   paint only exposed faces: a bright top rim (152,160,178 with noise notches and a ragged
   second row), lit left rim (130,138,156), dark right shadow rim (52,56,70) and dark underside
   rim (40,44,58), plus corner bevels (bright top-left 182,190,208; dim top-right; shadowed
@@ -239,8 +243,10 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
 - **Camera and background**: `Camera2D` on a 240×136 canvas, **zoom 3** (1.5× sprites), offset
   centred, target clamped to the level and rounded to integer logical pixels; the visible area is
   ~160×90.7 logical px (13×8 tiles) and only that tile window is drawn, with per-tile rock
-  brightness tint from a cell hash. The parallax backdrop is three procedural **128×96** silhouette
-  layers (point filtered, drawn at 3× = 384×288 from the bottom of the screen, periodic in x):
+  brightness tint from a cell hash. The parallax backdrop is three procedural **192×144** silhouette
+  layers (point filtered, drawn at 2× = 384×288 from the bottom of the screen, periodic in x,
+  stored as 16-bit **5551** (RGB555 + 1-bit alpha) to halve VRAM; the lightmap FBO is allocated
+  before other textures so the tight VRAM budget never fragments):
   the far layer (parallax 0.10, 5 px/s drift) is a hazy blue-grey cave wall with two tunnel
   openings cut from the bottom and a darker foothill ridge in front; the mid layer (0.22) has
   bulging rock pillars rising from the floor plus ceiling stalactites; the dark near layer (0.42)
@@ -253,8 +259,8 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   sequencer (`AUDIO: music fmt=xm path=me_seq`, 0 underruns / 0 clips).
 - **Cave decoration** (non-interactive, placed per level seed by hash): hanging vines under rock
   ceilings (26 % of empty cells with rock above), floor plants (grass/fern/mushroom, 26 % of free
-  supported cells), moss strips (12×4) on a quarter of the top-facing rock tiles, and per room a
-  lying skeleton (~65 %) and treasure chest (~55 %, closed or open) placed on free floor cells —
+  supported cells), moss strips (18×6) on a quarter of the top-facing rock tiles, and per room a
+  lying skeleton 24×15 (~65 %) and treasure chest 18×15 (~55 %, closed or open) placed on free floor cells —
   the start room holds one fixed skeleton and one closed chest. Decoration cells are reserved so
   pickups never overlap them. Water drips fall from exposed rock undersides: ~24 % of candidate
   ceiling cells (23–35 drips per level) cycle every 1.2–2.2 s with a gravity-accelerated 2×3 px
@@ -289,11 +295,12 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   fall, re-attach/climb, jump off, forced completion, next cave, and walking through the doorway
   into room 2 — logging `CAVE TEST frame=… pos=… ground=… rope=… chicks=… potions=… pots=… bullets=…
   level=… complete=…` every 60 frames and `CAVE pot broken / chick / potion / complete / next` events.
-It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.683 ms / 59.94 fps**
-(`work 3.668 ms` with torches + lamps + glow + autotile + backdrop + decoration, `2.051 ms` with
-`LIGHTS=0`, ~28 draws/frame, ME audio 0 underruns), the CAVE_TEST 600f run logs work 3.758 ms,
+It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.682 ms / 59.95 fps**
+(`work 3.645 ms` with torches + lamps + glow + autotile + backdrop + decoration, `2.051 ms` with
+`LIGHTS=0`, ~22 draws/frame, ME audio 0 underruns), the CAVE_TEST 600f run logs work 3.947 ms,
 and the playable build logs `FRAME 60…540 fps 60` on both the PSP-1000 (222 MHz default) and the
-PSP Street.
+PSP Street. VRAM with the 1.5× art + 5551 backdrop: requested 884,740 B of the 982,528 B free at
+boot, 0 residency evictions / 0 reloads across 600 frames.
 
 Source: `psp-tests/samples/psp/psp_2d_jungle_cave/`. Build with `make` (FRAMES=600 VSYNC=1 capture
 run) or `make FRAMES=0` for the playable build; `make DEBUG_FLAGS="-DCAVE_TEST"` enables the

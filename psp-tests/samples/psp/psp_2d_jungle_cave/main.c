@@ -4,9 +4,12 @@
 *   pots and chicks (native PSPGU 2D path).
 *
 *   Written for this port. Everything is generated procedurally at boot:
-*     - one 256x128 RGBA atlas (surface cave rock / four seamless deep-rock fill variants /
-*       one-way platform / rope / pot / torch tiles, two chick frames, potion, 6 player frames
-*       + 6 mirrored left-facing copies) built from code
+*     - one 256x128 RGBA atlas built from code: world pixel art is authored at 1.5x detail
+*       (one art texel = 2x2 screen px; visible art grid 240x136 in the 480x272 window, while
+*       tiles stay 36x36 screen px and the player 36x48) - 18x18 rock fill variants + 18x18
+*       exposure-mask rim overlays, 18x18 platform/rope/pot/torch/lamp/vine/plant sprites,
+*       24x15 skeletons, 18x15 chests, 12x12 chicks, 9x15 potion, 18x24 player frames in
+*       20x26 slots + 6 mirrored left-facing copies
 *       - no external assets; rock uses an autotile scheme: every rock cell draws a seamless
 *       rock-slab fill variant (4 variants, periodic mottling + crack network + specks), then
 *       a 12x12 rim overlay selected by the 4-bit exposure mask (N/E/S/W air contact) adds
@@ -40,8 +43,9 @@
 *       light pool around every torch/lamp is clearly visible. Per-light seed phases drive
 *       radius/brightness/position tremble; lamps also swing (+-0.39 rad) around the rock
 *       anchor and their light travels with the lamp body; torches use two flame frames
-*     - parallax backdrop: cool cave-haze gradient behind three procedural 128x96 silhouette
-*       layers (periodic in x, point filtered, 3x screen scale): distant arch wall with tunnel
+*     - parallax backdrop: cool cave-haze gradient behind three procedural 192x144 silhouette
+*       layers (periodic in x, point filtered, 2x screen scale = 384x288, stored as 16-bit
+*       5551 to halve VRAM): distant arch wall with tunnel
 *       openings + foothill ridge (factor 0.10), mid rock pillars + ceiling stalactites
 *       (0.22), dark near rock lip + big hanging stalactite teeth (0.42), each with lit rim
 *       edges and hash speckles, plus gentle vertical parallax and far-layer drift
@@ -203,570 +207,860 @@ static void aellipse(int cx, int cy, int rx, int ry, Color c, float soft)
 }
 
 // 1-pixel dark outline around the opaque pixels inside a box (drawn into transparent pixels
-// only). The box may start at 0,0; the array is 20x20 so boxes must be <= 20.
+// only). The box may start at 0,0; the array is 32x32 so boxes must be <= 32.
 static void aOutline(int x0, int y0, int w, int h, Color oc)
 {
     Color *p = (Color *)atlasImg.data;
-    unsigned char src[20*20];
-    if ((w > 20) || (h > 20) || (x0 < 0) || (y0 < 0) || (x0 + w > ATLW) || (y0 + h > ATLH)) return;
+    unsigned char src[32*32];
+    if ((w > 32) || (h > 32) || (x0 < 0) || (y0 < 0) || (x0 + w > ATLW) || (y0 + h > ATLH)) return;
     for (int j = 0; j < h; j++)
         for (int i = 0; i < w; i++)
-            src[j*20 + i] = (p[(y0 + j)*ATLW + (x0 + i)].a != 0)? 1 : 0;
+            src[j*32 + i] = (p[(y0 + j)*ATLW + (x0 + i)].a != 0)? 1 : 0;
     for (int j = 0; j < h; j++)
         for (int i = 0; i < w; i++)
         {
-            if (src[j*20 + i]) continue;
+            if (src[j*32 + i]) continue;
             int hit = 0;
-            if ((i > 0) && src[j*20 + i - 1]) hit = 1;
-            if ((i + 1 < w) && src[j*20 + i + 1]) hit = 1;
-            if ((j > 0) && src[(j - 1)*20 + i]) hit = 1;
-            if ((j + 1 < h) && src[(j + 1)*20 + i]) hit = 1;
+            if ((i > 0) && src[j*32 + i - 1]) hit = 1;
+            if ((i + 1 < w) && src[j*32 + i + 1]) hit = 1;
+            if ((j > 0) && src[(j - 1)*32 + i]) hit = 1;
+            if ((j + 1 < h) && src[(j + 1)*32 + i]) hit = 1;
             if (hit) apx(x0 + i, y0 + j, oc);
         }
 }
 
-/* ---- player sprite: 12x16 content inside 14x18 slots, frames 0-3 run, 4 jump, 5 rope ---- */
+/* ---- player sprite: 18x24 content inside 20x26 slots (1.5x detail: 1 art px = 2 screen px),
+       frames 0-3 run, 4 jump, 5 rope climb ---- */
 static void genPlayerFrame(int ox, int oy, int frame)
 {
-    const Color skin   = { 226, 176, 122, 255 };
-    const Color hat    = { 156, 104, 56, 255 };
-    const Color hatD   = { 104, 66, 34, 255 };
-    const Color shirt  = { 202, 74, 46, 255 };
-    const Color shirtD = { 150, 48, 28, 255 };
-    const Color pants  = { 58, 68, 86, 255 };
-    const Color boot   = { 48, 36, 28, 255 };
-    const Color pack   = { 122, 86, 46, 255 };
+    const Color skin   = { 232, 184, 128, 255 };
+    const Color skinL  = { 250, 212, 160, 255 };
+    const Color skinD  = { 196, 144, 96, 255 };
+    const Color hat    = { 160, 108, 58, 255 };
+    const Color hatL   = { 198, 142, 82, 255 };
+    const Color hatD   = { 106, 68, 36, 255 };
+    const Color hair   = { 92, 58, 30, 255 };
+    const Color shirt  = { 206, 78, 48, 255 };
+    const Color shirtL = { 238, 116, 72, 255 };
+    const Color shirtD = { 152, 48, 28, 255 };
+    const Color belt   = { 70, 48, 30, 255 };
+    const Color gold   = { 242, 206, 98, 255 };
+    const Color pack   = { 124, 88, 48, 255 };
+    const Color packL  = { 160, 118, 68, 255 };
+    const Color packD  = { 88, 60, 32, 255 };
+    const Color pants  = { 60, 72, 92, 255 };
+    const Color pantsL = { 84, 98, 120, 255 };
+    const Color pantsD = { 42, 52, 68, 255 };
+    const Color boot   = { 52, 38, 28, 255 };
+    const Color bootL  = { 80, 58, 40, 255 };
     const Color eye    = { 28, 22, 18, 255 };
 
-    // backpack + torso
-    arect(ox + 2, oy + 7, 2, 4, pack);
-    apx(ox + 2, oy + 7, hatD);
-    arect(ox + 4, oy + 8, 4, 4, shirt);
-    arect(ox + 4, oy + 11, 4, 1, shirtD);
-    // head + hat
-    arect(ox + 4, oy + 4, 4, 3, skin);
-    apx(ox + 7, oy + 5, eye);
-    arect(ox + 4, oy + 1, 4, 2, hat);
-    arect(ox + 2, oy + 3, 8, 1, hatD);
-    apx(ox + 4, oy + 1, hatD);
+    // backpack behind the torso
+    arect(ox + 2, oy + 11, 3, 6, pack);
+    arect(ox + 2, oy + 11, 1, 6, packD);
+    apx(ox + 3, oy + 11, packL); apx(ox + 4, oy + 11, packD);
+    apx(ox + 4, oy + 13, packL); apx(ox + 4, oy + 15, packL);
+    apx(ox + 3, oy + 16, packD);
+    // torso, shirt shading, strap, belt
+    arect(ox + 6, oy + 12, 6, 5, shirt);
+    arect(ox + 6, oy + 12, 2, 2, shirtL);
+    arect(ox + 10, oy + 15, 2, 2, shirtD);
+    arect(ox + 7, oy + 12, 4, 1, shirtD);
+    apx(ox + 9, oy + 14, shirtL); apx(ox + 10, oy + 14, shirtD);
+    apx(ox + 6, oy + 14, packD); apx(ox + 6, oy + 15, packD);
+    arect(ox + 6, oy + 17, 6, 1, belt);
+    apx(ox + 9, oy + 17, gold); apx(ox + 10, oy + 17, gold);
+    // head + face
+    arect(ox + 6, oy + 6, 6, 4, skin);
+    apx(ox + 6, oy + 9, skinD); apx(ox + 11, oy + 7, skinD); apx(ox + 11, oy + 8, skinD);
+    apx(ox + 8, oy + 7, skinL); apx(ox + 9, oy + 7, skinL);
+    apx(ox + 5, oy + 7, hair); apx(ox + 5, oy + 8, hair);
+    apx(ox + 9, oy + 8, eye);
+    apx(ox + 10, oy + 9, skinD); apx(ox + 11, oy + 9, skinD);
+    apx(ox + 12, oy + 8, skinD);
+    // hat
+    arect(ox + 6, oy + 1, 6, 3, hat);
+    arect(ox + 6, oy + 1, 4, 1, hatL);
+    arect(ox + 6, oy + 4, 6, 1, hatD);
+    arect(ox + 3, oy + 5, 11, 1, hat);
+    apx(ox + 3, oy + 5, hatD); apx(ox + 13, oy + 5, hatD);
+    arect(ox + 4, oy + 6, 4, 1, hatD);
+    apx(ox + 12, oy + 5, hatL); apx(ox + 11, oy + 2, hatL);
+    apx(ox + 5, oy + 1, hatD); apx(ox + 12, oy + 1, hatD);
 
     switch (frame)
     {
-        case 0:
-            arect(ox + 4, oy + 12, 2, 2, pants); arect(ox + 4, oy + 14, 2, 2, boot);
-            arect(ox + 7, oy + 12, 2, 1, pants); arect(ox + 8, oy + 13, 2, 2, boot);
-            arect(ox + 1, oy + 8, 2, 2, skin);  arect(ox + 8, oy + 9, 2, 2, shirtD);
+        case 0: // run contact, front leg forward
+            arect(ox + 9, oy + 18, 3, 3, pants); apx(ox + 9, oy + 18, pantsL);
+            arect(ox + 10, oy + 21, 4, 2, boot); apx(ox + 10, oy + 21, bootL); apx(ox + 13, oy + 22, bootL);
+            arect(ox + 5, oy + 18, 3, 2, pantsD);
+            arect(ox + 4, oy + 20, 3, 3, boot); apx(ox + 4, oy + 20, bootL);
+            arect(ox + 3, oy + 13, 2, 3, skin); apx(ox + 3, oy + 13, skinL);
+            apx(ox + 5, oy + 13, shirtD); apx(ox + 5, oy + 14, shirtD);
+            arect(ox + 12, oy + 14, 2, 3, shirt); apx(ox + 13, oy + 14, shirtD);
+            arect(ox + 12, oy + 17, 2, 1, skin);
             break;
-        case 1:
-            arect(ox + 4, oy + 12, 2, 3, pants); arect(ox + 4, oy + 15, 2, 1, boot);
-            arect(ox + 6, oy + 12, 2, 3, pants); arect(ox + 6, oy + 15, 2, 1, boot);
-            arect(ox + 1, oy + 9, 2, 2, shirtD); arect(ox + 8, oy + 9, 2, 2, skin);
+        case 1: // run passing
+            arect(ox + 6, oy + 18, 3, 4, pants); apx(ox + 6, oy + 18, pantsL);
+            arect(ox + 6, oy + 22, 4, 1, boot); apx(ox + 6, oy + 22, bootL); apx(ox + 9, oy + 22, bootL);
+            arect(ox + 9, oy + 18, 2, 3, pantsD);
+            arect(ox + 8, oy + 21, 4, 2, boot); apx(ox + 8, oy + 21, bootL);
+            arect(ox + 4, oy + 14, 2, 2, skin); apx(ox + 4, oy + 13, shirtD); apx(ox + 5, oy + 13, shirtD);
+            arect(ox + 12, oy + 15, 2, 2, skin); apx(ox + 13, oy + 14, shirtD);
             break;
-        case 2:
-            arect(ox + 3, oy + 12, 2, 1, pants); arect(ox + 2, oy + 13, 2, 2, boot);
-            arect(ox + 7, oy + 12, 2, 2, pants); arect(ox + 7, oy + 14, 2, 2, boot);
-            arect(ox + 1, oy + 8, 2, 2, shirtD); arect(ox + 8, oy + 10, 2, 2, skin);
+        case 2: // run contact, back leg forward
+            arect(ox + 5, oy + 18, 3, 3, pants); apx(ox + 5, oy + 18, pantsL);
+            arect(ox + 4, oy + 21, 4, 2, boot); apx(ox + 4, oy + 21, bootL); apx(ox + 7, oy + 22, bootL);
+            arect(ox + 9, oy + 18, 3, 2, pantsD);
+            arect(ox + 10, oy + 20, 4, 3, boot); apx(ox + 10, oy + 20, bootL);
+            arect(ox + 3, oy + 15, 2, 2, skin); apx(ox + 5, oy + 15, shirtD);
+            arect(ox + 12, oy + 13, 2, 2, skin); apx(ox + 12, oy + 12, shirtD); apx(ox + 13, oy + 12, shirtD);
             break;
-        case 3:
-            arect(ox + 4, oy + 12, 2, 3, pants); arect(ox + 4, oy + 15, 2, 1, boot);
-            arect(ox + 6, oy + 12, 2, 3, pants); arect(ox + 6, oy + 15, 2, 1, boot);
-            arect(ox + 1, oy + 10, 2, 2, skin);  arect(ox + 8, oy + 9, 2, 2, shirtD);
+        case 3: // run passing other
+            arect(ox + 7, oy + 18, 3, 4, pants); apx(ox + 7, oy + 18, pantsL);
+            arect(ox + 7, oy + 22, 4, 1, boot); apx(ox + 7, oy + 22, bootL); apx(ox + 10, oy + 22, bootL);
+            arect(ox + 5, oy + 19, 2, 2, pantsD); apx(ox + 4, oy + 21, boot);
+            arect(ox + 12, oy + 14, 2, 3, shirt); arect(ox + 12, oy + 17, 2, 1, skin);
+            arect(ox + 3, oy + 14, 2, 2, skin);
             break;
         case 4: // jump: tucked legs, arms out
-            arect(ox + 3, oy + 11, 2, 2, pants); arect(ox + 2, oy + 12, 2, 2, boot);
-            arect(ox + 6, oy + 11, 2, 2, pants); arect(ox + 7, oy + 12, 2, 2, boot);
-            arect(ox + 1, oy + 5, 2, 2, skin);   arect(ox + 8, oy + 5, 2, 2, skin);
+            arect(ox + 5, oy + 19, 3, 2, pants); apx(ox + 5, oy + 19, pantsL);
+            arect(ox + 4, oy + 21, 4, 2, boot); apx(ox + 4, oy + 21, bootL);
+            arect(ox + 10, oy + 19, 3, 2, pantsD);
+            arect(ox + 11, oy + 20, 4, 2, boot); apx(ox + 11, oy + 20, bootL);
+            arect(ox + 2, oy + 10, 3, 2, shirt); apx(ox + 2, oy + 10, shirtL);
+            arect(ox + 2, oy + 12, 2, 2, skin);
+            arect(ox + 12, oy + 11, 3, 2, shirt); apx(ox + 14, oy + 11, shirtD);
+            arect(ox + 14, oy + 13, 2, 2, skin);
             break;
-        default: // frame 5: climbing rope, hands up gripping
-            arect(ox + 4, oy + 12, 2, 3, pants); arect(ox + 4, oy + 15, 2, 1, boot);
-            arect(ox + 6, oy + 12, 2, 3, pants); arect(ox + 6, oy + 15, 2, 1, boot);
-            arect(ox + 1, oy + 5, 2, 3, skin);   arect(ox + 8, oy + 5, 2, 3, skin);
-            apx(ox + 1, oy + 8, shirtD); apx(ox + 8, oy + 8, shirtD);
-            apx(ox + 2, oy + 8, shirtD); apx(ox + 9, oy + 8, shirtD);
+        default: // frame 5: climbing rope, arms up gripping
+            arect(ox + 6, oy + 20, 3, 3, pants); arect(ox + 6, oy + 23, 3, 1, boot);
+            arect(ox + 9, oy + 20, 3, 2, pantsD); arect(ox + 9, oy + 22, 3, 2, boot);
+            apx(ox + 6, oy + 20, pantsL); apx(ox + 9, oy + 22, bootL);
+            arect(ox + 3, oy + 8, 3, 3, skin); apx(ox + 3, oy + 8, skinL); apx(ox + 5, oy + 10, skinD);
+            arect(ox + 12, oy + 8, 3, 3, skin); apx(ox + 12, oy + 8, skinL); apx(ox + 14, oy + 10, skinD);
+            arect(ox + 5, oy + 11, 2, 2, shirtD);
+            arect(ox + 12, oy + 11, 2, 2, shirtD);
             break;
     }
 }
 
 static void genTiles(void)
 {
-    // continuous deep-rock fill variants 12x12 at (72..119,0): seamless periodic rock-slab
-    // texture (soft mottling + dark crack network + sparse specks), no per-tile border or
-    // face highlight - this is the base under every rock cell, so rock stacks as one mass
+    // continuous deep-rock fill variants 18x18 at (18..89,18): seamless periodic rock-slab
+    // texture (soft mottling + dark crack network + fine veins + specks), no per-tile border
     for (int v = 0; v < 4; v++)
     {
-        const int ox = 72 + v*12;
-        for (int y = 0; y < 12; y++)
-            for (int x = 0; x < 12; x++)
+        const int ox = 18 + v*18, oy = 18;
+        for (int y = 0; y < 18; y++)
+            for (int x = 0; x < 18; x++)
             {
-                float px = (float)x/12.0f, py = (float)y/12.0f;
+                float px = (float)x/18.0f, py = (float)y/18.0f;
                 float a = 6.2831853f;
                 float ph = (float)v*1.7f;
                 float f = 0.5f*sinf(a*(px + py) + ph) + 0.35f*sinf(a*(px - py) + ph*1.3f + 1.1f) +
-                          0.25f*sinf(a*(2.0f*px) + ph*0.7f) + 0.20f*sinf(a*(2.0f*py) + 0.5f);
-                f *= 0.5f;
-                Color c = mixc((Color){ 74, 78, 94, 255 }, (Color){ 104, 109, 128, 255 },
+                          0.25f*sinf(a*(2.0f*px) + ph*0.7f) + 0.20f*sinf(a*(2.0f*py) + 0.5f) +
+                          0.14f*sinf(a*(3.0f*px + 2.0f*py) + ph*1.1f);
+                f *= 0.48f;
+                Color c = mixc((Color){ 72, 76, 92, 255 }, (Color){ 106, 111, 130, 255 },
                                clampf(f*0.6f + 0.5f, 0.0f, 1.0f));
                 float seam = sinf(a*(px + 0.25f) + ph)*sinf(a*(py + 0.10f) + ph*0.6f);
-                if (seam > 0.72f) c = mixc(c, (Color){ 56, 60, 76, 255 }, 0.55f);
+                if (seam > 0.70f) c = mixc(c, (Color){ 54, 58, 74, 255 }, 0.6f);
+                float seam2 = sinf(a*(2.0f*px + 0.15f) + ph*1.7f)*sinf(a*(2.0f*py + 0.35f) + ph*0.9f);
+                if (seam2 > 0.86f) c = mixc(c, (Color){ 62, 66, 82, 255 }, 0.45f);
                 unsigned int n = hash32((unsigned)(x*53 + y*101 + v*211 + 17));
                 int nz = (int)(n & 7u) - 3;
                 c.r = (unsigned char)((int)c.r + nz);
                 c.g = (unsigned char)((int)c.g + nz);
                 c.b = (unsigned char)((int)c.b + nz);
-                if (((n >> 5) & 63u) == 3u) c = (Color){ 58, 62, 78, 255 };
-                if (((n >> 11) & 127u) == 5u) c = (Color){ 126, 132, 152, 255 };
-                apx(ox + x, y, c);
+                if (((n >> 5) & 63u) == 3u) c = (Color){ 54, 58, 74, 255 };
+                if (((n >> 11) & 127u) == 5u) c = (Color){ 130, 136, 156, 255 };
+                if (((n >> 17) & 255u) == 7u) c = (Color){ 158, 166, 186, 255 };
+                apx(ox + x, oy + y, c);
             }
     }
-    // rock edge-blend rim overlays for the 16 exposure masks at (0..191,116): bit0=N (air
-    // above), bit1=E, bit2=S, bit3=W. Only the exposed faces are painted (centre stays
-    // transparent so the seamless fill shows through and neighbouring rim tiles fuse).
+    // rock edge-blend rim overlays 18x18 for the 16 exposure masks (bit0=N, bit1=E, bit2=S,
+    // bit3=W): masks 1..14 at y=0 x=(m-1)*18, mask 15 at (0,18); only exposed faces painted
     for (int m = 1; m < 16; m++)
     {
-        const int ox = m*12, oy = 116;
+        const int ox = (m < 15)? ((m - 1)*18) : 0;
+        const int oy = (m < 15)? 0 : 18;
         int eN = (m & 1) != 0, eE = (m & 2) != 0, eS = (m & 4) != 0, eW = (m & 8) != 0;
-        const Color hi    = { 152, 160, 178, 255 };
-        const Color hi2   = { 124, 132, 150, 255 };
-        const Color litL  = { 130, 138, 156, 255 };
-        const Color litL2 = { 108, 114, 132, 255 };
+        const Color hi    = { 158, 166, 184, 255 };
+        const Color hiL   = { 186, 194, 212, 255 };
+        const Color hi2   = { 126, 134, 152, 255 };
         const Color mid   = { 98, 104, 122, 255 };
-        const Color darkR = { 52, 56, 70, 255 };
+        const Color litL  = { 132, 140, 158, 255 };
+        const Color litL2 = { 108, 114, 132, 255 };
+        const Color darkR = { 50, 54, 68, 255 };
         const Color darkR2= { 68, 72, 88, 255 };
-        const Color darkB = { 40, 44, 58, 255 };
-        const Color darkB2= { 68, 72, 88, 255 };
+        const Color darkB = { 38, 42, 56, 255 };
+        const Color darkB2= { 66, 70, 86, 255 };
         if (eN)
         {
-            for (int x = 0; x < 12; x++)
+            for (int x = 0; x < 18; x++)
             {
                 unsigned int n = hash32((unsigned)(x*31 + m*17 + 5));
                 apx(ox + x, oy + 0, ((n & 7u) == 0u)? hi2 : hi);
+                apx(ox + x, oy + 1, ((n & 5u) == 1u)? hi2 : hi);
             }
-            for (int x = 0; x < 12; x++)
+            for (int x = 0; x < 18; x++)
             {
                 unsigned int n = hash32((unsigned)(x*13 + m*7 + 9));
-                apx(ox + x, oy + 1, ((n & 3u) == 0u)? mid : hi2);
+                apx(ox + x, oy + 2, ((n & 3u) == 0u)? mid : hi2);
             }
-            for (int x = 0; x < 12; x++)
+            for (int x = 0; x < 18; x++)
             {
                 unsigned int n = hash32((unsigned)(x*29 + m*3 + 1));
-                if ((n & 1u) == 0u) apx(ox + x, oy + 2, mid);
+                if ((n & 3u) != 0u) apx(ox + x, oy + 3, ((n & 8u) == 0u)? hi2 : mid);
+            }
+            for (int x = 0; x < 18; x++)
+            {
+                unsigned int n = hash32((unsigned)(x*41 + m*11 + 2));
+                if ((n & 1u) == 0u) apx(ox + x, oy + 4, mid);
             }
         }
         if (eW)
         {
-            for (int y = 0; y < 12; y++)
+            for (int y = 0; y < 18; y++)
             {
                 unsigned int n = hash32((unsigned)(y*37 + m*11 + 3));
                 apx(ox + 0, oy + y, ((n & 7u) == 0u)? litL2 : litL);
+                apx(ox + 1, oy + y, ((n & 5u) == 1u)? litL2 : litL);
             }
-            for (int y = 1; y < 11; y++)
+            for (int y = 2; y < 16; y++)
             {
                 unsigned int n = hash32((unsigned)(y*17 + m*5 + 7));
-                if ((n & 1u) == 0u) apx(ox + 1, oy + y, litL2);
+                if ((n & 3u) == 0u) apx(ox + 2, oy + y, litL2);
             }
         }
         if (eE)
         {
-            for (int y = 0; y < 12; y++)
+            for (int y = 0; y < 18; y++)
             {
                 unsigned int n = hash32((unsigned)(y*41 + m*13 + 2));
-                apx(ox + 11, oy + y, ((n & 7u) == 0u)? darkR2 : darkR);
+                apx(ox + 17, oy + y, ((n & 7u) == 0u)? darkR2 : darkR);
+                apx(ox + 16, oy + y, ((n & 3u) == 2u)? darkR2 : darkR);
             }
-            for (int y = 1; y < 11; y++)
+            for (int y = 2; y < 16; y++)
             {
                 unsigned int n = hash32((unsigned)(y*19 + m*5 + 8));
-                if ((n & 3u) == 0u) apx(ox + 10, oy + y, darkR2);
+                if ((n & 3u) == 0u) apx(ox + 15, oy + y, darkR2);
             }
         }
         if (eS)
         {
-            for (int x = 0; x < 12; x++)
+            for (int x = 0; x < 18; x++)
             {
                 unsigned int n = hash32((unsigned)(x*23 + m*19 + 4));
-                apx(ox + x, oy + 11, ((n & 7u) == 0u)? darkB2 : darkB);
+                apx(ox + x, oy + 17, ((n & 7u) == 0u)? darkB2 : darkB);
+                apx(ox + x, oy + 16, ((n & 3u) == 2u)? darkB2 : darkB);
             }
-            for (int x = 0; x < 12; x++)
+            for (int x = 2; x < 16; x++)
             {
                 unsigned int n = hash32((unsigned)(x*11 + m*7 + 6));
-                if ((n & 3u) == 0u) apx(ox + x, oy + 10, darkB2);
+                if ((n & 3u) == 0u) apx(ox + x, oy + 15, darkB2);
             }
         }
-        if (eN && eW) { apx(ox + 0, oy + 0, (Color){ 182, 190, 208, 255 }); apx(ox + 1, oy + 0, hi); apx(ox + 0, oy + 1, litL); }
-        if (eN && eE) { apx(ox + 11, oy + 0, hi2); apx(ox + 10, oy + 0, hi); apx(ox + 11, oy + 1, darkR2); }
-        if (eS && eW) { apx(ox + 0, oy + 11, darkB2); apx(ox + 1, oy + 11, darkB); apx(ox + 0, oy + 10, mid); }
-        if (eS && eE) { apx(ox + 11, oy + 11, (Color){ 32, 36, 48, 255 }); apx(ox + 10, oy + 11, darkB); apx(ox + 11, oy + 10, darkR); }
-    }
-    // one-way platform plank 12x12 at (12,0)
-    {
-        const int ox = 12;
-        for (int x = 0; x < 12; x++)
+        if (eN && eW)
         {
-            apx(ox + x, 0, (Color){ 240, 202, 128, 255 });
-            apx(ox + x, 1, (Color){ 196, 148, 86, 255 });
-            apx(ox + x, 2, (Color){ 168, 122, 66, 255 });
-            apx(ox + x, 3, (Color){ 118, 82, 42, 255 });
+            apx(ox + 0, oy + 0, hiL); apx(ox + 1, oy + 0, hiL); apx(ox + 2, oy + 0, hi);
+            apx(ox + 0, oy + 1, hiL); apx(ox + 0, oy + 2, hi);
+            apx(ox + 1, oy + 1, hi);
         }
-        apx(ox + 2, 1, (Color){ 96, 66, 34, 255 });
-        apx(ox + 5, 1, (Color){ 96, 66, 34, 255 });
-        apx(ox + 9, 2, (Color){ 96, 66, 34, 255 });
-        apx(ox + 1, 4, (Color){ 140, 100, 52, 255 });
-        apx(ox + 2, 4, (Color){ 140, 100, 52, 255 });
-        apx(ox + 9, 4, (Color){ 140, 100, 52, 255 });
-        apx(ox + 10, 4, (Color){ 140, 100, 52, 255 });
-    }
-    // rope 12x12 at (24,0)
-    {
-        const int ox = 24;
-        for (int y = 0; y < 12; y++)
+        if (eN && eE)
         {
-            apx(ox + 5, y, (Color){ 198, 172, 118, 255 });
-            apx(ox + 6, y, (Color){ 146, 122, 78, 255 });
-            if ((y % 4) == 1)
-            {
-                apx(ox + 4, y, (Color){ 170, 146, 98, 255 });
-                apx(ox + 7, (y + 1 < 12)? (y + 1) : y, (Color){ 128, 106, 66, 255 });
-            }
-            if ((y % 4) == 3)
-            {
-                apx(ox + 7, y, (Color){ 170, 146, 98, 255 });
-                apx(ox + 4, y, (Color){ 128, 106, 66, 255 });
-            }
+            apx(ox + 17, oy + 0, hi2); apx(ox + 16, oy + 0, hi); apx(ox + 15, oy + 0, hi);
+            apx(ox + 17, oy + 1, darkR2); apx(ox + 17, oy + 2, darkR2);
+        }
+        if (eS && eW)
+        {
+            apx(ox + 0, oy + 17, darkB2); apx(ox + 1, oy + 17, darkB); apx(ox + 2, oy + 17, darkB);
+            apx(ox + 0, oy + 16, darkB2); apx(ox + 0, oy + 15, mid);
+        }
+        if (eS && eE)
+        {
+            apx(ox + 17, oy + 17, (Color){ 30, 34, 46, 255 });
+            apx(ox + 16, oy + 17, (Color){ 34, 38, 50, 255 }); apx(ox + 15, oy + 17, darkB);
+            apx(ox + 17, oy + 16, darkR); apx(ox + 17, oy + 15, darkR);
         }
     }
-    // pot 12x12 at (36,0)
+    // one-way platform plank 18x18 at (90,18)
     {
-        const int ox = 36;
-        const Color clay  = { 206, 128, 68, 255 };
-        const Color clayH = { 244, 188, 110, 255 };
-        const Color clayD = { 138, 78, 42, 255 };
+        const int ox = 90, oy = 18;
+        const Color top  = { 248, 212, 136, 255 };
+        const Color top2 = { 224, 182, 110, 255 };
+        const Color wood = { 192, 146, 86, 255 };
+        const Color woodL= { 214, 170, 104, 255 };
+        const Color woodD= { 140, 98, 54, 255 };
+        const Color dark = { 92, 62, 34, 255 };
+        for (int x = 0; x < 18; x++)
+        {
+            apx(ox + x, oy + 0, ((x % 5) == 0)? top2 : top);
+            apx(ox + x, oy + 1, top2);
+            apx(ox + x, oy + 2, woodL);
+            apx(ox + x, oy + 3, wood);
+            apx(ox + x, oy + 4, ((x % 4) == 1)? woodL : wood);
+            apx(ox + x, oy + 5, woodD);
+            apx(ox + x, oy + 6, dark);
+        }
+        apx(ox + 0, oy + 0, woodL); apx(ox + 17, oy + 0, woodL);
+        for (int y = 1; y <= 5; y++) { apx(ox + 0, oy + y, woodD); apx(ox + 17, oy + y, woodD); }
+        // nails + grain
+        apx(ox + 3, oy + 2, dark); apx(ox + 9, oy + 2, dark); apx(ox + 14, oy + 2, dark);
+        apx(ox + 4, oy + 4, woodD); apx(ox + 5, oy + 4, woodD); apx(ox + 11, oy + 4, woodD);
+        apx(ox + 12, oy + 3, woodD); apx(ox + 15, oy + 3, woodD);
+        // brackets under the plank
+        apx(ox + 2, oy + 7, woodD); apx(ox + 3, oy + 7, woodD); apx(ox + 2, oy + 8, dark); apx(ox + 3, oy + 8, woodD);
+        apx(ox + 14, oy + 7, woodD); apx(ox + 15, oy + 7, woodD); apx(ox + 15, oy + 8, dark); apx(ox + 14, oy + 8, woodD);
+        apx(ox + 7, oy + 1, top2); apx(ox + 8, oy + 1, top);
+    }
+    // braided rope 18x18 at (108,18)
+    {
+        const int ox = 108, oy = 18;
+        const Color rL = { 214, 188, 136, 255 };
+        const Color rM = { 174, 148, 102, 255 };
+        const Color rD = { 126, 104, 68, 255 };
+        const Color rH = { 236, 214, 164, 255 };
+        const Color rS = { 96, 80, 52, 255 };
+        for (int y = 0; y < 18; y++)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                int x = 7 + i;
+                Color c = (i == 0)? rL : ((i == 1)? rM : rD);
+                if (((x*2 + y) % 6) == 0) c = rH;
+                else if (((x + y) % 6) == 0) c = rS;
+                apx(ox + x, oy + y, c);
+            }
+            if ((y % 6) == 2) apx(ox + 10, oy + y, rS);
+            if ((y % 6) == 5) apx(ox + 6, oy + y, rD);
+        }
+    }
+    // clay pot 18x18 at (126,18)
+    {
+        const int ox = 126, oy = 18;
+        const Color clay  = { 214, 136, 74, 255 };
+        const Color clayL = { 248, 198, 122, 255 };
+        const Color clayM = { 232, 168, 98, 255 };
+        const Color clayD = { 152, 88, 48, 255 };
         const Color rim   = { 108, 60, 34, 255 };
-        arect(ox + 4, 2, 4, 1, rim);
-        arect(ox + 5, 1, 2, 1, clayD);
-        aellipse(ox + 6, 7, 4, 4, clay, 0.0f);
-        aellipse(ox + 4, 5, 2, 2, clayH, 0.0f);
-        arect(ox + 2, 8, 2, 3, clayD);
-        arect(ox + 8, 8, 2, 3, clayD);
-        apx(ox + 6, 3, clayD);
-        arect(ox + 5, 10, 2, 1, clayD);
-        apx(ox + 6, 6, rim);
-        apx(ox + 7, 7, rim);
-        apx(ox + 6, 8, rim);
-    }
-    // chick frames: 8x8 boxes at (48,1) and (56,1), content 6x6 at +1,+1
-    {
-        const Color body  = { 252, 214, 64, 255 };
-        const Color bodyH = { 255, 244, 168, 255 };
-        const Color wing  = { 226, 172, 48, 255 };
-        const Color eye   = { 26, 20, 16, 255 };
-        const Color beak  = { 244, 138, 46, 255 };
-        const Color leg   = { 222, 138, 46, 255 };
-        const Color outl  = { 48, 30, 12, 255 };
-        for (int f = 0; f < 2; f++)
+        const Color rimL  = { 164, 100, 58, 255 };
+        arect(ox + 5, oy + 3, 8, 2, rim);
+        arect(ox + 6, oy + 3, 6, 1, rimL);
+        arect(ox + 7, oy + 4, 4, 1, rim);
+        arect(ox + 6, oy + 5, 6, 2, clayD);
+        arect(ox + 8, oy + 5, 2, 2, clay);
+        aellipse(ox + 9, oy + 11, 6, 5, clay, 0.0f);
+        aellipse(ox + 6, oy + 9, 2, 3, clayL, 0.0f);
+        aellipse(ox + 12, oy + 13, 2, 2, clayD, 0.0f);
+        // decorative band with zigzag
+        for (int x = 4; x <= 14; x++)
         {
-            int ox = (f == 0)? 49 : 57, oy = 2;
-            aellipse(ox + 2, oy + 3, 2, 2, body, 0.0f);
-            apx(ox + 1, oy + 2, bodyH);
-            apx(ox + 2, oy + 2, bodyH);
-            aellipse(ox + 3, oy + 1, 1, 1, body, 0.0f);
-            apx(ox + 4, oy + 1, eye);
-            apx(ox + 5, oy + 2, beak);
-            if (f == 0) { apx(ox + 1, oy + 3, wing); apx(ox + 1, oy + 4, wing); }
-            else { apx(ox + 0, oy + 2, wing); apx(ox + 0, oy + 3, wing); }
-            apx(ox + 2, oy + 5, leg);
-            apx(ox + 4, oy + 5, leg);
-            aOutline(ox - 1, oy - 1, 8, 8, outl);
+            float yy = 12.0f + (float)((x*3) % 5)*0.35f;
+            int yi = (int)yy;
+            if (((x + 1) & 1) != 0) apx(ox + x, oy + yi, clayM);
+            else apx(ox + x, oy + yi, clayD);
         }
+        arect(ox + 6, oy + 15, 6, 2, clayD);
+        arect(ox + 7, oy + 15, 4, 1, clay);
+        // crack
+        apx(ox + 11, oy + 8, rim); apx(ox + 12, oy + 9, rim); apx(ox + 11, oy + 10, rim);
+        apx(ox + 12, oy + 11, clayD);
     }
-    // potion: 6x9 box at (64,1)
+    // wall torches: 18x18 left-wall mount frames at (144,18)/(162,18), mirrored right-wall
+    // copies at (180,18)/(198,18)
     {
-        const Color cork  = { 166, 112, 58, 255 };
-        const Color glass = { 130, 158, 190, 255 };
-        const Color liq   = { 156, 74, 208, 255 };
-        const Color liqH  = { 224, 180, 255, 255 };
-        const Color outl  = { 30, 20, 42, 255 };
-        arect(66, 2, 2, 1, cork);
-        arect(66, 3, 2, 2, glass);
-        aellipse(67, 7, 2, 2, liq, 0.0f);
-        apx(66, 6, liqH);
-        apx(66, 7, liqH);
-        apx(68, 7, liq);
-        apx(67, 8, liq);
-        aOutline(64, 1, 6, 9, outl);
-    }
-    // wall torches: 12x12 left-wall mount frames at (0,104)/(12,104), mirrored right-wall
-    // copies at (24,104)/(36,104); hanging oil lamp 12x12 at (48,104)
-    {
-        const Color iron  = { 78, 82, 96, 255 };
-        const Color ironH = { 122, 128, 144, 255 };
+        const Color iron  = { 82, 86, 102, 255 };
+        const Color ironH = { 132, 138, 156, 255 };
         const Color ironD = { 48, 52, 64, 255 };
-        const Color wood  = { 124, 84, 44, 255 };
-        const Color woodD = { 88, 58, 30, 255 };
-        const Color flO   = { 255, 146, 38, 255 };
+        const Color wood  = { 130, 88, 46, 255 };
+        const Color woodL = { 168, 120, 66, 255 };
+        const Color woodD = { 90, 60, 32, 255 };
+        const Color flO   = { 255, 150, 40, 255 };
         const Color flR   = { 236, 96, 28, 255 };
-        const Color flY   = { 255, 214, 96, 255 };
-        const Color flW   = { 255, 244, 178, 255 };
+        const Color flY   = { 255, 216, 98, 255 };
+        const Color flW   = { 255, 246, 184, 255 };
         for (int f = 0; f < 2; f++)
         {
-            int ox = f*12, oy = 104;
-            // wall plate + arm
-            arect(ox + 0, oy + 4, 2, 5, ironD);
-            apx(ox + 0, oy + 4, ironH);
-            arect(ox + 1, oy + 6, 4, 1, iron);
-            apx(ox + 2, oy + 6, ironH);
-            // angled wooden torch stick + cup
-            for (int i = 0; i < 4; i++)
+            const int ox = 144 + f*18, oy = 18;
+            // wall plate + arm + brace
+            arect(ox + 0, oy + 5, 3, 8, ironD);
+            arect(ox + 0, oy + 5, 1, 4, ironH);
+            apx(ox + 1, oy + 6, ironH); apx(ox + 1, oy + 10, iron);
+            arect(ox + 3, oy + 9, 5, 2, iron);
+            apx(ox + 3, oy + 9, ironH); apx(ox + 4, oy + 9, ironH);
+            apx(ox + 3, oy + 11, ironD); apx(ox + 4, oy + 12, ironD);
+            // angled torch stick + band + cup
+            for (int i = 0; i < 7; i++)
             {
-                apx(ox + 3 + i, oy + 9 - i, wood);
-                apx(ox + 4 + i, oy + 9 - i, woodD);
+                apx(ox + 6 + i, oy + 14 - i, ((i % 3) == 0)? woodL : wood);
+                apx(ox + 7 + i, oy + 14 - i, woodD);
             }
-            apx(ox + 4, oy + 5, iron);
-            apx(ox + 5, oy + 4, iron);
-            apx(ox + 6, oy + 4, ironH);
-            // flame at the cup tip
+            apx(ox + 11, oy + 6, iron);
+            apx(ox + 12, oy + 5, iron);
+            arect(ox + 11, oy + 6, 4, 1, iron);
+            apx(ox + 12, oy + 5, ironH); apx(ox + 13, oy + 4, ironH);
+            // flame at the cup tip (two shapes)
             if (f == 0)
             {
-                apx(ox + 5, oy + 0, flR);
-                apx(ox + 4, oy + 1, flO); apx(ox + 5, oy + 1, flY); apx(ox + 6, oy + 1, flO);
-                apx(ox + 4, oy + 2, flR); apx(ox + 5, oy + 2, flW); apx(ox + 6, oy + 2, flY); apx(ox + 7, oy + 2, flR);
-                apx(ox + 4, oy + 3, flO); apx(ox + 5, oy + 3, flY); apx(ox + 6, oy + 3, flO); apx(ox + 7, oy + 3, flR);
+                apx(ox + 12, oy + 0, flR); apx(ox + 13, oy + 0, flR);
+                apx(ox + 11, oy + 1, flO); apx(ox + 12, oy + 1, flY); apx(ox + 13, oy + 1, flO); apx(ox + 14, oy + 1, flR);
+                apx(ox + 10, oy + 2, flR); apx(ox + 11, oy + 2, flO); apx(ox + 12, oy + 2, flY); apx(ox + 13, oy + 2, flW); apx(ox + 14, oy + 2, flO); apx(ox + 15, oy + 2, flR);
+                apx(ox + 10, oy + 3, flO); apx(ox + 11, oy + 3, flY); apx(ox + 12, oy + 3, flW); apx(ox + 13, oy + 3, flY); apx(ox + 14, oy + 3, flO); apx(ox + 15, oy + 3, flR);
+                apx(ox + 11, oy + 4, flR); apx(ox + 12, oy + 4, flO); apx(ox + 13, oy + 4, flY); apx(ox + 14, oy + 4, flR);
+                apx(ox + 11, oy + 5, flO); apx(ox + 12, oy + 5, flR); apx(ox + 13, oy + 5, flR);
             }
             else
             {
-                apx(ox + 6, oy + 0, flR);
-                apx(ox + 5, oy + 1, flO); apx(ox + 6, oy + 1, flY); apx(ox + 7, oy + 1, flO);
-                apx(ox + 4, oy + 2, flR); apx(ox + 5, oy + 2, flY); apx(ox + 6, oy + 2, flW); apx(ox + 7, oy + 2, flO);
-                apx(ox + 4, oy + 3, flR); apx(ox + 5, oy + 3, flO); apx(ox + 6, oy + 3, flY); apx(ox + 7, oy + 3, flO);
-                apx(ox + 8, oy + 3, flR);
+                apx(ox + 13, oy + 0, flR); apx(ox + 14, oy + 0, flR);
+                apx(ox + 12, oy + 1, flO); apx(ox + 13, oy + 1, flY); apx(ox + 14, oy + 1, flO); apx(ox + 15, oy + 1, flR);
+                apx(ox + 10, oy + 2, flR); apx(ox + 11, oy + 2, flO); apx(ox + 12, oy + 2, flY); apx(ox + 13, oy + 2, flW); apx(ox + 14, oy + 2, flY); apx(ox + 15, oy + 2, flO);
+                apx(ox + 10, oy + 3, flO); apx(ox + 11, oy + 3, flY); apx(ox + 12, oy + 3, flW); apx(ox + 13, oy + 3, flW); apx(ox + 14, oy + 3, flO); apx(ox + 15, oy + 3, flR);
+                apx(ox + 10, oy + 4, flR); apx(ox + 11, oy + 4, flO); apx(ox + 12, oy + 4, flY); apx(ox + 13, oy + 4, flO); apx(ox + 14, oy + 4, flR);
+                apx(ox + 11, oy + 5, flR); apx(ox + 12, oy + 5, flO); apx(ox + 13, oy + 5, flR);
             }
         }
         // mirror the two left-mount frames for right-wall mounting
         Color *p = (Color *)atlasImg.data;
         for (int f = 0; f < 2; f++)
-            for (int j = 0; j < 12; j++)
-                for (int i = 0; i < 12; i++)
-                    p[(104 + j)*ATLW + 24 + f*12 + i] = p[(104 + j)*ATLW + f*12 + (11 - i)];
-        // hanging oil lamp body (centered 12x12, chain drawn separately) at (48,104)
+            for (int j = 0; j < 18; j++)
+                for (int i = 0; i < 18; i++)
+                    p[(18 + j)*ATLW + 180 + f*18 + i] = p[(18 + j)*ATLW + 144 + f*18 + (17 - i)];
+    }
+    // hanging oil lamp body (centered 18x18, chain drawn separately) at (216,18)
+    {
+        const int ox = 216, oy = 18;
+        const Color iron  = { 82, 86, 102, 255 };
+        const Color ironH = { 132, 138, 156, 255 };
+        const Color ironD = { 48, 52, 64, 255 };
+        const Color glowY = { 255, 228, 126, 255 };
+        const Color glowW = { 255, 250, 208, 255 };
+        const Color glowO = { 240, 166, 68, 255 };
+        const Color glowD = { 204, 122, 44, 255 };
+        // ring + cap
+        apx(ox + 8, oy + 0, ironH); apx(ox + 9, oy + 0, ironD);
+        apx(ox + 8, oy + 1, iron);  apx(ox + 9, oy + 1, ironD);
+        for (int x = 6; x <= 11; x++) apx(ox + x, oy + 2, iron);
+        apx(ox + 6, oy + 2, ironH); apx(ox + 7, oy + 2, ironH);
+        for (int x = 5; x <= 12; x++) apx(ox + x, oy + 3, iron);
+        apx(ox + 5, oy + 3, ironH); apx(ox + 6, oy + 3, ironH);
+        for (int x = 5; x <= 12; x++) apx(ox + x, oy + 4, ironD);
+        // frame sides
+        for (int y = 5; y <= 13; y++)
         {
-            const int ox = 48, oy = 104;
-            const Color glowY = { 255, 226, 122, 255 };
-            const Color glowW = { 255, 248, 200, 255 };
-            const Color glowO = { 240, 164, 66, 255 };
-            apx(ox + 5, oy + 0, ironH); apx(ox + 6, oy + 0, ironD);
-            apx(ox + 5, oy + 1, iron);  apx(ox + 6, oy + 1, ironD);
-            for (int x = 4; x <= 7; x++) apx(ox + x, oy + 2, iron);
-            apx(ox + 4, oy + 2, ironH);
-            for (int x = 3; x <= 8; x++) apx(ox + x, oy + 3, iron);
-            apx(ox + 3, oy + 3, ironH);
-            for (int y = 4; y <= 9; y++) { apx(ox + 3, oy + y, ironD); apx(ox + 8, oy + y, ironD); }
-            for (int x = 4; x <= 7; x++) apx(ox + x, oy + 4, glowY);
-            apx(ox + 4, oy + 5, glowO); apx(ox + 5, oy + 5, glowW); apx(ox + 6, oy + 5, glowW); apx(ox + 7, oy + 5, glowO);
-            apx(ox + 4, oy + 6, glowY); apx(ox + 5, oy + 6, glowW); apx(ox + 6, oy + 6, glowW); apx(ox + 7, oy + 6, glowY);
-            for (int x = 4; x <= 7; x++) apx(ox + x, oy + 7, glowY);
-            for (int x = 4; x <= 7; x++) apx(ox + x, oy + 8, glowY);
-            for (int x = 4; x <= 7; x++) apx(ox + x, oy + 9, glowO);
-            for (int x = 4; x <= 7; x++) apx(ox + x, oy + 10, iron);
-            apx(ox + 5, oy + 11, ironD); apx(ox + 6, oy + 11, ironD);
+            apx(ox + 4, oy + y, (y == 5)? ironH : iron);
+            apx(ox + 5, oy + y, ironD);
+            apx(ox + 12, oy + y, ironD);
+            apx(ox + 13, oy + y, (y == 5)? ironH : iron);
         }
+        // warm glass body
+        for (int x = 6; x <= 11; x++) apx(ox + x, oy + 5, glowY);
+        apx(ox + 6, oy + 6, glowO); apx(ox + 7, oy + 6, glowY); apx(ox + 8, oy + 6, glowW); apx(ox + 9, oy + 6, glowW); apx(ox + 10, oy + 6, glowY); apx(ox + 11, oy + 6, glowO);
+        apx(ox + 6, oy + 7, glowO); apx(ox + 7, oy + 7, glowW); apx(ox + 8, oy + 7, glowW); apx(ox + 9, oy + 7, glowW); apx(ox + 10, oy + 7, glowY); apx(ox + 11, oy + 7, glowY);
+        apx(ox + 6, oy + 8, glowY); apx(ox + 7, oy + 8, glowW); apx(ox + 8, oy + 8, glowW); apx(ox + 9, oy + 8, glowY); apx(ox + 10, oy + 8, glowY); apx(ox + 11, oy + 8, glowO);
+        apx(ox + 6, oy + 9, glowY); apx(ox + 7, oy + 9, glowY); apx(ox + 8, oy + 9, glowY); apx(ox + 9, oy + 9, glowY); apx(ox + 10, oy + 9, glowY); apx(ox + 11, oy + 9, glowO);
+        for (int x = 6; x <= 11; x++) apx(ox + x, oy + 10, glowY);
+        for (int x = 6; x <= 11; x++) apx(ox + x, oy + 11, glowO);
+        for (int x = 6; x <= 11; x++) apx(ox + x, oy + 12, glowO);
+        for (int x = 7; x <= 10; x++) apx(ox + x, oy + 13, glowD);
+        // base
+        for (int x = 5; x <= 12; x++) apx(ox + x, oy + 14, iron);
+        apx(ox + 5, oy + 14, ironH); apx(ox + 6, oy + 14, ironH);
+        for (int x = 6; x <= 11; x++) apx(ox + x, oy + 15, ironD);
+        apx(ox + 7, oy + 16, ironD); apx(ox + 8, oy + 16, ironD); apx(ox + 9, oy + 16, ironD); apx(ox + 10, oy + 16, ironD);
+    }
+    // chick frames 12x12 boxes at (48,80) and (60,80), content inset 1, outlined
+    {
+        const Color body  = { 254, 218, 68, 255 };
+        const Color bodyH = { 255, 246, 172, 255 };
+        const Color bodyD = { 228, 176, 52, 255 };
+        const Color wing  = { 230, 174, 50, 255 };
+        const Color wingD = { 190, 134, 36, 255 };
+        const Color eye   = { 26, 20, 16, 255 };
+        const Color beak  = { 246, 140, 46, 255 };
+        const Color beakD = { 210, 104, 34, 255 };
+        const Color leg   = { 226, 140, 46, 255 };
+        const Color legD  = { 176, 100, 34, 255 };
+        const Color outl  = { 48, 30, 12, 255 };
+        for (int f = 0; f < 2; f++)
+        {
+            const int ox = (f == 0)? 48 : 60, oy = 80;
+            int dy = (f == 0)? 0 : -1;
+            aellipse(ox + 6, oy + 6 + dy, 3, 3, body, 0.0f);
+            apx(ox + 4, oy + 4 + dy, bodyH); apx(ox + 5, oy + 4 + dy, bodyH); apx(ox + 5, oy + 5 + dy, bodyH);
+            apx(ox + 4, oy + 7 + dy, bodyD); apx(ox + 5, oy + 8 + dy, bodyD); apx(ox + 6, oy + 8 + dy, bodyD);
+            aellipse(ox + 8, oy + 3 + dy, 2, 2, body, 0.0f);
+            apx(ox + 8, oy + 2 + dy, bodyH); apx(ox + 8, oy + 3 + dy, body);
+            if (f == 0)
+            {
+                apx(ox + 4, oy + 5, wing); apx(ox + 4, oy + 6, wing); apx(ox + 5, oy + 6, wingD);
+                apx(ox + 9, oy + 3, eye); apx(ox + 10, oy + 4, beak);
+            }
+            else
+            {
+                apx(ox + 3, oy + 3 + dy, wing); apx(ox + 3, oy + 4 + dy, wing); apx(ox + 4, oy + 4 + dy, wingD);
+                apx(ox + 9, oy + 3 + dy, bodyH); apx(ox + 10, oy + 4 + dy, beak); apx(ox + 10, oy + 5 + dy, beakD);
+            }
+            apx(ox + 5, oy + 9, leg); apx(ox + 6, oy + 9, legD);
+            apx(ox + 7, oy + 9, leg); apx(ox + 8, oy + 9, legD);
+            aOutline(ox, 80, 12, 12, outl);
+        }
+    }
+    // potion flask 9x15 at (72,80), content inset 1, outlined
+    {
+        const int ox = 72, oy = 80;
+        const Color cork  = { 172, 120, 64, 255 };
+        const Color corkD = { 136, 92, 46, 255 };
+        const Color glass = { 136, 164, 196, 255 };
+        const Color glassL= { 190, 214, 236, 255 };
+        const Color glassD= { 100, 124, 154, 255 };
+        const Color liq   = { 162, 78, 216, 255 };
+        const Color liqL  = { 190, 108, 236, 255 };
+        const Color liqH  = { 226, 190, 255, 255 };
+        const Color liqD  = { 116, 50, 160, 255 };
+        const Color outl  = { 30, 20, 42, 255 };
+        arect(ox + 3, oy + 1, 3, 2, cork);
+        apx(ox + 3, oy + 1, (Color){ 204, 154, 92, 255 });
+        apx(ox + 5, oy + 2, corkD);
+        arect(ox + 3, oy + 3, 3, 3, glass);
+        apx(ox + 3, oy + 3, glassL); apx(ox + 3, oy + 4, glassL);
+        apx(ox + 5, oy + 3, glassD); apx(ox + 5, oy + 4, glassD);
+        aellipse(ox + 4, oy + 9, 3, 4, glass, 0.0f);
+        // liquid fills the lower flask with a wavy surface
+        for (int y = 7; y <= 12; y++)
+            for (int x = 1; x <= 7; x++)
+            {
+                float dx = (float)(x - 4)/3.0f, dy = (float)(y - 9)/4.0f;
+                if ((dx*dx + dy*dy) > 1.0f) continue;
+                Color c = liq;
+                if (y == 7) c = (((x + y) & 1) == 0)? liqL : liq;
+                if ((y >= 11) || (x >= 6)) c = liqD;
+                apx(ox + x, oy + y, c);
+            }
+        apx(ox + 2, oy + 8, liqH); apx(ox + 2, oy + 9, liqH); apx(ox + 3, oy + 7, liqL);
+        apx(ox + 5, oy + 10, liqH); apx(ox + 5, oy + 11, liqL);
+        apx(ox + 1, oy + 10, glassD); apx(ox + 7, oy + 10, glassD); apx(ox + 4, oy + 13, glassD);
+        aOutline(72, 80, 9, 15, outl);
+    }
+}
+
+static void aleaf(int ox, int oy, int x, int y, int dir, Color lt, Color md, Color dk)
+{
+    for (int i = 0; i < 4; i++)
+    {
+        int px = ox + x + ((dir > 0)? i : -i);
+        apx(px, oy + y + 1, md);
+        if (i == 1) { apx(px, oy + y, lt); apx(px, oy + y + 2, md); }
+        if (i == 2) { apx(px, oy + y, md); apx(px, oy + y + 2, dk); }
+        if (i == 3) { apx(px, oy + y + 1, dk); }
     }
 }
 
 static void genDecor(void)
 {
-    // vines hanging from rock (12x12, top anchored) at (0,76) and (12,76)
+    // hanging vines 18x18 (top anchored) at (0,62) and (18,62)
     {
-        const Color dk = { 34, 96, 52, 255 };
+        const Color dk = { 32, 94, 52, 255 };
         const Color md = { 58, 142, 68, 255 };
-        const Color lt = { 104, 190, 90, 255 };
-        {
-            const int ox = 0, oy = 76;
-            for (int y = 0; y < 9; y++)
+        const Color lt = { 106, 192, 92, 255 };
+        const Color hi = { 152, 222, 118, 255 };
+        { // variant 0
+            const int ox = 0, oy = 62;
+            for (int y = 0; y < 14; y++)
             {
-                int x = 5 + ((y/3) & 1);
-                apx(ox + x, oy + y, md);
+                int x = 8 + (((y/4) & 1)? 1 : 0);
+                apx(ox + x, oy + y, ((y % 5) == 0)? lt : md);
                 apx(ox + x + 1, oy + y, dk);
             }
-            apx(ox + 3, oy + 1, lt); apx(ox + 4, oy + 1, md); apx(ox + 3, oy + 2, md);
-            apx(ox + 7, oy + 3, md); apx(ox + 8, oy + 3, lt); apx(ox + 8, oy + 4, md);
-            apx(ox + 3, oy + 5, dk); apx(ox + 4, oy + 5, md); apx(ox + 4, oy + 6, lt);
-            apx(ox + 6, oy + 8, lt); apx(ox + 6, oy + 9, md); apx(ox + 7, oy + 9, dk);
+            for (int y = 0; y < 9; y++) { apx(ox + 5, oy + y, md); apx(ox + 6, oy + y, dk); }
+            aleaf(ox, oy, 7, 2, +1, lt, md, dk);
+            aleaf(ox, oy, 8, 5, -1, lt, md, dk);
+            aleaf(ox, oy, 8, 8, +1, hi, md, dk);
+            aleaf(ox, oy, 4, 6, -1, lt, md, dk);
+            aleaf(ox, oy, 8, 11, -1, lt, md, dk);
+            apx(ox + 9, oy + 13, lt); apx(ox + 9, oy + 14, md);
+            apx(ox + 8, oy + 15, lt); apx(ox + 10, oy + 12, md);
+            apx(ox + 6, oy + 10, dk); apx(ox + 6, oy + 11, md); apx(ox + 6, oy + 12, lt);
         }
-        {
-            const int ox = 12, oy = 76;
-            for (int y = 0; y < 11; y++)
+        { // variant 1
+            const int ox = 18, oy = 62;
+            for (int y = 0; y < 17; y++)
             {
-                int x = 6 - ((y/4) & 1);
-                apx(ox + x, oy + y, md);
+                int x = 9 - (((y/5) & 1)? 1 : 0);
+                apx(ox + x, oy + y, ((y % 6) == 1)? lt : md);
                 apx(ox + x - 1, oy + y, dk);
             }
-            apx(ox + 4, oy + 0, lt); apx(ox + 3, oy + 1, md); apx(ox + 2, oy + 2, lt);
-            apx(ox + 8, oy + 2, md); apx(ox + 9, oy + 2, lt); apx(ox + 9, oy + 3, md);
-            apx(ox + 3, oy + 5, md); apx(ox + 2, oy + 6, lt); apx(ox + 4, oy + 7, dk);
-            apx(ox + 5, oy + 8, lt); apx(ox + 5, oy + 9, md);
-            apx(ox + 9, oy + 9, md); apx(ox + 8, oy + 9, lt);
-            apx(ox + 5, oy + 10, lt);
+            for (int y = 0; y < 12; y++) { apx(ox + 13, oy + y, md); apx(ox + 14, oy + y, dk); }
+            aleaf(ox, oy, 8, 1, -1, lt, md, dk);
+            aleaf(ox, oy, 9, 4, +1, lt, md, dk);
+            aleaf(ox, oy, 8, 7, -1, hi, md, dk);
+            aleaf(ox, oy, 9, 10, +1, lt, md, dk);
+            aleaf(ox, oy, 8, 13, -1, lt, md, dk);
+            aleaf(ox, oy, 12, 6, -1, lt, md, dk);
+            apx(ox + 8, oy + 16, lt); apx(ox + 7, oy + 15, md);
         }
     }
-    // floor plants (12x12, bottom anchored) at (24,76), (36,76), (48,76)
+    // floor plants 18x18 (bottom anchored): grass tuft + flower, fern, mushroom + grass
     {
-        const Color gLt = { 108, 194, 92, 255 };
-        const Color gMd = { 62, 144, 68, 255 };
-        const Color gDk = { 34, 96, 52, 255 };
-        {
-            const int ox = 24, oy = 76;
-            static const int bx[4] = { 3, 5, 7, 9 };
-            static const int bh[4] = { 4, 6, 3, 5 };
-            for (int k = 0; k < 4; k++)
-                for (int i = 0; i < bh[k]; i++)
-                    apx(ox + bx[k], oy + 11 - i, (i == bh[k] - 1)? gLt : ((k == 1)? gMd : gDk));
-            apx(ox + 2, oy + 11, gDk);
-            apx(ox + 10, oy + 11, gDk);
+        const Color gDk = { 32, 92, 50, 255 };
+        const Color gMd = { 58, 140, 66, 255 };
+        const Color gLt = { 102, 190, 88, 255 };
+        const Color gHi = { 150, 220, 120, 255 };
+        { // grass tuft at (36,62)
+            const int ox = 36, oy = 62;
+            static const int bx[6] = { 3, 5, 7, 9, 11, 13 };
+            static const int bh[6] = { 5, 8, 4, 9, 6, 4 };
+            for (int k = 0; k < 6; k++)
+            {
+                int x = bx[k], h = bh[k];
+                for (int i = 0; i < h; i++)
+                {
+                    Color c = (i == h - 1)? gHi : ((i > h/2)? gLt : gMd);
+                    apx(ox + x, oy + 17 - i, c);
+                    if (i < h - 1) apx(ox + x + 1, oy + 17 - i, (i > h/2)? gMd : gDk);
+                }
+            }
+            // small white flower on the right
+            for (int y = 12; y <= 15; y++) apx(ox + 15, oy + y, gDk);
+            apx(ox + 14, oy + 6, gHi); apx(ox + 15, oy + 5, gHi); apx(ox + 16, oy + 6, gLt);
+            apx(ox + 14, oy + 8, gLt); apx(ox + 16, oy + 8, gHi); apx(ox + 15, oy + 9, gMd);
+            apx(ox + 13, oy + 7, gLt); apx(ox + 17, oy + 7, gLt);
+            apx(ox + 15, oy + 7, (Color){ 250, 214, 90, 255 });
+            for (int x = 2; x <= 16; x++) if ((x & 1) == 0) apx(ox + x, oy + 17, gDk);
         }
-        {
-            const int ox = 36, oy = 76;
-            for (int i = 0; i < 5; i++) apx(ox + 6, oy + 11 - i, gMd);
-            apx(ox + 5, oy + 10, gLt); apx(ox + 4, oy + 9, gMd); apx(ox + 3, oy + 8, gDk); apx(ox + 2, oy + 8, gMd);
-            apx(ox + 7, oy + 10, gLt); apx(ox + 8, oy + 9, gMd); apx(ox + 9, oy + 8, gDk); apx(ox + 10, oy + 8, gMd);
-            apx(ox + 5, oy + 8, gMd); apx(ox + 4, oy + 7, gLt); apx(ox + 7, oy + 8, gMd); apx(ox + 8, oy + 7, gLt);
-            apx(ox + 4, oy + 11, gDk); apx(ox + 7, oy + 11, gDk);
+        { // fern at (54,62)
+            const int ox = 54, oy = 62;
+            for (int y = 6; y <= 17; y++) { apx(ox + 9, oy + y, gMd); apx(ox + 10, oy + y, gDk); }
+            aleaf(ox, oy, 7, 12, -1, gLt, gMd, gDk);
+            aleaf(ox, oy, 11, 12, +1, gLt, gMd, gDk);
+            aleaf(ox, oy, 7, 9, -1, gHi, gMd, gDk);
+            aleaf(ox, oy, 11, 9, +1, gHi, gMd, gDk);
+            aleaf(ox, oy, 7, 6, -1, gLt, gMd, gDk);
+            aleaf(ox, oy, 11, 6, +1, gLt, gMd, gDk);
+            apx(ox + 9, oy + 5, gHi); apx(ox + 10, oy + 4, gLt); apx(ox + 11, oy + 3, gMd);
+            apx(ox + 8, oy + 4, gLt); apx(ox + 8, oy + 5, gMd);
+            apx(ox + 8, oy + 16, gDk); apx(ox + 11, oy + 17, gDk); apx(ox + 7, oy + 17, gDk);
         }
-        {
-            const int ox = 48, oy = 76;
-            const Color capD = { 190, 66, 52, 255 };
-            const Color capL = { 230, 96, 68, 255 };
-            const Color spot = { 252, 238, 220, 255 };
-            const Color stem = { 226, 212, 184, 255 };
-            for (int x = 4; x <= 7; x++) apx(ox + x, oy + 6, capL);
-            for (int x = 3; x <= 8; x++) apx(ox + x, oy + 7, capL);
-            for (int x = 2; x <= 9; x++) apx(ox + x, oy + 8, capD);
-            apx(ox + 4, oy + 7, spot); apx(ox + 7, oy + 7, spot); apx(ox + 5, oy + 6, spot);
-            for (int y = 9; y <= 11; y++) { apx(ox + 5, oy + y, stem); apx(ox + 6, oy + y, stem); }
-            apx(ox + 2, oy + 10, gMd); apx(ox + 2, oy + 11, gDk);
-            apx(ox + 9, oy + 9, gLt); apx(ox + 9, oy + 10, gMd); apx(ox + 9, oy + 11, gDk);
+        { // red-spotted mushroom + grass at (72,62)
+            const int ox = 72, oy = 62;
+            const Color capD = { 188, 64, 50, 255 };
+            const Color cap  = { 228, 94, 66, 255 };
+            const Color capL = { 250, 142, 108, 255 };
+            const Color spot = { 254, 242, 228, 255 };
+            const Color stemL= { 244, 228, 198, 255 };
+            const Color stem = { 228, 212, 182, 255 };
+            const Color stemD= { 186, 166, 138, 255 };
+            for (int x = 7; x <= 11; x++) apx(ox + x, oy + 5, capL);
+            for (int x = 5; x <= 13; x++) apx(ox + x, oy + 6, ((x <= 6) || (x >= 12))? cap : capL);
+            for (int x = 4; x <= 14; x++) apx(ox + x, oy + 7, ((x <= 5) || (x >= 13))? capD : cap);
+            for (int x = 3; x <= 15; x++) apx(ox + x, oy + 8, ((x <= 4) || (x >= 14))? capD : cap);
+            for (int x = 2; x <= 16; x++) apx(ox + x, oy + 9, ((x & 1) == 0)? capD : (Color){ 150, 52, 42, 255 });
+            // spots
+            apx(ox + 7, oy + 6, spot); apx(ox + 8, oy + 6, spot); apx(ox + 10, oy + 7, spot);
+            apx(ox + 11, oy + 7, spot); apx(ox + 6, oy + 8, spot); apx(ox + 13, oy + 8, spot);
+            apx(ox + 4, oy + 7, capL); apx(ox + 5, oy + 8, spot);
+            // stem
+            for (int y = 10; y <= 16; y++)
+            {
+                apx(ox + 8, oy + y, stemL);
+                apx(ox + 9, oy + y, stem);
+                apx(ox + 10, oy + y, stem);
+                apx(ox + 11, oy + y, stemD);
+            }
+            apx(ox + 7, oy + 12, stemD); apx(ox + 12, oy + 12, stemD);
+            // grass + tiny flower
+            for (int i = 0; i < 4; i++) { apx(ox + 3, oy + 16 - i, (i == 3)? gLt : gMd); apx(ox + 4, oy + 16 - i, gDk); }
+            for (int i = 0; i < 5; i++) { apx(ox + 15, oy + 16 - i, (i == 4)? gHi : gMd); apx(ox + 16, oy + 16 - i, gDk); }
+            apx(ox + 14, oy + 12, gHi); apx(ox + 15, oy + 11, gHi); apx(ox + 16, oy + 12, gLt);
+            apx(ox + 14, oy + 13, gLt); apx(ox + 16, oy + 13, gMd); apx(ox + 15, oy + 12, (Color){ 250, 214, 90, 255 });
+            for (int x = 2; x <= 16; x++) if ((x & 1) == 0) apx(ox + x, oy + 17, gDk);
         }
     }
-    // moss strips 12x4 at (60,76) and (72,76)
+    // moss strips 18x6 at (90,62) and (108,62)
     {
-        const Color dk = { 34, 96, 52, 255 };
-        const Color md = { 58, 142, 68, 255 };
-        const Color lt = { 104, 190, 90, 255 };
-        const int offs[2] = { 60, 72 };
-        static const int dripA[5] = { 1, 2, 5, 8, 10 };
-        static const int dripB[6] = { 0, 3, 4, 7, 9, 11 };
+        const Color dk = { 30, 88, 48, 255 };
+        const Color md = { 56, 138, 66, 255 };
+        const Color lt = { 102, 190, 88, 255 };
+        const Color hi = { 152, 222, 120, 255 };
+        const int offs[2] = { 90, 108 };
+        static const int dripA[8] = { 1, 2, 5, 7, 8, 12, 13, 16 };
+        static const int dripB[9] = { 0, 3, 4, 6, 9, 10, 12, 15, 17 };
         for (int v = 0; v < 2; v++)
         {
-            const int ox = offs[v], oy = 76;
-            for (int x = 0; x < 12; x++) apx(ox + x, oy + 0, ((x % 3) == 0)? lt : md);
-            for (int x = 0; x < 12; x++) apx(ox + x, oy + 1, ((x % 4) == 0)? dk : md);
-            int n = (v == 0)? 5 : 6;
+            const int ox = offs[v], oy = 62;
+            for (int x = 0; x < 18; x++)
+            {
+                apx(ox + x, oy + 0, ((x % 3) == 0)? lt : md);
+                apx(ox + x, oy + 1, ((x % 4) == 0)? dk : (((x % 7) == 2)? lt : md));
+            }
+            int n = (v == 0)? 8 : 9;
             for (int i = 0; i < n; i++)
             {
                 int x = (v == 0)? dripA[i] : dripB[i];
-                apx(ox + x, oy + 2, md);
-                if ((i & 1)) apx(ox + x, oy + 3, dk);
+                apx(ox + x, oy + 2, ((i & 1) == 0)? md : lt);
+                if ((i & 1) == 1) apx(ox + x, oy + 3, md);
+                if ((i % 3) == 0) apx(ox + x, oy + 4, dk);
+                if (i == 2) { apx(ox + x, oy + 4, md); apx(ox + x, oy + 5, dk); }
             }
+            if (v == 0) { apx(ox + 4, oy + 1, hi); apx(ox + 11, oy + 0, hi); }
+            else { apx(ox + 14, oy + 1, hi); apx(ox + 7, oy + 0, hi); }
         }
     }
-    // skeletons 16x10 boxes at (0,92) and (20,92), content inset 1, outlined
+    // skeletons 24x15 boxes at (0,80) and (24,80), content inset 1, outlined
     {
-        const Color bone  = { 224, 218, 200, 255 };
-        const Color boneD = { 168, 162, 144, 255 };
+        const Color bone  = { 228, 222, 204, 255 };
+        const Color boneL = { 250, 246, 232, 255 };
+        const Color boneD = { 172, 166, 148, 255 };
         const Color bone2 = { 132, 126, 110, 255 };
-        const Color sock  = { 34, 32, 36, 255 };
-        const Color outl  = { 28, 26, 24, 255 };
-        { // variant 0: skull right, ribs + spine to the left
-            const int ox = 0, oy = 92;
-            for (int x = 3; x <= 5; x++) apx(ox + x, oy + 2, bone);
-            for (int x = 2; x <= 6; x++) apx(ox + x, oy + 3, bone);
-            for (int x = 2; x <= 6; x++) apx(ox + x, oy + 4, bone);
-            apx(ox + 3, oy + 4, sock); apx(ox + 5, oy + 4, sock);
-            for (int x = 2; x <= 6; x++) apx(ox + x, oy + 5, bone);
-            for (int x = 3; x <= 5; x++) apx(ox + x, oy + 6, boneD);
-            apx(ox + 4, oy + 6, bone2);
-            for (int x = 4; x <= 10; x++) apx(ox + x, oy + 6, ((x & 1) == 0)? bone : boneD);
-            apx(ox + 11, oy + 6, bone); // skull sits a little higher on the spine
-            for (int k = 0; k < 3; k++)
+        const Color sock  = { 30, 28, 32, 255 };
+        const Color outl  = { 26, 24, 22, 255 };
+        { // variant 0: skull right, spine + ribcage to the left
+            const int ox = 0, oy = 80;
+            for (int x = 15; x <= 19; x++) apx(ox + x, oy + 3, boneL);
+            for (int x = 14; x <= 20; x++) apx(ox + x, oy + 4, bone);
+            apx(ox + 14, oy + 4, boneL); apx(ox + 15, oy + 4, boneL); apx(ox + 20, oy + 4, boneD);
+            for (int x = 13; x <= 21; x++) apx(ox + x, oy + 5, bone);
+            for (int x = 13; x <= 21; x++) apx(ox + x, oy + 6, bone);
+            apx(ox + 13, oy + 5, boneL); apx(ox + 21, oy + 5, boneD); apx(ox + 21, oy + 6, boneD);
+            // eye socket (2 rows) + nasal + jaw
+            apx(ox + 16, oy + 5, sock); apx(ox + 17, oy + 5, sock); apx(ox + 18, oy + 5, sock);
+            apx(ox + 16, oy + 6, sock); apx(ox + 17, oy + 6, sock); apx(ox + 18, oy + 6, sock);
+            apx(ox + 17, oy + 5, bone2); apx(ox + 17, oy + 6, bone2);
+            for (int x = 14; x <= 20; x++) apx(ox + x, oy + 7, bone);
+            apx(ox + 14, oy + 7, boneD); apx(ox + 19, oy + 7, sock); apx(ox + 20, oy + 7, sock);
+            for (int x = 15; x <= 21; x++) apx(ox + x, oy + 8, bone);
+            apx(ox + 16, oy + 8, boneD); apx(ox + 19, oy + 8, boneD); apx(ox + 21, oy + 8, bone2);
+            for (int x = 15; x <= 20; x++) apx(ox + x, oy + 9, ((x & 1) == 0)? bone : boneD);
+            apx(ox + 16, oy + 9, sock); apx(ox + 18, oy + 9, sock);
+            apx(ox + 15, oy + 9, boneD); apx(ox + 20, oy + 9, bone2);
+            // spine
+            for (int x = 3; x <= 13; x++) apx(ox + x, oy + 10, ((x & 1) == 0)? bone : boneD);
+            apx(ox + 3, oy + 10, boneL); apx(ox + 13, oy + 10, boneD);
+            // ribs
+            for (int k = 0; k < 4; k++)
             {
-                int x = 5 + k*2;
-                apx(ox + x, oy + 3, bone);
-                apx(ox + x, oy + 4, bone);
-                apx(ox + x, oy + 5, boneD);
+                int x0 = 4 + k*2;
+                apx(ox + x0, oy + 9, bone);
+                apx(ox + x0, oy + 8, bone);
+                apx(ox + x0 + 1, oy + 7, bone);
+                apx(ox + x0 + 1, oy + 6, boneD);
+                apx(ox + x0, oy + 8, boneD);
+                apx(ox + x0 + 1, oy + 8, bone);
             }
-            apx(ox + 3, oy + 5, boneD);
-            apx(ox + 2, oy + 7, bone); apx(ox + 3, oy + 7, boneD); apx(ox + 1, oy + 6, boneD);
-            apx(ox + 13, oy + 7, bone); apx(ox + 14, oy + 7, boneD);
-            aOutline(0, 92, 16, 10, outl);
+            // arm + leg bones
+            apx(ox + 1, oy + 12, boneL); apx(ox + 2, oy + 12, bone); apx(ox + 3, oy + 11, bone); apx(ox + 3, oy + 11, boneD);
+            apx(ox + 4, oy + 11, boneD); apx(ox + 2, oy + 13, bone2);
+            apx(ox + 8, oy + 12, bone); apx(ox + 9, oy + 12, boneD); apx(ox + 10, oy + 13, bone); apx(ox + 11, oy + 13, boneD);
+            apx(ox + 12, oy + 13, bone2); apx(ox + 7, oy + 13, boneD);
+            aOutline(0, 80, 24, 15, outl);
         }
         { // variant 1: skull left, crossed bones right
-            const int ox = 20, oy = 92;
-            for (int x = 3; x <= 5; x++) apx(ox + x, oy + 2, bone);
-            for (int x = 2; x <= 6; x++) apx(ox + x, oy + 3, bone);
-            for (int x = 2; x <= 6; x++) apx(ox + x, oy + 4, bone);
-            apx(ox + 3, oy + 4, sock); apx(ox + 5, oy + 4, sock);
-            for (int x = 2; x <= 6; x++) apx(ox + x, oy + 5, bone);
-            for (int x = 3; x <= 5; x++) apx(ox + x, oy + 6, boneD);
-            apx(ox + 4, oy + 6, bone2);
-            for (int i = 0; i < 6; i++)
+            const int ox = 24, oy = 80;
+            for (int x = 5; x <= 9; x++) apx(ox + x, oy + 3, boneL);
+            for (int x = 4; x <= 10; x++) apx(ox + x, oy + 4, bone);
+            apx(ox + 4, oy + 4, boneD); apx(ox + 8, oy + 4, boneL); apx(ox + 9, oy + 4, boneL); apx(ox + 10, oy + 4, boneD);
+            for (int x = 3; x <= 11; x++) apx(ox + x, oy + 5, bone);
+            for (int x = 3; x <= 11; x++) apx(ox + x, oy + 6, bone);
+            apx(ox + 3, oy + 5, boneD); apx(ox + 3, oy + 6, boneD); apx(ox + 11, oy + 5, boneL);
+            apx(ox + 5, oy + 5, sock); apx(ox + 6, oy + 5, sock); apx(ox + 7, oy + 5, sock);
+            apx(ox + 5, oy + 6, sock); apx(ox + 6, oy + 6, sock); apx(ox + 7, oy + 6, sock);
+            apx(ox + 6, oy + 5, bone2); apx(ox + 6, oy + 6, bone2);
+            for (int x = 4; x <= 10; x++) apx(ox + x, oy + 7, bone);
+            apx(ox + 4, oy + 7, sock); apx(ox + 5, oy + 7, sock); apx(ox + 10, oy + 7, boneD);
+            for (int x = 4; x <= 11; x++) apx(ox + x, oy + 8, bone);
+            apx(ox + 5, oy + 8, boneD); apx(ox + 8, oy + 8, boneD); apx(ox + 11, oy + 8, bone2);
+            for (int x = 5; x <= 10; x++) apx(ox + x, oy + 9, ((x & 1) == 0)? bone : boneD);
+            apx(ox + 6, oy + 9, sock); apx(ox + 8, oy + 9, sock);
+            // crossed long bones
+            for (int i = 0; i < 10; i++)
             {
-                apx(ox + 8 + i, oy + 6 - i, bone);
-                apx(ox + 9 + i, oy + 6 - i, boneD);
-                apx(ox + 8 + i, oy + 2 + i, bone);
-                apx(ox + 9 + i, oy + 2 + i, boneD);
+                int xx = 12 + i;
+                int y1 = 12 - (i*9)/10;
+                apx(ox + xx, oy + y1, bone);
+                apx(ox + xx, oy + y1 - 1, boneD);
+                int y2 = 4 + (i*9)/10;
+                apx(ox + xx, oy + y2, boneL);
+                apx(ox + xx, oy + y2 + 1, boneD);
             }
-            apx(ox + 7, oy + 6, boneD); apx(ox + 14, oy + 1, bone);
-            apx(ox + 7, oy + 2, bone); apx(ox + 14, oy + 7, boneD);
-            aOutline(20, 92, 16, 10, outl);
+            // knobby bone ends
+            apx(ox + 11, oy + 12, boneL); apx(ox + 11, oy + 13, bone); apx(ox + 12, oy + 13, boneD);
+            apx(ox + 21, oy + 2, bone); apx(ox + 21, oy + 3, boneL); apx(ox + 22, oy + 3, boneD);
+            apx(ox + 11, oy + 3, boneL); apx(ox + 11, oy + 4, bone); apx(ox + 12, oy + 4, boneD);
+            apx(ox + 21, oy + 12, bone); apx(ox + 22, oy + 12, boneD); apx(ox + 21, oy + 13, boneD);
+            // small cracks
+            apx(ox + 15, oy + 9, bone2); apx(ox + 18, oy + 4, bone2);
+            aOutline(24, 80, 24, 15, outl);
         }
     }
-    // treasure chests 12x10 boxes at (40,92) and (54,92)
+    // treasure chests 18x15 boxes at (90,68) and (108,68), content inset 1, outlined
     {
-        const Color wood  = { 152, 104, 56, 255 };
-        const Color woodL = { 198, 148, 82, 255 };
-        const Color woodD = { 104, 68, 34, 255 };
-        const Color iron  = { 84, 86, 98, 255 };
-        const Color ironL = { 122, 126, 140, 255 };
-        const Color gold  = { 244, 204, 92, 255 };
-        const Color goldL = { 255, 238, 162, 255 };
-        const Color dark  = { 26, 22, 24, 255 };
+        const Color wood  = { 156, 106, 58, 255 };
+        const Color woodL = { 200, 150, 84, 255 };
+        const Color woodH = { 228, 184, 112, 255 };
+        const Color woodD = { 108, 70, 36, 255 };
+        const Color woodDD= { 76, 48, 26, 255 };
+        const Color iron  = { 84, 86, 100, 255 };
+        const Color ironL = { 124, 128, 146, 255 };
+        const Color ironD = { 48, 52, 64, 255 };
+        const Color gold  = { 246, 206, 94, 255 };
+        const Color goldL = { 255, 238, 164, 255 };
+        const Color goldD = { 190, 146, 54, 255 };
+        const Color dark  = { 24, 20, 22, 255 };
         const Color outl  = { 30, 22, 16, 255 };
         { // variant 0: closed
-            const int ox = 40, oy = 92;
-            for (int x = 3; x <= 8; x++) apx(ox + x, oy + 1, woodL);
-            for (int x = 2; x <= 9; x++) apx(ox + x, oy + 2, woodL);
-            for (int x = 1; x <= 10; x++) apx(ox + x, oy + 3, wood);
-            apx(ox + 2, oy + 3, ironL); apx(ox + 9, oy + 3, iron);
-            for (int x = 1; x <= 10; x++) apx(ox + x, oy + 4, woodD);
-            apx(ox + 5, oy + 4, gold); apx(ox + 6, oy + 4, goldL);
-            for (int x = 1; x <= 10; x++) apx(ox + x, oy + 5, wood);
-            apx(ox + 5, oy + 5, goldL); apx(ox + 6, oy + 5, gold);
-            for (int x = 1; x <= 10; x++) apx(ox + x, oy + 6, wood);
-            for (int x = 1; x <= 10; x++) apx(ox + x, oy + 7, wood);
-            apx(ox + 2, oy + 2, iron); apx(ox + 9, oy + 2, iron);
-            apx(ox + 2, oy + 6, iron); apx(ox + 9, oy + 6, iron);
-            apx(ox + 2, oy + 7, iron); apx(ox + 9, oy + 7, iron);
-            for (int x = 2; x <= 9; x++) apx(ox + x, oy + 8, woodD);
-            aOutline(40, 92, 12, 10, outl);
+            const int ox = 90, oy = 68;
+            for (int x = 4; x <= 12; x++) apx(ox + x, oy + 2, woodL);
+            for (int x = 5; x <= 8; x++) apx(ox + x, oy + 2, woodH);
+            for (int x = 3; x <= 13; x++) apx(ox + x, oy + 3, woodL);
+            for (int x = 4; x <= 7; x++) apx(ox + x, oy + 3, woodH);
+            for (int x = 2; x <= 14; x++) apx(ox + x, oy + 4, wood);
+            for (int x = 2; x <= 14; x++) apx(ox + x, oy + 5, wood);
+            for (int x = 1; x <= 15; x++) apx(ox + x, oy + 6, woodDD);
+            for (int y = 7; y <= 11; y++)
+                for (int x = 1; x <= 15; x++)
+                    apx(ox + x, oy + y, ((y == 10) && ((x % 3) == 0))? woodD : wood);
+            for (int x = 2; x <= 14; x++) apx(ox + x, oy + 12, woodD);
+            for (int x = 3; x <= 13; x++) apx(ox + x, oy + 13, woodDD);
+            // lid + body iron bands with highlights and rivets
+            for (int y = 3; y <= 5; y++) { apx(ox + 4, oy + y, ironL); apx(ox + 5, oy + y, iron); apx(ox + 11, oy + y, iron); apx(ox + 12, oy + y, ironD); }
+            for (int y = 7; y <= 11; y++) { apx(ox + 2, oy + y, (y < 9)? ironL : iron); apx(ox + 3, oy + y, ironD); apx(ox + 13, oy + y, iron); apx(ox + 14, oy + y, ironD); }
+            apx(ox + 4, oy + 3, ironL); apx(ox + 11, oy + 3, ironL);
+            apx(ox + 2, oy + 8, ironL); apx(ox + 13, oy + 8, ironL);
+            // gold lock plate
+            apx(ox + 8, oy + 6, goldL); apx(ox + 9, oy + 6, gold); apx(ox + 10, oy + 6, goldD);
+            apx(ox + 8, oy + 7, gold);  apx(ox + 9, oy + 7, goldL); apx(ox + 10, oy + 7, gold);
+            apx(ox + 8, oy + 8, goldD); apx(ox + 9, oy + 8, dark); apx(ox + 10, oy + 8, goldD);
+            apx(ox + 9, oy + 9, gold); apx(ox + 8, oy + 9, goldD); apx(ox + 10, oy + 9, goldD);
+            aOutline(90, 68, 18, 15, outl);
         }
         { // variant 1: open, gold glinting inside
-            const int ox = 54, oy = 92;
-            for (int x = 3; x <= 8; x++) apx(ox + x, oy + 1, woodL);
-            apx(ox + 2, oy + 2, woodD); apx(ox + 3, oy + 2, woodD);
-            apx(ox + 2, oy + 3, wood); apx(ox + 3, oy + 3, woodD);
-            for (int x = 4; x <= 7; x++) { apx(ox + x, oy + 2, dark); apx(ox + x, oy + 3, dark); }
-            apx(ox + 5, oy + 2, gold); apx(ox + 6, oy + 2, goldL); apx(ox + 5, oy + 3, goldL);
-            apx(ox + 6, oy + 3, gold); apx(ox + 7, oy + 3, gold);
-            apx(ox + 8, oy + 2, woodD); apx(ox + 9, oy + 2, woodD);
-            apx(ox + 8, oy + 3, woodD); apx(ox + 9, oy + 3, wood);
-            for (int x = 1; x <= 10; x++) apx(ox + x, oy + 4, woodD);
-            apx(ox + 5, oy + 4, gold); apx(ox + 6, oy + 4, goldL);
-            for (int x = 1; x <= 10; x++) apx(ox + x, oy + 5, wood);
-            for (int x = 1; x <= 10; x++) apx(ox + x, oy + 6, wood);
-            for (int x = 1; x <= 10; x++) apx(ox + x, oy + 7, wood);
-            apx(ox + 2, oy + 4, iron); apx(ox + 9, oy + 4, iron);
-            apx(ox + 2, oy + 5, ironL); apx(ox + 9, oy + 5, iron);
-            apx(ox + 2, oy + 6, iron); apx(ox + 9, oy + 6, iron);
-            apx(ox + 2, oy + 7, iron); apx(ox + 9, oy + 7, iron);
-            for (int x = 2; x <= 9; x++) apx(ox + x, oy + 8, woodD);
-            aOutline(54, 92, 12, 10, outl);
+            const int ox = 108, oy = 68;
+            for (int x = 4; x <= 12; x++) apx(ox + x, oy + 1, woodL);
+            for (int x = 5; x <= 8; x++) apx(ox + x, oy + 1, woodH);
+            apx(ox + 3, oy + 2, woodD); apx(ox + 4, oy + 2, woodD);
+            apx(ox + 3, oy + 3, wood); apx(ox + 4, oy + 3, woodD);
+            for (int x = 5; x <= 12; x++) { apx(ox + x, oy + 2, dark); apx(ox + x, oy + 3, dark); }
+            apx(ox + 13, oy + 2, woodD); apx(ox + 14, oy + 2, woodD);
+            apx(ox + 13, oy + 3, woodD); apx(ox + 14, oy + 3, wood);
+            // heaped gold inside
+            apx(ox + 6, oy + 2, gold); apx(ox + 7, oy + 2, goldL); apx(ox + 10, oy + 2, gold);
+            apx(ox + 5, oy + 3, goldL); apx(ox + 6, oy + 3, gold); apx(ox + 9, oy + 3, goldL);
+            apx(ox + 10, oy + 3, gold); apx(ox + 11, oy + 3, goldD);
+            for (int x = 1; x <= 15; x++) apx(ox + x, oy + 4, woodDD);
+            apx(ox + 6, oy + 4, goldL); apx(ox + 7, oy + 4, gold); apx(ox + 9, oy + 4, goldL); apx(ox + 10, oy + 4, gold);
+            for (int y = 5; y <= 11; y++)
+                for (int x = 1; x <= 15; x++)
+                    apx(ox + x, oy + y, ((y == 9) && ((x % 3) == 0))? woodD : wood);
+            for (int x = 2; x <= 14; x++) apx(ox + x, oy + 12, woodD);
+            for (int x = 3; x <= 13; x++) apx(ox + x, oy + 13, woodDD);
+            for (int y = 5; y <= 11; y++) { apx(ox + 2, oy + y, (y < 8)? ironL : iron); apx(ox + 3, oy + y, ironD); apx(ox + 13, oy + y, iron); apx(ox + 14, oy + y, ironD); }
+            apx(ox + 2, oy + 7, ironL); apx(ox + 13, oy + 7, ironL);
+            apx(ox + 8, oy + 5, goldL); apx(ox + 9, oy + 5, gold); apx(ox + 10, oy + 5, goldD);
+            apx(ox + 8, oy + 6, gold);  apx(ox + 9, oy + 6, goldL); apx(ox + 10, oy + 6, gold);
+            apx(ox + 8, oy + 7, goldD); apx(ox + 9, oy + 7, dark); apx(ox + 10, oy + 7, goldD);
+            apx(ox + 9, oy + 8, gold); apx(ox + 8, oy + 8, goldD); apx(ox + 10, oy + 8, goldD);
+            aOutline(108, 68, 18, 15, outl);
         }
     }
 }
@@ -780,16 +1074,16 @@ static void buildAtlas(void)
         const Color plOut = { 26, 20, 18, 255 };
         for (int f = 0; f < 6; f++)
         {
-            genPlayerFrame(1 + f*14, 13, f);
-            aOutline(f*14, 12, 14, 18, plOut);
+            genPlayerFrame(1 + f*20, 37, f);
+            aOutline(f*20, 36, 20, 26, plOut);
         }
         Color *p = (Color *)atlasImg.data;
         for (int f = 0; f < 6; f++)
         {
-            int sx = f*14, dx = (6 + f)*14;
-            for (int j = 0; j < 18; j++)
-                for (int i = 0; i < 14; i++)
-                    p[(12 + j)*ATLW + dx + i] = p[(12 + j)*ATLW + sx + (13 - i)];
+            int sx = f*20, dx = (6 + f)*20;
+            for (int j = 0; j < 26; j++)
+                for (int i = 0; i < 20; i++)
+                    p[(36 + j)*ATLW + dx + i] = p[(36 + j)*ATLW + sx + (19 - i)];
         }
     }
     atlas = LoadTextureFromImage(atlasImg);
@@ -798,21 +1092,21 @@ static void buildAtlas(void)
 }
 
 /* atlas source rectangles */
-static const Rectangle rcRockFill[4] = { { 72, 0, 12, 12 }, { 84, 0, 12, 12 },
-                                         { 96, 0, 12, 12 }, { 108, 0, 12, 12 } };
-static const Rectangle rcPlat   = { 12, 0, 12, 12 };
-static const Rectangle rcRope   = { 24, 0, 12, 12 };
-static const Rectangle rcPot    = { 36, 0, 12, 12 };
-static const Rectangle rcWallTorch[4] = { { 0, 104, 12, 12 }, { 12, 104, 12, 12 },
-                                         { 24, 104, 12, 12 }, { 36, 104, 12, 12 } };
-static const Rectangle rcLamp = { 48, 104, 12, 12 };
-static const Rectangle rcVine[2]  = { { 0, 76, 12, 12 }, { 12, 76, 12, 12 } };
-static const Rectangle rcGrass[3] = { { 24, 76, 12, 12 }, { 36, 76, 12, 12 }, { 48, 76, 12, 12 } };
-static const Rectangle rcMoss[2]  = { { 60, 76, 12, 4 }, { 72, 76, 12, 4 } };
-static const Rectangle rcSkel[2]  = { { 0, 92, 16, 10 }, { 20, 92, 16, 10 } };
-static const Rectangle rcChest[2] = { { 40, 92, 12, 10 }, { 54, 92, 12, 10 } };
-static const Rectangle rcChick[2] = { { 48, 1, 8, 8 }, { 56, 1, 8, 8 } };
-static const Rectangle rcPotion = { 64, 1, 6, 9 };
+static const Rectangle rcRockFill[4] = { { 18, 18, 18, 18 }, { 36, 18, 18, 18 },
+                                         { 54, 18, 18, 18 }, { 72, 18, 18, 18 } };
+static const Rectangle rcPlat   = { 90, 18, 18, 18 };
+static const Rectangle rcRope   = { 108, 18, 18, 18 };
+static const Rectangle rcPot    = { 126, 18, 18, 18 };
+static const Rectangle rcWallTorch[4] = { { 144, 18, 18, 18 }, { 162, 18, 18, 18 },
+                                          { 180, 18, 18, 18 }, { 198, 18, 18, 18 } };
+static const Rectangle rcLamp = { 216, 18, 18, 18 };
+static const Rectangle rcVine[2]  = { { 0, 62, 18, 18 }, { 18, 62, 18, 18 } };
+static const Rectangle rcGrass[3] = { { 36, 62, 18, 18 }, { 54, 62, 18, 18 }, { 72, 62, 18, 18 } };
+static const Rectangle rcMoss[2]  = { { 90, 62, 18, 6 }, { 108, 62, 18, 6 } };
+static const Rectangle rcSkel[2]  = { { 0, 80, 24, 15 }, { 24, 80, 24, 15 } };
+static const Rectangle rcChest[2] = { { 90, 68, 18, 15 }, { 108, 68, 18, 15 } };
+static const Rectangle rcChick[2] = { { 48, 80, 12, 12 }, { 60, 80, 12, 12 } };
+static const Rectangle rcPotion = { 72, 80, 9, 15 };
 
 /* ------------------------------------------------------------------------------------------
  * Room templates (10x8): '#' rock, '.' empty, '=' one-way platform, 'R' rope, 'P' pot.
@@ -1800,7 +2094,7 @@ static void collectPickups(void)
         Pickup *p = &potions[i];
         if (p->taken) continue;
         float x0 = p->x - 3.0f, x1 = p->x + 3.0f;
-        float y0 = p->y - 9.0f, y1 = p->y;
+        float y0 = p->y - 10.0f, y1 = p->y;
         if ((px1 <= x0) || (px0 >= x1) || (py1 <= y0) || (py0 >= y1)) continue;
         p->taken = 1;
         potionsGot++;
@@ -1973,8 +2267,8 @@ static Camera2D makeCaveCam(void)
  * far-layer drift.
  * ---------------------------------------------------------------------------------------- */
 
-#define BG_W 128
-#define BG_H 96
+#define BG_W 192
+#define BG_H 144
 static Texture2D bgLayer[3];
 
 static float bgBump(float x, float c, float w, float hgt)
@@ -1999,53 +2293,58 @@ static void genBgLayer(int layer)
         if (layer == 0)
         {
             // far: hazy blue-grey cave wall with two tunnel openings + darker foothill ridge
-            float h = 64.0f + 10.0f*sinf(a*u*1.0f + 0.4f) + 6.0f*sinf(a*u*3.0f + 1.7f) +
-                      3.0f*sinf(a*u*7.0f + 0.6f) + 1.4f*sinf(a*u*13.0f + 2.2f);
+            float h = 96.0f + 15.0f*sinf(a*u*1.0f + 0.4f) + 9.0f*sinf(a*u*3.0f + 1.7f) +
+                      4.5f*sinf(a*u*7.0f + 0.6f) + 2.1f*sinf(a*u*13.0f + 2.2f);
             int top = BG_H - (int)h;
             for (int y = top; y < BG_H; y++)
             {
-                float dx1 = ((float)x - 34.0f)/15.0f, dy1 = ((float)y - 96.0f)/62.0f;
-                float dx2 = ((float)x - 96.0f)/18.0f, dy2 = ((float)y - 98.0f)/64.0f;
+                float dx1 = ((float)x - 51.0f)/22.5f, dy1 = ((float)y - 144.0f)/93.0f;
+                float dx2 = ((float)x - 144.0f)/27.0f, dy2 = ((float)y - 147.0f)/96.0f;
                 if (((dx1*dx1 + dy1*dy1) < 1.0f) || ((dx2*dx2 + dy2*dy2) < 1.0f)) continue;
                 unsigned int n = hash32((unsigned)(x*131 + y*17));
                 int nz = (int)(n & 7u) - 3;
                 float t = (float)(y - top)/(float)(BG_H - top);
                 Color c = mixc((Color){ 60, 80, 124, 255 }, (Color){ 36, 50, 82, 255 }, t);
-                if (y <= top + 1) c = (Color){ 92, 118, 164, 255 };
+                if (y <= top + 2) c = (Color){ 92, 118, 164, 255 };
+                else if (y <= top + 4) c = (Color){ 74, 96, 142, 255 };
                 c.r = (unsigned char)clampf((float)c.r + (float)nz, 0.0f, 255.0f);
                 c.g = (unsigned char)clampf((float)c.g + (float)nz, 0.0f, 255.0f);
                 c.b = (unsigned char)clampf((float)c.b + (float)nz, 0.0f, 255.0f);
                 if (((n >> 9) & 127u) == 3u) c = (Color){ 82, 104, 148, 255 };
                 if (((n >> 12) & 255u) == 5u) c = (Color){ 34, 46, 76, 255 };
+                if (((n >> 19) & 511u) == 7u) c = (Color){ 118, 144, 188, 255 };
                 p[y*BG_W + x] = c;
             }
-            float h2 = 24.0f + 8.0f*sinf(a*u*2.0f + 1.1f) + 4.0f*sinf(a*u*5.0f + 0.3f) +
-                       2.0f*sinf(a*u*9.0f + 2.0f);
+            float h2 = 36.0f + 12.0f*sinf(a*u*2.0f + 1.1f) + 6.0f*sinf(a*u*5.0f + 0.3f) +
+                       3.0f*sinf(a*u*9.0f + 2.0f) + 1.6f*sinf(a*u*15.0f + 0.9f);
             int top2 = BG_H - (int)h2;
             for (int y = top2; y < BG_H; y++)
             {
                 float t = (float)(y - top2)/(float)(BG_H - top2);
                 Color c = mixc((Color){ 42, 58, 94, 255 }, (Color){ 26, 36, 60, 255 }, t);
                 if (y == top2) c = (Color){ 68, 92, 136, 255 };
+                else if (y == top2 + 1) c = (Color){ 54, 74, 114, 255 };
                 unsigned int n = hash32((unsigned)(x*97 + y*29));
                 int nz = (int)(n & 7u) - 3;
                 c.r = (unsigned char)clampf((float)c.r + (float)nz, 0.0f, 255.0f);
                 c.g = (unsigned char)clampf((float)c.g + (float)nz, 0.0f, 255.0f);
                 c.b = (unsigned char)clampf((float)c.b + (float)nz, 0.0f, 255.0f);
+                if (((n >> 11) & 255u) == 3u) c = (Color){ 30, 42, 70, 255 };
                 p[y*BG_W + x] = c;
             }
         }
         else if (layer == 1)
         {
             // mid: bulging rock pillars from the floor + stalactites from the ceiling
-            float h = 16.0f + bgBump((float)x, 22.0f, 22.0f, 34.0f) + bgBump((float)x, 78.0f, 29.0f, 48.0f) +
-                      bgBump((float)x, 116.0f, 16.0f, 24.0f) + 2.0f*sinf(a*u*4.0f + 0.7f);
+            float h = 24.0f + bgBump((float)x, 33.0f, 33.0f, 51.0f) + bgBump((float)x, 117.0f, 43.5f, 72.0f) +
+                      bgBump((float)x, 174.0f, 24.0f, 36.0f) + 3.0f*sinf(a*u*4.0f + 0.7f);
             int top = BG_H - (int)h;
             for (int y = top; y < BG_H; y++)
             {
                 float t = (float)(y - top)/(float)(BG_H - top);
                 Color c = mixc((Color){ 40, 54, 86, 255 }, (Color){ 24, 34, 56, 255 }, t);
-                if (y <= top + 1) c = (Color){ 64, 86, 128, 255 };
+                if (y <= top + 1) c = (Color){ 66, 88, 130, 255 };
+                else if (y <= top + 3) c = (Color){ 52, 70, 106, 255 };
                 unsigned int n = hash32((unsigned)(x*151 + y*37));
                 int nz = (int)(n & 7u) - 3;
                 c.r = (unsigned char)clampf((float)c.r + (float)nz, 0.0f, 255.0f);
@@ -2053,16 +2352,18 @@ static void genBgLayer(int layer)
                 c.b = (unsigned char)clampf((float)c.b + (float)nz, 0.0f, 255.0f);
                 if (((n >> 9) & 127u) == 5u) c = (Color){ 56, 74, 112, 255 };
                 if (((n >> 13) & 255u) == 3u) c = (Color){ 22, 30, 50, 255 };
+                if (((n >> 18) & 511u) == 9u) c = (Color){ 148, 170, 204, 255 };
                 p[y*BG_W + x] = c;
             }
-            float hc = bgBump((float)x, 14.0f, 10.0f, 22.0f) + bgBump((float)x, 54.0f, 13.0f, 34.0f) +
-                        bgBump((float)x, 98.0f, 9.0f, 20.0f);
+            float hc = bgBump((float)x, 21.0f, 15.0f, 33.0f) + bgBump((float)x, 81.0f, 19.5f, 51.0f) +
+                        bgBump((float)x, 147.0f, 13.5f, 30.0f);
             int bot = (int)hc;
             for (int y = 0; y < bot; y++)
             {
                 float t = (float)y/(float)bot;
                 Color c = mixc((Color){ 46, 62, 98, 255 }, (Color){ 30, 42, 68, 255 }, t);
-                if (y == bot - 1) c = (Color){ 60, 80, 120, 255 };
+                if (y == bot - 1) c = (Color){ 62, 82, 122, 255 };
+                else if (y == bot - 2) c = (Color){ 52, 70, 106, 255 };
                 unsigned int n = hash32((unsigned)(x*73 + y*41));
                 int nz = (int)(n & 7u) - 3;
                 c.r = (unsigned char)clampf((float)c.r + (float)nz, 0.0f, 255.0f);
@@ -2074,14 +2375,15 @@ static void genBgLayer(int layer)
         else
         {
             // near: darkest foreground rock lip + big hanging stalactite teeth
-            float h = 12.0f + bgBump((float)x, 18.0f, 16.0f, 11.0f) + bgBump((float)x, 66.0f, 20.0f, 15.0f) +
-                      bgBump((float)x, 112.0f, 14.0f, 10.0f);
+            float h = 18.0f + bgBump((float)x, 27.0f, 24.0f, 16.5f) + bgBump((float)x, 99.0f, 30.0f, 22.5f) +
+                      bgBump((float)x, 168.0f, 21.0f, 15.0f);
             int top = BG_H - (int)h;
             for (int y = top; y < BG_H; y++)
             {
                 float t = (float)(y - top)/(float)(BG_H - top);
                 Color c = mixc((Color){ 22, 30, 48, 255 }, (Color){ 10, 14, 24, 255 }, t);
-                if (y == top) c = (Color){ 36, 48, 74, 255 };
+                if (y == top) c = (Color){ 38, 50, 78, 255 };
+                else if (y == top + 1) c = (Color){ 28, 38, 60, 255 };
                 unsigned int n = hash32((unsigned)(x*199 + y*53));
                 int nz = (int)(n & 7u) - 3;
                 c.r = (unsigned char)clampf((float)c.r + (float)nz, 0.0f, 255.0f);
@@ -2089,14 +2391,15 @@ static void genBgLayer(int layer)
                 c.b = (unsigned char)clampf((float)c.b + (float)nz, 0.0f, 255.0f);
                 p[y*BG_W + x] = c;
             }
-            float hc = bgBump((float)x, 20.0f, 8.0f, 26.0f) + bgBump((float)x, 60.0f, 12.0f, 40.0f) +
-                        bgBump((float)x, 104.0f, 7.0f, 20.0f);
+            float hc = bgBump((float)x, 30.0f, 12.0f, 39.0f) + bgBump((float)x, 90.0f, 18.0f, 60.0f) +
+                        bgBump((float)x, 156.0f, 10.5f, 30.0f);
             int bot = (int)hc;
             for (int y = 0; y < bot; y++)
             {
                 float t = (float)y/(float)bot;
                 Color c = mixc((Color){ 26, 36, 56, 255 }, (Color){ 13, 18, 30, 255 }, t);
-                if (y == bot - 1) c = (Color){ 32, 44, 68, 255 };
+                if (y == bot - 1) c = (Color){ 34, 46, 70, 255 };
+                else if (y == bot - 2) c = (Color){ 26, 36, 56, 255 };
                 unsigned int n = hash32((unsigned)(x*113 + y*67));
                 int nz = (int)(n & 7u) - 3;
                 c.r = (unsigned char)clampf((float)c.r + (float)nz, 0.0f, 255.0f);
@@ -2113,7 +2416,11 @@ static void genBgLayer(int layer)
 
 static void buildBackdropTextures(void)
 {
+    // 5551 (RGB555 + 1-bit alpha) halves the VRAM for the three silhouette layers; every
+    // backdrop pixel is either fully opaque or fully transparent, so 1-bit alpha is exact
+    PSP_SetTextureFormat(PSP_TEXTURE_5551);
     for (int i = 0; i < 3; i++) genBgLayer(i);
+    PSP_SetTextureFormat(PSP_TEXTURE_8888);
 }
 
 static void drawBackdrop(float t)
@@ -2125,12 +2432,12 @@ static void drawBackdrop(float t)
     {
         if (bgLayer[layer].id == 0) continue;
         float cam = camTX*factors[layer] + t*drift[layer];
-        float ox = -fmodf(cam*ZOOM, (float)(BG_W*3));
-        float oy = (float)(VH*S - BG_H*3) - (camTY - 65.0f)*ZOOM*factors[layer]*0.6f;
+        float ox = -fmodf(cam*ZOOM, (float)(BG_W*2));
+        float oy = (float)(VH*S - BG_H*2) - (camTY - 65.0f)*ZOOM*factors[layer]*0.6f;
         for (int k = -1; k <= 1; k++)
             DrawTexturePro(bgLayer[layer], (Rectangle){ 0.0f, 0.0f, (float)BG_W, (float)BG_H },
-                           (Rectangle){ floorf(ox + (float)(BG_W*3)*(float)k), floorf(oy),
-                                        (float)(BG_W*3), (float)(BG_H*3) },
+                           (Rectangle){ floorf(ox + (float)(BG_W*2)*(float)k), floorf(oy),
+                                        (float)(BG_W*2), (float)(BG_H*2) },
                            (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
     }
 }
@@ -2169,9 +2476,12 @@ static void drawWorld(float t)
                                    (Rectangle){ x, y, (float)TILE, (float)TILE },
                                    (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ v, v, v, 255 });
                     if (mask != 0)
-                        DrawTexturePro(atlas, (Rectangle){ (float)(mask*TILE), 116.0f, (float)TILE, (float)TILE },
-                                       (Rectangle){ x, y, (float)TILE, (float)TILE },
+                    {
+                        Rectangle rim = (mask < 15)? (Rectangle){ (float)((mask - 1)*18), 0.0f, 18.0f, 18.0f }
+                                                   : (Rectangle){ 0.0f, 18.0f, 18.0f, 18.0f };
+                        DrawTexturePro(atlas, rim, (Rectangle){ x, y, (float)TILE, (float)TILE },
                                        (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+                    }
                     if (((mask & 1) != 0) && (((n >> 5) & 7u) < 2u))
                         DrawTexturePro(atlas, rcMoss[(n >> 8) & 1u], (Rectangle){ x, y, 12.0f, 4.0f },
                                        (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
@@ -2298,7 +2608,7 @@ static void drawWorld(float t)
         if (potions[i].taken) continue;
         float bob = ((int)(t*5.0f + (float)i) & 1)? 1.0f : 0.0f;
         DrawTexturePro(atlas, rcPotion,
-                       (Rectangle){ floorf(potions[i].x - 3.0f), floorf(potions[i].y - 9.0f) - bob, 6.0f, 9.0f },
+                       (Rectangle){ floorf(potions[i].x - 3.0f), floorf(potions[i].y - 10.0f) - bob, 6.0f, 10.0f },
                        (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
     }
 
@@ -2336,7 +2646,7 @@ static void drawWorld(float t)
         else if (fabsf(plVx) > 1.0f) frame = ((int)(animDist*(1.0f/9.0f))) & 3;
         else frame = 0;
         int slot = (face >= 0)? frame : (6 + frame);
-        Rectangle src = { (float)(1 + slot*14), 13.0f, 12.0f, 16.0f };
+        Rectangle src = { (float)(1 + slot*20), 37.0f, 18.0f, 24.0f };
         DrawTexturePro(atlas, src, (Rectangle){ floorf(plX - 6.0f), floorf(plY) - 16.0f, 12.0f, 16.0f },
                        (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
         if (shootFlash > 0.0f)
@@ -2644,6 +2954,11 @@ int main(void)
     PSP_SetVsync(VSYNC);
     SetTargetFPS(0);
 
+#if CAVE_LIGHTS
+    lightTarget = rlpspLoadLight2DTarget(CAVE_LIGHT_DOWNSCALE);
+    lightReady = lightTarget.ready || (lightTarget.falloff.id != 0);
+    buildGlowTexture();
+#endif
     validateTemplates();
     buildAtlas();
     buildBackdropTextures();
@@ -2659,9 +2974,6 @@ int main(void)
     caveGenerate(bootSeed);
     TraceLog(LOG_INFO, "CAVE boot seed=%08x", bootSeed);
 #if CAVE_LIGHTS
-    lightTarget = rlpspLoadLight2DTarget(CAVE_LIGHT_DOWNSCALE);
-    lightReady = lightTarget.ready || (lightTarget.falloff.id != 0);
-    buildGlowTexture();
     TraceLog(LOG_INFO, "CAVE lights ready=%d %dx%d downscale=%d fallback=%d lights=%d glow=%u",
              lightTarget.ready, lightTarget.width, lightTarget.height, lightTarget.downscale,
              (lightTarget.ready? 0 : 1), torchN, glowTex.id);
