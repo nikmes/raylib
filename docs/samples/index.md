@@ -300,11 +300,15 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
 - **Campsite campfires** (non-blocking light sources): the start room has a fixed campfire on the
   floor (col 2 row 5) and ~55 % of the other rooms get one on a random free supported cell. Each
   is drawn from two 18×18 frames (stone ring, crossed logs, glowing coals, two flame shapes; 12×12
-  logical, alternating at 9 Hz) with 4 rising ember pixels, and feeds its own warm `LIGHT_FIRE`
-  light (radius 230 px, colour (255, 146·k, 54·k), stronger 12.7/27.3/5.1 Hz flicker and ±2 px
-  jitter) into the same lightmap + additive glow. Lights per level are now 39–47 (torches, lamps,
-  campfires); the start-room campfire sits inside the fixed tutorial room beside the
-  skeleton/chest and under the ceiling drip line.
+  logical, alternating at 9 Hz) with **fire and smoke particle effects**: 6 animated flame licks
+  (2–3 px warm tongues rising up to ~8 px from the flame body, yellow → orange → red as they
+  climb, drawn behind the sprite so their bases merge into the flame), 5 smoke puffs (1–3 px
+  squares rising ~17 px on 1.6–2.2 s cycles, widening and fading from warm lit grey (188,170,146)
+  to cool dark grey (118,116,120), alpha up to 155, with a trailing sub-puff) and 4 rising embers.
+  It also feeds its own warm `LIGHT_FIRE` light (radius 230 px, colour (255, 146·k, 54·k),
+  stronger 12.7/27.3/5.1 Hz flicker and ±2 px jitter) into the same lightmap + additive glow.
+  Lights per level are now 39–47 (torches, lamps, campfires); the start-room campfire sits inside
+  the fixed tutorial room beside the skeleton/chest and under the ceiling drip line.
 - **Torch and oil-lamp lighting** (platform 2D lightmap + additive glow, `platforms/rlpsp_light2d.h`):
   lights are mounted on rock surfaces, never floating in the air or on the floor. **Wall torches**
   sit in free cells beside a rock wall (rows 2–4, facing the wall; left/right mounted sprites) and
@@ -334,10 +338,10 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   fall, re-attach/climb, jump off, forced completion, next cave, and walking through the doorway
   into room 2 — logging `CAVE TEST frame=… pos=… ground=… rope=… chicks=… potions=… pots=… bullets=…
   level=… complete=…` every 60 frames and `CAVE pot broken / chick / potion / complete / next` events.
-It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.684 ms / 59.94 fps** on
-the title screen with rain + lightning (`work 3.782 ms`, ~17 draws/frame) and **16.686 ms / 59.93 fps**
-in the CAVE_TEST gameplay run (`work 4.398 ms`, ~22.6 draws/frame, 47 lights with campfires), ME audio
-0 underruns / 0 clips; the playable build (lights 40–42 per level) logs `FRAME 60…1140 fps 60` on the
+It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.683 ms / 59.94 fps** on
+the title screen with rain + lightning (`work 3.772 ms`, ~17 draws/frame) and **16.691 ms / 59.91 fps**
+in the CAVE_TEST gameplay run (`work 4.225 ms`, ~22.9 draws/frame, 41–45 lights with campfires), ME audio
+0 underruns / 0 clips; the playable build (lights ~40 per level) logs `FRAME 60…1140 fps 60` on the
 PSP-1000 (222 MHz default) and `FRAME 60…900 fps 60` on the PSP Street. VRAM with 1.5× art + 256×128 5551 backdrop + 5551 rock title: requested
 720,900 B of the 982,528 B free at boot, 0 residency evictions / 0 reloads across 600 frames.
 

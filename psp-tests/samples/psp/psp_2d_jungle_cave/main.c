@@ -51,7 +51,8 @@
 *       edges and hash speckles, plus gentle vertical parallax and far-layer drift
 *     - campsite campfire spots: 1 fixed campfire in the start room plus a ~55 % chance per
 *       other room of one on a free low floor cell; each has a stone ring, crossed logs, coals,
-*       two-frame flame and its own trembling orange fire light (radius 230 px) with rising embers
+*       two-frame flame and its own trembling orange fire light (radius 230 px) with animated
+*       flame licks, drifting smoke puffs and rising embers
 *     - decoration (non-interactive, placed by level-seed hash): hanging vines under rock
 *       ceilings, moss strips on top-facing rock, grass tufts / ferns / mushrooms on floors,
 *       water drips falling from exposed rock undersides with landing splashes, lying
@@ -2770,7 +2771,61 @@ static void drawWorld(float t)
             }
             else if (th->type == LIGHT_FIRE)
             {
+#if defined(CAVE_TEST)
+                {
+                    static int dbgFireFrame = -1;
+                    int frm = (int)(t*60.0f + 0.5f);
+                    if ((frm != dbgFireFrame) && ((frm % 30) == 0))
+                    {
+                        dbgFireFrame = frm;
+                        int sxp = (int)floorf((th->cx - camTX)*ZOOM + VW*S*0.5f);
+                        int syp = (int)floorf((th->cy - camTY)*ZOOM + VH*S*0.5f);
+                        TraceLog(LOG_INFO, "CAVE FIRE frame=%d scr=%d,%d", frm, sxp, syp);
+                    }
+                }
+#endif
                 int fr = ((int)(t*9.0f + th->phase) & 1);
+                // small smoke puffs drifting up from the flame: widen as they rise and fade
+                // from warm lit grey near the fire to a cool dark grey
+                for (int k = 0; k < 5; k++)
+                {
+                    float per = 1.6f + 0.35f*(float)(k % 3);
+                    float ph = fmodf(t/per + th->phase*0.73f + (float)k*0.29f, 1.0f);
+                    if (ph < 0.12f) continue;
+                    float u = (ph - 0.12f)/0.88f;
+                    float wob = sinf(t*1.8f + th->phase + (float)k*2.1f + u*3.4f)*(0.8f + 4.2f*u);
+                    int px0 = (int)floorf(th->cx + 5.5f + wob - u*1.8f);
+                    int py0 = (int)floorf(th->cy + 1.0f - u*17.0f);
+                    int sz = (u < 0.22f)? 1 : ((u < 0.62f)? 2 : 3);
+                    float fp = (u < 0.18f)? (u/0.18f) : (1.0f - (u - 0.18f)/0.82f);
+                    int a = (int)(155.0f*fp);
+                    if (a < 14) continue;
+                    int r = (int)(188.0f + (118.0f - 188.0f)*u);
+                    int g = (int)(170.0f + (116.0f - 170.0f)*u);
+                    int b = (int)(146.0f + (120.0f - 146.0f)*u);
+                    DrawRectangle(px0, py0, sz, sz, (Color){ (unsigned char)r, (unsigned char)g, (unsigned char)b, (unsigned char)a });
+                    if (sz > 1)
+                        DrawRectangle(px0 + sz, py0 - 1, sz, sz,
+                                      (Color){ (unsigned char)r, (unsigned char)g, (unsigned char)b, (unsigned char)(a*2/3) });
+                }
+                // animated flame licks: tongues emitted upward from the flame body (drawn
+                // behind the two-frame sprite so their bases merge into it)
+                for (int k = 0; k < 6; k++)
+                {
+                    float per = 0.42f + 0.07f*(float)(k % 3);
+                    float ph = fmodf(t/per + th->phase*0.41f + (float)k*0.37f, 1.0f);
+                    float wob = sinf(t*8.5f + th->phase + (float)k*1.9f);
+                    int lx = (int)floorf(th->cx + 4.0f + (float)(k % 4) + wob*(0.8f + 1.6f*ph));
+                    int ly = (int)floorf(th->cy + 3.5f - ph*(6.5f + 1.5f*(float)(k & 1)));
+                    int lw = (ph < 0.5f)? 2 : 1;
+                    int lh = (ph < 0.35f)? 3 : 2;
+                    int a = (int)(235.0f*(1.0f - ph*ph));
+                    if (a < 24) continue;
+                    Color fc = (ph < 0.30f)? (Color){ 255, 226, 134, (unsigned char)a }
+                             : ((ph < 0.62f)? (Color){ 255, 150, 44, (unsigned char)a }
+                                            : (Color){ 236, 96, 28, (unsigned char)a });
+                    DrawRectangle(lx, ly, lw, lh, fc);
+                }
                 DrawTexturePro(atlas, rcCamp[fr], (Rectangle){ th->cx, th->cy, 12.0f, 12.0f },
                                (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
                 // rising embers / sparks from the campfire
