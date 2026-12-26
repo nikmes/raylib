@@ -213,9 +213,12 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   quarter of top faces, and fill/rim are both picked per cell so the rock mass never shows a
   tile grid.
 - **Title screen & menus**: a separate 256×64 **5551** texture holds the two-line rock logo
-  "INTO THE" / "CAVES", built from 5×7 block glyphs where each 4×4 block is a shaded stone
-  brick (lit top/left bevels, dark bottom/right, corner highlight, cracks, specks, moss) with
-  a dark rock outline, and is drawn at 2× (512×128 px) over the drifting parallax backdrop.
+  "INTO THE" / "CAVES", built from 5×7 block glyphs where each 4×4 block is a **randomly
+  rounded pebble-like rock**: 2–4 of the stone's corner texels are cut per block (chosen by
+  the block hash, 11 distinct corner-cut shapes, 184 stones, ~13.5 of 16 texels kept on
+  average) so the dark rock outline wraps each rounded stone and the square corners show the
+  backdrop instead, with lit top/left bevels, dark bottom/right, corner highlight, cracks,
+  specks and moss; drawn at 2× (512×128 px) over the drifting parallax backdrop.
   **Each letter is drawn as its own quad with a small random tilt** — every letter leans 2.0–5.5°
   left or right and sits 1.0–2.5 px higher or lower (hash-chosen per letter, e.g. A +5.1°,
   E −3.4°, N −3.7°, O +4.4°) so the words read as hand-stacked stone; the decorations on the

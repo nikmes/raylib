@@ -70,8 +70,10 @@
 *       make LIGHT_DOWNSCALE=3  coarser lightmap target (default 2)
 *
 *   Title screen:
-*       "INTO THE CAVES" logo carved from rock blocks (two-line 256x64 texture built from
-*       glyph blocks and drawn 2x, each letter drawn separately with its own random
+*       "INTO THE CAVES" logo carved from rounded pebble-like rock shapes (two-line 256x64
+*       texture built from 4x4 glyph blocks, each block a randomly rounded stone with 2-4
+*       corner texels cut and dark outline notches between stones, drawn 2x, each letter
+*       drawn separately with its own random
 *       tilt (+-2.0-5.5 deg lean left/right) and offset (1-2.5 px up/down) so the words read as
 *       hand-stacked stone; decorations follow their letter's tilt): line 1 "INTO THE"
 *       carries moss, a hanging vine, a grass
@@ -3250,9 +3252,21 @@ static void buildTitleTexture(void)
                     if (g[r][c] != '#') continue;
                     int bx = startX + ci*ADV + c*BS;
                     int by = lineY[li] + r*BS;
+                    // each 4x4 glyph block is a rounded pebble: cut 2-4 of its corner
+                    // texels at random so no two stones have the same roundish shape
+                    unsigned int n = hash32((unsigned)((ci*6 + c)*73 + r*151 + li*211 + 11));
+                    unsigned int cc = (n >> 4) & 15u;
+                    int nc = (int)((cc & 1u) + ((cc >> 1) & 1u) + ((cc >> 2) & 1u) + ((cc >> 3) & 1u));
+                    if (nc < 2) cc |= ((n >> 12) & 1u)? 0x9u : 0x6u;
                     for (int y = 0; y < BS; y++)
                         for (int x = 0; x < BS; x++)
+                        {
+                            if (((x == 0) && (y == 0) && (cc & 1u)) ||
+                                ((x == BS - 1) && (y == 0) && (cc & 2u)) ||
+                                ((x == 0) && (y == BS - 1) && (cc & 4u)) ||
+                                ((x == BS - 1) && (y == BS - 1) && (cc & 8u))) continue;
                             if ((by + y < TITLE_H) && (bx + x < TITLE_W)) mask[by + y][bx + x] = 1;
+                        }
                 }
         }
     }
