@@ -4,17 +4,21 @@
 *   pots and chicks (native PSPGU 2D path).
 *
 *   Written for this port. Everything is generated procedurally at boot:
-*     - one 256x128 RGBA atlas built from code: world pixel art is authored at 1.5x detail
+*     - one 256x256 RGBA atlas built from code: world pixel art is authored at 1.5x detail
 *       (one art texel = 2x2 screen px; visible art grid 240x136 in the 480x272 window, while
-*       tiles stay 36x36 screen px and the player 36x48) - 18x18 rock fill variants + 18x18
-*       exposure-mask rim overlays, 18x18 platform/rope/pot/torch/lamp/vine/plant sprites,
-*       24x15 skeletons, 18x15 chests, 12x12 chicks, 9x15 potion, 18x24 player frames in
-*       20x26 slots + 6 mirrored left-facing copies
-*       - no external assets; rock uses an autotile scheme: every rock cell draws a seamless
-*       rock-slab fill variant (4 variants, periodic mottling + crack network + specks), then
-*       a 12x12 rim overlay selected by the 4-bit exposure mask (N/E/S/W air contact) adds
-*       bright top/left lit rims, dark right/bottom shadow rims and corner bevels, so floors,
-*       walls, ceilings and stacked rock blend into one continuous rock mass with lit edges
+*       tiles stay 36x36 screen px and the player 36x48) - 18x18 rock fill variants, 24x24
+*       exposure-mask rock edge tiles (18x18 cell + 3-art-px pad, 15 masks x 3 variants in the
+*       rows y >= 128), 18x18 platform/rope/pot/torch/lamp/vine/plant sprites, 24x15 skeletons,
+*       18x15 chests, 12x12 chicks, 9x15 potion, 18x24 player frames in 20x26 slots + 6
+*       mirrored left-facing copies
+*       - no external assets; rock follows the cave-tiles.png reference language: interior
+*       rock is a near-black slate mass with sparse wrapped pebble ovals (4 seamless 18x18
+*       fill variants, no tile border), and every cell with air on any side draws one baked
+*       edge tile chosen by the 4-bit exposure mask (N/E/S/W): rounded blue-slate cobblestones
+*       on the exposed faces (bright top/left, shadowed right/underside, corner cobbles) that
+*       protrude 2 logical px into the air with small transparent notches and a 1-px dark
+*       outline, so floors, walls, ceilings and stacked rock blend into lumpy stone rather
+*       than square tile edges
 *     - level layout follows the Spelunky room-graph method: a 4x4 grid of 10x8 tile rooms
 *       (40x32 tiles = 480x384 logical px) connected by a randomized Kruskal spanning tree
 *       plus a few optional loop edges; rooms are stamped from 8 hand-designed ASCII
@@ -190,7 +194,7 @@ enum { T_EMPTY = 0, T_ROCK = 1, T_PLAT = 2, T_ROPE = 3, T_POT = 4, T_LADDER = 5 
 #define MAX_FALL 360.0f
 
 #define ATLW 256
-#define ATLH 128
+#define ATLH 256
 
 #define CHICK_MAX 40
 #define POTION_MAX 64
@@ -537,146 +541,305 @@ static void genIdleFrame(int ox, int oy, int frame)
     }
 }
 
+/* ---- cave rock autotile (cave-tiles.png reference language) ----
+ * Interior: near-black slate mass with sparse wrapped pebble ovals, no tile border.
+ * Exposed faces: rounded blue-slate cobblestones with a bright top-left highlight, a
+ * darker seam and a 1-px dark outline. Cobbles protrude into the air and leave small
+ * transparent notches between stones, so the rock silhouette reads as lumpy stone
+ * instead of square tile edges. Atlas: 4 interior fill variants 18x18 at (18..89,18)
+ * and 15 exposure masks x 3 variants of 24x24 edge tiles (18x18 cell + 3-art-px pad)
+ * in rows y >= 128 (10 per row), drawn 16x16 logical at (x-2, y-2) so 1 art px = 2
+ * screen px like every other tile. */
+#define ROCK_TW 24
+#define ROCK_PAD 3
+#define ROCK_EDGE_Y 128
+#define ROCK_EDGE_VARIANTS 3
+
+static const Color rockPalTop[4]   = { {168,192,220,255}, {120,146,184,255}, {76,96,130,255}, {34,42,62,255} };
+static const Color rockPalWest[4]  = { {148,172,206,255}, {104,128,166,255}, {64,80,110,255}, {32,40,58,255} };
+static const Color rockPalEast[4]  = { {86,106,140,255}, {58,74,102,255}, {36,46,66,255}, {22,26,40,255} };
+static const Color rockPalSouth[4] = { {72,86,116,255}, {46,56,80,255}, {28,34,50,255}, {18,20,32,255} };
+static const Color rockPalNW[4]    = { {184,206,232,255}, {132,158,196,255}, {82,102,136,255}, {36,44,64,255} };
+static const Color rockPalNE[4]    = { {140,164,198,255}, {98,122,158,255}, {60,76,104,255}, {30,36,54,255} };
+static const Color rockPalSW[4]    = { {96,114,148,255}, {66,80,108,255}, {40,50,72,255}, {24,28,44,255} };
+static const Color rockPalSE[4]    = { {64,78,104,255}, {42,52,74,255}, {26,32,48,255}, {18,20,32,255} };
+static const Color rockPalPebMid[4]  = { {108,126,158,255}, {76,92,122,255}, {48,58,82,255}, {28,32,48,255} };
+static const Color rockPalPebDark[4] = { {80,96,124,255}, {56,68,94,255}, {36,44,62,255}, {22,26,40,255} };
+
+typedef struct { short cx, cy, rx, ry; unsigned char kind; } RockCobble;
+
+static unsigned int rockLcg(unsigned int *st)
+{
+    *st = *st*1664525u + 1013904223u;
+    return *st;
+}
+
+static int rockCobbleHit(const RockCobble *c, int x, int y)
+{
+    float u = (float)(x - c->cx)/(float)c->rx;
+    float v = (float)(y - c->cy)/(float)c->ry;
+    return (u*u + v*v) <= 1.0f;
+}
+
+static void rockCobbleDraw(Color img[ROCK_TW][ROCK_TW], const RockCobble *c, const Color pal[4])
+{
+    for (int y = c->cy - c->ry; y <= c->cy + c->ry; y++)
+        for (int x = c->cx - c->rx; x <= c->cx + c->rx; x++)
+        {
+            if ((x < 0) || (y < 0) || (x >= ROCK_TW) || (y >= ROCK_TW)) continue;
+            float u = (float)(x - c->cx)/(float)c->rx;
+            float v = (float)(y - c->cy)/(float)c->ry;
+            float q = u*u + v*v;
+            if (q > 1.0f) continue;
+            float l = -(u + v)*0.5f;
+            Color col = pal[1];
+            if (l > 0.18f) col = pal[0];
+            else if (l < -0.18f) col = pal[2];
+            if ((q > 0.72f) && (l < -0.15f)) col = pal[3];
+            if ((q < 0.20f) && (l > 0.35f)) col = pal[0];
+            img[y][x] = col;
+        }
+}
+
+static void rockFillGen(Color out[18][18], int variant)
+{
+    for (int y = 0; y < 18; y++)
+        for (int x = 0; x < 18; x++)
+        {
+            float px = (float)x/18.0f, py = (float)y/18.0f;
+            float a = 6.2831853f;
+            float ph = (float)variant*1.7f;
+            float f = 0.5f*sinf(a*(px + py) + ph) + 0.35f*sinf(a*(px - py) + ph*1.3f + 1.1f) +
+                      0.25f*sinf(a*(2.0f*px) + ph*0.7f) + 0.20f*sinf(a*(2.0f*py) + 0.5f) +
+                      0.14f*sinf(a*(3.0f*px + 2.0f*py) + ph*1.1f);
+            f *= 0.48f;
+            Color c = mixc((Color){ 44, 46, 64, 255 }, (Color){ 66, 70, 92, 255 },
+                           clampf(f*0.6f + 0.5f, 0.0f, 1.0f));
+            unsigned int n = hash32((unsigned)(x*53 + y*101 + variant*211 + 17));
+            int nz = (int)(n & 7u) - 3;
+            c.r = (unsigned char)((int)c.r + nz);
+            c.g = (unsigned char)((int)c.g + nz);
+            c.b = (unsigned char)((int)c.b + nz);
+            out[y][x] = c;
+        }
+    for (int k = 0; k < 9; k++)
+    {
+        unsigned int n = hash32((unsigned)(variant*977 + k*131 + 53));
+        int cx = (int)(n % 18u), cy = (int)((n >> 5) % 18u);
+        int rx = 2 + (int)((n >> 10) & 1u);
+        int ry = 1 + (int)((n >> 11) & 1u);
+        if (((n >> 12) & 3u) == 0u) { int t = rx; rx = ry; ry = t; }
+        int light = (int)((n >> 14) & 1u);
+        Color base = light? (Color){ 78, 82, 104, 255 } : (Color){ 34, 36, 54, 255 };
+        for (int j = -ry; j <= ry; j++)
+            for (int i = -rx; i <= rx; i++)
+            {
+                if ((float)(i*i)/(float)(rx*rx) + (float)(j*j)/(float)(ry*ry) > 1.0f) continue;
+                int xx = ((cx + i) % 18 + 18) % 18;
+                int yy = ((cy + j) % 18 + 18) % 18;
+                Color c = base;
+                if (light && ((i + j) <= -rx/2)) c = (Color){ 96, 102, 126, 255 };
+                else if (!light && ((i + j) >= rx)) c = (Color){ 26, 28, 42, 255 };
+                out[yy][xx] = c;
+            }
+    }
+    for (int k = 0; k < 3; k++)
+    {
+        unsigned int n = hash32((unsigned)(variant*541 + k*223 + 101));
+        out[(n >> 7) % 18u][n % 18u] = (Color){ 100, 106, 130, 255 };
+    }
+}
+
+static void rockEdgeGen(int mask, int variant)
+{
+    int idx = (mask - 1)*ROCK_EDGE_VARIANTS + variant;
+    int ox = (idx % 10)*ROCK_TW;
+    int oy = ROCK_EDGE_Y + (idx / 10)*ROCK_TW;
+    const int eN = (mask & 1) != 0, eE = (mask & 2) != 0;
+    const int eS = (mask & 4) != 0, eW = (mask & 8) != 0;
+
+    Color img[ROCK_TW][ROCK_TW];
+    Color fill[18][18];
+    RockCobble cobs[40];
+    int nc = 0;
+
+    for (int y = 0; y < ROCK_TW; y++)
+        for (int x = 0; x < ROCK_TW; x++)
+            img[y][x] = (Color){ 0, 0, 0, 0 };
+    rockFillGen(fill, (mask*3 + variant + 1) & 3);
+
+    unsigned int rs = hash32((unsigned)(mask*97 + variant*53 + 7));
+    static const int facePos[4] = { 4, 9, 14, 18 };
+
+    if (eN)
+        for (int k = 0; k < 4; k++)
+        {
+            unsigned int r = rockLcg(&rs);
+            int rx = 2 + (int)((r >> 3) & 1u);
+            int ry = 2 + (int)((r >> 4) & 1u);
+            int cx = facePos[k] + (int)((r >> 5) % 3u) - 1;
+            if (cx < 1 + rx) cx = 1 + rx;
+            if (cx > 22 - rx) cx = 22 - rx;
+            cobs[nc++] = (RockCobble){ (short)cx, 4, (short)rx, (short)ry, 0 };
+        }
+    if (eW)
+        for (int k = 0; k < 4; k++)
+        {
+            unsigned int r = rockLcg(&rs);
+            int rx = 2 + (int)((r >> 3) & 1u);
+            int ry = 2 + (int)((r >> 4) & 1u);
+            int cy = facePos[k] + (int)((r >> 5) % 3u) - 1;
+            if (cy < 1 + ry) cy = 1 + ry;
+            if (cy > 22 - ry) cy = 22 - ry;
+            cobs[nc++] = (RockCobble){ 4, (short)cy, (short)rx, (short)ry, 1 };
+        }
+    if (eE)
+        for (int k = 0; k < 4; k++)
+        {
+            unsigned int r = rockLcg(&rs);
+            int rx = 2 + (int)((r >> 3) & 1u);
+            int ry = 2 + (int)((r >> 4) & 1u);
+            int cy = facePos[k] + (int)((r >> 5) % 3u) - 1;
+            if (cy < 1 + ry) cy = 1 + ry;
+            if (cy > 22 - ry) cy = 22 - ry;
+            cobs[nc++] = (RockCobble){ 19, (short)cy, (short)rx, (short)ry, 2 };
+        }
+    if (eS)
+        for (int k = 0; k < 4; k++)
+        {
+            unsigned int r = rockLcg(&rs);
+            int rx = 2 + (int)((r >> 3) & 1u);
+            int ry = 2 + (int)((r >> 4) & 1u);
+            int cx = facePos[k] + (int)((r >> 5) % 3u) - 1;
+            if (cx < 1 + rx) cx = 1 + rx;
+            if (cx > 22 - rx) cx = 22 - rx;
+            cobs[nc++] = (RockCobble){ (short)cx, 19, (short)rx, (short)ry, 3 };
+        }
+    if (eN && eW) cobs[nc++] = (RockCobble){ 5, 5, 3, 3, 4 };
+    if (eN && eE) cobs[nc++] = (RockCobble){ 18, 5, 3, 3, 5 };
+    if (eS && eW) cobs[nc++] = (RockCobble){ 5, 18, 3, 3, 6 };
+    if (eS && eE) cobs[nc++] = (RockCobble){ 18, 18, 3, 3, 7 };
+
+    // scattered interior pebbles just inside the exposed faces
+    if (eN)
+        for (int k = 0; k < 3; k++)
+        {
+            unsigned int r = rockLcg(&rs);
+            int cx = 5 + (int)((r >> 2) % 10u);
+            int cy = 8 + (int)((r >> 9) % 3u);
+            cobs[nc++] = (RockCobble){ (short)cx, (short)cy, (short)(1 + ((r >> 12) & 1u)),
+                                       (short)(1 + ((r >> 13) & 1u)), 8 };
+        }
+    if (eW)
+        for (int k = 0; k < 3; k++)
+        {
+            unsigned int r = rockLcg(&rs);
+            int cx = 7 + (int)((r >> 2) % 3u);
+            int cy = 6 + (int)((r >> 9) % 9u);
+            cobs[nc++] = (RockCobble){ (short)cx, (short)cy, (short)(1 + ((r >> 12) & 1u)),
+                                       (short)(1 + ((r >> 13) & 1u)), 8 };
+        }
+    if (eE)
+        for (int k = 0; k < 3; k++)
+        {
+            unsigned int r = rockLcg(&rs);
+            int cx = 12 + (int)((r >> 2) % 3u);
+            int cy = 6 + (int)((r >> 9) % 9u);
+            cobs[nc++] = (RockCobble){ (short)cx, (short)cy, (short)(1 + ((r >> 12) & 1u)),
+                                       (short)(1 + ((r >> 13) & 1u)), 9 };
+        }
+    if (eS)
+        for (int k = 0; k < 3; k++)
+        {
+            unsigned int r = rockLcg(&rs);
+            int cx = 5 + (int)((r >> 2) % 10u);
+            int cy = 12 + (int)((r >> 9) % 3u);
+            cobs[nc++] = (RockCobble){ (short)cx, (short)cy, (short)(1 + ((r >> 12) & 1u)),
+                                       (short)(1 + ((r >> 13) & 1u)), 9 };
+        }
+
+    // fill the 18x18 cell, cutting the outermost pixel on exposed faces where no cobble
+    // covers it (transparent notches between stones)
+    for (int y = ROCK_PAD; y < ROCK_PAD + 18; y++)
+        for (int x = ROCK_PAD; x < ROCK_PAD + 18; x++)
+        {
+            int cut = 0;
+            if ((eN && (y == ROCK_PAD)) || (eS && (y == ROCK_PAD + 17)) ||
+                (eW && (x == ROCK_PAD)) || (eE && (x == ROCK_PAD + 17)))
+            {
+                int hit = 0;
+                for (int k = 0; k < nc; k++)
+                {
+                    if (cobs[k].kind > 7) continue;
+                    if (rockCobbleHit(&cobs[k], x, y)) { hit = 1; break; }
+                }
+                if (!hit) cut = 1;
+            }
+            if (cut) continue;
+            img[y][x] = fill[(y - ROCK_PAD + 18) % 18][(x - ROCK_PAD + 18) % 18];
+        }
+
+    for (int k = 0; k < nc; k++)
+        if (cobs[k].kind >= 8)
+            rockCobbleDraw(img, &cobs[k], (cobs[k].kind == 8)? rockPalPebMid : rockPalPebDark);
+    for (int k = 0; k < nc; k++)
+    {
+        if (cobs[k].kind > 7) continue;
+        const Color *pal = rockPalTop;
+        switch (cobs[k].kind)
+        {
+            case 0: pal = rockPalTop; break;
+            case 1: pal = rockPalWest; break;
+            case 2: pal = rockPalEast; break;
+            case 3: pal = rockPalSouth; break;
+            case 4: pal = rockPalNW; break;
+            case 5: pal = rockPalNE; break;
+            case 6: pal = rockPalSW; break;
+            default: pal = rockPalSE; break;
+        }
+        rockCobbleDraw(img, &cobs[k], pal);
+    }
+
+    // 1-px dark outline on the air side of the silhouette (exposed faces and notches only;
+    // unexposed cell boundaries stay clean so neighbouring rock tiles join seamlessly)
+    Color out[ROCK_TW][ROCK_TW];
+    memcpy(out, img, sizeof(out));
+    const Color outline = { 20, 22, 34, 255 };
+    for (int y = 0; y < ROCK_TW; y++)
+        for (int x = 0; x < ROCK_TW; x++)
+        {
+            if (img[y][x].a != 0) continue;
+            int rel = 1;
+            if ((x < ROCK_PAD) || (x >= ROCK_PAD + 18) || (y < ROCK_PAD) || (y >= ROCK_PAD + 18))
+                rel = ((x < ROCK_PAD) && eW) || ((x >= ROCK_PAD + 18) && eE) ||
+                      ((y < ROCK_PAD) && eN) || ((y >= ROCK_PAD + 18) && eS);
+            if (!rel) continue;
+            int hit = 0;
+            if ((x > 0) && (img[y][x - 1].a != 0)) hit = 1;
+            if (((x + 1) < ROCK_TW) && (img[y][x + 1].a != 0)) hit = 1;
+            if ((y > 0) && (img[y - 1][x].a != 0)) hit = 1;
+            if (((y + 1) < ROCK_TW) && (img[y + 1][x].a != 0)) hit = 1;
+            if (hit) out[y][x] = outline;
+        }
+
+    for (int y = 0; y < ROCK_TW; y++)
+        for (int x = 0; x < ROCK_TW; x++)
+            if (out[y][x].a != 0) apx(ox + x, oy + y, out[y][x]);
+}
+
 static void genTiles(void)
 {
-    // continuous deep-rock fill variants 18x18 at (18..89,18): seamless periodic rock-slab
-    // texture (soft mottling + dark crack network + fine veins + specks), no per-tile border
     for (int v = 0; v < 4; v++)
     {
-        const int ox = 18 + v*18, oy = 18;
+        Color f[18][18];
+        rockFillGen(f, v);
         for (int y = 0; y < 18; y++)
             for (int x = 0; x < 18; x++)
-            {
-                float px = (float)x/18.0f, py = (float)y/18.0f;
-                float a = 6.2831853f;
-                float ph = (float)v*1.7f;
-                float f = 0.5f*sinf(a*(px + py) + ph) + 0.35f*sinf(a*(px - py) + ph*1.3f + 1.1f) +
-                          0.25f*sinf(a*(2.0f*px) + ph*0.7f) + 0.20f*sinf(a*(2.0f*py) + 0.5f) +
-                          0.14f*sinf(a*(3.0f*px + 2.0f*py) + ph*1.1f);
-                f *= 0.48f;
-                Color c = mixc((Color){ 72, 76, 92, 255 }, (Color){ 106, 111, 130, 255 },
-                               clampf(f*0.6f + 0.5f, 0.0f, 1.0f));
-                float seam = sinf(a*(px + 0.25f) + ph)*sinf(a*(py + 0.10f) + ph*0.6f);
-                if (seam > 0.70f) c = mixc(c, (Color){ 54, 58, 74, 255 }, 0.6f);
-                float seam2 = sinf(a*(2.0f*px + 0.15f) + ph*1.7f)*sinf(a*(2.0f*py + 0.35f) + ph*0.9f);
-                if (seam2 > 0.86f) c = mixc(c, (Color){ 62, 66, 82, 255 }, 0.45f);
-                unsigned int n = hash32((unsigned)(x*53 + y*101 + v*211 + 17));
-                int nz = (int)(n & 7u) - 3;
-                c.r = (unsigned char)((int)c.r + nz);
-                c.g = (unsigned char)((int)c.g + nz);
-                c.b = (unsigned char)((int)c.b + nz);
-                if (((n >> 5) & 63u) == 3u) c = (Color){ 54, 58, 74, 255 };
-                if (((n >> 11) & 127u) == 5u) c = (Color){ 130, 136, 156, 255 };
-                if (((n >> 17) & 255u) == 7u) c = (Color){ 158, 166, 186, 255 };
-                apx(ox + x, oy + y, c);
-            }
+                apx(18 + v*18 + x, 18 + y, f[y][x]);
     }
-    // rock edge-blend rim overlays 18x18 for the 16 exposure masks (bit0=N, bit1=E, bit2=S,
-    // bit3=W): masks 1..14 at y=0 x=(m-1)*18, mask 15 at (0,18); only exposed faces painted
     for (int m = 1; m < 16; m++)
-    {
-        const int ox = (m < 15)? ((m - 1)*18) : 0;
-        const int oy = (m < 15)? 0 : 18;
-        int eN = (m & 1) != 0, eE = (m & 2) != 0, eS = (m & 4) != 0, eW = (m & 8) != 0;
-        const Color hi    = { 158, 166, 184, 255 };
-        const Color hiL   = { 186, 194, 212, 255 };
-        const Color hi2   = { 126, 134, 152, 255 };
-        const Color mid   = { 98, 104, 122, 255 };
-        const Color litL  = { 132, 140, 158, 255 };
-        const Color litL2 = { 108, 114, 132, 255 };
-        const Color darkR = { 50, 54, 68, 255 };
-        const Color darkR2= { 68, 72, 88, 255 };
-        const Color darkB = { 38, 42, 56, 255 };
-        const Color darkB2= { 66, 70, 86, 255 };
-        if (eN)
-        {
-            for (int x = 0; x < 18; x++)
-            {
-                unsigned int n = hash32((unsigned)(x*31 + m*17 + 5));
-                apx(ox + x, oy + 0, ((n & 7u) == 0u)? hi2 : hi);
-                apx(ox + x, oy + 1, ((n & 5u) == 1u)? hi2 : hi);
-            }
-            for (int x = 0; x < 18; x++)
-            {
-                unsigned int n = hash32((unsigned)(x*13 + m*7 + 9));
-                apx(ox + x, oy + 2, ((n & 3u) == 0u)? mid : hi2);
-            }
-            for (int x = 0; x < 18; x++)
-            {
-                unsigned int n = hash32((unsigned)(x*29 + m*3 + 1));
-                if ((n & 3u) != 0u) apx(ox + x, oy + 3, ((n & 8u) == 0u)? hi2 : mid);
-            }
-            for (int x = 0; x < 18; x++)
-            {
-                unsigned int n = hash32((unsigned)(x*41 + m*11 + 2));
-                if ((n & 1u) == 0u) apx(ox + x, oy + 4, mid);
-            }
-        }
-        if (eW)
-        {
-            for (int y = 0; y < 18; y++)
-            {
-                unsigned int n = hash32((unsigned)(y*37 + m*11 + 3));
-                apx(ox + 0, oy + y, ((n & 7u) == 0u)? litL2 : litL);
-                apx(ox + 1, oy + y, ((n & 5u) == 1u)? litL2 : litL);
-            }
-            for (int y = 2; y < 16; y++)
-            {
-                unsigned int n = hash32((unsigned)(y*17 + m*5 + 7));
-                if ((n & 3u) == 0u) apx(ox + 2, oy + y, litL2);
-            }
-        }
-        if (eE)
-        {
-            for (int y = 0; y < 18; y++)
-            {
-                unsigned int n = hash32((unsigned)(y*41 + m*13 + 2));
-                apx(ox + 17, oy + y, ((n & 7u) == 0u)? darkR2 : darkR);
-                apx(ox + 16, oy + y, ((n & 3u) == 2u)? darkR2 : darkR);
-            }
-            for (int y = 2; y < 16; y++)
-            {
-                unsigned int n = hash32((unsigned)(y*19 + m*5 + 8));
-                if ((n & 3u) == 0u) apx(ox + 15, oy + y, darkR2);
-            }
-        }
-        if (eS)
-        {
-            for (int x = 0; x < 18; x++)
-            {
-                unsigned int n = hash32((unsigned)(x*23 + m*19 + 4));
-                apx(ox + x, oy + 17, ((n & 7u) == 0u)? darkB2 : darkB);
-                apx(ox + x, oy + 16, ((n & 3u) == 2u)? darkB2 : darkB);
-            }
-            for (int x = 2; x < 16; x++)
-            {
-                unsigned int n = hash32((unsigned)(x*11 + m*7 + 6));
-                if ((n & 3u) == 0u) apx(ox + x, oy + 15, darkB2);
-            }
-        }
-        if (eN && eW)
-        {
-            apx(ox + 0, oy + 0, hiL); apx(ox + 1, oy + 0, hiL); apx(ox + 2, oy + 0, hi);
-            apx(ox + 0, oy + 1, hiL); apx(ox + 0, oy + 2, hi);
-            apx(ox + 1, oy + 1, hi);
-        }
-        if (eN && eE)
-        {
-            apx(ox + 17, oy + 0, hi2); apx(ox + 16, oy + 0, hi); apx(ox + 15, oy + 0, hi);
-            apx(ox + 17, oy + 1, darkR2); apx(ox + 17, oy + 2, darkR2);
-        }
-        if (eS && eW)
-        {
-            apx(ox + 0, oy + 17, darkB2); apx(ox + 1, oy + 17, darkB); apx(ox + 2, oy + 17, darkB);
-            apx(ox + 0, oy + 16, darkB2); apx(ox + 0, oy + 15, mid);
-        }
-        if (eS && eE)
-        {
-            apx(ox + 17, oy + 17, (Color){ 30, 34, 46, 255 });
-            apx(ox + 16, oy + 17, (Color){ 34, 38, 50, 255 }); apx(ox + 15, oy + 17, darkB);
-            apx(ox + 17, oy + 16, darkR); apx(ox + 17, oy + 15, darkR);
-        }
-    }
+        for (int v = 0; v < ROCK_EDGE_VARIANTS; v++)
+            rockEdgeGen(m, v);
     // one-way platform plank 18x18 at (90,18)
     {
         const int ox = 90, oy = 18;
@@ -1405,6 +1568,12 @@ static void buildAtlas(void)
 /* atlas source rectangles */
 static const Rectangle rcRockFill[4] = { { 18, 18, 18, 18 }, { 36, 18, 18, 18 },
                                          { 54, 18, 18, 18 }, { 72, 18, 18, 18 } };
+static inline Rectangle rcRockEdge(int mask, int variant)
+{
+    int idx = (mask - 1)*ROCK_EDGE_VARIANTS + variant;
+    return (Rectangle){ (float)((idx % 10)*ROCK_TW), (float)(ROCK_EDGE_Y + (idx/10)*ROCK_TW),
+                        (float)ROCK_TW, (float)ROCK_TW };
+}
 static const Rectangle rcPlat   = { 90, 18, 18, 18 };
 static const Rectangle rcRope   = { 108, 18, 18, 18 };
 static const Rectangle rcLadder = { 162, 62, 18, 18 };
@@ -3190,15 +3359,20 @@ static void drawWorld(float t)
                     int mask = ((tileAt(c, r - 1) != T_ROCK)? 1 : 0) | ((tileAt(c + 1, r) != T_ROCK)? 2 : 0) |
                                ((tileAt(c, r + 1) != T_ROCK)? 4 : 0) | ((tileAt(c - 1, r) != T_ROCK)? 8 : 0);
                     unsigned char v = (unsigned char)(236 + (n & 15u));
-                    DrawTexturePro(atlas, rcRockFill[(n >> 8) & 3u],
-                                   (Rectangle){ x, y, (float)TILE, (float)TILE },
-                                   (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ v, v, v, 255 });
+                    Color tint = { v, v, v, 255 };
                     if (mask != 0)
                     {
-                        Rectangle rim = (mask < 15)? (Rectangle){ (float)((mask - 1)*18), 0.0f, 18.0f, 18.0f }
-                                                   : (Rectangle){ 0.0f, 18.0f, 18.0f, 18.0f };
-                        DrawTexturePro(atlas, rim, (Rectangle){ x, y, (float)TILE, (float)TILE },
-                                       (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+                        // baked edge tile: 24x24 art (2-px transparent pad) drawn at 16x16
+                        // logical so cobbles protrude 2 logical px into the air
+                        DrawTexturePro(atlas, rcRockEdge(mask, (int)((n >> 8) % 3u)),
+                                       (Rectangle){ x - 2.0f, y - 2.0f, (float)TILE + 4.0f, (float)TILE + 4.0f },
+                                       (Vector2){ 0.0f, 0.0f }, 0.0f, tint);
+                    }
+                    else
+                    {
+                        DrawTexturePro(atlas, rcRockFill[(n >> 8) & 3u],
+                                       (Rectangle){ x, y, (float)TILE, (float)TILE },
+                                       (Vector2){ 0.0f, 0.0f }, 0.0f, tint);
                     }
                     if (((mask & 1) != 0) && (((n >> 5) & 7u) < 2u))
                         DrawTexturePro(atlas, rcMoss[(n >> 8) & 1u], (Rectangle){ x, y, 12.0f, 4.0f },

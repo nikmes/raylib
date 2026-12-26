@@ -187,31 +187,34 @@ title screen, **work 3.8 ms** in gameplay / **2.4 ms** on the title at 60 fps �
 is authored at **1.5× detail**: one art texel maps to **2×2 screen px** (visible art grid
 240×136 inside the 480×272 screen, up from 160×91 at 3×3 px) while every on-screen proportion
 is unchanged (tiles stay 36×36 px = 18×18 art px, the player 36×48 px = 18×24 art px, logical
-tiles 12×12, Camera2D zoom 3). Everything is generated at boot into one 256×128 RGBA atlas
-(128 KiB VRAM): four seamless 18×18 rock-slab **fill** variants (18..89,18), 15 exposure-mask
-rock **rim overlays** 18×18 (0..251,0 plus mask 15 at 0,18), wooden one-way platform, braided
+tiles 12×12, Camera2D zoom 3). Everything is generated at boot into one 256×256 RGBA atlas
+(256 KiB VRAM): four seamless 18×18 dark rock **fill** variants (18..89,18), 15 exposure-mask
+24×24 rock **edge tiles** × 3 variants (18×18 cell + 3-art-px pad, rows y ≥ 128, 10 per row),
+wooden one-way platform, braided
 rope, clay pot, four 18×18 wall-torch frames (left/right wall mount × two flame frames: iron
 wall plate + arm, angled wooden stick, cup, flame), an 18×18 hanging oil-lamp body, two 12×12
 chick frames, 9×15 potion flask, six 18×24 player frames (four run, jump, rope climb) in 20×26
 slots plus six mirrored left-facing copies with a 1-pixel dark outline, and decoration sprites:
 two 18×18 hanging vines, three 18×18 floor plants (grass tuft + flower, fern, red-spotted
 mushroom), two 18×6 moss strips, two 24×15 lying skeletons (skull + ribs/spine, skull + crossed
-bones) and two 18×15 treasure chests (closed, open with gold glint). Rock cells with open
-air above (floors, ledges, the tops of blocks) draw the faceted surface tile with its top highlight
-and cracks; walls, ceilings, shaft rims and buried rock draw one of four seamless fill variants
-(periodic low-contrast mottling, no per-tile border, picked by cell hash with a brightness tint),
-so roofs, walls and stacked rock read as one continuous rock mass instead of a grid of tiles.
-- **Autotile rock that blends** (design taken from the reference tile sheet): every rock cell
-  draws the seamless 18×18 fill slab (4 variants, periodic mottling + a wrapping sinusoidal crack
-  network + fine veins + dark pocks / light specks, subtle 236–251 brightness tint) and then an
-  18×18 rim overlay indexed by a 4-bit exposure mask (N/E/S/W = neighbour is air). The mask overlays
-  paint only exposed faces: a bright top rim (152,160,178 with noise notches and a ragged
-  second row), lit left rim (130,138,156), dark right shadow rim (52,56,70) and dark underside
-  rim (40,44,58), plus corner bevels (bright top-left 182,190,208; dim top-right; shadowed
-  bottom corners). Centres stay transparent, so neighbouring rim tiles fuse and a floor strip
-  reads as one continuous slab with a lit walking edge; moss strips (12×4) still overlay a
-  quarter of top faces, and fill/rim are both picked per cell so the rock mass never shows a
-  tile grid.
+bones) and two 18×15 treasure chests (closed, open with gold glint).
+- **Autotile rock that blends** (re-worked from the `/tmp/cave-tiles.png` reference sheet):
+  the rock vocabulary is a near-black slate mass with sparse wrapped rounded pebble ovals —
+  no tile border — and exposed faces made of rounded blue-slate cobblestones. **Interior**
+  rock cells (rock on all 4 sides) draw one of four seamless 18×18 fill variants (dark
+  slate 44–66 base + wrapped pebble blobs of (34,36,54) / (78,82,104) + specks, subtle
+  236–251 brightness tint). **Boundary** rock cells (4-bit exposure mask N/E/S/W = neighbour
+  is air) draw one baked **24×24 edge tile** (18×18 cell + 3-art-px transparent pad, 3
+  variants per mask picked by cell hash) at 16×16 logical px offset by (−2,−2), so cobbles
+  protrude up to 2 logical px into the air and small notches between stones let the backdrop
+  show through: top faces get bright cobbles ((168,192,220) highlight / (120,146,184) lit /
+  (76,96,130) shadow / (34,42,62) seam), left faces lit slate cobbles, right faces and
+  undersides darker stones, plus larger corner cobbles (NW brightest) and 1-px dark outline
+  ((20,22,34)) on the air side only, so unexposed cell edges join seamlessly. A few small
+  interior pebbles are scattered just inside each exposed face. Result: floors, ceilings,
+  walls and stacked rock have a lumpy cobbled silhouette instead of a straight tile grid;
+  moss strips (12×4) still overlay a quarter of top faces. One draw per rock cell (was two
+  for boundary cells).
 - **Title screen & menus**: a separate 256×64 **5551** texture holds the two-line rock logo
   **"CREEPY CAVERN" / "CRAWL"**, built from 5×7 block glyphs where every block is a **randomly
   rounded pebble-like rock**: 2–4 of the stone's corner texels are cut per block (chosen by
@@ -329,7 +332,7 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   textures (point filtered, drawn at 2× = 512×256 from the bottom of the screen, periodic in x,
   stored as 16-bit **5551** = 64 KiB each = 192 KiB total; POT dimensions avoid the driver's
   padding to 256×256, and the lightmap FBO is allocated before other textures so VRAM never
-  fragments; requested 720,900 B, 261,632 B free, 0 evictions), modelled on the
+  fragments; the 256×256 rock atlas brings requested VRAM to 851,972 B, 130,560 B free, 0 evictions / 0 failures), modelled on the
   *Parallax_Backgrounds_Cave* reference pack (flat-tone rock silhouettes from a light far wall
   to a dark foreground, lighter = farther): **texture 0** bakes the far design (ceiling/floor
   bands joined by five huge wavy rock curtains/columns) and the mid design (a staggered row of
@@ -414,13 +417,14 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   fall, re-attach/climb, jump off, forced completion, next cave, and walking through the doorway
   into room 2 — logging `CAVE TEST frame=… pos=… ground=… rope=… chicks=… potions=… pots=… bullets=…
   level=… complete=…` every 60 frames and `CAVE pot broken / chick / potion / complete / next` events.
-It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.672 ms / 59.98 fps** on
-the title screen with rain + lightning (`work 4.680 ms`, ~20 draws/frame) and **16.679 ms / 59.95 fps**
-in the CAVE_TEST gameplay run (`work 4.154 ms`, ~21 draws/frame, lights ~40 with campfires), ME audio
-0 underruns / 0 clips; the playable build (lights ~40 per level) logs `FRAME 60…840 fps 60` on
-the PSP Street and reaches `FRAME 1140 fps 60` on the PSP-1000 (222 MHz default; the first
-GetFPS windows report 57–59 while the title capture averages 59.98 fps). VRAM with 1.5× art + 3× 256×128 5551 backdrop textures + 5551 rock title: requested
-720,900 B of the 982,528 B free at boot (261,632 B left), 0 residency evictions / 0 reloads across 600 frames.
+It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.678 ms / 59.96 fps** on
+the title screen with rain + lightning (`work 4.912 ms`, ~20 draws/frame) and **16.684 ms / 59.94 fps**
+in the CAVE_TEST gameplay run (`work 4.229 ms`, lights ~40 with campfires; PSP Street 16.676 ms /
+59.97 fps, `work 2.722 ms`), ME audio 0 underruns / 0 clips; the playable build (lights ~40 per
+level) logs `FRAME 60…840 fps 60` on both the PSP-1000 (222 MHz default) and the PSP Street. VRAM
+with 1.5× art + 256×256 RGBA atlas (256 KiB, was 128 KiB) + 3× 256×128 5551 backdrop textures +
+5551 rock title: requested 851,972 B of the 982,528 B free at boot (130,560 B left), 0 residency
+evictions / 0 reloads / 0 allocation failures across 600 frames.
 Camera smoothing and acceleration were verified on hardware: the scripted run now reads
 `frame=60 pos=(73.5,72.0)` (was 79.5 before acceleration) and `frame=420 pos=(43.5,72.0)`
 (was 49.5) while still completing level 1 (score 450, level 2 loads); a temporary CAVE CAM trace
