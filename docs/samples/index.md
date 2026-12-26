@@ -180,23 +180,23 @@ Source: `psp-tests/samples/psp/psp_2d_jungle_run/`. Build with `make` (FRAMES=60
 `make FRAMES=0` for the playable build; `make VSYNC=0` uncapped; `make CLOCK=333` for a PSP-1000 clock bump;
 `make DEBUG_FLAGS="-DAUTOPILOT"` enables the scripted jump bot (`AUTODBG` every 120 frames).
 
-**`psp_2d_jungle_cave`** — a **Spelunky-style cave explorer** built on the native PSPGU 2D path
-(`PSP_BATCH=1`, ~22 GE draws/frame batched into one atlas texture, **work 3.6 ms** at 60 fps with
-the torch light pass, additive glow, autotile rock and parallax backdrop — 2.05 ms with `LIGHTS=0`
-— on a PSP-1000 at its default 222 MHz, no clock bump). World pixel art is authored at **1.5×
-detail**: one art texel maps to **2×2 screen px** (visible art grid 240×136 inside the 480×272
-screen, up from 160×91 at 3×3 px) while every on-screen proportion is unchanged (tiles stay
-36×36 px = 18×18 art px, the player 36×48 px = 18×24 art px, logical tiles 12×12, Camera2D
-zoom 3). Everything is generated at boot into one 256×128 RGBA atlas (128 KiB VRAM): four
-seamless 18×18 rock-slab **fill** variants (18..89,18), 15 exposure-mask rock **rim overlays**
-18×18 (0..251,0 plus mask 15 at 0,18), wooden one-way platform, braided rope, clay pot, four
-18×18 wall-torch frames (left/right wall mount × two flame frames: iron wall plate + arm,
-angled wooden stick, cup, flame), an 18×18 hanging oil-lamp body, two 12×12 chick frames, 9×15
-potion flask, six 18×24 player frames (four run, jump, rope climb) in 20×26 slots plus six
-mirrored left-facing copies with a 1-pixel dark outline, and decoration sprites: two 18×18
-hanging vines, three 18×18 floor plants (grass tuft + flower, fern, red-spotted mushroom), two
-18×6 moss strips, two 24×15 lying skeletons (skull + ribs/spine, skull + crossed bones) and two
-18×15 treasure chests (closed, open with gold glint). Rock cells with open
+**`psp_2d_jungle_cave`** — **"Into The Caves"**, a polished **Spelunky-style cave explorer** built
+on the native PSPGU 2D path (`PSP_BATCH=1`, ~22 GE draws/frame in gameplay and ~16 on the
+title screen, **work 3.8 ms** in gameplay / **2.4 ms** on the title at 60 fps — 2.05 ms with
+`LIGHTS=0` in gameplay — on a PSP-1000 at its default 222 MHz, no clock bump). World pixel art
+is authored at **1.5× detail**: one art texel maps to **2×2 screen px** (visible art grid
+240×136 inside the 480×272 screen, up from 160×91 at 3×3 px) while every on-screen proportion
+is unchanged (tiles stay 36×36 px = 18×18 art px, the player 36×48 px = 18×24 art px, logical
+tiles 12×12, Camera2D zoom 3). Everything is generated at boot into one 256×128 RGBA atlas
+(128 KiB VRAM): four seamless 18×18 rock-slab **fill** variants (18..89,18), 15 exposure-mask
+rock **rim overlays** 18×18 (0..251,0 plus mask 15 at 0,18), wooden one-way platform, braided
+rope, clay pot, four 18×18 wall-torch frames (left/right wall mount × two flame frames: iron
+wall plate + arm, angled wooden stick, cup, flame), an 18×18 hanging oil-lamp body, two 12×12
+chick frames, 9×15 potion flask, six 18×24 player frames (four run, jump, rope climb) in 20×26
+slots plus six mirrored left-facing copies with a 1-pixel dark outline, and decoration sprites:
+two 18×18 hanging vines, three 18×18 floor plants (grass tuft + flower, fern, red-spotted
+mushroom), two 18×6 moss strips, two 24×15 lying skeletons (skull + ribs/spine, skull + crossed
+bones) and two 18×15 treasure chests (closed, open with gold glint). Rock cells with open
 air above (floors, ledges, the tops of blocks) draw the faceted surface tile with its top highlight
 and cracks; walls, ceilings, shaft rims and buried rock draw one of four seamless fill variants
 (periodic low-contrast mottling, no per-tile border, picked by cell hash with a brightness tint),
@@ -212,6 +212,24 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   reads as one continuous slab with a lit walking edge; moss strips (12×4) still overlay a
   quarter of top faces, and fill/rim are both picked per cell so the rock mass never shows a
   tile grid.
+- **Title screen & menus**: a separate 256×64 **5551** texture holds the two-line rock logo
+  "INTO THE" / "CAVES", built from 5×7 block glyphs where each 4×4 block is a shaded stone
+  brick (lit top/left bevels, dark bottom/right, corner highlight, cracks, specks, moss) with
+  a dark rock outline, and is drawn at 2× (512×128 px) over the drifting parallax backdrop.
+  The first line carries a moss strip, a hanging vine, a grass tuft, a fern, a mushroom and two
+  skeletons lying on the rock tops; the second line "CAVES" shakes slightly like a small
+  earthquake (integer ±2 px jitter from summed sines with a slow intensity envelope) together
+  with its moss, mushroom, vine and the wall torch mounted on the right end of the S. The
+  torch's **trembling light** uses stronger flicker (0.90 + 0.07sin11.3t + 0.05sin26.7t +
+  0.035sin4.7t), radius/brightness pulses, ±7 px position jitter, the same 240×136 downscale-2
+  lightmap as gameplay (ambient (72,78,102) + a soft fill light + the torch) and additive radial
+  glow, plus 8 rising embers. Menu: **START GAME**, **OPTIONS** (music ON/OFF, sound FX ON/OFF),
+  **CREDITS** (procedural art, rFXGen CC0 SFX, mini1111.xm by tPORt) and **HIGH SCORE** (best
+  score + best cave, persisted to `intothecaves.sav` when writable); D-pad up/down moves,
+  X/START selects, Circle goes back. Scoring: chick +100, potion +50, cave clear +250; the
+  gameplay status panel shows CAVE / CHICKS / POTIONS / SCORE / FPS and the completion overlay
+  shows the run score. A `DEBUG_FLAGS="-DTITLE_TEST"` build steps through every menu screen and
+  starts a run automatically (logged `TITLE TEST frame=… state=… menu=… opt=… music=… sfx=…`).
 - **Level method (Spelunky rooms)**: a 4×4 grid of 10×8 tile rooms (40×32 tiles = 480×384 logical
   px, multiple screens). A randomized **Kruskal spanning tree** over the 16 rooms (24 grid edges,
   Fisher-Yates shuffled with a per-level xorshift RNG) picks 15 connecting edges, each setting exit
@@ -243,10 +261,11 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
 - **Camera and background**: `Camera2D` on a 240×136 canvas, **zoom 3** (1.5× sprites), offset
   centred, target clamped to the level and rounded to integer logical pixels; the visible area is
   ~160×90.7 logical px (13×8 tiles) and only that tile window is drawn, with per-tile rock
-  brightness tint from a cell hash. The parallax backdrop is three procedural **192×144** silhouette
-  layers (point filtered, drawn at 2× = 384×288 from the bottom of the screen, periodic in x,
-  stored as 16-bit **5551** (RGB555 + 1-bit alpha) to halve VRAM; the lightmap FBO is allocated
-  before other textures so the tight VRAM budget never fragments):
+  brightness tint from a cell hash. The parallax backdrop is three procedural **256×128** POT
+  silhouette layers (point filtered, drawn at 2× = 512×256 from the bottom of the screen,
+  periodic in x, stored as 16-bit **5551** = 64 KiB each; POT dimensions avoid the driver's
+  padding to 256×256, and the lightmap FBO is allocated before other textures so VRAM never
+  fragments):
   the far layer (parallax 0.10, 5 px/s drift) is a hazy blue-grey cave wall with two tunnel
   openings cut from the bottom and a darker foothill ridge in front; the mid layer (0.22) has
   bulging rock pillars rising from the floor plus ceiling stalactites; the dark near layer (0.42)
@@ -294,17 +313,19 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   `LIGHTS=0` disables the pass and `LIGHT_DOWNSCALE=3` picks a coarser target. Cost on the PSP-1000:
   the lightmap is +0.66 ms (measured before), the additive glow adds ≈+0.58 ms (work 2.849 → 3.434 ms
   with lights+glow), still 60 fps.
+![psp_2d_jungle_cave gameplay](images/psp_2d_jungle_cave_gameplay.png)
+
 - **Test arm** `DEBUG_FLAGS="-DCAVE_TEST"`: scripted 600-frame run covering bullet→pot→potion,
   floor pickups, rope attach/climb, jump off to the ledge, wall stop, bullet-on-rock, walk off and
   fall, re-attach/climb, jump off, forced completion, next cave, and walking through the doorway
   into room 2 — logging `CAVE TEST frame=… pos=… ground=… rope=… chicks=… potions=… pots=… bullets=…
   level=… complete=…` every 60 frames and `CAVE pot broken / chick / potion / complete / next` events.
-It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.681 ms / 59.95 fps**
-(`work 3.876 ms` with torches + lamps + glow + autotile + backdrop + decoration, `2.051 ms` with
-`LIGHTS=0`, ~23 draws/frame, ME audio 0 underruns), the CAVE_TEST 600f run logs work 3.947 ms,
-and the playable build logs `FRAME 60…600 fps 60` on both the PSP-1000 (222 MHz default) and the
-PSP Street. VRAM with the 1.5× art + 5551 backdrop: requested 884,740 B of the 982,528 B free at
-boot, 0 residency evictions / 0 reloads across 600 frames.
+It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.686 ms / 59.93 fps** on
+the title screen (`work 2.373 ms`, ~16 draws/frame) and **16.692 ms / 59.91 fps** in the CAVE_TEST
+gameplay run (`work 3.786 ms`, ~21 draws/frame, `2.051 ms` with `LIGHTS=0`), ME audio 0 underruns /
+0 clips; the playable build logs `FRAME 60…540 fps 60` on both the PSP-1000 (222 MHz default) and
+the PSP Street. VRAM with 1.5× art + 256×128 5551 backdrop + 5551 rock title: requested 720,900 B
+of the 982,528 B free at boot, 0 residency evictions / 0 reloads across 600 frames.
 
 Source: `psp-tests/samples/psp/psp_2d_jungle_cave/`. Build with `make` (FRAMES=600 VSYNC=1 capture
 run) or `make FRAMES=0` for the playable build; `make DEBUG_FLAGS="-DCAVE_TEST"` enables the

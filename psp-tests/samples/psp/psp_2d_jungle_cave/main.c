@@ -65,7 +65,20 @@
 *       make LIGHTS=0        no light pass (control arm)
 *       make LIGHT_DOWNSCALE=3  coarser lightmap target (default 2)
 *
+*   Title screen:
+*       "INTO THE CAVES" logo carved from rock blocks (two-line 256x64 texture built from
+*       glyph blocks and drawn 2x): line 1 "INTO THE" carries moss, a hanging vine, a grass
+*       tuft, a fern, a mushroom and two skeletons lying on the rock tops; line 2 "CAVES"
+*       shakes slightly like a small earthquake (integer 1-2 px jitter) with its moss,
+*       mushroom, vine and the wall torch mounted on its right end. The torch light trembles
+*       (stronger flicker, radius/brightness pulse, position jitter, additive radial glow and
+*       rising embers) over the drifting cave backdrop using the same 240x136 downscale-2
+*       lightmap as gameplay. Menu: START GAME, OPTIONS (music / sound FX toggles), CREDITS,
+*       HIGH SCORE (best score + best cave, saved to intothecaves.sav when writable).
+*       Score: chick +100, potion +50, cave clear +250; shown in the gameplay status panel.
+*
 *   Controls:
+*       Title:  D-pad up/down move, X / START select, Circle back (sub-screens)
 *       D-pad            run; up/down grabs and climbs ropes
 *       X (cross)        jump (release early for a short hop); next cave when complete
 *       Square           shoot pistol (breaks pots)
@@ -1220,7 +1233,7 @@ typedef struct { float x, y0, landY, fallT, period, phase; } Drip;
 typedef struct { float x, y; unsigned char taken; } Pickup;
 typedef struct { float x, y, vx; float life; int dir; unsigned char active; } Bullet;
 typedef struct { float x, y, vx, vy, age, life; Color col; } Fx;
-typedef struct { int left, right, up, down, jumpPressed, jumpHeld, shootHeld, nextPressed; } CaveInput;
+typedef struct { int left, right, up, down, jumpPressed, jumpHeld, shootHeld, nextPressed, backPressed; } CaveInput;
 
 static unsigned char tiles[LEVEL_H][LEVEL_W];
 static unsigned char usedCells[LEVEL_H][LEVEL_W];
@@ -1267,6 +1280,11 @@ static int hudTitleId = -1;
 static int hudTitleShId = -1;
 static int hudSubId = -1;
 static int hudSubShId = -1;
+
+enum { GS_TITLE = 0, GS_HIGHSCORE, GS_CREDITS, GS_OPTIONS, GS_PLAY };
+static int gameState = GS_TITLE;
+static int musicEnabled = 1, sfxEnabled = 1;
+static int runScore = 0, highScore = 0, highCave = 0;
 
 static Sound sJump = { 0 };
 static Sound sCoin = { 0 };
@@ -2081,6 +2099,8 @@ static void collectPickups(void)
         if ((px1 <= x0) || (px0 >= x1) || (py1 <= y0) || (py0 >= y1)) continue;
         p->taken = 1;
         chicksGot++;
+        runScore += 100;
+        if (runScore > highScore) highScore = runScore;
         if (coinOk) PlaySound(sCoin);
         for (int k = 0; k < 6; k++)
         {
@@ -2099,6 +2119,8 @@ static void collectPickups(void)
         if ((px1 <= x0) || (px0 >= x1) || (py1 <= y0) || (py0 >= y1)) continue;
         p->taken = 1;
         potionsGot++;
+        runScore += 50;
+        if (runScore > highScore) highScore = runScore;
         if (coinOk) PlaySound(sCoin);
         for (int k = 0; k < 5; k++)
         {
@@ -2123,6 +2145,65 @@ static void updateFx(float dt)
         i++;
     }
 }
+
+static void applyAudioSettings(void)
+{
+    if (musicOk) SetMusicVolume(bgm, musicEnabled? 0.5f : 0.0f);
+    if (jumpOk) SetSoundVolume(sJump, sfxEnabled? 0.55f : 0.0f);
+    if (coinOk) SetSoundVolume(sCoin, sfxEnabled? 0.65f : 0.0f);
+}
+
+static void loadHighScore(void)
+{
+#if !defined(CAVE_TEST)
+    static const char *paths[2] = { "intothecaves.sav", "host0:/intothecaves.sav" };
+    for (int i = 0; i < 2; i++)
+    {
+        FILE *f = fopen(paths[i], "rb");
+        if (f == NULL) continue;
+        int v[2] = { 0, 0 };
+        if (fread(v, sizeof(int), 2, f) == 2)
+        {
+            if (v[0] > highScore) highScore = v[0];
+            if ((v[1] > highCave) && (v[1] < 1000)) highCave = v[1];
+        }
+        fclose(f);
+        break;
+    }
+#endif
+}
+
+static void saveHighScore(void)
+{
+#if !defined(CAVE_TEST)
+    static const char *paths[2] = { "intothecaves.sav", "host0:/intothecaves.sav" };
+    int v[2] = { highScore, highCave };
+    for (int i = 0; i < 2; i++)
+    {
+        FILE *f = fopen(paths[i], "wb");
+        if (f == NULL) continue;
+        fwrite(v, sizeof(int), 2, f);
+        fclose(f);
+        break;
+    }
+#endif
+}
+
+#if !defined(CAVE_TEST)
+static void startNewRun(void)
+{
+    levelNo = 1;
+    runScore = 0;
+    unsigned int addrSeed = (unsigned int)(uintptr_t)&bootSeed;
+    unsigned int s = hash32((unsigned int)((long long)(GetTime()*1000000.0))*2654435761u ^
+                            addrSeed ^ 0xA5A5F00Du);
+    if (s == 0u) s = 1u;
+    caveGenerate(s);
+    levelMsgT = 0.0f;
+    gameState = GS_PLAY;
+    TraceLog(LOG_INFO, "CAVE start run seed=%08x", s);
+}
+#endif
 
 static void updateGame(float dt, const CaveInput *in)
 {
@@ -2232,8 +2313,12 @@ static void updateGame(float dt, const CaveInput *in)
     {
         levelComplete = 1;
         completeT = 0.0f;
-        TraceLog(LOG_INFO, "CAVE complete level=%d chicks=%d/%d potions=%d",
-                 levelNo, chicksGot, chicksTotal, potionsGot);
+        runScore += 250;
+        if (levelNo > highCave) highCave = levelNo;
+        if (runScore > highScore) highScore = runScore;
+        saveHighScore();
+        TraceLog(LOG_INFO, "CAVE complete level=%d chicks=%d/%d potions=%d score=%d",
+                 levelNo, chicksGot, chicksTotal, potionsGot, runScore);
     }
 
     if ((move != 0) && grounded) animDist += fabsf(plVx)*dt;
@@ -2268,8 +2353,8 @@ static Camera2D makeCaveCam(void)
  * far-layer drift.
  * ---------------------------------------------------------------------------------------- */
 
-#define BG_W 192
-#define BG_H 144
+#define BG_W 256
+#define BG_H 128
 static Texture2D bgLayer[3];
 
 static float bgBump(float x, float c, float w, float hgt)
@@ -2294,13 +2379,13 @@ static void genBgLayer(int layer)
         if (layer == 0)
         {
             // far: hazy blue-grey cave wall with two tunnel openings + darker foothill ridge
-            float h = 96.0f + 15.0f*sinf(a*u*1.0f + 0.4f) + 9.0f*sinf(a*u*3.0f + 1.7f) +
-                      4.5f*sinf(a*u*7.0f + 0.6f) + 2.1f*sinf(a*u*13.0f + 2.2f);
+            float h = 86.0f + 13.3f*sinf(a*u*1.0f + 0.4f) + 8.0f*sinf(a*u*3.0f + 1.7f) +
+                      4.0f*sinf(a*u*7.0f + 0.6f) + 1.9f*sinf(a*u*13.0f + 2.2f);
             int top = BG_H - (int)h;
             for (int y = top; y < BG_H; y++)
             {
-                float dx1 = ((float)x - 51.0f)/22.5f, dy1 = ((float)y - 144.0f)/93.0f;
-                float dx2 = ((float)x - 144.0f)/27.0f, dy2 = ((float)y - 147.0f)/96.0f;
+                float dx1 = ((float)x - 68.0f)/30.0f, dy1 = ((float)y - 128.0f)/83.0f;
+                float dx2 = ((float)x - 192.0f)/36.0f, dy2 = ((float)y - 130.0f)/85.0f;
                 if (((dx1*dx1 + dy1*dy1) < 1.0f) || ((dx2*dx2 + dy2*dy2) < 1.0f)) continue;
                 unsigned int n = hash32((unsigned)(x*131 + y*17));
                 int nz = (int)(n & 7u) - 3;
@@ -2316,8 +2401,8 @@ static void genBgLayer(int layer)
                 if (((n >> 19) & 511u) == 7u) c = (Color){ 118, 144, 188, 255 };
                 p[y*BG_W + x] = c;
             }
-            float h2 = 36.0f + 12.0f*sinf(a*u*2.0f + 1.1f) + 6.0f*sinf(a*u*5.0f + 0.3f) +
-                       3.0f*sinf(a*u*9.0f + 2.0f) + 1.6f*sinf(a*u*15.0f + 0.9f);
+            float h2 = 32.0f + 10.7f*sinf(a*u*2.0f + 1.1f) + 5.3f*sinf(a*u*5.0f + 0.3f) +
+                       2.7f*sinf(a*u*9.0f + 2.0f) + 1.4f*sinf(a*u*15.0f + 0.9f);
             int top2 = BG_H - (int)h2;
             for (int y = top2; y < BG_H; y++)
             {
@@ -2337,8 +2422,8 @@ static void genBgLayer(int layer)
         else if (layer == 1)
         {
             // mid: bulging rock pillars from the floor + stalactites from the ceiling
-            float h = 24.0f + bgBump((float)x, 33.0f, 33.0f, 51.0f) + bgBump((float)x, 117.0f, 43.5f, 72.0f) +
-                      bgBump((float)x, 174.0f, 24.0f, 36.0f) + 3.0f*sinf(a*u*4.0f + 0.7f);
+            float h = 21.0f + bgBump((float)x, 44.0f, 44.0f, 45.0f) + bgBump((float)x, 156.0f, 58.0f, 64.0f) +
+                      bgBump((float)x, 232.0f, 32.0f, 32.0f) + 2.7f*sinf(a*u*4.0f + 0.7f);
             int top = BG_H - (int)h;
             for (int y = top; y < BG_H; y++)
             {
@@ -2356,8 +2441,8 @@ static void genBgLayer(int layer)
                 if (((n >> 18) & 511u) == 9u) c = (Color){ 148, 170, 204, 255 };
                 p[y*BG_W + x] = c;
             }
-            float hc = bgBump((float)x, 21.0f, 15.0f, 33.0f) + bgBump((float)x, 81.0f, 19.5f, 51.0f) +
-                        bgBump((float)x, 147.0f, 13.5f, 30.0f);
+            float hc = bgBump((float)x, 28.0f, 20.0f, 29.0f) + bgBump((float)x, 108.0f, 26.0f, 45.0f) +
+                        bgBump((float)x, 196.0f, 18.0f, 27.0f);
             int bot = (int)hc;
             for (int y = 0; y < bot; y++)
             {
@@ -2376,8 +2461,8 @@ static void genBgLayer(int layer)
         else
         {
             // near: darkest foreground rock lip + big hanging stalactite teeth
-            float h = 18.0f + bgBump((float)x, 27.0f, 24.0f, 16.5f) + bgBump((float)x, 99.0f, 30.0f, 22.5f) +
-                      bgBump((float)x, 168.0f, 21.0f, 15.0f);
+            float h = 16.0f + bgBump((float)x, 36.0f, 32.0f, 15.0f) + bgBump((float)x, 132.0f, 40.0f, 20.0f) +
+                      bgBump((float)x, 224.0f, 28.0f, 13.0f);
             int top = BG_H - (int)h;
             for (int y = top; y < BG_H; y++)
             {
@@ -2392,8 +2477,8 @@ static void genBgLayer(int layer)
                 c.b = (unsigned char)clampf((float)c.b + (float)nz, 0.0f, 255.0f);
                 p[y*BG_W + x] = c;
             }
-            float hc = bgBump((float)x, 30.0f, 12.0f, 39.0f) + bgBump((float)x, 90.0f, 18.0f, 60.0f) +
-                        bgBump((float)x, 156.0f, 10.5f, 30.0f);
+            float hc = bgBump((float)x, 40.0f, 16.0f, 35.0f) + bgBump((float)x, 120.0f, 24.0f, 53.0f) +
+                        bgBump((float)x, 208.0f, 14.0f, 27.0f);
             int bot = (int)hc;
             for (int y = 0; y < bot; y++)
             {
@@ -2858,11 +2943,12 @@ static void drawHud(float t, int frame)
     if (hudSubId >= 0) PSP_TextCacheReplay(hudSubId);
 
     // status panel
-    DrawRectangle(330, 6, 140, 58, (Color){ 8, 12, 20, 160 });
-    DrawRectangleLines(330, 6, 140, 58, (Color){ 156, 142, 96, 130 });
+    DrawRectangle(330, 6, 140, 72, (Color){ 8, 12, 20, 160 });
+    DrawRectangleLines(330, 6, 140, 72, (Color){ 156, 142, 96, 130 });
     DrawText(TextFormat("CAVE %02d", levelNo), 340, 11, 10, (Color){ 255, 232, 176, 240 });
     DrawText(TextFormat("CHICKS %02d/%02d", chicksGot, chicksTotal), 340, 25, 10, (Color){ 250, 226, 140, 240 });
     DrawText(TextFormat("POTIONS %02d", potionsGot), 340, 39, 10, (Color){ 222, 178, 248, 235 });
+    DrawText(TextFormat("SCORE %05d", runScore), 340, 53, 10, (Color){ 255, 236, 176, 240 });
     DrawText(TextFormat("%d FPS", GetFPS()), 420, 11, 10, (Color){ 210, 196, 156, 210 });
 
     // cave intro
@@ -2878,8 +2964,8 @@ static void drawHud(float t, int frame)
         DrawRectangle(0, 88, VW*S, 96, (Color){ 6, 10, 18, 190 });
         DrawRectangleLines(52, 94, 376, 84, (Color){ 226, 196, 112, 190 });
         DrawText("ALL CHICKS FOUND!", 146, 102, 20, (Color){ 255, 232, 150, 255 });
-        DrawText(TextFormat("CAVE %d COMPLETE   POTIONS %02d", levelNo, potionsGot), 130, 132, 10,
-                 (Color){ 240, 230, 200, 240 });
+        DrawText(TextFormat("CAVE %d COMPLETE   POTIONS %02d   SCORE %05d", levelNo, potionsGot, runScore),
+                 112, 132, 10, (Color){ 240, 230, 200, 240 });
         if (((frame/15) & 1) == 0)
             DrawText("X / START: NEXT CAVE", 164, 150, 10, (Color){ 255, 236, 180, 230 });
     }
@@ -2887,10 +2973,395 @@ static void drawHud(float t, int frame)
 }
 
 /* ------------------------------------------------------------------------------------------
+ * Title screen: rock-lettered "INTO THE CAVES" logo texture, a wall torch attached to its
+ * right end with a trembling radial light + additive glow, rising embers, and the menu
+ * (START GAME / OPTIONS / CREDITS / HIGH SCORE).
+ * ---------------------------------------------------------------------------------------- */
+
+#define TITLE_W 256
+#define TITLE_H 64
+static Texture2D titleTex = { 0 };
+
+static const char *const G_I[7] = { "#####", "..#..", "..#..", "..#..", "..#..", "..#..", "#####" };
+static const char *const G_N[7] = { "#...#", "##..#", "##..#", "#.#.#", "#..##", "#..##", "#...#" };
+static const char *const G_T[7] = { "#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.." };
+static const char *const G_O[7] = { ".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###." };
+static const char *const G_H[7] = { "#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#" };
+static const char *const G_E[7] = { "#####", "#....", "#....", "####.", "#....", "#....", "#####" };
+static const char *const G_C[7] = { ".###.", "#...#", "#....", "#....", "#....", "#...#", ".###." };
+static const char *const G_A[7] = { ".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#" };
+static const char *const G_V[7] = { "#...#", "#...#", "#...#", "#...#", "#...#", ".#.#.", "..#.." };
+static const char *const G_S[7] = { ".####", "#....", "#....", ".###.", "....#", "....#", "####." };
+
+static const char *const *titleGlyph(char ch)
+{
+    switch (ch)
+    {
+        case 'I': return G_I;
+        case 'N': return G_N;
+        case 'T': return G_T;
+        case 'O': return G_O;
+        case 'H': return G_H;
+        case 'E': return G_E;
+        case 'C': return G_C;
+        case 'A': return G_A;
+        case 'V': return G_V;
+        case 'S': return G_S;
+        default: return NULL;
+    }
+}
+
+static void buildTitleTexture(void)
+{
+    static unsigned char mask[TITLE_H][TITLE_W];
+    memset(mask, 0, sizeof(mask));
+    static const char *const lines[2] = { "INTO THE", "CAVES" };
+    const int BS = 4;             // stone block size (px; drawn 2x on screen = 8 px blocks)
+    const int ADV = 6*BS;         // glyph advance: 5 blocks + 1 gap
+    const int lineY[2] = { 2, 33 };
+    for (int li = 0; li < 2; li++)
+    {
+        int len = (int)strlen(lines[li]);
+        int totalW = len*ADV - BS;
+        int startX = (TITLE_W - totalW)/2;
+        for (int ci = 0; ci < len; ci++)
+        {
+            const char *const *g = titleGlyph(lines[li][ci]);
+            if (g == NULL) continue;
+            for (int r = 0; r < 7; r++)
+                for (int c = 0; c < 5; c++)
+                {
+                    if (g[r][c] != '#') continue;
+                    int bx = startX + ci*ADV + c*BS;
+                    int by = lineY[li] + r*BS;
+                    for (int y = 0; y < BS; y++)
+                        for (int x = 0; x < BS; x++)
+                            if ((by + y < TITLE_H) && (bx + x < TITLE_W)) mask[by + y][bx + x] = 1;
+                }
+        }
+    }
+    Image img = GenImageColor(TITLE_W, TITLE_H, BLANK);
+    Color *p = (Color *)img.data;
+    for (int y = 0; y < TITLE_H; y++)
+        for (int x = 0; x < TITLE_W; x++)
+        {
+            if (!mask[y][x]) continue;
+            // which line/block does this pixel belong to?
+            int li = (y < 32)? 0 : 1;
+            int len = (int)strlen(lines[li]);
+            int totalW = len*ADV - BS;
+            int startX = (TITLE_W - totalW)/2;
+            int rx = x - startX;
+            int ry = y - lineY[li];
+            int bx = ((rx % BS) + BS) % BS;
+            int by = ((ry % BS) + BS) % BS;
+            int bi = (rx - bx)/BS, bj = (ry - by)/BS;
+            unsigned int n = hash32((unsigned)(bi*73 + bj*151 + li*211 + 11));
+            int var = (int)(n & 15u) - 7;
+            Color c;
+            if (by == 0) c = (Color){ 208, 216, 234, 255 };
+            else if (by == 1) c = (Color){ 178, 186, 204, 255 };
+            else if (by == BS - 1) c = (Color){ 58, 62, 78, 255 };
+            else if (bx == 0) c = (Color){ 182, 190, 208, 255 };
+            else if (bx == BS - 1) c = (Color){ 78, 82, 100, 255 };
+            else if ((bx == 1) && (by == 1)) c = (Color){ 230, 238, 252, 255 };
+            else c = mixc((Color){ 108, 113, 132, 255 }, (Color){ 140, 146, 166, 255 },
+                          (float)((n >> 8) & 255u)/255.0f);
+            if ((by > 0) && (by < BS - 1) && (bx > 0) && (bx < BS - 1))
+            {
+                c.r = (unsigned char)((int)c.r + var);
+                c.g = (unsigned char)((int)c.g + var);
+                c.b = (unsigned char)((int)c.b + var);
+                if (((n >> 4) & 31u) == 3u) c = (Color){ 70, 74, 92, 255 };
+                if (((n >> 10) & 127u) == 5u) c = (Color){ 168, 174, 194, 255 };
+            }
+            if ((by == 0) && (((n >> 6) & 15u) == 0u)) c = (Color){ 122, 180, 112, 255 };
+            p[y*TITLE_W + x] = c;
+        }
+    // dark rock outline around the letter shapes
+    for (int y = 1; y < TITLE_H - 1; y++)
+        for (int x = 1; x < TITLE_W - 1; x++)
+        {
+            if (mask[y][x]) continue;
+            if (mask[y - 1][x] || mask[y + 1][x] || mask[y][x - 1] || mask[y][x + 1])
+                p[y*TITLE_W + x] = (Color){ 22, 20, 28, 255 };
+        }
+    PSP_SetTextureFormat(PSP_TEXTURE_5551);
+    titleTex = LoadTextureFromImage(img);
+    PSP_SetTextureFormat(PSP_TEXTURE_8888);
+    SetTextureFilter(titleTex, TEXTURE_FILTER_POINT);
+    UnloadImage(img);
+}
+
+#if !defined(CAVE_TEST)
+static int menuSel = 0, optSel = 0;
+
+static void updateTitle(float dt, const CaveInput *in, float t)
+{
+    (void)dt; (void)t;
+    static int prevUp = 0, prevDown = 0, prevLeft = 0, prevRight = 0;
+    int up = in->up && !prevUp;
+    int down = in->down && !prevDown;
+    int left = in->left && !prevLeft;
+    int right = in->right && !prevRight;
+    int confirm = in->jumpPressed || in->nextPressed;
+    int back = in->backPressed;
+    prevUp = in->up; prevDown = in->down; prevLeft = in->left; prevRight = in->right;
+
+    if (gameState == GS_TITLE)
+    {
+        if (up) { menuSel = (menuSel + 3) & 3; if (coinOk && sfxEnabled) PlaySound(sCoin); }
+        if (down) { menuSel = (menuSel + 1) & 3; if (coinOk && sfxEnabled) PlaySound(sCoin); }
+        if (confirm)
+        {
+            if (menuSel == 0) { startNewRun(); return; }
+            else if (menuSel == 1) { optSel = 0; gameState = GS_OPTIONS; }
+            else if (menuSel == 2) gameState = GS_CREDITS;
+            else gameState = GS_HIGHSCORE;
+            if (coinOk && sfxEnabled) PlaySound(sCoin);
+        }
+    }
+    else if ((gameState == GS_HIGHSCORE) || (gameState == GS_CREDITS))
+    {
+        if (confirm || back) gameState = GS_TITLE;
+    }
+    else if (gameState == GS_OPTIONS)
+    {
+        if (back) { gameState = GS_TITLE; return; }
+        if (up) { optSel = (optSel + 2) % 3; if (coinOk && sfxEnabled) PlaySound(sCoin); }
+        if (down) { optSel = (optSel + 1) % 3; if (coinOk && sfxEnabled) PlaySound(sCoin); }
+        int toggle = ((optSel < 2) && (left || right));
+        if (confirm)
+        {
+            if (optSel == 0) toggle = 1;
+            else if (optSel == 1) toggle = 1;
+            else { gameState = GS_TITLE; return; }
+        }
+        if (toggle)
+        {
+            if (optSel == 0) musicEnabled = !musicEnabled;
+            else sfxEnabled = !sfxEnabled;
+            applyAudioSettings();
+            if (coinOk && sfxEnabled) PlaySound(sCoin);
+        }
+    }
+}
+
+static void titleSprite(Rectangle src, float x, float y)
+{
+    DrawTexturePro(atlas, src, (Rectangle){ x, y, src.width*2.0f, src.height*2.0f },
+                   (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+}
+
+static void drawTitleScreen(float t, int frame)
+{
+    // ---- lit scene: drifting cave backdrop + two-line rock title + attached torch ----
+    float saveX = camTX, saveY = camTY;
+    camTX = 100.0f + 70.0f*sinf(t*0.10f);
+    camTY = 65.0f;
+    drawBackdrop(t);
+
+    // line 1 of the rock logo: "INTO THE" (static)
+    if (titleTex.id != 0)
+        DrawTexturePro(titleTex, (Rectangle){ 0.0f, 0.0f, (float)TITLE_W, 32.0f },
+                       (Rectangle){ -16.0f, 28.0f, 512.0f, 64.0f },
+                       (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+    // vegetation + skeletons resting on / hanging from the "INTO THE" rock letters
+    titleSprite(rcMoss[0], 52.0f, 32.0f);                 // moss on I
+    titleSprite(rcVine[0], 100.0f, 30.0f);                // vine draped over N
+    titleSprite(rcGrass[0], 150.0f, -2.0f);               // grass tuft on T
+    titleSprite(rcSkel[0], 204.0f, 2.0f);                 // skeleton lying across O
+    titleSprite(rcMoss[1], 296.0f, 32.0f);                // moss on second T
+    titleSprite(rcGrass[2], 298.0f, -2.0f);               // mushroom on second T
+    titleSprite(rcGrass[1], 342.0f, -2.0f);               // fern on H
+    titleSprite(rcSkel[1], 384.0f, 2.0f);                 // skeleton lying on E
+
+    // "CAVES" shakes slightly like a small earthquake, with its decorations and torch
+    float env = 0.7f + 0.3f*sinf(t*1.7f + 0.4f);
+    int qx = (int)floorf(env*(1.5f*sinf(t*31.0f) + 0.8f*sinf(t*47.0f + 1.3f)) + 0.5f);
+    int qy = (int)floorf(env*(1.1f*sinf(t*37.0f + 0.5f) + 0.6f*sinf(t*59.0f + 2.1f)) + 0.5f);
+    float fx = (float)qx, fy = (float)qy;
+    if (titleTex.id != 0)
+        DrawTexturePro(titleTex, (Rectangle){ 0.0f, 32.0f, (float)TITLE_W, 32.0f },
+                       (Rectangle){ -16.0f + fx, 92.0f + fy, 512.0f, 64.0f },
+                       (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+    titleSprite(rcMoss[0], 124.0f + fx, 94.0f + fy);      // moss on C
+    titleSprite(rcGrass[2], 236.0f + fx, 60.0f + fy);     // mushroom on V (base at 94)
+    titleSprite(rcMoss[1], 268.0f + fx, 94.0f + fy);      // moss on E
+    titleSprite(rcVine[1], 314.0f + fx, 92.0f + fy);      // vine over S
+
+    // wall torch attached to the right end of "CAVES" (shakes with the word)
+    const float tX = 352.0f + fx, tY = 105.0f + fy;
+    int tf = ((int)(t*9.0f) & 1);
+    DrawTexturePro(atlas, rcWallTorch[tf], (Rectangle){ tX, tY, 36.0f, 36.0f },
+                   (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+
+    // trembling torch light: stronger flicker + position jitter + radius pulse
+    float lx = tX + 26.0f, ly = tY + 6.0f;
+    float flick = 0.90f + 0.07f*sinf(t*11.3f) + 0.05f*sinf(t*26.7f + 0.8f) + 0.035f*sinf(t*4.7f + 0.3f);
+    float k = clampf(flick, 0.74f, 1.06f);
+    unsigned char gc = (unsigned char)clampf(168.0f*k, 0.0f, 255.0f);
+    unsigned char bc = (unsigned char)clampf(90.0f*k, 0.0f, 255.0f);
+    float r0 = 265.0f*flick;
+    float jx = 6.0f*sinf(t*17.0f) + 3.0f*sinf(t*31.0f + 0.6f) + 1.5f*sinf(t*53.0f);
+    float jy = 4.0f*sinf(t*13.0f + 0.7f) + 2.0f*sinf(t*37.0f + 1.9f);
+#if CAVE_LIGHTS
+    if (lightReady)
+    {
+        PspLight2D tl[2];
+        tl[0].position = (Vector2){ lx + jx, ly + jy };
+        tl[0].radius = r0;
+        tl[0].color = (Color){ 255, gc, bc, 255 };
+        tl[1].position = (Vector2){ 190.0f, 86.0f };
+        tl[1].radius = 340.0f;
+        tl[1].color = (Color){ 150, 134, 128, 255 };
+        rlpspBeginLight2D(&lightTarget, (Color){ 72, 78, 102, 255 });
+        rlpspDrawLight2D(&lightTarget, tl, 2);
+        rlpspEndLight2D(&lightTarget);
+        if (glowTex.id != 0)
+        {
+            BeginBlendMode(BLEND_ADDITIVE);
+            unsigned char ga = (unsigned char)clampf(60.0f + (float)gc*0.33f, 0.0f, 160.0f);
+            float gr = r0*0.40f;
+            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+                           (Rectangle){ tl[0].position.x - gr, tl[0].position.y - gr, gr*2.0f, gr*2.0f },
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, ga });
+            gr = r0*0.74f;
+            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+                           (Rectangle){ tl[0].position.x - gr, tl[0].position.y - gr, gr*2.0f, gr*2.0f },
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(ga*0.34f) });
+            EndBlendMode();
+        }
+    }
+    else
+#endif
+    {
+        if (glowTex.id != 0)
+        {
+            BeginBlendMode(BLEND_ADDITIVE);
+            float gr = r0*0.55f;
+            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+                           (Rectangle){ lx + jx - gr, ly + jy - gr, gr*2.0f, gr*2.0f },
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, 120 });
+            EndBlendMode();
+        }
+    }
+    // embers rising from the torch flame
+    for (int i = 0; i < 8; i++)
+    {
+        float ph = fmodf(t*0.5f + (float)i*0.371f, 1.0f);
+        if (ph < 0.05f) continue;
+        float ex = lx + sinf((float)i*2.1f + t*2.3f + ph*3.0f)*(4.0f + 10.0f*ph);
+        float ey = ly - 4.0f - ph*54.0f;
+        int a = (int)(230.0f*(1.0f - ph));
+        if (a < 20) continue;
+        DrawRectangle((int)ex, (int)ey, (i & 1)? 2 : 1, (i & 1)? 2 : 1,
+                      (Color){ 255, (unsigned char)(190 - (int)(80.0f*ph)), 80, (unsigned char)a });
+    }
+    camTX = saveX; camTY = saveY;
+
+    // ---- menu / sub-screens (drawn after lighting, stays crisp) ----
+    DrawText(TextFormat("BEST %06d", highScore), 400, 254, 8, (Color){ 214, 204, 176, 185 });
+    if (gameState == GS_TITLE)
+    {
+        static const char *items[4] = { "START GAME", "OPTIONS", "CREDITS", "HIGH SCORE" };
+        for (int i = 0; i < 4; i++)
+        {
+            int y = 154 + i*20;
+            int w = MeasureText(items[i], 10);
+            int x = 240 - w/2;
+            if (i == menuSel)
+            {
+                DrawRectangle(x - 16, y - 3, w + 32, 16, (Color){ 26, 22, 20, 150 });
+                DrawRectangleLines(x - 16, y - 3, w + 32, 16, (Color){ 226, 190, 110, 170 });
+                DrawRectangle(x - 11, y + 3, 4, 4, ((frame/12) & 1)? (Color){ 255, 226, 130, 255 } : (Color){ 255, 160, 70, 255 });
+                DrawText(items[i], x + 1, y + 1, 10, (Color){ 10, 8, 8, 170 });
+                DrawText(items[i], x, y, 10, (Color){ 255, 238, 176, 255 });
+            }
+            else
+            {
+                DrawText(items[i], x + 1, y + 1, 10, (Color){ 8, 10, 16, 150 });
+                DrawText(items[i], x, y, 10, (Color){ 206, 196, 170, 205 });
+            }
+        }
+        DrawText("UP/DOWN  MOVE      X  SELECT", 153, 250, 8, (Color){ 198, 190, 166, 165 });
+    }
+    else if (gameState == GS_HIGHSCORE)
+    {
+        DrawText("HIGH SCORE", 178, 90, 16, (Color){ 255, 232, 168, 255 });
+        DrawRectangle(120, 116, 240, 64, (Color){ 12, 14, 22, 170 });
+        DrawRectangleLines(120, 116, 240, 64, (Color){ 190, 160, 96, 150 });
+        char buf[16];
+        snprintf(buf, sizeof(buf), "%06d", highScore);
+        int w = MeasureText(buf, 22);
+        DrawText(buf, 240 - w/2, 122, 22, (Color){ 255, 240, 190, 255 });
+        if (highScore > 0)
+            DrawText(TextFormat("BEST CAVE  %02d", highCave), 186, 152, 10, (Color){ 228, 218, 190, 235 });
+        else
+            DrawText("NO RECORD YET - PLAY TO SET ONE", 138, 152, 9, (Color){ 214, 204, 180, 215 });
+        DrawText("CHICK +100   POTION +50   CAVE CLEAR +250", 112, 196, 8, (Color){ 190, 182, 160, 180 });
+        DrawText("X / CIRCLE  BACK", 190, 244, 8, (Color){ 200, 192, 168, 170 });
+    }
+    else if (gameState == GS_CREDITS)
+    {
+        static const char *lines[] = {
+            "INTO THE CAVES",
+            "",
+            "A PROCEDURAL 2D CAVE EXPLORER",
+            "BUILT ON RAYLIB-PSP - NATIVE PSPGU",
+            "",
+            "ALL ART, ROOMS, LIGHTING AND SFX",
+            "ARE GENERATED AT BOOT FROM CODE",
+            "",
+            "MUSIC: MINI1111.XM BY TPORT",
+            "(MOD ARCHIVE DISTRIBUTION LICENSE)",
+            "SFX: RFXGEN SPRING / COIN (CC0)",
+            "",
+            "THANKS FOR PLAYING!"
+        };
+        int n = (int)(sizeof(lines)/sizeof(lines[0]));
+        for (int i = 0; i < n; i++)
+        {
+            if (lines[i][0] == '\0') continue;
+            int sz = (i == 0)? 12 : 9;
+            int w = MeasureText(lines[i], sz);
+            DrawText(lines[i], 241 - w/2, 49 + i*14, sz, (Color){ 8, 10, 16, 160 });
+            DrawText(lines[i], 240 - w/2, 48 + i*14, sz,
+                     (i == 0)? (Color){ 255, 236, 176, 255 } : (Color){ 226, 218, 196, 235 });
+        }
+        DrawText("X / CIRCLE  BACK", 190, 248, 8, (Color){ 200, 192, 168, 170 });
+    }
+    else if (gameState == GS_OPTIONS)
+    {
+        DrawText("OPTIONS", 198, 96, 16, (Color){ 255, 232, 168, 255 });
+        for (int i = 0; i < 3; i++)
+        {
+            int y = 136 + i*22;
+            int sel = (i == optSel);
+            char line[32];
+            if (i == 0) snprintf(line, sizeof(line), "MUSIC      %s", musicEnabled? "ON" : "OFF");
+            else if (i == 1) snprintf(line, sizeof(line), "SOUND FX   %s", sfxEnabled? "ON" : "OFF");
+            else snprintf(line, sizeof(line), "BACK");
+            int w = MeasureText(line, 10);
+            int x = 240 - w/2;
+            if (sel)
+            {
+                DrawRectangle(x - 16, y - 3, w + 32, 16, (Color){ 26, 22, 20, 150 });
+                DrawRectangleLines(x - 16, y - 3, w + 32, 16, (Color){ 226, 190, 110, 170 });
+            }
+            DrawText(line, x + 1, y + 1, 10, (Color){ 8, 10, 16, 150 });
+            DrawText(line, x, y, 10, sel? (Color){ 255, 238, 176, 255 } : (Color){ 206, 196, 170, 205 });
+        }
+        DrawText("UP/DOWN  MOVE     X  TOGGLE / SELECT     CIRCLE  BACK", 88, 248, 8, (Color){ 198, 190, 166, 160 });
+    }
+}
+#endif
+
+/* ------------------------------------------------------------------------------------------
  * Input
  * ---------------------------------------------------------------------------------------- */
 
-#if !defined(CAVE_TEST)
+#if !defined(CAVE_TEST) && !defined(TITLE_TEST)
 static CaveInput readInput(void)
 {
     CaveInput in = { 0 };
@@ -2902,6 +3373,8 @@ static CaveInput readInput(void)
     in.jumpHeld = IsGamepadButtonDown(0, GAMEPAD_BUTTON_RIGHT_FACE_DOWN);
     in.shootHeld = IsGamepadButtonDown(0, GAMEPAD_BUTTON_RIGHT_FACE_LEFT);
     in.nextPressed = IsGamepadButtonPressed(0, GAMEPAD_BUTTON_MIDDLE_RIGHT) ||
+                     IsGamepadButtonPressed(0, GAMEPAD_BUTTON_MIDDLE_LEFT);
+    in.backPressed = IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_FACE_RIGHT) ||
                      IsGamepadButtonPressed(0, GAMEPAD_BUTTON_MIDDLE_LEFT);
     return in;
 }
@@ -2940,6 +3413,28 @@ static void testForceCollectAll(void)
 }
 #endif
 
+#if defined(TITLE_TEST)
+static CaveInput titleTestInput(int frame)
+{
+    CaveInput in = { 0 };
+    if (frame == 10) in.down = 1;                    // START GAME -> OPTIONS
+    if (frame == 20) in.jumpPressed = 1;             // open OPTIONS
+    if (frame == 30) in.down = 1;                    // -> SOUND FX
+    if (frame == 40) in.jumpPressed = 1;             // toggle SOUND FX OFF
+    if (frame == 50) in.down = 1;                    // -> BACK
+    if (frame == 60) in.jumpPressed = 1;             // back to title
+    if (frame == 70) in.down = 1;                    // -> CREDITS
+    if (frame == 80) in.jumpPressed = 1;             // open CREDITS
+    if (frame == 95) in.jumpPressed = 1;             // back to title
+    if (frame == 100) in.down = 1;                   // -> HIGH SCORE
+    if (frame == 110) in.jumpPressed = 1;            // open HIGH SCORE
+    if (frame == 125) in.jumpPressed = 1;            // back to title
+    if (frame == 127) in.down = 1;                   // -> START GAME
+    if (frame == 130) in.jumpPressed = 1;            // start the run
+    return in;
+}
+#endif
+
 /* ------------------------------------------------------------------------------------------
  * main
  * ---------------------------------------------------------------------------------------- */
@@ -2961,9 +3456,12 @@ int main(void)
 #endif
     validateTemplates();
     buildAtlas();
+    buildTitleTexture();
     buildBackdropTextures();
     hudInit();
     audioInit();
+    loadHighScore();
+    applyAudioSettings();
 
     unsigned int seed = (unsigned int)((long long)(GetTime()*1000000.0))*2654435761u;
     seed ^= (unsigned int)(uintptr_t)&seed;
@@ -2972,6 +3470,11 @@ int main(void)
     bootSeed = seed;
     levelNo = 1;
     caveGenerate(bootSeed);
+#if defined(CAVE_TEST)
+    gameState = GS_PLAY;
+#else
+    gameState = GS_TITLE;
+#endif
     TraceLog(LOG_INFO, "CAVE boot seed=%08x", bootSeed);
 #if CAVE_LIGHTS
     TraceLog(LOG_INFO, "CAVE lights ready=%d %dx%d downscale=%d fallback=%d lights=%d glow=%u",
@@ -2987,31 +3490,59 @@ int main(void)
     for (; (FRAMES <= 0) || (frame < FRAMES); frame++)
     {
         const float dt = 1.0f/60.0f;
+        const float t = (float)frame/60.0f;
         CaveInput in;
 #if defined(CAVE_TEST)
         in = testInput(frame);
         if (frame == 340) testForceCollectAll();
+        updateGame(dt, &in);
+#else
+#if defined(TITLE_TEST)
+        in = titleTestInput(frame);
 #else
         in = readInput();
 #endif
-        updateGame(dt, &in);
+        if (gameState == GS_PLAY) updateGame(dt, &in);
+        else updateTitle(dt, &in, t);
+        if (((frame % 10) == 9) || (frame == 0))
+        {
+#if defined(TITLE_TEST)
+            TraceLog(LOG_INFO, "TITLE TEST frame=%d state=%d menu=%d opt=%d music=%d sfx=%d level=%d score=%d",
+                     frame, gameState, menuSel, optSel, musicEnabled, sfxEnabled, levelNo, runScore);
+#endif
+        }
+#endif
         if (musicOk) UpdateMusicStream(bgm);
-
-        float t = (float)frame/60.0f;
 
         BeginDrawing();
             ClearBackground((Color){ 5, 7, 12, 255 });
+#if defined(CAVE_TEST)
+            (void)makeCaveCam();
             drawBackdrop(t);
             drawWorld(t);
             drawLighting(t);
             drawHud(t, frame);
+#else
+            if (gameState == GS_PLAY)
+            {
+                (void)makeCaveCam();
+                drawBackdrop(t);
+                drawWorld(t);
+                drawLighting(t);
+                drawHud(t, frame);
+            }
+            else
+            {
+                drawTitleScreen(t, frame);
+            }
+#endif
         EndDrawing();
 
 #if defined(CAVE_TEST)
         if (((frame % 60) == 0) || (frame == 599))
-            TraceLog(LOG_INFO, "CAVE TEST frame=%d pos=(%.1f,%.1f) ground=%d rope=%d chicks=%d/%d potions=%d pots=%d bullets=%d level=%d complete=%d l0=%.0f/%d,%d",
+            TraceLog(LOG_INFO, "CAVE TEST frame=%d pos=(%.1f,%.1f) ground=%d rope=%d chicks=%d/%d potions=%d pots=%d bullets=%d level=%d complete=%d l0=%.0f/%d,%d score=%d",
                      frame, plX, plY, grounded, onRope, chicksGot, chicksTotal, potionsGot, potsBroken,
-                     bulletsActiveCount(), levelNo, levelComplete, dbgLightR, dbgLightG, dbgLightB);
+                     bulletsActiveCount(), levelNo, levelComplete, dbgLightR, dbgLightG, dbgLightB, runScore);
 #endif
 
         sumFrame += GetFrameTime();
@@ -3039,6 +3570,8 @@ int main(void)
 #endif
     for (int i = 0; i < 3; i++)
         if (bgLayer[i].id != 0) UnloadTexture(bgLayer[i]);
+    if (titleTex.id != 0) UnloadTexture(titleTex);
+    saveHighScore();
     audioClose();
     TraceLog(LOG_INFO, "DONE frames %d", frame);
 
