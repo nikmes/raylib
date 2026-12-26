@@ -3283,8 +3283,10 @@ static void drawWorld(float t)
                     int py = (int)floorf(th->ay + cay*th->chain*u);
                     DrawRectangle(px, py, 1, 1, (Color){ 112, 118, 134, 255 });
                 }
-                DrawTexturePro(atlas, rcLamp, (Rectangle){ tx - 6.0f, ty, 12.0f, 12.0f },
-                               (Vector2){ 6.0f, 0.0f }, ang*57.29578f, WHITE);
+                // dest is the pivot: with origin (6,0) the top-centre (ring) lands on (tx,ty)
+                // and -ang tilts the body along the chain direction (sin,cos)
+                DrawTexturePro(atlas, rcLamp, (Rectangle){ tx, ty, 12.0f, 12.0f },
+                               (Vector2){ 6.0f, 0.0f }, -ang*57.29578f, WHITE);
             }
             else if (th->type == LIGHT_FIRE)
             {
