@@ -32,6 +32,9 @@
 *       climbing up at the top steps onto the platform surface, pressing down while standing
 *       above the ladder climbs down onto it; same up 60 / down 75 px/s and distance-driven
 *       climb animation as ropes
+*     - step dust: running on the ground kicks up a small grey-brown dust puff every 10 px
+*       (behind the feet, backward + slight upward velocity, 0.22-0.32 s), and landing after
+*       a fall (impact vy > 70 px/s) spawns a 3-6 particle dust burst spreading left/right
 *     - platformer: run, jump with height cut, one-way platforms, ladders (ropes) that span
 *       room boundaries, pistol with 0.22 s cooldown and 8 live bullets, pots break on touch
 *       or bullet hit; collecting every chick completes the cave -> next cave (new seed)
@@ -1545,6 +1548,7 @@ static int jumpCut = 0;
 static float animDist, animT;
 static float ropeAnim;
 static int ropeClimb;
+static float runDustAcc;
 static float shootCooldown, shootFlash;
 
 static Torch torches[TORCH_MAX];
@@ -1785,7 +1789,7 @@ static void caveGenerate(unsigned int seed)
     jumpCut = 0;
     plVx = 0.0f; plVy = 0.0f;
     face = 1;
-    animDist = 0.0f; animT = 0.0f; ropeAnim = 0.0f; ropeClimb = 0;
+    animDist = 0.0f; animT = 0.0f; ropeAnim = 0.0f; ropeClimb = 0; runDustAcc = 0.0f;
 
     // randomized spanning tree over the 16 rooms (Kruskal) + optional loops
     buildEdges();
@@ -2562,6 +2566,7 @@ static void updateGame(float dt, const CaveInput *in)
     }
 
     int move = (in->right? 1 : 0) - (in->left? 1 : 0);
+    int wasGrounded = grounded;
 
     if (onRope)
     {
@@ -2645,7 +2650,23 @@ static void updateGame(float dt, const CaveInput *in)
         }
         plVy += GRAV*dt;
         if (plVy > MAX_FALL) plVy = MAX_FALL;
+        float vyImpact = plVy;
         moveY(plVy*dt);
+        if (grounded && !wasGrounded && (vyImpact > 70.0f))
+        {
+            // landing dust puff spreading left/right along the ground
+            int nd = 3 + (int)(vyImpact/120.0f);
+            if (nd > 6) nd = 6;
+            for (int k = 0; k < nd; k++)
+            {
+                float r1 = hf(fxSeed++, 53u), r2 = hf(fxSeed++, 59u), r3 = hf(fxSeed++, 61u);
+                float dir = (k & 1)? 1.0f : -1.0f;
+                fxSpawn(plX + dir*(2.0f + 3.0f*r1), plY - 1.0f,
+                        dir*(14.0f + 34.0f*r2), -(10.0f + 22.0f*r3), 0.24f + 0.14f*r1,
+                        (Color){ (unsigned char)(164 + (int)(r3*22.0f)), (unsigned char)(154 + (int)(r3*18.0f)),
+                                 (unsigned char)(136 + (int)(r3*14.0f)), 200 });
+            }
+        }
 
         if ((ropeGrabLock == 0) && (in->up || in->down))
         {
@@ -2686,6 +2707,25 @@ static void updateGame(float dt, const CaveInput *in)
                 }
             }
         }
+    }
+
+    // running footsteps kick up small dust puffs behind the feet
+    if (grounded && !onRope && (fabsf(plVx) > 1.0f))
+    {
+        runDustAcc += fabsf(plVx)*dt;
+        while (runDustAcc >= 10.0f)
+        {
+            runDustAcc -= 10.0f;
+            float r1 = hf(fxSeed++, 41u), r2 = hf(fxSeed++, 43u), r3 = hf(fxSeed++, 47u);
+            fxSpawn(plX - (float)face*3.0f + (r1 - 0.5f)*4.0f, plY - 1.0f,
+                    -(float)face*(10.0f + 18.0f*r2), -(6.0f + 12.0f*r3), 0.22f + 0.10f*r1,
+                    (Color){ (unsigned char)(160 + (int)(r2*24.0f)), (unsigned char)(150 + (int)(r2*20.0f)),
+                             (unsigned char)(132 + (int)(r2*16.0f)), 190 });
+        }
+    }
+    else
+    {
+        runDustAcc = 0.0f;
     }
 
     breakPotsTouchingPlayer();

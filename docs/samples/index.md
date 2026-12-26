@@ -293,6 +293,12 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   holding down at the bottom steps off. The rope-climb animation (frames 5/1) only advances while
   actually moving up or down and is driven by distance climbed, so climbing down (75 px/s)
   animates faster than up; hanging still on the rope holds the gripping pose (frame 5).
+  **Step dust**: running on the ground emits a small grey-brown dust puff behind the feet
+  every 10 px (~0.11 s at run speed; 2×2 px particle with backward + slight upward velocity,
+  0.22–0.32 s life, deterministic `fxSeed` variation); landing after a fall faster than
+  70 px/s spawns a 3–6 particle dust burst spreading left/right along the ground (count grows
+  with impact speed: jump/ledge falls ~4, big drops ~6). Jump takeoff already puffs two dust
+  particles.
   Ladders use the same climb speeds, grab/detach rules and distance-driven animation as ropes
   (frames 5/1), plus the platform-end dismount above; a ladder's top/bottom clamps to its own
   contiguous run of `H` cells. Pistol: 0.22 s cooldown, 8 live bullets at 230 px/s, 0.75 s
