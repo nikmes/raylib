@@ -1,0 +1,48 @@
+site_name: Creepy Cavern Crawl — AI memory map
+site_description: AI-first design & architecture memory map for psp_2d_jungle_cave (PSP 2D game)
+site_author: nikmes
+docs_dir: docs
+use_directory_urls: true
+
+theme:
+  name: material
+  features:
+    - navigation.instant
+    - navigation.top
+    - navigation.sections
+    - navigation.indexes
+    - content.code.copy
+    - search.highlight
+    - search.suggest
+  palette:
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: indigo
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: indigo
+  icon:
+    repo: fontawesome/brands/github
+
+repo_name: nikmes/creepy-cavern-crawl
+repo_url: https://github.com/nikmes/creepy-cavern-crawl
+
+markdown_extensions:
+  - admonition
+  - def_list
+  - footnotes
+  - tables
+  - toc:
+      permalink: true
+      toc_depth: 3
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.tasklist:
+      custom_checkbox: true
+
+nav:
+  - AI orientation (start here): index.md
+  - Design & architecture memory map: memory-map.md
+  - PS Vita port sprint plan: sprint-001-psvita-port.md
