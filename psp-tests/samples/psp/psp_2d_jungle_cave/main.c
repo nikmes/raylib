@@ -81,7 +81,8 @@
 *       mushroom, vine and the wall torch mounted on its right end. The torch light trembles
 *       (stronger flicker, radius/brightness pulse, position jitter, additive radial glow and
 *       rising embers) over the drifting cave backdrop using the same 240x136 downscale-2
-*       lightmap as gameplay. The backdrop also has 110 drifting rain streaks and a lightning
+*       lightmap as gameplay. The backdrop also has 140 drifting rain streaks drawn behind the
+*       scrolling backdrop layers (visible only through the gaps) and a lightning
 *       strike every ~5.2 s (double flash that lifts the lightmap ambient to cool blue-white
 *       and reveals a jagged bolt behind the logo). Menu: START GAME, OPTIONS (music / sound FX toggles), CREDITS,
 *       HIGH SCORE (best score + best cave, saved to intothecaves.sav when writable).
@@ -2631,9 +2632,13 @@ static void buildBackdropTextures(void)
     PSP_SetTextureFormat(PSP_TEXTURE_8888);
 }
 
-static void drawBackdrop(float t)
+static void drawBackdropGradient(void)
 {
     DrawRectangleGradientV(0, 0, VW*S, VH*S, (Color){ 24, 34, 56, 255 }, (Color){ 7, 10, 18, 255 });
+}
+
+static void drawBackdropLayers(float t)
+{
     const float factors[3] = { 0.10f, 0.22f, 0.42f };
     const float drift[3] = { 5.0f, 2.0f, 0.0f };
     for (int layer = 0; layer < 3; layer++)
@@ -2648,6 +2653,12 @@ static void drawBackdrop(float t)
                                         (float)(BG_W*2), (float)(BG_H*2) },
                            (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
     }
+}
+
+static void drawBackdrop(float t)
+{
+    drawBackdropGradient();
+    drawBackdropLayers(t);
 }
 
 static void drawWorld(float t)
@@ -3417,16 +3428,10 @@ static void drawTitleScreen(float t, int frame)
     float saveX = camTX, saveY = camTY;
     camTX = 100.0f + 70.0f*sinf(t*0.10f);
     camTY = 65.0f;
-    drawBackdrop(t);
+    drawBackdropGradient();
 
-    // lightning flash envelope: a double-strike every ~5.2 s (first strike ~1.5 s after boot)
-    float cyc = fmodf(t + 1.7f, 5.2f);
-    float flash = 0.0f;
-    if (cyc < 0.30f) { float q = 1.0f - cyc/0.30f; flash = q*q; }
-    float c2 = cyc - 0.22f;
-    if ((c2 >= 0.0f) && (c2 < 0.18f)) { float q = 1.0f - c2/0.18f; if (0.6f*q*q > flash) flash = 0.6f*q*q; }
-
-    // background rain: 140 slanted streaks drifting down behind the rock logo
+    // background rain: 140 slanted streaks drifting down behind the backdrop rock
+    // silhouettes (drawn before the scrolling layers so the rock hides them)
     for (int i = 0; i < 140; i++)
     {
         float s1 = hf((unsigned)i, 31u);
@@ -3444,6 +3449,14 @@ static void drawTitleScreen(float t, int frame)
                 DrawRectangle(px, py, 1, 3, rc);
         }
     }
+    drawBackdropLayers(t);
+
+    // lightning flash envelope: a double-strike every ~5.2 s (first strike ~1.5 s after boot)
+    float cyc = fmodf(t + 1.7f, 5.2f);
+    float flash = 0.0f;
+    if (cyc < 0.30f) { float q = 1.0f - cyc/0.30f; flash = q*q; }
+    float c2 = cyc - 0.22f;
+    if ((c2 >= 0.0f) && (c2 < 0.18f)) { float q = 1.0f - c2/0.18f; if (0.6f*q*q > flash) flash = 0.6f*q*q; }
 
     // jagged lightning bolt behind the title during the flash
     if (flash > 0.22f)

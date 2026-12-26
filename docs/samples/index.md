@@ -230,8 +230,9 @@ so roofs, walls and stacked rock read as one continuous rock mass instead of a g
   lightmap as gameplay (ambient (72,78,102) + a soft fill light + the torch, torch colour
   (255, 150·k, 62·k) capped at k 1.0 so the hot core is a warm fire orange) and an orange additive
   radial glow (core (255,194,86) → edge (255,132,44), alpha 40+g·0.24 capped at 120), plus 8
-  rising embers; the wall-torch flame palette is warmed (yellows/whites shifted to orange). The background weather adds **140 slanted rain streaks** drifting
-  down behind the rock logo and a **lightning strike every ~5.2 s** (fast attack + decay double
+  rising embers; the wall-torch flame palette is warmed (yellows/whites shifted to orange). The background weather adds **140 slanted rain streaks** drawn
+  before the scrolling backdrop layers (so the rock silhouettes hide them and they only show
+  through gaps) and a **lightning strike every ~5.2 s** (fast attack + decay double
   flash that lifts the lightmap ambient to cool blue-white and reveals a jagged bolt behind the
   logo). Menu: **START GAME**, **OPTIONS** (music ON/OFF, sound FX ON/OFF),
   **CREDITS** (procedural art, rFXGen CC0 SFX, mini1111.xm by tPORt) and **HIGH SCORE** (best
