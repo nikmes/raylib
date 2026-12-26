@@ -5176,12 +5176,20 @@ void DrawTexturePro(Texture2D texture, Rectangle srcrec, Rectangle dstrec, Vecto
                 float cm0, cm5, cm12, cm13;
                 if (rlpspNativeGetCull2D(&cm0, &cm5, &cm12, &cm13))
                 {
-                    float sx0 = cm0*cx + cm12;
-                    float sx1 = cm0*cx1 + cm12;
-                    float sy0 = cm5*cy + cm13;
-                    float sy1 = cm5*cy1 + cm13;
-                    if (sx0 > sx1) { float t = sx0; sx0 = sx1; sx1 = t; }
-                    if (sy0 > sy1) { float t = sy0; sy0 = sy1; sy1 = t; }
+                    float sx0, sx1, sy0, sy1;
+                    if (rlpspCull2DState.identity)
+                    {
+                        sx0 = cx; sx1 = cx1; sy0 = cy; sy1 = cy1;
+                    }
+                    else
+                    {
+                        sx0 = cm0*cx + cm12;
+                        sx1 = cm0*cx1 + cm12;
+                        sy0 = cm5*cy + cm13;
+                        sy1 = cm5*cy1 + cm13;
+                        if (sx0 > sx1) { float t = sx0; sx0 = sx1; sx1 = t; }
+                        if (sy0 > sy1) { float t = sy0; sy0 = sy1; sy1 = t; }
+                    }
                     if ((sx1 <= 0.0f) || (sx0 >= (float)pspCullW) ||
                         (sy1 <= 0.0f) || (sy0 >= (float)pspCullH)) return;
                 }

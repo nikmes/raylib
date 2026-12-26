@@ -27,7 +27,27 @@ void rlpspNativeViewport(int x, int y, int width, int height);
 void rlpspNativeSetMatrix(int mode, const Matrix *m);
 Matrix rlpspNativeGetMatrixModelview(void);
 Matrix rlpspNativeGetMatrixProjection(void);
-int rlpspNativeGetCull2D(float *m0, float *m5, float *m12, float *m13);
+typedef struct {
+    int state;                  // -1 = stale, 0 = not 2D-affine, 1 = affine
+    int identity;               // 1 when m0=m5=1, m12=m13=0
+    float m0, m5, m12, m13;
+} RlpspCull2D;
+
+extern RlpspCull2D rlpspCull2DState;
+void rlpspNativeCull2DRefresh(void);
+
+// P18-S1: inline cached getter (the cache is invalidated by every matrix operation in
+// rl_native_math.c) so the hot 2D cull path avoids an out-of-line call and four stores.
+static inline int rlpspNativeGetCull2D(float *m0, float *m5, float *m12, float *m13)
+{
+    if (rlpspCull2DState.state < 0) rlpspNativeCull2DRefresh();
+    if (!rlpspCull2DState.state) return 0;
+    *m0 = rlpspCull2DState.m0;
+    *m5 = rlpspCull2DState.m5;
+    *m12 = rlpspCull2DState.m12;
+    *m13 = rlpspCull2DState.m13;
+    return 1;
+}
 void rlpspNativeGetMVP(float out[16]);
 const float *rlpspNativeGetMVPRef(int *perspective);
 

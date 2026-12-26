@@ -59,6 +59,79 @@
 #include <float.h>      // Required for: FLT_EPSILON
 #include <stdlib.h>     // Required for: RL_FREE
 
+// P18-S1: shape-loop trig fast path. One PSP_SinCos pair per vertex (VFPU-backed when
+// PSP_VFPU_SINCOS=1, libm otherwise) instead of separate sinf/cosf calls. Calling
+// threads need the VFPU attribute (PSP_RaymathInit()/THREAD_ATTR_VFPU); InitWindow()
+// sets it on the main thread and PSP_SinCos lazily creates the VFPU context.
+// PSP_VFPU_SINCOS=0 restores the previous libm calls.
+#if defined(PLATFORM_PSP) && defined(PSP_VFPU_SINCOS) && (PSP_VFPU_SINCOS == 1)
+static inline void pspShapeSinCosRad(float rad, float *s, float *c) { PSP_SinCos(rad, s, c); }
+static inline void pspShapeSinCosDeg(float deg, float *s, float *c) { PSP_SinCos(deg*DEG2RAD, s, c); }
+#else
+static inline void pspShapeSinCosRad(float rad, float *s, float *c)
+{
+    *s = sinf(rad);
+    *c = cosf(rad);
+}
+static inline void pspShapeSinCosDeg(float deg, float *s, float *c)
+{
+    *s = sinf(deg*DEG2RAD);
+    *c = cosf(deg*DEG2RAD);
+}
+#endif
+static inline float pspShapeSinRad(float rad) { float s, c; pspShapeSinCosRad(rad, &s, &c); return s; }
+static inline float pspShapeCosRad(float rad) { float s, c; pspShapeSinCosRad(rad, &s, &c); return c; }
+static inline float pspShapeSinDeg(float deg) { float s, c; pspShapeSinCosDeg(deg, &s, &c); return s; }
+static inline float pspShapeCosDeg(float deg) { float s, c; pspShapeSinCosDeg(deg, &s, &c); return c; }
+
+// Polar helpers evaluate sin+cos once for a vertex/point instead of twice.
+static inline Vector2 pspShapePolarRad(Vector2 center, float rad, float radius)
+{
+    float s, c;
+    pspShapeSinCosRad(rad, &s, &c);
+    return (Vector2){ center.x + c*radius, center.y + s*radius };
+}
+static inline Vector2 pspShapePolar(Vector2 center, float deg, float radius)
+{
+    float s, c;
+    pspShapeSinCosDeg(deg, &s, &c);
+    return (Vector2){ center.x + c*radius, center.y + s*radius };
+}
+static inline Vector2 pspShapePolarRelRad(float rad, float radius)
+{
+    float s, c;
+    pspShapeSinCosRad(rad, &s, &c);
+    return (Vector2){ c*radius, s*radius };
+}
+static inline Vector2 pspShapePolarRel(float deg, float radius)
+{
+    float s, c;
+    pspShapeSinCosDeg(deg, &s, &c);
+    return (Vector2){ c*radius, s*radius };
+}
+static inline Vector2 pspShapePolar2(Vector2 center, float deg, float radiusH, float radiusV)
+{
+    float s, c;
+    pspShapeSinCosDeg(deg, &s, &c);
+    return (Vector2){ center.x + c*radiusH, center.y + s*radiusV };
+}
+static inline void pspShapeVertexPolar2(Vector2 center, float deg, float radiusH, float radiusV)
+{
+    Vector2 p = pspShapePolar2(center, deg, radiusH, radiusV);
+    rlVertex2f(p.x, p.y);
+}
+static inline void pspShapeVertexPolarRad(Vector2 center, float rad, float radius)
+{
+    Vector2 p = pspShapePolarRad(center, rad, radius);
+    rlVertex2f(p.x, p.y);
+}
+static inline void pspShapeVertexPolar(Vector2 center, float deg, float radius)
+{
+    Vector2 p = pspShapePolar(center, deg, radius);
+    rlVertex2f(p.x, p.y);
+}
+
+
 //----------------------------------------------------------------------------------
 // Defines and Macros
 //----------------------------------------------------------------------------------
@@ -135,6 +208,98 @@ Rectangle GetShapesTextureRectangle(void)
 {
     return texShapesRec;
 }
+
+#if defined(PLATFORM_PSP) && defined(RLPSP_BATCH_ENABLED) && defined(GRAPHICS_API_OPENGL_11)
+// P18-S1: direct unrotated-rectangle fast path shared by DrawRectangle/DrawRectangleV/
+// DrawRectangleRec/DrawRectanglePro. Keeps the same cull/FBO rules and batch-state side
+// effects as the old DrawRectanglePro fast tail while avoiding the wrapper chain.
+static inline int pspTryDrawSolidRect(Rectangle rec, Vector2 origin, float rotation, Color color)
+{
+    if ((rotation != 0.0f) || (rec.width <= 0.0f) || (rec.height <= 0.0f)) return 0;
+
+#if defined(PSP_CULL) && (PSP_CULL == 1)
+    if (rlpspActiveFbo == 0)
+    {
+        static int pspCullW = 0, pspCullH = 0;
+        float cx = rec.x - origin.x;
+        float cy = rec.y - origin.y;
+        float cx1 = cx + rec.width;
+        float cy1 = cy + rec.height;
+        if (pspCullW == 0) { pspCullW = GetScreenWidth(); pspCullH = GetScreenHeight(); }
+
+#if defined(RLPSP_NATIVE)
+        float cm0, cm5, cm12, cm13;
+        if (rlpspNativeGetCull2D(&cm0, &cm5, &cm12, &cm13))
+        {
+            float sx0, sx1, sy0, sy1;
+            if (rlpspCull2DState.identity)
+            {
+                sx0 = cx; sx1 = cx1; sy0 = cy; sy1 = cy1;
+            }
+            else
+            {
+                sx0 = cm0*cx + cm12;
+                sx1 = cm0*cx1 + cm12;
+                sy0 = cm5*cy + cm13;
+                sy1 = cm5*cy1 + cm13;
+                if (sx0 > sx1) { float t = sx0; sx0 = sx1; sx1 = t; }
+                if (sy0 > sy1) { float t = sy0; sy0 = sy1; sy1 = t; }
+            }
+            if ((sx1 <= 0.0f) || (sx0 >= (float)pspCullW) ||
+                (sy1 <= 0.0f) || (sy0 >= (float)pspCullH)) return 1;
+        }
+#else
+        Matrix mv = rlGetMatrixModelview();
+        if ((mv.m1 == 0.0f) && (mv.m4 == 0.0f) && (mv.m2 == 0.0f) && (mv.m6 == 0.0f) &&
+            (mv.m3 == 0.0f) && (mv.m7 == 0.0f) && (mv.m15 == 1.0f))
+        {
+            float sx0 = mv.m0*cx + mv.m4*cy + mv.m12;
+            float sx1 = mv.m0*cx1 + mv.m4*cy1 + mv.m12;
+            float sy0 = mv.m1*cx + mv.m5*cy + mv.m13;
+            float sy1 = mv.m1*cx1 + mv.m5*cy1 + mv.m13;
+            if (sx0 > sx1) { float t = sx0; sx0 = sx1; sx1 = t; }
+            if (sy0 > sy1) { float t = sy0; sy0 = sy1; sy1 = t; }
+            if ((sx1 <= 0.0f) || (sx0 >= (float)pspCullW) ||
+                (sy1 <= 0.0f) || (sy0 >= (float)pspCullH)) return 1;
+        }
+#endif
+    }
+#endif
+#if defined(RLPSP_SOLID_FAST) && (RLPSP_SOLID_FAST == 1)
+    {
+        float x = rec.x - origin.x;
+        float y = rec.y - origin.y;
+        rlpspDrawSolidQuad(texShapes.id, pspSolidU0, pspSolidV0, pspSolidU1, pspSolidV1,
+                           x, y, x + rec.width, y + rec.height,
+                           color.r, color.g, color.b, color.a);
+        rlpsp.u = pspSolidU1;
+        rlpsp.v = pspSolidV0;
+        rlpsp.r = color.r; rlpsp.g = color.g; rlpsp.b = color.b; rlpsp.a = color.a;
+        rlpsp.quads = 1;
+        rlpsp.quadN = 0;
+        return 1;
+    }
+#elif defined(RLPSP_FAST_QUAD) && (RLPSP_FAST_QUAD == 1)
+    {
+        float x = rec.x - origin.x;
+        float y = rec.y - origin.y;
+        rlpspDrawQuad(texShapes.id, texShapesRec.x, texShapesRec.y,
+                      texShapesRec.width, texShapesRec.height,
+                      (float)texShapes.width, (float)texShapes.height,
+                      x, y, x + rec.width, y + rec.height,
+                      color.r, color.g, color.b, color.a);
+        rlpsp.u = (texShapesRec.x + texShapesRec.width)/texShapes.width;
+        rlpsp.v = texShapesRec.y/texShapes.height;
+        rlpsp.r = color.r; rlpsp.g = color.g; rlpsp.b = color.b; rlpsp.a = color.a;
+        rlpsp.quads = 1;
+        rlpsp.quadN = 0;
+        return 1;
+    }
+#else
+    return 0;
+#endif
+}
+#endif
 
 // Draw a pixel
 void DrawPixel(int posX, int posY, Color color)
@@ -622,6 +787,10 @@ void DrawTriangleStrip(const Vector2 *points, int pointCount, Color color)
 // Draw a color-filled rectangle
 void DrawRectangle(int posX, int posY, int width, int height, Color color)
 {
+#if defined(PLATFORM_PSP) && defined(RLPSP_BATCH_ENABLED) && defined(GRAPHICS_API_OPENGL_11)
+    if (pspTryDrawSolidRect((Rectangle){ (float)posX, (float)posY, (float)width, (float)height },
+                            (Vector2){ 0.0f, 0.0f }, 0.0f, color)) return;
+#endif
     DrawRectangleV((Vector2){ (float)posX, (float)posY }, (Vector2){ (float)width, (float)height }, color);
 }
 
@@ -629,18 +798,28 @@ void DrawRectangle(int posX, int posY, int width, int height, Color color)
 // NOTE: On OpenGL 3.3 and ES2 using QUADS to avoid drawing order issues
 void DrawRectangleV(Vector2 position, Vector2 size, Color color)
 {
+#if defined(PLATFORM_PSP) && defined(RLPSP_BATCH_ENABLED) && defined(GRAPHICS_API_OPENGL_11)
+    if (pspTryDrawSolidRect((Rectangle){ position.x, position.y, size.x, size.y },
+                            (Vector2){ 0.0f, 0.0f }, 0.0f, color)) return;
+#endif
     DrawRectanglePro((Rectangle){ position.x, position.y, size.x, size.y }, (Vector2){ 0.0f, 0.0f }, 0.0f, color);
 }
 
 // Draw a color-filled rectangle
 void DrawRectangleRec(Rectangle rec, Color color)
 {
+#if defined(PLATFORM_PSP) && defined(RLPSP_BATCH_ENABLED) && defined(GRAPHICS_API_OPENGL_11)
+    if (pspTryDrawSolidRect(rec, (Vector2){ 0.0f, 0.0f }, 0.0f, color)) return;
+#endif
     DrawRectanglePro(rec, (Vector2){ 0.0f, 0.0f }, 0.0f, color);
 }
 
 // Draw a color-filled rectangle with pro parameters
 void DrawRectanglePro(Rectangle rec, Vector2 origin, float rotation, Color color)
 {
+#if defined(PLATFORM_PSP) && defined(RLPSP_BATCH_ENABLED) && defined(GRAPHICS_API_OPENGL_11)
+    if (pspTryDrawSolidRect(rec, origin, rotation, color)) return;
+#endif
 #if defined(PLATFORM_PSP) && defined(PSP_CULL) && (PSP_CULL == 1)
     // Sprint 021: same off-screen rule as DrawTexturePro. This is the solid rectangle
     // path; it already submits as a 2-vertex sprite through the batcher. Cached bounds and
@@ -749,8 +928,8 @@ void DrawRectanglePro(Rectangle rec, Vector2 origin, float rotation, Color color
     }
     else
     {
-        float sinRotation = sinf(rotation*DEG2RAD);
-        float cosRotation = cosf(rotation*DEG2RAD);
+        float sinRotation, cosRotation;
+        pspShapeSinCosDeg(rotation, &sinRotation, &cosRotation);
         float x = rec.x;
         float y = rec.y;
         float dx = -origin.x;
@@ -1070,13 +1249,13 @@ void DrawRectangleRounded(Rectangle rec, float roundness, int segments, Color co
                 rlVertex2f(center.x, center.y);
 
                 rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, shapeRect.y/texShapes.height);
-                rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength*2))*radius, center.y + sinf(DEG2RAD*(angle + stepLength*2))*radius);
+                pspShapeVertexPolar(center, (angle + stepLength*2), radius);
 
                 rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-                rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*radius, center.y + sinf(DEG2RAD*(angle + stepLength))*radius);
+                pspShapeVertexPolar(center, (angle + stepLength), radius);
 
                 rlTexCoord2f(shapeRect.x/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-                rlVertex2f(center.x + cosf(DEG2RAD*angle)*radius, center.y + sinf(DEG2RAD*angle)*radius);
+                pspShapeVertexPolar(center, angle, radius);
 
                 angle += (stepLength*2);
             }
@@ -1089,10 +1268,10 @@ void DrawRectangleRounded(Rectangle rec, float roundness, int segments, Color co
                 rlVertex2f(center.x, center.y);
 
                 rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-                rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*radius, center.y + sinf(DEG2RAD*(angle + stepLength))*radius);
+                pspShapeVertexPolar(center, (angle + stepLength), radius);
 
                 rlTexCoord2f(shapeRect.x/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-                rlVertex2f(center.x + cosf(DEG2RAD*angle)*radius, center.y + sinf(DEG2RAD*angle)*radius);
+                pspShapeVertexPolar(center, angle, radius);
 
                 rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, shapeRect.y/texShapes.height);
                 rlVertex2f(center.x, center.y);
@@ -1168,8 +1347,8 @@ void DrawRectangleRounded(Rectangle rec, float roundness, int segments, Color co
             {
                 rlColor4ub(color.r, color.g, color.b, color.a);
                 rlVertex2f(center.x, center.y);
-                rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*radius, center.y + sinf(DEG2RAD*(angle + stepLength))*radius);
-                rlVertex2f(center.x + cosf(DEG2RAD*angle)*radius, center.y + sinf(DEG2RAD*angle)*radius);
+                pspShapeVertexPolar(center, (angle + stepLength), radius);
+                pspShapeVertexPolar(center, angle, radius);
                 angle += stepLength;
             }
         }
@@ -1323,8 +1502,8 @@ void DrawRectangleRoundedLines(Rectangle rec, float roundness, int segments, Col
             for (int i = 0; i < segments; i++)
             {
                 rlColor4ub(color.r, color.g, color.b, color.a);
-                rlVertex2f(center.x + cosf(DEG2RAD*angle)*radius, center.y + sinf(DEG2RAD*angle)*radius);
-                rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*radius, center.y + sinf(DEG2RAD*(angle + stepLength))*radius);
+                pspShapeVertexPolar(center, angle, radius);
+                pspShapeVertexPolar(center, (angle + stepLength), radius);
                 angle += stepLength;
             }
         }
@@ -1492,16 +1671,16 @@ void DrawRectangleRoundedLinesEx(Rectangle rec, float roundness, int segments, f
                 rlColor4ub(color.r, color.g, color.b, color.a);
 
                 rlTexCoord2f(shapeRect.x/texShapes.width, shapeRect.y/texShapes.height);
-                rlVertex2f(center.x + cosf(DEG2RAD*angle)*innerRadius, center.y + sinf(DEG2RAD*angle)*innerRadius);
+                pspShapeVertexPolar(center, angle, innerRadius);
 
                 rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, shapeRect.y/texShapes.height);
-                rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*innerRadius, center.y + sinf(DEG2RAD*(angle + stepLength))*innerRadius);
+                pspShapeVertexPolar(center, (angle + stepLength), innerRadius);
 
                 rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-                rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*outerRadius, center.y + sinf(DEG2RAD*(angle + stepLength))*outerRadius);
+                pspShapeVertexPolar(center, (angle + stepLength), outerRadius);
 
                 rlTexCoord2f(shapeRect.x/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-                rlVertex2f(center.x + cosf(DEG2RAD*angle)*outerRadius, center.y + sinf(DEG2RAD*angle)*outerRadius);
+                pspShapeVertexPolar(center, angle, outerRadius);
 
                 angle += stepLength;
             }
@@ -1566,13 +1745,13 @@ void DrawRectangleRoundedLinesEx(Rectangle rec, float roundness, int segments, f
             {
                 rlColor4ub(color.r, color.g, color.b, color.a);
 
-                rlVertex2f(center.x + cosf(DEG2RAD*angle)*innerRadius, center.y + sinf(DEG2RAD*angle)*innerRadius);
-                rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*innerRadius, center.y + sinf(DEG2RAD*(angle + stepLength))*innerRadius);
-                rlVertex2f(center.x + cosf(DEG2RAD*angle)*outerRadius, center.y + sinf(DEG2RAD*angle)*outerRadius);
+                pspShapeVertexPolar(center, angle, innerRadius);
+                pspShapeVertexPolar(center, (angle + stepLength), innerRadius);
+                pspShapeVertexPolar(center, angle, outerRadius);
 
-                rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*innerRadius, center.y + sinf(DEG2RAD*(angle + stepLength))*innerRadius);
-                rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*outerRadius, center.y + sinf(DEG2RAD*(angle + stepLength))*outerRadius);
-                rlVertex2f(center.x + cosf(DEG2RAD*angle)*outerRadius, center.y + sinf(DEG2RAD*angle)*outerRadius);
+                pspShapeVertexPolar(center, (angle + stepLength), innerRadius);
+                pspShapeVertexPolar(center, (angle + stepLength), outerRadius);
+                pspShapeVertexPolar(center, angle, outerRadius);
 
                 angle += stepLength;
             }
@@ -1641,13 +1820,13 @@ void DrawPoly(Vector2 center, int sides, float radius, float rotation, Color col
             rlVertex2f(center.x, center.y);
 
             rlTexCoord2f(shapeRect.x/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-            rlVertex2f(center.x + cosf(centralAngle)*radius, center.y + sinf(centralAngle)*radius);
+            pspShapeVertexPolarRad(center, centralAngle, radius);
 
             rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, shapeRect.y/texShapes.height);
-            rlVertex2f(center.x + cosf(nextAngle)*radius, center.y + sinf(nextAngle)*radius);
+            pspShapeVertexPolarRad(center, nextAngle, radius);
 
             rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-            rlVertex2f(center.x + cosf(centralAngle)*radius, center.y + sinf(centralAngle)*radius);
+            pspShapeVertexPolarRad(center, centralAngle, radius);
 
             centralAngle = nextAngle;
         }
@@ -1660,8 +1839,8 @@ void DrawPoly(Vector2 center, int sides, float radius, float rotation, Color col
             rlColor4ub(color.r, color.g, color.b, color.a);
 
             rlVertex2f(center.x, center.y);
-            rlVertex2f(center.x + cosf(centralAngle + angleStep)*radius, center.y + sinf(centralAngle + angleStep)*radius);
-            rlVertex2f(center.x + cosf(centralAngle)*radius, center.y + sinf(centralAngle)*radius);
+            pspShapeVertexPolarRad(center, centralAngle + angleStep, radius);
+            pspShapeVertexPolarRad(center, centralAngle, radius);
 
             centralAngle += angleStep;
         }
@@ -1681,8 +1860,8 @@ void DrawPolyLines(Vector2 center, int sides, float radius, float rotation, Colo
         {
             rlColor4ub(color.r, color.g, color.b, color.a);
 
-            rlVertex2f(center.x + cosf(centralAngle)*radius, center.y + sinf(centralAngle)*radius);
-            rlVertex2f(center.x + cosf(centralAngle + angleStep)*radius, center.y + sinf(centralAngle + angleStep)*radius);
+            pspShapeVertexPolarRad(center, centralAngle, radius);
+            pspShapeVertexPolarRad(center, centralAngle + angleStep, radius);
 
             centralAngle += angleStep;
         }
@@ -1694,7 +1873,7 @@ void DrawPolyLinesEx(Vector2 center, int sides, float radius, float rotation, fl
     if (sides < 3) sides = 3;
     float centralAngle = rotation*DEG2RAD;
     float exteriorAngle = 360.0f/(float)sides*DEG2RAD;
-    float apothem = radius*cosf(DEG2RAD*180.0f/(float)sides);
+    float apothem = radius*pspShapeCosDeg(180.0f/(float)sides);
 
     float outerRadius = 0.0f;
     float innerRadius = 0.0f;
@@ -1723,16 +1902,16 @@ void DrawPolyLinesEx(Vector2 center, int sides, float radius, float rotation, fl
             float nextAngle = centralAngle + exteriorAngle;
 
             rlTexCoord2f(shapeRect.x/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-            rlVertex2f(center.x + cosf(centralAngle)*outerRadius, center.y + sinf(centralAngle)*outerRadius);
+            pspShapeVertexPolarRad(center, centralAngle, outerRadius);
 
             rlTexCoord2f(shapeRect.x/texShapes.width, shapeRect.y/texShapes.height);
-            rlVertex2f(center.x + cosf(centralAngle)*innerRadius, center.y + sinf(centralAngle)*innerRadius);
+            pspShapeVertexPolarRad(center, centralAngle, innerRadius);
 
             rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-            rlVertex2f(center.x + cosf(nextAngle)*innerRadius, center.y + sinf(nextAngle)*innerRadius);
+            pspShapeVertexPolarRad(center, nextAngle, innerRadius);
 
             rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, shapeRect.y/texShapes.height);
-            rlVertex2f(center.x + cosf(nextAngle)*outerRadius, center.y + sinf(nextAngle)*outerRadius);
+            pspShapeVertexPolarRad(center, nextAngle, outerRadius);
 
             centralAngle = nextAngle;
         }
@@ -1745,13 +1924,13 @@ void DrawPolyLinesEx(Vector2 center, int sides, float radius, float rotation, fl
             rlColor4ub(color.r, color.g, color.b, color.a);
             float nextAngle = centralAngle + exteriorAngle;
 
-            rlVertex2f(center.x + cosf(nextAngle)*outerRadius, center.y + sinf(nextAngle)*outerRadius);
-            rlVertex2f(center.x + cosf(centralAngle)*outerRadius, center.y + sinf(centralAngle)*outerRadius);
-            rlVertex2f(center.x + cosf(centralAngle)*innerRadius, center.y + sinf(centralAngle)*innerRadius);
+            pspShapeVertexPolarRad(center, nextAngle, outerRadius);
+            pspShapeVertexPolarRad(center, centralAngle, outerRadius);
+            pspShapeVertexPolarRad(center, centralAngle, innerRadius);
 
-            rlVertex2f(center.x + cosf(centralAngle)*innerRadius, center.y + sinf(centralAngle)*innerRadius);
-            rlVertex2f(center.x + cosf(nextAngle)*innerRadius, center.y + sinf(nextAngle)*innerRadius);
-            rlVertex2f(center.x + cosf(nextAngle)*outerRadius, center.y + sinf(nextAngle)*outerRadius);
+            pspShapeVertexPolarRad(center, centralAngle, innerRadius);
+            pspShapeVertexPolarRad(center, nextAngle, innerRadius);
+            pspShapeVertexPolarRad(center, nextAngle, outerRadius);
 
             centralAngle = nextAngle;
         }
@@ -1781,9 +1960,9 @@ void DrawCircleGradient(Vector2 center, float radius, Color inner, Color outer)
             rlColor4ub(inner.r, inner.g, inner.b, inner.a);
             rlVertex2f(center.x, center.y);
             rlColor4ub(outer.r, outer.g, outer.b, outer.a);
-            rlVertex2f(center.x + cosf(DEG2RAD*(i + 10))*radius, center.y + sinf(DEG2RAD*(i + 10))*radius);
+            pspShapeVertexPolar(center, (i + 10), radius);
             rlColor4ub(outer.r, outer.g, outer.b, outer.a);
-            rlVertex2f(center.x + cosf(DEG2RAD*i)*radius, center.y + sinf(DEG2RAD*i)*radius);
+            pspShapeVertexPolar(center, i, radius);
         }
     rlEnd();
 }
@@ -1835,13 +2014,13 @@ void DrawCircleSector(Vector2 center, float radius, float startAngle, float endA
             rlVertex2f(center.x, center.y);
 
             rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, shapeRect.y/texShapes.height);
-            rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength*2.0f))*radius, center.y + sinf(DEG2RAD*(angle + stepLength*2.0f))*radius);
+            pspShapeVertexPolar(center, (angle + stepLength*2.0f), radius);
 
             rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-            rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*radius, center.y + sinf(DEG2RAD*(angle + stepLength))*radius);
+            pspShapeVertexPolar(center, (angle + stepLength), radius);
 
             rlTexCoord2f(shapeRect.x/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-            rlVertex2f(center.x + cosf(DEG2RAD*angle)*radius, center.y + sinf(DEG2RAD*angle)*radius);
+            pspShapeVertexPolar(center, angle, radius);
 
             angle += (stepLength*2.0f);
         }
@@ -1855,10 +2034,10 @@ void DrawCircleSector(Vector2 center, float radius, float startAngle, float endA
             rlVertex2f(center.x, center.y);
 
             rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-            rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*radius, center.y + sinf(DEG2RAD*(angle + stepLength))*radius);
+            pspShapeVertexPolar(center, (angle + stepLength), radius);
 
             rlTexCoord2f(shapeRect.x/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-            rlVertex2f(center.x + cosf(DEG2RAD*angle)*radius, center.y + sinf(DEG2RAD*angle)*radius);
+            pspShapeVertexPolar(center, angle, radius);
 
             rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, shapeRect.y/texShapes.height);
             rlVertex2f(center.x, center.y);
@@ -1874,8 +2053,8 @@ void DrawCircleSector(Vector2 center, float radius, float startAngle, float endA
             rlColor4ub(color.r, color.g, color.b, color.a);
 
             rlVertex2f(center.x, center.y);
-            rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*radius, center.y + sinf(DEG2RAD*(angle + stepLength))*radius);
-            rlVertex2f(center.x + cosf(DEG2RAD*angle)*radius, center.y + sinf(DEG2RAD*angle)*radius);
+            pspShapeVertexPolar(center, (angle + stepLength), radius);
+            pspShapeVertexPolar(center, angle, radius);
 
             angle += stepLength;
         }
@@ -1925,15 +2104,15 @@ void DrawCircleSectorLines(Vector2 center, float radius, float startAngle, float
         {
             rlColor4ub(color.r, color.g, color.b, color.a);
             rlVertex2f(center.x, center.y);
-            rlVertex2f(center.x + cosf(DEG2RAD*angle)*radius, center.y + sinf(DEG2RAD*angle)*radius);
+            pspShapeVertexPolar(center, angle, radius);
         }
 
         for (int i = 0; i < segments; i++)
         {
             rlColor4ub(color.r, color.g, color.b, color.a);
 
-            rlVertex2f(center.x + cosf(DEG2RAD*angle)*radius, center.y + sinf(DEG2RAD*angle)*radius);
-            rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*radius, center.y + sinf(DEG2RAD*(angle + stepLength))*radius);
+            pspShapeVertexPolar(center, angle, radius);
+            pspShapeVertexPolar(center, (angle + stepLength), radius);
 
             angle += stepLength;
         }
@@ -1942,7 +2121,7 @@ void DrawCircleSectorLines(Vector2 center, float radius, float startAngle, float
         {
             rlColor4ub(color.r, color.g, color.b, color.a);
             rlVertex2f(center.x, center.y);
-            rlVertex2f(center.x + cosf(DEG2RAD*angle)*radius, center.y + sinf(DEG2RAD*angle)*radius);
+            pspShapeVertexPolar(center, angle, radius);
         }
     rlEnd();
 }
@@ -2033,7 +2212,7 @@ void DrawCircleSectorLinesEx(Vector2 center, float radius, float startAngle, flo
 
     // We are not drawing a circle, we are drawing an n-sided polygon
     // So, we need to adjust the outline thickness of the "circle" for it to look correct with fewer segments
-    float apothem = radius*cosf(DEG2RAD*((endAngle - startAngle)/2.0f)/(float)segments);
+    float apothem = radius*pspShapeCosDeg(((endAngle - startAngle)/2.0f)/(float)segments);
     float radiusThick = thick*(radius/apothem);
 
     float outerRadius = radius;
@@ -2075,8 +2254,8 @@ void DrawCircleSectorLinesEx(Vector2 center, float radius, float startAngle, flo
     {
         if (thick >= 0.0f)
         {
-            c2 = (Vector2){ center.x + cosf(DEG2RAD*startAngle)*innerRadius, center.y + sinf(DEG2RAD*startAngle)*innerRadius };
-            c5 = (Vector2){ center.x + cosf(DEG2RAD*endAngle)*innerRadius, center.y + sinf(DEG2RAD*endAngle)*innerRadius };
+            c2 = pspShapePolar(center, startAngle, innerRadius);
+            c5 = pspShapePolar(center, endAngle, innerRadius);
 
             // For C1 and C4, we need to find the point that lies on the circle (n-sided polygon, actually)
             // We want C1 and C4 to be `thick` pixels perpendicularly from the `startAngle` and `endAngle` edges
@@ -2128,22 +2307,22 @@ void DrawCircleSectorLinesEx(Vector2 center, float radius, float startAngle, flo
              p2
             */
 
-            Vector2 p1 = { cosf(DEG2RAD*vertexAngleBeforeC1)*innerRadius, sinf(DEG2RAD*vertexAngleBeforeC1)*innerRadius };
-            Vector2 p2 = { cosf(DEG2RAD*vertexAngleAfterC1)*innerRadius, sinf(DEG2RAD*vertexAngleAfterC1)*innerRadius };
+            Vector2 p1 = pspShapePolarRel(vertexAngleBeforeC1, innerRadius);
+            Vector2 p2 = pspShapePolarRel(vertexAngleAfterC1, innerRadius);
 
             // Find the `t` of C1 between p1 and p2 ('t' as in `Lerp(start, end, t)`)
             // This is used to lerp between the actual vertices (outside of our modified frame of reference)
             // before and after C1
             float t = (p1.y - thick)/(p1.y - p2.y);
 
-            Vector2 vertexBeforeCap1Vertex = { center.x + cosf(DEG2RAD*(startAngle + vertexAngleBeforeC1))*innerRadius, center.y + sinf(DEG2RAD*(startAngle + vertexAngleBeforeC1))*innerRadius };
-            Vector2 vertexAfterCap1Vertex = { center.x + cosf(DEG2RAD*(startAngle + vertexAngleAfterC1))*innerRadius, center.y + sinf(DEG2RAD*(startAngle + vertexAngleAfterC1))*innerRadius };
+            Vector2 vertexBeforeCap1Vertex = pspShapePolar(center, (startAngle + vertexAngleBeforeC1), innerRadius);
+            Vector2 vertexAfterCap1Vertex = pspShapePolar(center, (startAngle + vertexAngleAfterC1), innerRadius);
 
             c1.x = vertexBeforeCap1Vertex.x + (vertexAfterCap1Vertex.x - vertexBeforeCap1Vertex.x)*t;
             c1.y = vertexBeforeCap1Vertex.y + (vertexAfterCap1Vertex.y - vertexBeforeCap1Vertex.y)*t;
 
-            Vector2 vertexBeforeCap2Vertex = { center.x + cosf(DEG2RAD*(endAngle - vertexAngleBeforeC1))*innerRadius, center.y + sinf(DEG2RAD*(endAngle - vertexAngleBeforeC1))*innerRadius };
-            Vector2 vertexAfterCap2Vertex = { center.x + cosf(DEG2RAD*(endAngle - vertexAngleAfterC1))*innerRadius, center.y + sinf(DEG2RAD*(endAngle - vertexAngleAfterC1))*innerRadius };
+            Vector2 vertexBeforeCap2Vertex = pspShapePolar(center, (endAngle - vertexAngleBeforeC1), innerRadius);
+            Vector2 vertexAfterCap2Vertex = pspShapePolar(center, (endAngle - vertexAngleAfterC1), innerRadius);
 
             c4.x = vertexBeforeCap2Vertex.x + (vertexAfterCap2Vertex.x - vertexBeforeCap2Vertex.x)*t;
             c4.y = vertexBeforeCap2Vertex.y + (vertexAfterCap2Vertex.y - vertexBeforeCap2Vertex.y)*t;
@@ -2173,7 +2352,7 @@ void DrawCircleSectorLinesEx(Vector2 center, float radius, float startAngle, flo
             */
 
             float innerAngleBetweenCapEnds = ((endAngle - 90.0f) - (startAngle + 90.0f))/2.0f;
-            float s1Length = thick/cosf(DEG2RAD*innerAngleBetweenCapEnds);
+            float s1Length = thick/pspShapeCosDeg(innerAngleBetweenCapEnds);
 
             // As `startAngle` and `endAngle` draw more of a circle, S1 goes further out from the center
             // It can go so far that it is outside of the circle, by a lot
@@ -2187,7 +2366,7 @@ void DrawCircleSectorLinesEx(Vector2 center, float radius, float startAngle, flo
                 // S1 is inside of the circle
 
                 float betweenStartAndEndAngle = (endAngle + startAngle)/2.0f;
-                c0 = (Vector2){ center.x + cosf(DEG2RAD*betweenStartAndEndAngle)*s1Length, center.y + sinf(DEG2RAD*betweenStartAndEndAngle)*s1Length };
+                c0 = pspShapePolar(center, betweenStartAndEndAngle, s1Length);
                 c3 = c0;
 
                 p1 = (Vector2){ c1.x - center.x, c1.y - center.y };
@@ -2224,19 +2403,19 @@ void DrawCircleSectorLinesEx(Vector2 center, float radius, float startAngle, flo
                 float vertexAngleBeforeC0 = stepLength*(float)stepsBeforeC0;
                 float vertexAngleAfterC0 = stepLength*((float)(stepsBeforeC0 + 1));
 
-                p1 = (Vector2){ cosf(DEG2RAD*vertexAngleBeforeC0)*innerRadius, sinf(DEG2RAD*vertexAngleBeforeC0)*innerRadius };
-                p2 = (Vector2){ cosf(DEG2RAD*vertexAngleAfterC0)*innerRadius, sinf(DEG2RAD*vertexAngleAfterC0)*innerRadius };
+                p1 = pspShapePolarRel(vertexAngleBeforeC0, innerRadius);
+                p2 = pspShapePolarRel(vertexAngleAfterC0, innerRadius);
 
                 t = (p1.y - thick)/(p1.y - p2.y);
 
-                vertexBeforeCap1Vertex = (Vector2){ center.x + cosf(DEG2RAD*(startAngle + vertexAngleBeforeC0))*innerRadius, center.y + sinf(DEG2RAD*(startAngle + vertexAngleBeforeC0))*innerRadius };
-                vertexAfterCap1Vertex = (Vector2){ center.x + cosf(DEG2RAD*(startAngle + vertexAngleAfterC0))*innerRadius, center.y + sinf(DEG2RAD*(startAngle + vertexAngleAfterC0))*innerRadius };
+                vertexBeforeCap1Vertex = pspShapePolar(center, (startAngle + vertexAngleBeforeC0), innerRadius);
+                vertexAfterCap1Vertex = pspShapePolar(center, (startAngle + vertexAngleAfterC0), innerRadius);
 
                 c0.x = vertexBeforeCap1Vertex.x + (vertexAfterCap1Vertex.x - vertexBeforeCap1Vertex.x)*t;
                 c0.y = vertexBeforeCap1Vertex.y + (vertexAfterCap1Vertex.y - vertexBeforeCap1Vertex.y)*t;
 
-                vertexBeforeCap2Vertex = (Vector2){ center.x + cosf(DEG2RAD*(endAngle - vertexAngleBeforeC0))*innerRadius, center.y + sinf(DEG2RAD*(endAngle - vertexAngleBeforeC0))*innerRadius };
-                vertexAfterCap2Vertex = (Vector2){ center.x + cosf(DEG2RAD*(endAngle - vertexAngleAfterC0))*innerRadius, center.y + sinf(DEG2RAD*(endAngle - vertexAngleAfterC0))*innerRadius };
+                vertexBeforeCap2Vertex = pspShapePolar(center, (endAngle - vertexAngleBeforeC0), innerRadius);
+                vertexAfterCap2Vertex = pspShapePolar(center, (endAngle - vertexAngleAfterC0), innerRadius);
 
                 c3.x = vertexBeforeCap2Vertex.x + (vertexAfterCap2Vertex.x - vertexBeforeCap2Vertex.x)*t;
                 c3.y = vertexBeforeCap2Vertex.y + (vertexAfterCap2Vertex.y - vertexBeforeCap2Vertex.y)*t;
@@ -2245,32 +2424,32 @@ void DrawCircleSectorLinesEx(Vector2 center, float radius, float startAngle, flo
         else
         {
             float outerAngleBetweenCapEnds = ((endAngle + 90.0f) - (startAngle - 90.0f))/2.0f;
-            float s1Length = thick/cosf(DEG2RAD*outerAngleBetweenCapEnds);
+            float s1Length = thick/pspShapeCosDeg(outerAngleBetweenCapEnds);
             float betweenStartAndEndAngle = 180.0f + (endAngle + startAngle)/2.0f;
-            c0 = (Vector2){ center.x + cosf(DEG2RAD*betweenStartAndEndAngle)*s1Length, center.y + sinf(DEG2RAD*betweenStartAndEndAngle)*s1Length };
+            c0 = pspShapePolar(center, betweenStartAndEndAngle, s1Length);
             c3 = c0;
 
-            c2 = (Vector2){ center.x + cosf(DEG2RAD*startAngle)*outerRadius, center.y + sinf(DEG2RAD*startAngle)*outerRadius };
-            c5 = (Vector2){ center.x + cosf(DEG2RAD*endAngle)*outerRadius, center.y + sinf(DEG2RAD*endAngle)*outerRadius };
+            c2 = pspShapePolar(center, startAngle, outerRadius);
+            c5 = pspShapePolar(center, endAngle, outerRadius);
 
             // Change the frame of reference so that `center` is the origin and `startAngle` is 0 degrees
 
             Vector2 c0Translated = { c0.x - center.x, c0.y - center.y };
             Vector2 circleVertex1 = { c2.x - center.x, c2.y - center.y };
-            Vector2 circleVertex2 = { cosf(DEG2RAD*(startAngle + stepLength))*outerRadius, sinf(DEG2RAD*(startAngle + stepLength))*outerRadius };
+            Vector2 circleVertex2 = pspShapePolarRel((startAngle + stepLength), outerRadius);
 
             // Copied from "raymath.h" Vector2Rotate()
             float tempX = c0Translated.x;
-            c0Translated.x = cosf(-DEG2RAD*startAngle)*tempX - sinf(-DEG2RAD*startAngle)*c0Translated.y;
-            c0Translated.y = sinf(-DEG2RAD*startAngle)*tempX + cosf(-DEG2RAD*startAngle)*c0Translated.y;
+            c0Translated.x = pspShapeCosRad(-DEG2RAD*startAngle)*tempX - pspShapeSinRad(-DEG2RAD*startAngle)*c0Translated.y;
+            c0Translated.y = pspShapeSinRad(-DEG2RAD*startAngle)*tempX + pspShapeCosRad(-DEG2RAD*startAngle)*c0Translated.y;
 
             tempX = circleVertex1.x;
-            circleVertex1.x = cosf(-DEG2RAD*startAngle)*tempX - sinf(-DEG2RAD*startAngle)*circleVertex1.y;
-            circleVertex1.y = sinf(-DEG2RAD*startAngle)*tempX + cosf(-DEG2RAD*startAngle)*circleVertex1.y;
+            circleVertex1.x = pspShapeCosRad(-DEG2RAD*startAngle)*tempX - pspShapeSinRad(-DEG2RAD*startAngle)*circleVertex1.y;
+            circleVertex1.y = pspShapeSinRad(-DEG2RAD*startAngle)*tempX + pspShapeCosRad(-DEG2RAD*startAngle)*circleVertex1.y;
 
             tempX = circleVertex2.x;
-            circleVertex2.x = cosf(-DEG2RAD*startAngle)*tempX - sinf(-DEG2RAD*startAngle)*circleVertex2.y;
-            circleVertex2.y = sinf(-DEG2RAD*startAngle)*tempX + cosf(-DEG2RAD*startAngle)*circleVertex2.y;
+            circleVertex2.x = pspShapeCosRad(-DEG2RAD*startAngle)*tempX - pspShapeSinRad(-DEG2RAD*startAngle)*circleVertex2.y;
+            circleVertex2.y = pspShapeSinRad(-DEG2RAD*startAngle)*tempX + pspShapeCosRad(-DEG2RAD*startAngle)*circleVertex2.y;
 
             // Figure out the line that `circleVertex1` and `circleVertex2` are on
             float rise = circleVertex1.y - circleVertex2.y;
@@ -2280,23 +2459,23 @@ void DrawCircleSectorLinesEx(Vector2 center, float radius, float startAngle, flo
             float c1Run = (c1Rise/rise)*run;
             float c1DistanceFromC0 = (circleVertex1.x + c1Run) - c0Translated.x;
 
-            c1 = (Vector2){ c0.x + cosf(DEG2RAD*startAngle)*c1DistanceFromC0, c0.y + sinf(DEG2RAD*startAngle)*c1DistanceFromC0 };
-            c4 = (Vector2){ c0.x + cosf(DEG2RAD*endAngle)*c1DistanceFromC0, c0.y + sinf(DEG2RAD*endAngle)*c1DistanceFromC0 };
+            c1 = pspShapePolar(c0, startAngle, c1DistanceFromC0);
+            c4 = pspShapePolar(c0, endAngle, c1DistanceFromC0);
 
             if (c1DistanceFromC0 < 0.0f)
             {
                 // The caps are intersecting each other
 
                 Vector2 circleVertex3 = { c5.x - center.x, c5.y - center.y };
-                Vector2 circleVertex4 = { cosf(DEG2RAD*(endAngle - stepLength))*outerRadius, sinf(DEG2RAD*(endAngle - stepLength))*outerRadius };
+                Vector2 circleVertex4 = pspShapePolarRel((endAngle - stepLength), outerRadius);
 
                 tempX = circleVertex3.x;
-                circleVertex3.x = cosf(-DEG2RAD*startAngle)*tempX - sinf(-DEG2RAD*startAngle)*circleVertex3.y;
-                circleVertex3.y = sinf(-DEG2RAD*startAngle)*tempX + cosf(-DEG2RAD*startAngle)*circleVertex3.y;
+                circleVertex3.x = pspShapeCosRad(-DEG2RAD*startAngle)*tempX - pspShapeSinRad(-DEG2RAD*startAngle)*circleVertex3.y;
+                circleVertex3.y = pspShapeSinRad(-DEG2RAD*startAngle)*tempX + pspShapeCosRad(-DEG2RAD*startAngle)*circleVertex3.y;
 
                 tempX = circleVertex4.x;
-                circleVertex4.x = cosf(-DEG2RAD*startAngle)*tempX - sinf(-DEG2RAD*startAngle)*circleVertex4.y;
-                circleVertex4.y = sinf(-DEG2RAD*startAngle)*tempX + cosf(-DEG2RAD*startAngle)*circleVertex4.y;
+                circleVertex4.x = pspShapeCosRad(-DEG2RAD*startAngle)*tempX - pspShapeSinRad(-DEG2RAD*startAngle)*circleVertex4.y;
+                circleVertex4.y = pspShapeSinRad(-DEG2RAD*startAngle)*tempX + pspShapeCosRad(-DEG2RAD*startAngle)*circleVertex4.y;
 
                 // `startAngle` is 0 degrees within this frame of reference,
                 // so C1 just goes horizontally out from C0
@@ -2317,20 +2496,20 @@ void DrawCircleSectorLinesEx(Vector2 center, float radius, float startAngle, flo
 
                 // Copied from "raymath.h" Vector2Rotate()
                 tempX = circleVertex1.x;
-                circleVertex1.x = cosf(-theta)*tempX - sinf(-theta)*circleVertex1.y;
-                circleVertex1.y = sinf(-theta)*tempX + cosf(-theta)*circleVertex1.y;
+                circleVertex1.x = pspShapeCosRad(-theta)*tempX - pspShapeSinRad(-theta)*circleVertex1.y;
+                circleVertex1.y = pspShapeSinRad(-theta)*tempX + pspShapeCosRad(-theta)*circleVertex1.y;
 
                 tempX = circleVertex3.x;
-                circleVertex3.x = cosf(-theta)*tempX - sinf(-theta)*circleVertex3.y;
-                circleVertex3.y = sinf(-theta)*tempX + cosf(-theta)*circleVertex3.y;
+                circleVertex3.x = pspShapeCosRad(-theta)*tempX - pspShapeSinRad(-theta)*circleVertex3.y;
+                circleVertex3.y = pspShapeSinRad(-theta)*tempX + pspShapeCosRad(-theta)*circleVertex3.y;
 
                 tempX = circleVertex4.x;
-                circleVertex4.x = cosf(-theta)*tempX - sinf(-theta)*circleVertex4.y;
-                circleVertex4.y = sinf(-theta)*tempX + cosf(-theta)*circleVertex4.y;
+                circleVertex4.x = pspShapeCosRad(-theta)*tempX - pspShapeSinRad(-theta)*circleVertex4.y;
+                circleVertex4.y = pspShapeSinRad(-theta)*tempX + pspShapeCosRad(-theta)*circleVertex4.y;
 
                 tempX = c1Translated.x;
-                c1Translated.x = cosf(-theta)*tempX - sinf(-theta)*c1Translated.y;
-                c1Translated.y = sinf(-theta)*tempX + cosf(-theta)*c1Translated.y;
+                c1Translated.x = pspShapeCosRad(-theta)*tempX - pspShapeSinRad(-theta)*c1Translated.y;
+                c1Translated.y = pspShapeSinRad(-theta)*tempX + pspShapeCosRad(-theta)*c1Translated.y;
 
                 // Find where the line that `circleVertex3` and `circleVertex4` are on would intersect the
                 // line segment defined by `circleVertex1` and `c1Translated`
@@ -2370,16 +2549,16 @@ void DrawCircleSectorLinesEx(Vector2 center, float radius, float startAngle, flo
         for (int i = 0; i < segments; i++)
         {
             rlTexCoord2f(shapeRect.x/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-            rlVertex2f(center.x + cosf(DEG2RAD*angle)*outerRadius, center.y + sinf(DEG2RAD*angle)*outerRadius);
+            pspShapeVertexPolar(center, angle, outerRadius);
 
             rlTexCoord2f(shapeRect.x/texShapes.width, shapeRect.y/texShapes.height);
-            rlVertex2f(center.x + cosf(DEG2RAD*angle)*innerRadius, center.y + sinf(DEG2RAD*angle)*innerRadius);
+            pspShapeVertexPolar(center, angle, innerRadius);
 
             rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, shapeRect.y/texShapes.height);
-            rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*innerRadius, center.y + sinf(DEG2RAD*(angle + stepLength))*innerRadius);
+            pspShapeVertexPolar(center, (angle + stepLength), innerRadius);
 
             rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-            rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*outerRadius, center.y + sinf(DEG2RAD*(angle + stepLength))*outerRadius);
+            pspShapeVertexPolar(center, (angle + stepLength), outerRadius);
 
             angle += stepLength;
         }
@@ -2427,26 +2606,26 @@ void DrawCircleSectorLinesEx(Vector2 center, float radius, float startAngle, flo
                         rlVertex2f(c1.x, c1.y);
 
                         rlTexCoord2f(shapeRect.x/texShapes.width, shapeRect.y/texShapes.height);
-                        rlVertex2f(center.x + cosf(DEG2RAD*(startAngle + (angle + stepLength*2.0f)))*innerRadius, center.y + sinf(DEG2RAD*(startAngle + (angle + stepLength*2.0f)))*innerRadius);
+                        pspShapeVertexPolar(center, (startAngle + (angle + stepLength*2.0f)), innerRadius);
 
                         rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, shapeRect.y/texShapes.height);
-                        rlVertex2f(center.x + cosf(DEG2RAD*(startAngle + (angle + stepLength)))*innerRadius, center.y + sinf(DEG2RAD*(startAngle + (angle + stepLength)))*innerRadius);
+                        pspShapeVertexPolar(center, (startAngle + (angle + stepLength)), innerRadius);
 
                         rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-                        rlVertex2f(center.x + cosf(DEG2RAD*(startAngle + angle))*innerRadius, center.y + sinf(DEG2RAD*(startAngle + angle))*innerRadius);
+                        pspShapeVertexPolar(center, (startAngle + angle), innerRadius);
 
                         // Cap2
                         rlTexCoord2f(shapeRect.x/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
                         rlVertex2f(c4.x, c4.y);
 
                         rlTexCoord2f(shapeRect.x/texShapes.width, shapeRect.y/texShapes.height);
-                        rlVertex2f(center.x + cosf(DEG2RAD*(endAngle - angle))*innerRadius, center.y + sinf(DEG2RAD*(endAngle - angle))*innerRadius);
+                        pspShapeVertexPolar(center, (endAngle - angle), innerRadius);
 
                         rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, shapeRect.y/texShapes.height);
-                        rlVertex2f(center.x + cosf(DEG2RAD*(endAngle - (angle + stepLength)))*innerRadius, center.y + sinf(DEG2RAD*(endAngle - (angle + stepLength)))*innerRadius);
+                        pspShapeVertexPolar(center, (endAngle - (angle + stepLength)), innerRadius);
 
                         rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-                        rlVertex2f(center.x + cosf(DEG2RAD*(endAngle - (angle + stepLength*2.0f)))*innerRadius, center.y + sinf(DEG2RAD*(endAngle - (angle + stepLength*2.0f)))*innerRadius);
+                        pspShapeVertexPolar(center, (endAngle - (angle + stepLength*2.0f)), innerRadius);
 
                         angle += stepLength*2.0f;
                     }
@@ -2462,10 +2641,10 @@ void DrawCircleSectorLinesEx(Vector2 center, float radius, float startAngle, flo
                         rlVertex2f(c1.x, c1.y);
 
                         rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, shapeRect.y/texShapes.height);
-                        rlVertex2f(center.x + cosf(DEG2RAD*(startAngle + (angle + stepLength)))*innerRadius, center.y + sinf(DEG2RAD*(startAngle + (angle + stepLength)))*innerRadius);
+                        pspShapeVertexPolar(center, (startAngle + (angle + stepLength)), innerRadius);
 
                         rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-                        rlVertex2f(center.x + cosf(DEG2RAD*(startAngle + angle))*innerRadius, center.y + sinf(DEG2RAD*(startAngle + angle))*innerRadius);
+                        pspShapeVertexPolar(center, (startAngle + angle), innerRadius);
 
                         // Cap2
                         rlTexCoord2f(shapeRect.x/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
@@ -2475,10 +2654,10 @@ void DrawCircleSectorLinesEx(Vector2 center, float radius, float startAngle, flo
                         rlVertex2f(c4.x, c4.y);
 
                         rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, shapeRect.y/texShapes.height);
-                        rlVertex2f(center.x + cosf(DEG2RAD*(endAngle - angle))*innerRadius, center.y + sinf(DEG2RAD*(endAngle - angle))*innerRadius);
+                        pspShapeVertexPolar(center, (endAngle - angle), innerRadius);
 
                         rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-                        rlVertex2f(center.x + cosf(DEG2RAD*(endAngle - (angle + stepLength)))*innerRadius, center.y + sinf(DEG2RAD*(endAngle - (angle + stepLength)))*innerRadius);
+                        pspShapeVertexPolar(center, (endAngle - (angle + stepLength)), innerRadius);
                     }
                 }
 
@@ -2513,7 +2692,7 @@ void DrawCircleSectorLinesEx(Vector2 center, float radius, float startAngle, flo
                         rlVertex2f(center.x, center.y);
 
                         rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, shapeRect.y/texShapes.height);
-                        rlVertex2f(center.x + cosf(DEG2RAD*(startAngle + stepLength*(float)(stepsBeforeC0 + 1)))*innerRadius, center.y + sinf(DEG2RAD*(startAngle + stepLength*(float)(stepsBeforeC0 + 1)))*innerRadius);
+                        pspShapeVertexPolar(center, (startAngle + stepLength*(float)(stepsBeforeC0 + 1)), innerRadius);
 
                         rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
                         rlVertex2f(c0.x, c0.y);
@@ -2529,7 +2708,7 @@ void DrawCircleSectorLinesEx(Vector2 center, float radius, float startAngle, flo
                         rlVertex2f(c3.x, c3.y);
 
                         rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-                        rlVertex2f(center.x + cosf(DEG2RAD*(endAngle - stepLength*(float)(stepsBeforeC0 + 1)))*innerRadius, center.y + sinf(DEG2RAD*(endAngle - stepLength*(float)(stepsBeforeC0 + 1)))*innerRadius);
+                        pspShapeVertexPolar(center, (endAngle - stepLength*(float)(stepsBeforeC0 + 1)), innerRadius);
 
                         // Triangles between the previous two
                         verticesBetweenC0andC3 -= 1;
@@ -2540,13 +2719,13 @@ void DrawCircleSectorLinesEx(Vector2 center, float radius, float startAngle, flo
                             rlVertex2f(center.x, center.y);
 
                             rlTexCoord2f(shapeRect.x/texShapes.width, shapeRect.y/texShapes.height);
-                            rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength*2.0f))*innerRadius, center.y + sinf(DEG2RAD*(angle + stepLength*2.0f))*innerRadius);
+                            pspShapeVertexPolar(center, (angle + stepLength*2.0f), innerRadius);
 
                             rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, shapeRect.y/texShapes.height);
-                            rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*innerRadius, center.y + sinf(DEG2RAD*(angle + stepLength))*innerRadius);
+                            pspShapeVertexPolar(center, (angle + stepLength), innerRadius);
 
                             rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-                            rlVertex2f(center.x + cosf(DEG2RAD*angle)*innerRadius, center.y + sinf(DEG2RAD*angle)*innerRadius);
+                            pspShapeVertexPolar(center, angle, innerRadius);
 
                             angle += stepLength*2.0f;
                         }
@@ -2560,10 +2739,10 @@ void DrawCircleSectorLinesEx(Vector2 center, float radius, float startAngle, flo
                             rlVertex2f(center.x, center.y);
 
                             rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, shapeRect.y/texShapes.height);
-                            rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*innerRadius, center.y + sinf(DEG2RAD*(angle + stepLength))*innerRadius);
+                            pspShapeVertexPolar(center, (angle + stepLength), innerRadius);
 
                             rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-                            rlVertex2f(center.x + cosf(DEG2RAD*angle)*innerRadius, center.y + sinf(DEG2RAD*angle)*innerRadius);
+                            pspShapeVertexPolar(center, angle, innerRadius);
                         }
                     }
                 }
@@ -2580,13 +2759,13 @@ void DrawCircleSectorLinesEx(Vector2 center, float radius, float startAngle, flo
         // Draw the circle outline
         for (int i = 0; i < segments; i++)
         {
-            rlVertex2f(center.x + cosf(DEG2RAD*angle)*outerRadius, center.y + sinf(DEG2RAD*angle)*outerRadius);
-            rlVertex2f(center.x + cosf(DEG2RAD*angle)*innerRadius, center.y + sinf(DEG2RAD*angle)*innerRadius);
-            rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*innerRadius, center.y + sinf(DEG2RAD*(angle + stepLength))*innerRadius);
+            pspShapeVertexPolar(center, angle, outerRadius);
+            pspShapeVertexPolar(center, angle, innerRadius);
+            pspShapeVertexPolar(center, (angle + stepLength), innerRadius);
 
-            rlVertex2f(center.x + cosf(DEG2RAD*angle)*outerRadius, center.y + sinf(DEG2RAD*angle)*outerRadius);
-            rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*innerRadius, center.y + sinf(DEG2RAD*(angle + stepLength))*innerRadius);
-            rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*outerRadius, center.y + sinf(DEG2RAD*(angle + stepLength))*outerRadius);
+            pspShapeVertexPolar(center, angle, outerRadius);
+            pspShapeVertexPolar(center, (angle + stepLength), innerRadius);
+            pspShapeVertexPolar(center, (angle + stepLength), outerRadius);
 
             angle += stepLength;
         }
@@ -2623,13 +2802,13 @@ void DrawCircleSectorLinesEx(Vector2 center, float radius, float startAngle, flo
                     {
                         // Cap 1
                         rlVertex2f(c1.x, c1.y);
-                        rlVertex2f(center.x + cosf(DEG2RAD*(startAngle + (angle + stepLength)))*innerRadius, center.y + sinf(DEG2RAD*(startAngle + (angle + stepLength)))*innerRadius);
-                        rlVertex2f(center.x + cosf(DEG2RAD*(startAngle + angle))*innerRadius, center.y + sinf(DEG2RAD*(startAngle + angle))*innerRadius);
+                        pspShapeVertexPolar(center, (startAngle + (angle + stepLength)), innerRadius);
+                        pspShapeVertexPolar(center, (startAngle + angle), innerRadius);
 
                         // Cap 2
                         rlVertex2f(c4.x, c4.y);
-                        rlVertex2f(center.x + cosf(DEG2RAD*(endAngle - angle))*innerRadius, center.y + sinf(DEG2RAD*(endAngle - angle))*innerRadius);
-                        rlVertex2f(center.x + cosf(DEG2RAD*(endAngle - (angle + stepLength)))*innerRadius, center.y + sinf(DEG2RAD*(endAngle - (angle + stepLength)))*innerRadius);
+                        pspShapeVertexPolar(center, (endAngle - angle), innerRadius);
+                        pspShapeVertexPolar(center, (endAngle - (angle + stepLength)), innerRadius);
 
                         angle += stepLength;
                     }
@@ -2652,13 +2831,13 @@ void DrawCircleSectorLinesEx(Vector2 center, float radius, float startAngle, flo
                     {
                         // Triangle touching C0
                         rlVertex2f(center.x, center.y);
-                        rlVertex2f(center.x + cosf(DEG2RAD*(startAngle + stepLength*(float)(stepsBeforeC0 + 1)))*innerRadius, center.y + sinf(DEG2RAD*(startAngle + stepLength*(float)(stepsBeforeC0 + 1)))*innerRadius);
+                        pspShapeVertexPolar(center, (startAngle + stepLength*(float)(stepsBeforeC0 + 1)), innerRadius);
                         rlVertex2f(c0.x, c0.y);
 
                         // Triangle touching C3
                         rlVertex2f(center.x, center.y);
                         rlVertex2f(c3.x, c3.y);
-                        rlVertex2f(center.x + cosf(DEG2RAD*(endAngle - stepLength*(float)(stepsBeforeC0 + 1)))*innerRadius, center.y + sinf(DEG2RAD*(endAngle - stepLength*(float)(stepsBeforeC0 + 1)))*innerRadius);
+                        pspShapeVertexPolar(center, (endAngle - stepLength*(float)(stepsBeforeC0 + 1)), innerRadius);
 
                         // Triangles between the previous two
                         verticesBetweenC0andC3 -= 1;
@@ -2666,8 +2845,8 @@ void DrawCircleSectorLinesEx(Vector2 center, float radius, float startAngle, flo
                         for (int i = 0; i < verticesBetweenC0andC3; i++)
                         {
                             rlVertex2f(center.x, center.y);
-                            rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*innerRadius, center.y + sinf(DEG2RAD*(angle + stepLength))*innerRadius);
-                            rlVertex2f(center.x + cosf(DEG2RAD*angle)*innerRadius, center.y + sinf(DEG2RAD*angle)*innerRadius);
+                            pspShapeVertexPolar(center, (angle + stepLength), innerRadius);
+                            pspShapeVertexPolar(center, angle, innerRadius);
 
                             angle += stepLength;
                         }
@@ -2695,8 +2874,8 @@ void DrawCircleLinesV(Vector2 center, float radius, Color color)
         // NOTE: Circle outline is drawn as 36 line segments (one vertex every 10 degrees)
         for (int i = 0; i < 360; i += 10)
         {
-            rlVertex2f(center.x + cosf(DEG2RAD*i)*radius, center.y + sinf(DEG2RAD*i)*radius);
-            rlVertex2f(center.x + cosf(DEG2RAD*(i + 10))*radius, center.y + sinf(DEG2RAD*(i + 10))*radius);
+            pspShapeVertexPolar(center, i, radius);
+            pspShapeVertexPolar(center, (i + 10), radius);
         }
     rlEnd();
 }
@@ -2720,8 +2899,8 @@ void DrawEllipseV(Vector2 center, float radiusH, float radiusV, Color color)
         {
             rlColor4ub(color.r, color.g, color.b, color.a);
             rlVertex2f(center.x,  center.y);
-            rlVertex2f(center.x + cosf(DEG2RAD*(i + 10))*radiusH, center.y + sinf(DEG2RAD*(i + 10))*radiusV);
-            rlVertex2f(center.x + cosf(DEG2RAD*i)*radiusH, center.y + sinf(DEG2RAD*i)*radiusV);
+            pspShapeVertexPolar2(center, (i + 10), radiusH, radiusV);
+            pspShapeVertexPolar2(center, i, radiusH, radiusV);
         }
     rlEnd();
 }
@@ -2739,8 +2918,8 @@ void DrawEllipseLinesV(Vector2 center, float radiusH, float radiusV, Color color
         for (int i = 0; i < 360; i += 10)
         {
             rlColor4ub(color.r, color.g, color.b, color.a);
-            rlVertex2f(center.x + cosf(DEG2RAD*(i + 10))*radiusH, center.y + sinf(DEG2RAD*(i + 10))*radiusV);
-            rlVertex2f(center.x + cosf(DEG2RAD*i)*radiusH, center.y + sinf(DEG2RAD*i)*radiusV);
+            pspShapeVertexPolar2(center, (i + 10), radiusH, radiusV);
+            pspShapeVertexPolar2(center, i, radiusH, radiusV);
         }
     rlEnd();
 }
@@ -2785,16 +2964,16 @@ void DrawEllipseLinesEx(Vector2 center, float radiusH, float radiusV, float thic
         for (int i = 0; i < 360; i += 10)
         {
             rlTexCoord2f(shapeRect.x/texShapes.width, shapeRect.y/texShapes.height);
-            rlVertex2f(center.x + cosf(DEG2RAD*i)*innerRadiusH, center.y + sinf(DEG2RAD*i)*innerRadiusV);
+            pspShapeVertexPolar2(center, i, innerRadiusH, innerRadiusV);
 
             rlTexCoord2f(shapeRect.x/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-            rlVertex2f(center.x + cosf(DEG2RAD*(i + 10))*innerRadiusH, center.y + sinf(DEG2RAD*(i + 10))*innerRadiusV);
+            pspShapeVertexPolar2(center, (i + 10), innerRadiusH, innerRadiusV);
 
             rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-            rlVertex2f(center.x + cosf(DEG2RAD*(i + 10))*outerRadiusH, center.y + sinf(DEG2RAD*(i + 10))*outerRadiusV);
+            pspShapeVertexPolar2(center, (i + 10), outerRadiusH, outerRadiusV);
 
             rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, shapeRect.y/texShapes.height);
-            rlVertex2f(center.x + cosf(DEG2RAD*i)*outerRadiusH, center.y + sinf(DEG2RAD*i)*outerRadiusV);
+            pspShapeVertexPolar2(center, i, outerRadiusH, outerRadiusV);
         }
     rlEnd();
 
@@ -2806,13 +2985,13 @@ void DrawEllipseLinesEx(Vector2 center, float radiusH, float radiusV, float thic
 
         for (int i = 0; i < 360; i += 10)
         {
-            rlVertex2f(center.x + cosf(DEG2RAD*i)*innerRadiusH, center.y + sinf(DEG2RAD*i)*innerRadiusV);
-            rlVertex2f(center.x + cosf(DEG2RAD*(i + 10))*innerRadiusH, center.y + sinf(DEG2RAD*(i + 10))*innerRadiusV);
-            rlVertex2f(center.x + cosf(DEG2RAD*(i + 10))*outerRadiusH, center.y + sinf(DEG2RAD*(i + 10))*outerRadiusV);
+            pspShapeVertexPolar2(center, i, innerRadiusH, innerRadiusV);
+            pspShapeVertexPolar2(center, (i + 10), innerRadiusH, innerRadiusV);
+            pspShapeVertexPolar2(center, (i + 10), outerRadiusH, outerRadiusV);
 
-            rlVertex2f(center.x + cosf(DEG2RAD*i)*innerRadiusH, center.y + sinf(DEG2RAD*i)*innerRadiusV);
-            rlVertex2f(center.x + cosf(DEG2RAD*(i + 10))*outerRadiusH, center.y + sinf(DEG2RAD*(i + 10))*outerRadiusV);
-            rlVertex2f(center.x + cosf(DEG2RAD*i)*outerRadiusH, center.y + sinf(DEG2RAD*i)*outerRadiusV);
+            pspShapeVertexPolar2(center, i, innerRadiusH, innerRadiusV);
+            pspShapeVertexPolar2(center, (i + 10), outerRadiusH, outerRadiusV);
+            pspShapeVertexPolar2(center, i, outerRadiusH, outerRadiusV);
         }
     rlEnd();
 #endif
@@ -2876,16 +3055,16 @@ void DrawRing(Vector2 center, float innerRadius, float outerRadius, float startA
             rlColor4ub(color.r, color.g, color.b, color.a);
 
             rlTexCoord2f(shapeRect.x/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-            rlVertex2f(center.x + cosf(DEG2RAD*angle)*outerRadius, center.y + sinf(DEG2RAD*angle)*outerRadius);
+            pspShapeVertexPolar(center, angle, outerRadius);
 
             rlTexCoord2f(shapeRect.x/texShapes.width, shapeRect.y/texShapes.height);
-            rlVertex2f(center.x + cosf(DEG2RAD*angle)*innerRadius, center.y + sinf(DEG2RAD*angle)*innerRadius);
+            pspShapeVertexPolar(center, angle, innerRadius);
 
             rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, shapeRect.y/texShapes.height);
-            rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*innerRadius, center.y + sinf(DEG2RAD*(angle + stepLength))*innerRadius);
+            pspShapeVertexPolar(center, (angle + stepLength), innerRadius);
 
             rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-            rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*outerRadius, center.y + sinf(DEG2RAD*(angle + stepLength))*outerRadius);
+            pspShapeVertexPolar(center, (angle + stepLength), outerRadius);
 
             angle += stepLength;
         }
@@ -2898,13 +3077,13 @@ void DrawRing(Vector2 center, float innerRadius, float outerRadius, float startA
         {
             rlColor4ub(color.r, color.g, color.b, color.a);
 
-            rlVertex2f(center.x + cosf(DEG2RAD*angle)*innerRadius, center.y + sinf(DEG2RAD*angle)*innerRadius);
-            rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*innerRadius, center.y + sinf(DEG2RAD*(angle + stepLength))*innerRadius);
-            rlVertex2f(center.x + cosf(DEG2RAD*angle)*outerRadius, center.y + sinf(DEG2RAD*angle)*outerRadius);
+            pspShapeVertexPolar(center, angle, innerRadius);
+            pspShapeVertexPolar(center, (angle + stepLength), innerRadius);
+            pspShapeVertexPolar(center, angle, outerRadius);
 
-            rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*innerRadius, center.y + sinf(DEG2RAD*(angle + stepLength))*innerRadius);
-            rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*outerRadius, center.y + sinf(DEG2RAD*(angle + stepLength))*outerRadius);
-            rlVertex2f(center.x + cosf(DEG2RAD*angle)*outerRadius, center.y + sinf(DEG2RAD*angle)*outerRadius);
+            pspShapeVertexPolar(center, (angle + stepLength), innerRadius);
+            pspShapeVertexPolar(center, (angle + stepLength), outerRadius);
+            pspShapeVertexPolar(center, angle, outerRadius);
 
             angle += stepLength;
         }
@@ -2968,19 +3147,19 @@ void DrawRingLines(Vector2 center, float innerRadius, float outerRadius, float s
         if (showCapLines)
         {
             rlColor4ub(color.r, color.g, color.b, color.a);
-            rlVertex2f(center.x + cosf(DEG2RAD*angle)*outerRadius, center.y + sinf(DEG2RAD*angle)*outerRadius);
-            rlVertex2f(center.x + cosf(DEG2RAD*angle)*innerRadius, center.y + sinf(DEG2RAD*angle)*innerRadius);
+            pspShapeVertexPolar(center, angle, outerRadius);
+            pspShapeVertexPolar(center, angle, innerRadius);
         }
 
         for (int i = 0; i < segments; i++)
         {
             rlColor4ub(color.r, color.g, color.b, color.a);
 
-            rlVertex2f(center.x + cosf(DEG2RAD*angle)*outerRadius, center.y + sinf(DEG2RAD*angle)*outerRadius);
-            rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*outerRadius, center.y + sinf(DEG2RAD*(angle + stepLength))*outerRadius);
+            pspShapeVertexPolar(center, angle, outerRadius);
+            pspShapeVertexPolar(center, (angle + stepLength), outerRadius);
 
-            rlVertex2f(center.x + cosf(DEG2RAD*angle)*innerRadius, center.y + sinf(DEG2RAD*angle)*innerRadius);
-            rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*innerRadius, center.y + sinf(DEG2RAD*(angle + stepLength))*innerRadius);
+            pspShapeVertexPolar(center, angle, innerRadius);
+            pspShapeVertexPolar(center, (angle + stepLength), innerRadius);
 
             angle += stepLength;
         }
@@ -2988,8 +3167,8 @@ void DrawRingLines(Vector2 center, float innerRadius, float outerRadius, float s
         if (showCapLines)
         {
             rlColor4ub(color.r, color.g, color.b, color.a);
-            rlVertex2f(center.x + cosf(DEG2RAD*angle)*outerRadius, center.y + sinf(DEG2RAD*angle)*outerRadius);
-            rlVertex2f(center.x + cosf(DEG2RAD*angle)*innerRadius, center.y + sinf(DEG2RAD*angle)*innerRadius);
+            pspShapeVertexPolar(center, angle, outerRadius);
+            pspShapeVertexPolar(center, angle, innerRadius);
         }
     rlEnd();
 }
@@ -3041,7 +3220,7 @@ void DrawRingLinesEx(Vector2 center, float innerRadius, float outerRadius, float
 
     // We are not drawing a circle, we are drawing an n-sided polygon
     // So, we need to adjust the outline thickness of the "circle" for it to look correct with fewer segments
-    float apothem = outerRadius*cosf(DEG2RAD*((endAngle - startAngle)/2.0f)/(float)segments);
+    float apothem = outerRadius*pspShapeCosDeg(((endAngle - startAngle)/2.0f)/(float)segments);
     float radiusThick = thick*(outerRadius/apothem);
 
     // These names can be confusing, but they are useful
@@ -3133,13 +3312,13 @@ void DrawRingLinesEx(Vector2 center, float innerRadius, float outerRadius, float
             //
             // With that, we know these lines intersect when 'y' equals 0,
             // so we just need to solve for 't' (as in `Lerp(start, end, t)`)
-            Vector2 beforeInnerVertex = { cosf(DEG2RAD*((float)stepsBeforeInner*stepLength - cap1InnerAngleEnd))*outerInnerRadius, sinf(DEG2RAD*((float)stepsBeforeInner*stepLength - cap1InnerAngleEnd))*outerInnerRadius };
-            Vector2 afterInnerVertex = { cosf(DEG2RAD*((float)(stepsBeforeInner + 1)*stepLength - cap1InnerAngleEnd))*outerInnerRadius, sinf(DEG2RAD*((float)(stepsBeforeInner + 1)*stepLength - cap1InnerAngleEnd))*outerInnerRadius };
+            Vector2 beforeInnerVertex = pspShapePolarRel(((float)stepsBeforeInner*stepLength - cap1InnerAngleEnd), outerInnerRadius);
+            Vector2 afterInnerVertex = pspShapePolarRel(((float)(stepsBeforeInner + 1)*stepLength - cap1InnerAngleEnd), outerInnerRadius);
             tInner = beforeInnerVertex.y/(beforeInnerVertex.y - afterInnerVertex.y);
 
             // The same as above, but for the outer edge
-            Vector2 beforeOuterVertex = { cosf(DEG2RAD*((float)stepsBeforeOuter*stepLength - cap1OuterAngleEnd))*innerOuterRadius, sinf(DEG2RAD*((float)stepsBeforeOuter*stepLength - cap1OuterAngleEnd))*innerOuterRadius };
-            Vector2 afterOuterVertex = { cosf(DEG2RAD*((float)(stepsBeforeOuter + 1)*stepLength - cap1OuterAngleEnd))*innerOuterRadius, sinf(DEG2RAD*((float)(stepsBeforeOuter + 1)*stepLength - cap1OuterAngleEnd))*innerOuterRadius };
+            Vector2 beforeOuterVertex = pspShapePolarRel(((float)stepsBeforeOuter*stepLength - cap1OuterAngleEnd), innerOuterRadius);
+            Vector2 afterOuterVertex = pspShapePolarRel(((float)(stepsBeforeOuter + 1)*stepLength - cap1OuterAngleEnd), innerOuterRadius);
             tOuter = beforeOuterVertex.y/(beforeOuterVertex.y - afterOuterVertex.y);
         }
         else
@@ -3178,7 +3357,7 @@ void DrawRingLinesEx(Vector2 center, float innerRadius, float outerRadius, float
             */
 
             Vector2 cap1O0 = { outerOuterRadius, 0.0f };
-            Vector2 cap1O1 = { cosf(DEG2RAD*stepLength)*outerOuterRadius, sinf(DEG2RAD*stepLength)*outerOuterRadius };
+            Vector2 cap1O1 = pspShapePolarRel(stepLength, outerOuterRadius);
 
             // Assuming a linear interpolation such as `value = Lerp(start, end, t)`
             // We can find O2 by getting its 't' between O1.y and O0.y (which is always greater than 1)
@@ -3192,12 +3371,12 @@ void DrawRingLinesEx(Vector2 center, float innerRadius, float outerRadius, float
             float capLongEdgeLength = outerOuterRadius - innerInnerRadius;
             Vector2 cap1I2 = { cap1O2.x - capLongEdgeLength, thick };
 
-            Vector2 cap2O0 = { cosf(DEG2RAD*(endAngle - startAngle))*outerOuterRadius, sinf(DEG2RAD*(endAngle - startAngle))*outerOuterRadius };
-            Vector2 cap2O1 = { cosf(DEG2RAD*(endAngle - startAngle - stepLength))*outerOuterRadius, sinf(DEG2RAD*(endAngle - startAngle - stepLength))*outerOuterRadius };
+            Vector2 cap2O0 = pspShapePolarRel((endAngle - startAngle), outerOuterRadius);
+            Vector2 cap2O1 = pspShapePolarRel((endAngle - startAngle - stepLength), outerOuterRadius);
             Vector2 cap2O2 = { cap2O1.x + (cap2O0.x - cap2O1.x)*tOuter, cap2O1.y + (cap2O0.y - cap2O1.y)*tOuter };
 
-            Vector2 cap2I0 = { cosf(DEG2RAD*(endAngle - startAngle))*innerInnerRadius, sinf(DEG2RAD*(endAngle - startAngle))*innerInnerRadius };
-            Vector2 cap2I2 = { cap2O2.x - cosf(DEG2RAD*(endAngle - startAngle))*capLongEdgeLength, cap2O2.y - sinf(DEG2RAD*(endAngle - startAngle))*capLongEdgeLength};
+            Vector2 cap2I0 = pspShapePolarRel((endAngle - startAngle), innerInnerRadius);
+            Vector2 cap2I2 = { cap2O2.x - pspShapeCosDeg((endAngle - startAngle))*capLongEdgeLength, cap2O2.y - pspShapeSinDeg((endAngle - startAngle))*capLongEdgeLength};
 
             // The 't' of the intersection between I2 and O2 (`Lerp(I2, O2, t)`)
             float tCapLongEdgeCross = -1.0f;
@@ -3214,8 +3393,8 @@ void DrawRingLinesEx(Vector2 center, float innerRadius, float outerRadius, float
 
             // Copied from "raymath.h" Vector2Rotate()
             // Though we only use the x axis, so we ignore the y axis
-            float cosres = cosf(rotateBy);
-            float sinres = sinf(rotateBy);
+            float sinres, cosres;
+            pspShapeSinCosRad(rotateBy, &sinres, &cosres);
 
             cap1I2.x = cap1I2.x*cosres - cap1I2.y*sinres;
             cap1O2.x = cap1O2.x*cosres - cap1O2.y*sinres;
@@ -3239,19 +3418,19 @@ void DrawRingLinesEx(Vector2 center, float innerRadius, float outerRadius, float
             // With our additional information, calculate the vertices we need
             // outside of our modified frame of reference
 
-            cap1O0 = (Vector2){ center.x + cosf(DEG2RAD*startAngle)*outerOuterRadius, center.y + sinf(DEG2RAD*startAngle)*outerOuterRadius };
-            cap1O1 = (Vector2){ center.x + cosf(DEG2RAD*(startAngle + stepLength))*outerOuterRadius, center.y + sinf(DEG2RAD*(startAngle + stepLength))*outerOuterRadius };
+            cap1O0 = pspShapePolar(center, startAngle, outerOuterRadius);
+            cap1O1 = pspShapePolar(center, (startAngle + stepLength), outerOuterRadius);
             cap1O2 = (Vector2){ cap1O1.x + (cap1O0.x - cap1O1.x)*tOuter, cap1O1.y + (cap1O0.y - cap1O1.y)*tOuter };
 
-            cap2O0 = (Vector2){ center.x + cosf(DEG2RAD*endAngle)*outerOuterRadius, center.y + sinf(DEG2RAD*endAngle)*outerOuterRadius };
-            cap2O1 = (Vector2){ center.x + cosf(DEG2RAD*(endAngle - stepLength))*outerOuterRadius, center.y + sinf(DEG2RAD*(endAngle - stepLength))*outerOuterRadius };
+            cap2O0 = pspShapePolar(center, endAngle, outerOuterRadius);
+            cap2O1 = pspShapePolar(center, (endAngle - stepLength), outerOuterRadius);
             cap2O2 = (Vector2){ cap2O1.x + (cap2O0.x - cap2O1.x)*tOuter, cap2O1.y + (cap2O0.y - cap2O1.y)*tOuter };
 
-            //cap1I0 = (Vector2){ center.x + cosf(DEG2RAD*startAngle)*innerInnerRadius, center.y + sinf(DEG2RAD*startAngle)*innerInnerRadius };
-            cap1I2 = (Vector2){ cap1O2.x - cosf(DEG2RAD*startAngle)*capLongEdgeLength, cap1O2.y - sinf(DEG2RAD*startAngle)*capLongEdgeLength };
+            //cap1I0 = pspShapePolar(center, startAngle, innerInnerRadius);
+            cap1I2 = (Vector2){ cap1O2.x - pspShapeCosDeg(startAngle)*capLongEdgeLength, cap1O2.y - pspShapeSinDeg(startAngle)*capLongEdgeLength };
 
-            cap2I0 = (Vector2){ center.x + cosf(DEG2RAD*endAngle)*innerInnerRadius, center.y + sinf(DEG2RAD*endAngle)*innerInnerRadius };
-            cap2I2 = (Vector2){ cap2O2.x - cosf(DEG2RAD*endAngle)*capLongEdgeLength, cap2O2.y - sinf(DEG2RAD*endAngle)*capLongEdgeLength };
+            cap2I0 = pspShapePolar(center, endAngle, innerInnerRadius);
+            cap2I2 = (Vector2){ cap2O2.x - pspShapeCosDeg(endAngle)*capLongEdgeLength, cap2O2.y - pspShapeSinDeg(endAngle)*capLongEdgeLength };
 
             if (capsIntersect)
             {
@@ -3290,29 +3469,29 @@ void DrawRingLinesEx(Vector2 center, float innerRadius, float outerRadius, float
         {
             // `innerRadius` outline
             rlTexCoord2f(shapeRect.x/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-            rlVertex2f(center.x + cosf(DEG2RAD*angle)*outerInnerRadius, center.y + sinf(DEG2RAD*angle)*outerInnerRadius);
+            pspShapeVertexPolar(center, angle, outerInnerRadius);
 
             rlTexCoord2f(shapeRect.x/texShapes.width, shapeRect.y/texShapes.height);
-            rlVertex2f(center.x + cosf(DEG2RAD*angle)*innerInnerRadius, center.y + sinf(DEG2RAD*angle)*innerInnerRadius);
+            pspShapeVertexPolar(center, angle, innerInnerRadius);
 
             rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, shapeRect.y/texShapes.height);
-            rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*innerInnerRadius, center.y + sinf(DEG2RAD*(angle + stepLength))*innerInnerRadius);
+            pspShapeVertexPolar(center, (angle + stepLength), innerInnerRadius);
 
             rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-            rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*outerInnerRadius, center.y + sinf(DEG2RAD*(angle + stepLength))*outerInnerRadius);
+            pspShapeVertexPolar(center, (angle + stepLength), outerInnerRadius);
 
             // `outerRadius` outline
             rlTexCoord2f(shapeRect.x/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-            rlVertex2f(center.x + cosf(DEG2RAD*angle)*outerOuterRadius, center.y + sinf(DEG2RAD*angle)*outerOuterRadius);
+            pspShapeVertexPolar(center, angle, outerOuterRadius);
 
             rlTexCoord2f(shapeRect.x/texShapes.width, shapeRect.y/texShapes.height);
-            rlVertex2f(center.x + cosf(DEG2RAD*angle)*innerOuterRadius, center.y + sinf(DEG2RAD*angle)*innerOuterRadius);
+            pspShapeVertexPolar(center, angle, innerOuterRadius);
 
             rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, shapeRect.y/texShapes.height);
-            rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*innerOuterRadius, center.y + sinf(DEG2RAD*(angle + stepLength))*innerOuterRadius);
+            pspShapeVertexPolar(center, (angle + stepLength), innerOuterRadius);
 
             rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-            rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*outerOuterRadius, center.y + sinf(DEG2RAD*(angle + stepLength))*outerOuterRadius);
+            pspShapeVertexPolar(center, (angle + stepLength), outerOuterRadius);
 
             angle += stepLength;
         }
@@ -3327,29 +3506,29 @@ void DrawRingLinesEx(Vector2 center, float innerRadius, float outerRadius, float
                 {
                     // Cap 1
                     rlTexCoord2f(shapeRect.x/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-                    rlVertex2f(center.x + cosf(DEG2RAD*(startAngle + angle))*outerInnerRadius, center.y + sinf(DEG2RAD*(startAngle + angle))*outerInnerRadius);
+                    pspShapeVertexPolar(center, (startAngle + angle), outerInnerRadius);
 
                     rlTexCoord2f(shapeRect.x/texShapes.width, shapeRect.y/texShapes.height);
-                    rlVertex2f(center.x + cosf(DEG2RAD*(startAngle + angle + stepLength))*outerInnerRadius, center.y + sinf(DEG2RAD*(startAngle + angle + stepLength))*outerInnerRadius);
+                    pspShapeVertexPolar(center, (startAngle + angle + stepLength), outerInnerRadius);
 
                     rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, shapeRect.y/texShapes.height);
-                    rlVertex2f(center.x + cosf(DEG2RAD*(startAngle + angle + stepLength))*innerOuterRadius, center.y + sinf(DEG2RAD*(startAngle + angle + stepLength))*innerOuterRadius);
+                    pspShapeVertexPolar(center, (startAngle + angle + stepLength), innerOuterRadius);
 
                     rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-                    rlVertex2f(center.x + cosf(DEG2RAD*(startAngle + angle))*innerOuterRadius, center.y + sinf(DEG2RAD*(startAngle + angle))*innerOuterRadius);
+                    pspShapeVertexPolar(center, (startAngle + angle), innerOuterRadius);
 
                     // Cap 2
                     rlTexCoord2f(shapeRect.x/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-                    rlVertex2f(center.x + cosf(DEG2RAD*(endAngle - angle))*outerInnerRadius, center.y + sinf(DEG2RAD*(endAngle - angle))*outerInnerRadius);
+                    pspShapeVertexPolar(center, (endAngle - angle), outerInnerRadius);
 
                     rlTexCoord2f(shapeRect.x/texShapes.width, shapeRect.y/texShapes.height);
-                    rlVertex2f(center.x + cosf(DEG2RAD*(endAngle - angle))*innerOuterRadius, center.y + sinf(DEG2RAD*(endAngle - angle))*innerOuterRadius);
+                    pspShapeVertexPolar(center, (endAngle - angle), innerOuterRadius);
 
                     rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, shapeRect.y/texShapes.height);
-                    rlVertex2f(center.x + cosf(DEG2RAD*(endAngle - angle - stepLength))*innerOuterRadius, center.y + sinf(DEG2RAD*(endAngle - angle - stepLength))*innerOuterRadius);
+                    pspShapeVertexPolar(center, (endAngle - angle - stepLength), innerOuterRadius);
 
                     rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-                    rlVertex2f(center.x + cosf(DEG2RAD*(endAngle - angle - stepLength))*outerInnerRadius, center.y + sinf(DEG2RAD*(endAngle - angle - stepLength))*outerInnerRadius);
+                    pspShapeVertexPolar(center, (endAngle - angle - stepLength), outerInnerRadius);
 
                     angle += stepLength;
                 }
@@ -3359,18 +3538,18 @@ void DrawRingLinesEx(Vector2 center, float innerRadius, float outerRadius, float
                 int innerStepsLeft = stepsBeforeInner - stepsBeforeOuter;
 
                 // Cap 1
-                Vector2 cap1OuterVertexBeforeEnd = { center.x + cosf(DEG2RAD*(startAngle + angle))*innerOuterRadius, center.y + sinf(DEG2RAD*(startAngle + angle))*innerOuterRadius };
-                Vector2 cap1OuterVertexAfterEnd = { center.x + cosf(DEG2RAD*(startAngle + angle + stepLength))*innerOuterRadius, center.y + sinf(DEG2RAD*(startAngle + angle + stepLength))*innerOuterRadius };
-                Vector2 cap1InnerVertexBeforeEnd = { center.x + cosf(DEG2RAD*(startAngle + angle + (float)innerStepsLeft*stepLength))*outerInnerRadius, center.y + sinf(DEG2RAD*(startAngle + angle + (float)innerStepsLeft*stepLength))*outerInnerRadius };
-                Vector2 cap1InnerVertexAfterEnd = { center.x + cosf(DEG2RAD*(startAngle + angle + (float)(innerStepsLeft + 1)*stepLength))*outerInnerRadius, center.y + sinf(DEG2RAD*(startAngle + angle + (float)(innerStepsLeft + 1)*stepLength))*outerInnerRadius };
+                Vector2 cap1OuterVertexBeforeEnd = pspShapePolar(center, (startAngle + angle), innerOuterRadius);
+                Vector2 cap1OuterVertexAfterEnd = pspShapePolar(center, (startAngle + angle + stepLength), innerOuterRadius);
+                Vector2 cap1InnerVertexBeforeEnd = pspShapePolar(center, (startAngle + angle + (float)innerStepsLeft*stepLength), outerInnerRadius);
+                Vector2 cap1InnerVertexAfterEnd = pspShapePolar(center, (startAngle + angle + (float)(innerStepsLeft + 1)*stepLength), outerInnerRadius);
                 Vector2 cap1InnerVertexEnd = { cap1InnerVertexBeforeEnd.x + (cap1InnerVertexAfterEnd.x - cap1InnerVertexBeforeEnd.x)*tInner, cap1InnerVertexBeforeEnd.y + (cap1InnerVertexAfterEnd.y - cap1InnerVertexBeforeEnd.y)*tInner };
                 Vector2 cap1OuterVertexEnd = { cap1OuterVertexBeforeEnd.x + (cap1OuterVertexAfterEnd.x - cap1OuterVertexBeforeEnd.x)*tOuter, cap1OuterVertexBeforeEnd.y + (cap1OuterVertexAfterEnd.y - cap1OuterVertexBeforeEnd.y)*tOuter };
 
                 // Cap 2
-                Vector2 cap2OuterVertexBeforeEnd = { center.x + cosf(DEG2RAD*(endAngle - angle))*innerOuterRadius, center.y + sinf(DEG2RAD*(endAngle - angle))*innerOuterRadius };
-                Vector2 cap2OuterVertexAfterEnd = { center.x + cosf(DEG2RAD*(endAngle - angle - stepLength))*innerOuterRadius, center.y + sinf(DEG2RAD*(endAngle - angle - stepLength))*innerOuterRadius };
-                Vector2 cap2InnerVertexBeforeEnd = { center.x + cosf(DEG2RAD*(endAngle - angle - (float)innerStepsLeft*stepLength))*outerInnerRadius, center.y + sinf(DEG2RAD*(endAngle - angle - (float)innerStepsLeft*stepLength))*outerInnerRadius };
-                Vector2 cap2InnerVertexAfterEnd = { center.x + cosf(DEG2RAD*(endAngle - angle - (float)(innerStepsLeft + 1)*stepLength))*outerInnerRadius, center.y + sinf(DEG2RAD*(endAngle - angle - (float)(innerStepsLeft + 1)*stepLength))*outerInnerRadius };
+                Vector2 cap2OuterVertexBeforeEnd = pspShapePolar(center, (endAngle - angle), innerOuterRadius);
+                Vector2 cap2OuterVertexAfterEnd = pspShapePolar(center, (endAngle - angle - stepLength), innerOuterRadius);
+                Vector2 cap2InnerVertexBeforeEnd = pspShapePolar(center, (endAngle - angle - (float)innerStepsLeft*stepLength), outerInnerRadius);
+                Vector2 cap2InnerVertexAfterEnd = pspShapePolar(center, (endAngle - angle - (float)(innerStepsLeft + 1)*stepLength), outerInnerRadius);
                 Vector2 cap2InnerVertexEnd = { cap2InnerVertexBeforeEnd.x + (cap2InnerVertexAfterEnd.x - cap2InnerVertexBeforeEnd.x)*tInner, cap2InnerVertexBeforeEnd.y + (cap2InnerVertexAfterEnd.y - cap2InnerVertexBeforeEnd.y)*tInner };
                 Vector2 cap2OuterVertexEnd = { cap2OuterVertexBeforeEnd.x + (cap2OuterVertexAfterEnd.x - cap2OuterVertexBeforeEnd.x)*tOuter, cap2OuterVertexBeforeEnd.y + (cap2OuterVertexAfterEnd.y - cap2OuterVertexBeforeEnd.y)*tOuter };
 
@@ -3384,26 +3563,26 @@ void DrawRingLinesEx(Vector2 center, float innerRadius, float outerRadius, float
                     rlVertex2f(cap1OuterVertexBeforeEnd.x, cap1OuterVertexBeforeEnd.y);
 
                     rlTexCoord2f(shapeRect.x/texShapes.width, shapeRect.y/texShapes.height);
-                    rlVertex2f(center.x + cosf(DEG2RAD*(startAngle + angle))*outerInnerRadius, center.y + sinf(DEG2RAD*(startAngle + angle))*outerInnerRadius);
+                    pspShapeVertexPolar(center, (startAngle + angle), outerInnerRadius);
 
                     rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, shapeRect.y/texShapes.height);
-                    rlVertex2f(center.x + cosf(DEG2RAD*(startAngle + angle + stepLength))*outerInnerRadius, center.y + sinf(DEG2RAD*(startAngle + angle + stepLength))*outerInnerRadius);
+                    pspShapeVertexPolar(center, (startAngle + angle + stepLength), outerInnerRadius);
 
                     rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-                    rlVertex2f(center.x + cosf(DEG2RAD*(startAngle + angle + stepLength*2.0f))*outerInnerRadius, center.y + sinf(DEG2RAD*(startAngle + angle + stepLength*2.0f))*outerInnerRadius);
+                    pspShapeVertexPolar(center, (startAngle + angle + stepLength*2.0f), outerInnerRadius);
 
                     // Cap 2
                     rlTexCoord2f(shapeRect.x/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
                     rlVertex2f(cap2OuterVertexBeforeEnd.x, cap2OuterVertexBeforeEnd.y);
 
                     rlTexCoord2f(shapeRect.x/texShapes.width, shapeRect.y/texShapes.height);
-                    rlVertex2f(center.x + cosf(DEG2RAD*(endAngle - angle - stepLength*2.0f))*outerInnerRadius, center.y + sinf(DEG2RAD*(endAngle - angle - stepLength*2.0f))*outerInnerRadius);
+                    pspShapeVertexPolar(center, (endAngle - angle - stepLength*2.0f), outerInnerRadius);
 
                     rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, shapeRect.y/texShapes.height);
-                    rlVertex2f(center.x + cosf(DEG2RAD*(endAngle - angle - stepLength))*outerInnerRadius, center.y + sinf(DEG2RAD*(endAngle - angle - stepLength))*outerInnerRadius);
+                    pspShapeVertexPolar(center, (endAngle - angle - stepLength), outerInnerRadius);
 
                     rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-                    rlVertex2f(center.x + cosf(DEG2RAD*(endAngle - angle))*outerInnerRadius, center.y + sinf(DEG2RAD*(endAngle - angle))*outerInnerRadius);
+                    pspShapeVertexPolar(center, (endAngle - angle), outerInnerRadius);
 
                     angle += stepLength*2.0f;
                 }
@@ -3419,10 +3598,10 @@ void DrawRingLinesEx(Vector2 center, float innerRadius, float outerRadius, float
                     rlVertex2f(cap1OuterVertexBeforeEnd.x, cap1OuterVertexBeforeEnd.y);
 
                     rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, shapeRect.y/texShapes.height);
-                    rlVertex2f(center.x + cosf(DEG2RAD*(startAngle + angle))*outerInnerRadius, center.y + sinf(DEG2RAD*(startAngle + angle))*outerInnerRadius);
+                    pspShapeVertexPolar(center, (startAngle + angle), outerInnerRadius);
 
                     rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-                    rlVertex2f(center.x + cosf(DEG2RAD*(startAngle + angle + stepLength))*outerInnerRadius, center.y + sinf(DEG2RAD*(startAngle + angle + stepLength))*outerInnerRadius);
+                    pspShapeVertexPolar(center, (startAngle + angle + stepLength), outerInnerRadius);
 
                     // Cap 2
                     rlTexCoord2f(shapeRect.x/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
@@ -3432,10 +3611,10 @@ void DrawRingLinesEx(Vector2 center, float innerRadius, float outerRadius, float
                     rlVertex2f(cap2OuterVertexBeforeEnd.x, cap2OuterVertexBeforeEnd.y);
 
                     rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, shapeRect.y/texShapes.height);
-                    rlVertex2f(center.x + cosf(DEG2RAD*(endAngle - angle - stepLength))*outerInnerRadius, center.y + sinf(DEG2RAD*(endAngle - angle - stepLength))*outerInnerRadius);
+                    pspShapeVertexPolar(center, (endAngle - angle - stepLength), outerInnerRadius);
 
                     rlTexCoord2f((shapeRect.x + shapeRect.width)/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
-                    rlVertex2f(center.x + cosf(DEG2RAD*(endAngle - angle))*outerInnerRadius, center.y + sinf(DEG2RAD*(endAngle - angle))*outerInnerRadius);
+                    pspShapeVertexPolar(center, (endAngle - angle), outerInnerRadius);
 
                     angle += stepLength;
                 }
@@ -3455,8 +3634,10 @@ void DrawRingLinesEx(Vector2 center, float innerRadius, float outerRadius, float
 
                     float rotateBy = -atan2f(tempCap1OuterVertexEnd.y, tempCap1OuterVertexEnd.x);
                     // We only need the y coordinates, so only rotate the y coordinates
-                    float start = sinf(rotateBy)*tempCap2InnerVertexEnd.x + cosf(rotateBy)*tempCap2InnerVertexEnd.y;
-                    float end = sinf(rotateBy)*tempCap2OuterVertexEnd.x + cosf(rotateBy)*tempCap2OuterVertexEnd.y;
+                    float sinRot, cosRot;
+                    pspShapeSinCosRad(rotateBy, &sinRot, &cosRot);
+                    float start = sinRot*tempCap2InnerVertexEnd.x + cosRot*tempCap2InnerVertexEnd.y;
+                    float end = sinRot*tempCap2OuterVertexEnd.x + cosRot*tempCap2OuterVertexEnd.y;
                     float tCross = start/(start - end);
 
                     Vector2 intersection = { cap2InnerVertexEnd.x + (cap2OuterVertexEnd.x - cap2InnerVertexEnd.x)*tCross, cap2InnerVertexEnd.y + (cap2OuterVertexEnd.y - cap2InnerVertexEnd.y)*tCross };
@@ -3465,7 +3646,7 @@ void DrawRingLinesEx(Vector2 center, float innerRadius, float outerRadius, float
                     {
                         // There are an even number of segments (which means there's an odd number of vertices), so there's 1 vertex exactly in the middle
 
-                        Vector2 middleInnerVertex = { center.x + cosf(DEG2RAD*(startAngle + angle))*outerInnerRadius, center.y + sinf(DEG2RAD*(startAngle + angle))*outerInnerRadius };
+                        Vector2 middleInnerVertex = pspShapePolar(center, (startAngle + angle), outerInnerRadius);
 
                         // Cap 1
                         rlTexCoord2f(shapeRect.x/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
@@ -3497,8 +3678,8 @@ void DrawRingLinesEx(Vector2 center, float innerRadius, float outerRadius, float
                     {
                         // There are an odd number of segments (which means there's an even number of vertices), so there are 2 vertices in the middle
 
-                        Vector2 middleInnerVertex1 = { center.x + cosf(DEG2RAD*(startAngle + angle))*outerInnerRadius, center.y + sinf(DEG2RAD*(startAngle + angle))*outerInnerRadius };
-                        Vector2 middleInnerVertex2 = { center.x + cosf(DEG2RAD*(endAngle - angle))*outerInnerRadius, center.y + sinf(DEG2RAD*(endAngle - angle))*outerInnerRadius };
+                        Vector2 middleInnerVertex1 = pspShapePolar(center, (startAngle + angle), outerInnerRadius);
+                        Vector2 middleInnerVertex2 = pspShapePolar(center, (endAngle - angle), outerInnerRadius);
 
                         // Cap 1
                         rlTexCoord2f(shapeRect.x/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
@@ -3572,8 +3753,8 @@ void DrawRingLinesEx(Vector2 center, float innerRadius, float outerRadius, float
             else
             {
                 // Cap 1
-                Vector2 cap1FirstInnerVertex = { center.x + cosf(DEG2RAD*startAngle)*innerInnerRadius, center.y + sinf(DEG2RAD*startAngle)*innerInnerRadius };
-                Vector2 cap1FirstOuterVertex = { center.x + cosf(DEG2RAD*startAngle)*outerOuterRadius, center.y + sinf(DEG2RAD*startAngle)*outerOuterRadius };
+                Vector2 cap1FirstInnerVertex = pspShapePolar(center, startAngle, innerInnerRadius);
+                Vector2 cap1FirstOuterVertex = pspShapePolar(center, startAngle, outerOuterRadius);
 
                 rlTexCoord2f(shapeRect.x/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
                 rlVertex2f(cap1FirstInnerVertex.x, cap1FirstInnerVertex.y);
@@ -3588,8 +3769,8 @@ void DrawRingLinesEx(Vector2 center, float innerRadius, float outerRadius, float
                 rlVertex2f(cap1SecondInnerVertex.x, cap1SecondInnerVertex.y);
 
                 // Cap 2
-                Vector2 cap2FirstInnerVertex = { center.x + cosf(DEG2RAD*endAngle)*innerInnerRadius, center.y + sinf(DEG2RAD*endAngle)*innerInnerRadius };
-                Vector2 cap2FirstOuterVertex = { center.x + cosf(DEG2RAD*endAngle)*outerOuterRadius, center.y + sinf(DEG2RAD*endAngle)*outerOuterRadius };
+                Vector2 cap2FirstInnerVertex = pspShapePolar(center, endAngle, innerInnerRadius);
+                Vector2 cap2FirstOuterVertex = pspShapePolar(center, endAngle, outerOuterRadius);
 
                 rlTexCoord2f(shapeRect.x/texShapes.width, (shapeRect.y + shapeRect.height)/texShapes.height);
                 rlVertex2f(cap2FirstInnerVertex.x, cap2FirstInnerVertex.y);
@@ -3642,22 +3823,22 @@ void DrawRingLinesEx(Vector2 center, float innerRadius, float outerRadius, float
         for (int i = 0; i < segments; i++)
         {
             // `innerRadius` outline
-            rlVertex2f(center.x + cosf(DEG2RAD*angle)*outerInnerRadius, center.y + sinf(DEG2RAD*angle)*outerInnerRadius);
-            rlVertex2f(center.x + cosf(DEG2RAD*angle)*innerInnerRadius, center.y + sinf(DEG2RAD*angle)*innerInnerRadius);
-            rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*innerInnerRadius, center.y + sinf(DEG2RAD*(angle + stepLength))*innerInnerRadius);
+            pspShapeVertexPolar(center, angle, outerInnerRadius);
+            pspShapeVertexPolar(center, angle, innerInnerRadius);
+            pspShapeVertexPolar(center, (angle + stepLength), innerInnerRadius);
 
-            rlVertex2f(center.x + cosf(DEG2RAD*angle)*outerInnerRadius, center.y + sinf(DEG2RAD*angle)*outerInnerRadius);
-            rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*innerInnerRadius, center.y + sinf(DEG2RAD*(angle + stepLength))*innerInnerRadius);
-            rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*outerInnerRadius, center.y + sinf(DEG2RAD*(angle + stepLength))*outerInnerRadius);
+            pspShapeVertexPolar(center, angle, outerInnerRadius);
+            pspShapeVertexPolar(center, (angle + stepLength), innerInnerRadius);
+            pspShapeVertexPolar(center, (angle + stepLength), outerInnerRadius);
 
             // `outerRadius` outline
-            rlVertex2f(center.x + cosf(DEG2RAD*angle)*outerOuterRadius, center.y + sinf(DEG2RAD*angle)*outerOuterRadius);
-            rlVertex2f(center.x + cosf(DEG2RAD*angle)*innerOuterRadius, center.y + sinf(DEG2RAD*angle)*innerOuterRadius);
-            rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*innerOuterRadius, center.y + sinf(DEG2RAD*(angle + stepLength))*innerOuterRadius);
+            pspShapeVertexPolar(center, angle, outerOuterRadius);
+            pspShapeVertexPolar(center, angle, innerOuterRadius);
+            pspShapeVertexPolar(center, (angle + stepLength), innerOuterRadius);
 
-            rlVertex2f(center.x + cosf(DEG2RAD*angle)*outerOuterRadius, center.y + sinf(DEG2RAD*angle)*outerOuterRadius);
-            rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*innerOuterRadius, center.y + sinf(DEG2RAD*(angle + stepLength))*innerOuterRadius);
-            rlVertex2f(center.x + cosf(DEG2RAD*(angle + stepLength))*outerOuterRadius, center.y + sinf(DEG2RAD*(angle + stepLength))*outerOuterRadius);
+            pspShapeVertexPolar(center, angle, outerOuterRadius);
+            pspShapeVertexPolar(center, (angle + stepLength), innerOuterRadius);
+            pspShapeVertexPolar(center, (angle + stepLength), outerOuterRadius);
 
             angle += stepLength;
         }
@@ -3671,22 +3852,22 @@ void DrawRingLinesEx(Vector2 center, float innerRadius, float outerRadius, float
                 for (int i = 0; i < stepsBeforeOuter; i++)
                 {
                     // Cap 1
-                    rlVertex2f(center.x + cosf(DEG2RAD*(startAngle + angle))*outerInnerRadius, center.y + sinf(DEG2RAD*(startAngle + angle))*outerInnerRadius);
-                    rlVertex2f(center.x + cosf(DEG2RAD*(startAngle + angle + stepLength))*outerInnerRadius, center.y + sinf(DEG2RAD*(startAngle + angle + stepLength))*outerInnerRadius);
-                    rlVertex2f(center.x + cosf(DEG2RAD*(startAngle + angle + stepLength))*innerOuterRadius, center.y + sinf(DEG2RAD*(startAngle + angle + stepLength))*innerOuterRadius);
+                    pspShapeVertexPolar(center, (startAngle + angle), outerInnerRadius);
+                    pspShapeVertexPolar(center, (startAngle + angle + stepLength), outerInnerRadius);
+                    pspShapeVertexPolar(center, (startAngle + angle + stepLength), innerOuterRadius);
 
-                    rlVertex2f(center.x + cosf(DEG2RAD*(startAngle + angle))*outerInnerRadius, center.y + sinf(DEG2RAD*(startAngle + angle))*outerInnerRadius);
-                    rlVertex2f(center.x + cosf(DEG2RAD*(startAngle + angle + stepLength))*innerOuterRadius, center.y + sinf(DEG2RAD*(startAngle + angle + stepLength))*innerOuterRadius);
-                    rlVertex2f(center.x + cosf(DEG2RAD*(startAngle + angle))*innerOuterRadius, center.y + sinf(DEG2RAD*(startAngle + angle))*innerOuterRadius);
+                    pspShapeVertexPolar(center, (startAngle + angle), outerInnerRadius);
+                    pspShapeVertexPolar(center, (startAngle + angle + stepLength), innerOuterRadius);
+                    pspShapeVertexPolar(center, (startAngle + angle), innerOuterRadius);
 
                     // Cap 2
-                    rlVertex2f(center.x + cosf(DEG2RAD*(endAngle - angle))*outerInnerRadius, center.y + sinf(DEG2RAD*(endAngle - angle))*outerInnerRadius);
-                    rlVertex2f(center.x + cosf(DEG2RAD*(endAngle - angle))*innerOuterRadius, center.y + sinf(DEG2RAD*(endAngle - angle))*innerOuterRadius);
-                    rlVertex2f(center.x + cosf(DEG2RAD*(endAngle - angle - stepLength))*innerOuterRadius, center.y + sinf(DEG2RAD*(endAngle - angle - stepLength))*innerOuterRadius);
+                    pspShapeVertexPolar(center, (endAngle - angle), outerInnerRadius);
+                    pspShapeVertexPolar(center, (endAngle - angle), innerOuterRadius);
+                    pspShapeVertexPolar(center, (endAngle - angle - stepLength), innerOuterRadius);
 
-                    rlVertex2f(center.x + cosf(DEG2RAD*(endAngle - angle))*outerInnerRadius, center.y + sinf(DEG2RAD*(endAngle - angle))*outerInnerRadius);
-                    rlVertex2f(center.x + cosf(DEG2RAD*(endAngle - angle - stepLength))*innerOuterRadius, center.y + sinf(DEG2RAD*(endAngle - angle - stepLength))*innerOuterRadius);
-                    rlVertex2f(center.x + cosf(DEG2RAD*(endAngle - angle - stepLength))*outerInnerRadius, center.y + sinf(DEG2RAD*(endAngle - angle - stepLength))*outerInnerRadius);
+                    pspShapeVertexPolar(center, (endAngle - angle), outerInnerRadius);
+                    pspShapeVertexPolar(center, (endAngle - angle - stepLength), innerOuterRadius);
+                    pspShapeVertexPolar(center, (endAngle - angle - stepLength), outerInnerRadius);
 
                     angle += stepLength;
                 }
@@ -3696,18 +3877,18 @@ void DrawRingLinesEx(Vector2 center, float innerRadius, float outerRadius, float
                 int innerStepsLeft = stepsBeforeInner - stepsBeforeOuter;
 
                 // Cap 1
-                Vector2 cap1OuterVertexBeforeEnd = { center.x + cosf(DEG2RAD*(startAngle + angle))*innerOuterRadius, center.y + sinf(DEG2RAD*(startAngle + angle))*innerOuterRadius };
-                Vector2 cap1OuterVertexAfterEnd = { center.x + cosf(DEG2RAD*(startAngle + angle + stepLength))*innerOuterRadius, center.y + sinf(DEG2RAD*(startAngle + angle + stepLength))*innerOuterRadius };
-                Vector2 cap1InnerVertexBeforeEnd = { center.x + cosf(DEG2RAD*(startAngle + angle + (float)innerStepsLeft*stepLength))*outerInnerRadius, center.y + sinf(DEG2RAD*(startAngle + angle + (float)innerStepsLeft*stepLength))*outerInnerRadius };
-                Vector2 cap1InnerVertexAfterEnd = { center.x + cosf(DEG2RAD*(startAngle + angle + (float)(innerStepsLeft + 1)*stepLength))*outerInnerRadius, center.y + sinf(DEG2RAD*(startAngle + angle + (float)(innerStepsLeft + 1)*stepLength))*outerInnerRadius };
+                Vector2 cap1OuterVertexBeforeEnd = pspShapePolar(center, (startAngle + angle), innerOuterRadius);
+                Vector2 cap1OuterVertexAfterEnd = pspShapePolar(center, (startAngle + angle + stepLength), innerOuterRadius);
+                Vector2 cap1InnerVertexBeforeEnd = pspShapePolar(center, (startAngle + angle + (float)innerStepsLeft*stepLength), outerInnerRadius);
+                Vector2 cap1InnerVertexAfterEnd = pspShapePolar(center, (startAngle + angle + (float)(innerStepsLeft + 1)*stepLength), outerInnerRadius);
                 Vector2 cap1InnerVertexEnd = { cap1InnerVertexBeforeEnd.x + (cap1InnerVertexAfterEnd.x - cap1InnerVertexBeforeEnd.x)*tInner, cap1InnerVertexBeforeEnd.y + (cap1InnerVertexAfterEnd.y - cap1InnerVertexBeforeEnd.y)*tInner };
                 Vector2 cap1OuterVertexEnd = { cap1OuterVertexBeforeEnd.x + (cap1OuterVertexAfterEnd.x - cap1OuterVertexBeforeEnd.x)*tOuter, cap1OuterVertexBeforeEnd.y + (cap1OuterVertexAfterEnd.y - cap1OuterVertexBeforeEnd.y)*tOuter };
 
                 // Cap 2
-                Vector2 cap2OuterVertexBeforeEnd = { center.x + cosf(DEG2RAD*(endAngle - angle))*innerOuterRadius, center.y + sinf(DEG2RAD*(endAngle - angle))*innerOuterRadius };
-                Vector2 cap2OuterVertexAfterEnd = { center.x + cosf(DEG2RAD*(endAngle - angle - stepLength))*innerOuterRadius, center.y + sinf(DEG2RAD*(endAngle - angle - stepLength))*innerOuterRadius };
-                Vector2 cap2InnerVertexBeforeEnd = { center.x + cosf(DEG2RAD*(endAngle - angle - (float)innerStepsLeft*stepLength))*outerInnerRadius, center.y + sinf(DEG2RAD*(endAngle - angle - (float)innerStepsLeft*stepLength))*outerInnerRadius };
-                Vector2 cap2InnerVertexAfterEnd = { center.x + cosf(DEG2RAD*(endAngle - angle - (float)(innerStepsLeft + 1)*stepLength))*outerInnerRadius, center.y + sinf(DEG2RAD*(endAngle - angle - (float)(innerStepsLeft + 1)*stepLength))*outerInnerRadius };
+                Vector2 cap2OuterVertexBeforeEnd = pspShapePolar(center, (endAngle - angle), innerOuterRadius);
+                Vector2 cap2OuterVertexAfterEnd = pspShapePolar(center, (endAngle - angle - stepLength), innerOuterRadius);
+                Vector2 cap2InnerVertexBeforeEnd = pspShapePolar(center, (endAngle - angle - (float)innerStepsLeft*stepLength), outerInnerRadius);
+                Vector2 cap2InnerVertexAfterEnd = pspShapePolar(center, (endAngle - angle - (float)(innerStepsLeft + 1)*stepLength), outerInnerRadius);
                 Vector2 cap2InnerVertexEnd = { cap2InnerVertexBeforeEnd.x + (cap2InnerVertexAfterEnd.x - cap2InnerVertexBeforeEnd.x)*tInner, cap2InnerVertexBeforeEnd.y + (cap2InnerVertexAfterEnd.y - cap2InnerVertexBeforeEnd.y)*tInner };
                 Vector2 cap2OuterVertexEnd = { cap2OuterVertexBeforeEnd.x + (cap2OuterVertexAfterEnd.x - cap2OuterVertexBeforeEnd.x)*tOuter, cap2OuterVertexBeforeEnd.y + (cap2OuterVertexAfterEnd.y - cap2OuterVertexBeforeEnd.y)*tOuter };
 
@@ -3717,13 +3898,13 @@ void DrawRingLinesEx(Vector2 center, float innerRadius, float outerRadius, float
                 {
                     // Cap 1
                     rlVertex2f(cap1OuterVertexBeforeEnd.x, cap1OuterVertexBeforeEnd.y);
-                    rlVertex2f(center.x + cosf(DEG2RAD*(startAngle + angle))*outerInnerRadius, center.y + sinf(DEG2RAD*(startAngle + angle))*outerInnerRadius);
-                    rlVertex2f(center.x + cosf(DEG2RAD*(startAngle + angle + stepLength))*outerInnerRadius, center.y + sinf(DEG2RAD*(startAngle + angle + stepLength))*outerInnerRadius);
+                    pspShapeVertexPolar(center, (startAngle + angle), outerInnerRadius);
+                    pspShapeVertexPolar(center, (startAngle + angle + stepLength), outerInnerRadius);
 
                     // Cap 2
                     rlVertex2f(cap2OuterVertexBeforeEnd.x, cap2OuterVertexBeforeEnd.y);
-                    rlVertex2f(center.x + cosf(DEG2RAD*(endAngle - angle - stepLength))*outerInnerRadius, center.y + sinf(DEG2RAD*(endAngle - angle - stepLength))*outerInnerRadius);
-                    rlVertex2f(center.x + cosf(DEG2RAD*(endAngle - angle))*outerInnerRadius, center.y + sinf(DEG2RAD*(endAngle - angle))*outerInnerRadius);
+                    pspShapeVertexPolar(center, (endAngle - angle - stepLength), outerInnerRadius);
+                    pspShapeVertexPolar(center, (endAngle - angle), outerInnerRadius);
 
                     angle += stepLength;
                 }
@@ -3743,8 +3924,10 @@ void DrawRingLinesEx(Vector2 center, float innerRadius, float outerRadius, float
 
                     float rotateBy = -atan2f(tempCap1OuterVertexEnd.y, tempCap1OuterVertexEnd.x);
                     // We only need the y coordinates, so only rotate the y coordinates
-                    float start = sinf(rotateBy)*tempCap2InnerVertexEnd.x + cosf(rotateBy)*tempCap2InnerVertexEnd.y;
-                    float end = sinf(rotateBy)*tempCap2OuterVertexEnd.x + cosf(rotateBy)*tempCap2OuterVertexEnd.y;
+                    float sinRot, cosRot;
+                    pspShapeSinCosRad(rotateBy, &sinRot, &cosRot);
+                    float start = sinRot*tempCap2InnerVertexEnd.x + cosRot*tempCap2InnerVertexEnd.y;
+                    float end = sinRot*tempCap2OuterVertexEnd.x + cosRot*tempCap2OuterVertexEnd.y;
                     float tCross = start/(start - end);
 
                     Vector2 intersection = { cap2InnerVertexEnd.x + (cap2OuterVertexEnd.x - cap2InnerVertexEnd.x)*tCross, cap2InnerVertexEnd.y + (cap2OuterVertexEnd.y - cap2InnerVertexEnd.y)*tCross };
@@ -3753,7 +3936,7 @@ void DrawRingLinesEx(Vector2 center, float innerRadius, float outerRadius, float
                     {
                         // There are an even number of segments (which means there's an odd number of vertices), so there's 1 vertex exactly in the middle
 
-                        Vector2 middleInnerVertex = { center.x + cosf(DEG2RAD*(startAngle + angle))*outerInnerRadius, center.y + sinf(DEG2RAD*(startAngle + angle))*outerInnerRadius };
+                        Vector2 middleInnerVertex = pspShapePolar(center, (startAngle + angle), outerInnerRadius);
 
                         // Cap 1
                         rlVertex2f(intersection.x, intersection.y);
@@ -3777,8 +3960,8 @@ void DrawRingLinesEx(Vector2 center, float innerRadius, float outerRadius, float
                     {
                         // There are an odd number of segments (which means there's an even number of vertices), so there are 2 vertices in the middle
 
-                        Vector2 middleInnerVertex1 = { center.x + cosf(DEG2RAD*(startAngle + angle))*outerInnerRadius, center.y + sinf(DEG2RAD*(startAngle + angle))*outerInnerRadius };
-                        Vector2 middleInnerVertex2 = { center.x + cosf(DEG2RAD*(endAngle - angle))*outerInnerRadius, center.y + sinf(DEG2RAD*(endAngle - angle))*outerInnerRadius };
+                        Vector2 middleInnerVertex1 = pspShapePolar(center, (startAngle + angle), outerInnerRadius);
+                        Vector2 middleInnerVertex2 = pspShapePolar(center, (endAngle - angle), outerInnerRadius);
 
                         // Cap 1
                         rlVertex2f(intersection.x, intersection.y);
@@ -3832,8 +4015,8 @@ void DrawRingLinesEx(Vector2 center, float innerRadius, float outerRadius, float
             else
             {
                 // Cap 1
-                Vector2 cap1FirstInnerVertex = { center.x + cosf(DEG2RAD*startAngle)*innerInnerRadius, center.y + sinf(DEG2RAD*startAngle)*innerInnerRadius };
-                Vector2 cap1FirstOuterVertex = { center.x + cosf(DEG2RAD*startAngle)*outerOuterRadius, center.y + sinf(DEG2RAD*startAngle)*outerOuterRadius };
+                Vector2 cap1FirstInnerVertex = pspShapePolar(center, startAngle, innerInnerRadius);
+                Vector2 cap1FirstOuterVertex = pspShapePolar(center, startAngle, outerOuterRadius);
 
                 rlVertex2f(cap1FirstInnerVertex.x, cap1FirstInnerVertex.y);
                 rlVertex2f(cap1FirstOuterVertex.x, cap1FirstOuterVertex.y);
@@ -3844,8 +4027,8 @@ void DrawRingLinesEx(Vector2 center, float innerRadius, float outerRadius, float
                 rlVertex2f(cap1SecondInnerVertex.x, cap1SecondInnerVertex.y);
 
                 // Cap 2
-                Vector2 cap2FirstInnerVertex = { center.x + cosf(DEG2RAD*endAngle)*innerInnerRadius, center.y + sinf(DEG2RAD*endAngle)*innerInnerRadius };
-                Vector2 cap2FirstOuterVertex = { center.x + cosf(DEG2RAD*endAngle)*outerOuterRadius, center.y + sinf(DEG2RAD*endAngle)*outerOuterRadius };
+                Vector2 cap2FirstInnerVertex = pspShapePolar(center, endAngle, innerInnerRadius);
+                Vector2 cap2FirstOuterVertex = pspShapePolar(center, endAngle, outerOuterRadius);
 
                 rlVertex2f(cap2FirstInnerVertex.x, cap2FirstInnerVertex.y);
                 rlVertex2f(cap2SecondInnerVertex.x, cap2SecondInnerVertex.y);

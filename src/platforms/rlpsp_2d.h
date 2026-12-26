@@ -31,6 +31,10 @@
 void rlpspDrawTextureQuadsEx(Texture2D tex, const Rectangle *src, const Rectangle *dst,
                              const Color *tints, int count, Color tint);
 
+// P18-S1: fixed-UV bulk solid rectangles (same pinned/chunked emitter as above).
+void rlpspDrawSolidQuadsEx(Texture2D tex, float u0, float v0, float u1, float v1,
+                           const Rectangle *dst, const Color *colors, int count, Color tint);
+
 // Called once per frame by the batcher's frame end: the pinned slots are per list, so their
 // write offsets restart with the frame's list.
 void rlpsp2dFrameEnd(void);

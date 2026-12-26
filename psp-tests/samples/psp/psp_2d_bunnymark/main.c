@@ -235,10 +235,10 @@ int main(void)
 #if (MODE == 6)
             if (QB_ARM)
             {
-                // One call for all of them - the public bulk entry (P10-S53).
+                // One call for all of them - the public bulk entry (P10-S53/P18-S1).
                 // NULL src: the whole texture for every sprite (the first version passed one
                 // rect and the entry read past it - sprint 100 §8.4).
-                rlpspDrawTextureQuadsEx(tex, NULL, qdst, btint, COUNT, WHITE);
+                PSP_DrawTextureBatch(tex, NULL, qdst, btint, COUNT, WHITE);
             }
 #endif
 

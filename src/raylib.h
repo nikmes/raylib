@@ -1165,6 +1165,8 @@ RLAPI void PSP_UnloadCookedModel(Model model); // Unload a cooked model and its 
 RLAPI void PSP_GetResidencyStats(int *resident, int *evictions, int *reloads, int *failed); // VRAM residency counters (PSP only)
 RLAPI int  PSP_GetTextureFormat(void);                  // Active upload format
 RLAPI unsigned int PSP_FramebufferHash(void) __attribute__((weak)); // Deterministic hash of the frame just drawn (pspgu only)
+RLAPI void PSP_DrawTextureBatch(Texture2D tex, const Rectangle *src, const Rectangle *dst, const Color *tints, int count, Color tint); // PSP only: one-call bulk sprites (src/tints may be NULL)
+RLAPI void PSP_DrawSolidRects(const Rectangle *dst, const Color *colors, int count, Color tint); // PSP only: one-call bulk solid rectangles (colors may be NULL)
 #endif
 RLAPI float GetFrameTime(void);                         // Get time in seconds for last frame drawn (delta time)
 RLAPI double GetTime(void);                             // Get elapsed time in seconds since InitWindow()

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Snapshot | 2026-12-25 (Phase 17 closed; Phase 18 CPU-efficiency sprints 165–168 opened) |
+| Snapshot | 2026-12-26 (Phase 18: Sprint 165 closed; 166–168 open) |
 | Baseline | `master` @ `785b842d0` (Phase 17 closed); driver pspgu `b64` content hash `4903f2d0…`; final libraries native cooked-default Lane B `55d1ef03…` / Lane A `db1e557a…` (`PSP_COOKED_ASSETS=1`) |
-| Open sprints | **4** — 165–168 (P18-S1..S4) written, not started; no FPS-increase gate |
+| Open sprints | **3** — 166–168 (P18-S2..S4) open; 165 closed 2026-12-26; no FPS-increase gate |
 | Source of truth | Each sprint doc under `docs/psp/sprints/` and its phase page; this page records the agreed **order** and progress checklist |
 
 This page is the working order of the remaining work. It complements the sprint docs, the
@@ -223,10 +223,13 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
 
 ### Stage 9 — CPU efficiency and headroom (no FPS-increase gate)
 
-- [ ] **30 — 165 (P18-S1)** — 2D CPU fast paths and bulk emission — [sprint](../sprints/165-phase18-2d-cpu-fast-paths.md)
-  - **Open 2026-12-25**: inline/identity cull and direct `DrawRectangle` wrappers; bulk solid-rect +
-    public bulk sprite APIs; shape trig fast path (table/VFPU); adopt in hot samples; adopt on CPU
-    work/user and parity, not FPS.
+- [x] **30 — 165 (P18-S1)** — 2D CPU fast paths and bulk emission — [sprint](../sprints/165-phase18-2d-cpu-fast-paths.md)
+  - **Closed 2026-12-26**: cull cache/identity + direct rectangle wrappers; `PSP_DrawTextureBatch`/
+    `PSP_DrawSolidRects` parity-clean; shape loops use combined `PSP_SinCos` (236 sites,
+    `PSP_VFPU_SINCOS=0` libm fallback); gate `16e3726d…`/`b69830b8…`/blend PASS/lights `4fcf7049…`/
+    storm `4c091358…`/scene_2d `1124a11b…` exact; bunnymark M1 work 13.377→11.694 ms, storm
+    9.148→7.588 ms, shape-heavy 9.598→7.870 ms/f, 7k bulk sprites 8.894→4.354 ms; Lane B
+    `3f1baa32…`, Lane A `ceb7a914…` (device unreachable); evidence `/home/psp/evidence/p18s1/`.
 - [ ] **31 — 166 (P18-S2)** — Text formatting, UI cache and timing overhead — [sprint](../sprints/166-phase18-text-format-and-timing.md)
   - **Open 2026-12-25**: `TextFormat`/`DrawFPS` fast paths, cache last-used lookups/static text
     cache, `GetFPS`/`GetTime` caching, lazy/pre-baked default font; CPU/boot/VRAM reduction.
@@ -357,3 +360,4 @@ runs. Dependencies are listed for each sprint; this order follows the longest de
 - 2026-12-25 — **Phase 17 opened; Sprint 164 (P17-S1) written, not started**: cooked assets become the default/standard path — `PSP_COOKED_ASSETS=1` as the standard library default (opt-out `=0`), both-lane rebuild + gates/load measurement, and the local Galaga port cooked by default (pre-baked 512×256 atlas, `title_shine` 540×36 split, font size 7 + 17 sounds cooked, 6 music streams documented raw, deploy manifest, capture parity/60 fps); tasks T0–T9; evidence `/home/psp/evidence/p17s1/`; 1 open sprint (164); Phase 17 page + Sprint 164 in nav/plan | Phase 17 page; Sprint 164 |
 - 2026-12-25 — **164 (P17-S1) closed / Phase 17 done**: `PSP_COOKED_ASSETS ?= 1` standard (Lane B `55d1ef03…` / Lane A `db1e557a…`), gates exact, probes 6/6, launcher 183/183 both arms; Galaga cooked-by-default (25 `ASSET: cooked`, 0 raw decodes, 6 music raw; 25 outputs deployed; fixed-dt stage/glow 0 diff, title glyph-only diff; 60 fps 0/0; PRX 3,717,258 B; boot +183.8 ms on ms0); glow fix T10; Lane A boot gap; open sprints 0.
 - 2026-12-25 — **Phase 18 opened; Sprints 165–168 written, not started**: CPU-efficiency phase (no FPS-increase/FPS gate): 165 2D fast paths/bulk APIs/shape trig; 166 text/format/UI cache/timing/default font; 167 load I/O/cooked single-open probe/allocator/BSS; 168 VFPU trig/3D/codegen; baseline evidence `/home/psp/evidence/p18s1..s4/`; open sprints 4 (165–168); docs/nav/plan updated | Phase 18 page; Sprints 165–168 |
+- 2026-12-26 — **P18-S1 (Sprint 165) closed**: inline/identity cull + direct rectangle wrappers; `PSP_DrawTextureBatch`/`PSP_DrawSolidRects` (mixed-order pending-batch flush fix, parity PASS(0) at 2050); shape trig combined `PSP_SinCos` per vertex (236 sites; table prototype rejected, `PSP_VFPU_SINCOS=0` libm control); bunnymark M1 work 13.377→11.694 ms / avg 13.455→11.971, M6 public bulk 7.745/11.765 ms, storm 9.148→7.588 ms, shape-heavy 9.598→7.870 ms/f, 7k sprites call/bulk 8.894/4.354 ms, rects 7.981/4.505 ms; gates `16e3726d…`/`b69830b8…`/blend PASS/lights `4fcf7049…`/storm `4c091358…`/scene_2d text `1124a11b…`/shapes PASS; Lane B `3f1baa32…`, Lane A `ceb7a914…` (device unreachable, build only); docs strict; open sprints 3 (166–168) | Sprint 165; `/home/psp/evidence/p18s1/final-summary.md` |

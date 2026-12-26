@@ -35,13 +35,12 @@ static int modelviewValid = 0;
 static int projectionValid = 0;
 static float cachedMVP[16];
 static int mvpValid = 0;
-static float cull2dM0, cull2dM5, cull2dM12, cull2dM13;
-static int cull2dState = -1;
+RlpspCull2D rlpspCull2DState = { -1, 0, 0.0f, 0.0f, 0.0f, 0.0f };
 
 static void invalidateCurrent(void)
 {
     mvpValid = 0;
-    cull2dState = -1;
+    rlpspCull2DState.state = -1;
     if (currentMode == GU_MODEL) modelviewValid = 0;
     else if (currentMode == GU_PROJECTION) projectionValid = 0;
 }
@@ -66,7 +65,7 @@ void rlpspNativeMathReset(void)
     modelviewValid = 0;
     projectionValid = 0;
     mvpValid = 0;
-    cull2dState = -1;
+    rlpspCull2DState.state = -1;
     sceGumUpdateMatrix();
 }
 
@@ -199,28 +198,24 @@ void rlpspNativeSetMatrix(int mode, const Matrix *m)
 
     mvpValid = 0;
 
-    if (mode == GU_MODEL) { cachedModelview = *m; modelviewValid = 1; cull2dState = -1; }
+    if (mode == GU_MODEL) { cachedModelview = *m; modelviewValid = 1; rlpspCull2DState.state = -1; }
     else if (mode == GU_PROJECTION) { cachedProjection = *m; projectionValid = 1; }
 }
 
-int rlpspNativeGetCull2D(float *m0, float *m5, float *m12, float *m13)
+void rlpspNativeCull2DRefresh(void)
 {
-    if (cull2dState < 0)
+    if (!modelviewValid) rlpspNativeGetMatrixModelview();
+    const Matrix *mv = &cachedModelview;
+    if ((mv->m1 == 0.0f) && (mv->m4 == 0.0f) && (mv->m2 == 0.0f) && (mv->m6 == 0.0f) &&
+        (mv->m3 == 0.0f) && (mv->m7 == 0.0f) && (mv->m15 == 1.0f))
     {
-        if (!modelviewValid) rlpspNativeGetMatrixModelview();
-        const Matrix *mv = &cachedModelview;
-        if ((mv->m1 == 0.0f) && (mv->m4 == 0.0f) && (mv->m2 == 0.0f) && (mv->m6 == 0.0f) &&
-            (mv->m3 == 0.0f) && (mv->m7 == 0.0f) && (mv->m15 == 1.0f))
-        {
-            cull2dM0 = mv->m0; cull2dM5 = mv->m5;
-            cull2dM12 = mv->m12; cull2dM13 = mv->m13;
-            cull2dState = 1;
-        }
-        else cull2dState = 0;
+        rlpspCull2DState.m0 = mv->m0; rlpspCull2DState.m5 = mv->m5;
+        rlpspCull2DState.m12 = mv->m12; rlpspCull2DState.m13 = mv->m13;
+        rlpspCull2DState.identity = (mv->m0 == 1.0f) && (mv->m5 == 1.0f) &&
+                                    (mv->m12 == 0.0f) && (mv->m13 == 0.0f);
+        rlpspCull2DState.state = 1;
     }
-    if (!cull2dState) return 0;
-    *m0 = cull2dM0; *m5 = cull2dM5; *m12 = cull2dM12; *m13 = cull2dM13;
-    return 1;
+    else rlpspCull2DState.state = 0;
 }
 
 Matrix rlpspNativeGetMatrixModelview(void)

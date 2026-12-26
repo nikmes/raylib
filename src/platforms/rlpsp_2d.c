@@ -220,6 +220,11 @@ void rlpspDrawTextureQuadsEx(Texture2D tex, const Rectangle *src, const Rectangl
     invW = 1.0f/(float)tex.width;
     invH = 1.0f/(float)tex.height;
 
+    // P18-S1: settle any ordinary pending batch before writing the pinned slots, so its
+    // committed rlpsp2dUsed offset is included in the room check below (mixing a regular
+    // DrawRectangle/DrawTexturePro with a bulk call previously overwrote the pending run).
+    if (rlpsp.count > 0) rlPspBatchFlush();
+
     rlpsp.pendTex = tex.id;
 
     if (rlpsp.alternations >= RLPSP_ALTERNATION_BUDGET)
@@ -253,7 +258,6 @@ void rlpspDrawTextureQuadsEx(Texture2D tex, const Rectangle *src, const Rectangl
             } else {
             RLPspVertex *v = &rlpsp2dSlots[slot][rlpsp2dUsed[slot]];
 
-            if (rlpsp.count > 0) rlPspBatchFlush();      // keep the frame's order
             rlpsp2dBind(tex.id);
 
             glEnableClientState(GL_VERTEX_ARRAY);
@@ -346,4 +350,149 @@ void rlpspDrawTextureQuadsEx(Texture2D tex, const Rectangle *src, const Rectangl
     }
 }
 
+// P18-S1: one-call fixed-UV solid rectangles (shapes texture, per-rect colour optional).
+// Same pinned/chunked emitter and state side effects as rlpspDrawTextureQuadsEx.
+void rlpspDrawSolidQuadsEx(Texture2D tex, float u0, float v0, float u1, float v1,
+                           const Rectangle *dst, const Color *colors, int count, Color tint)
+{
+    int done = 0;
+
+    if ((tex.id == 0) || (dst == NULL) || (count <= 0)) return;
+
+    if (rlpsp.count > 0) rlPspBatchFlush();
+
+    rlpsp.pendTex = tex.id;
+
+    if (rlpsp.alternations >= RLPSP_ALTERNATION_BUDGET)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            Color c = (colors != NULL)? colors[i] : tint;
+            Rectangle d = dst[i];
+            rlpspDrawQuadDirect(tex.id, u0, v0, u1, v1,
+                                d.x, d.y, d.x + d.width, d.y + d.height,
+                                c.r, c.g, c.b, c.a);
+        }
+        return;
+    }
+
+#if defined(PSP_BATCH) && (PSP_BATCH == 1)
+    if ((pspguDrawSpritesPinned != NULL) && (pspguMergeSlot != NULL) &&
+        (count <= RLPSP2D_MAX_SPRITES) && (tex.width <= 512) && (tex.height <= 512) &&
+        (rlpsp.alternations < RLPSP_ALTERNATION_BUDGET))
+    {
+        int slot = pspguMergeSlot();
+
+        if ((slot >= 0) && (slot < 2))
+        {
+            rlpsp2dSlotResetIfNew(slot);
+            if ((rlpsp2dUsed[slot] + 2*count) <= RLPSP2D_MAX_SPRITES*2)
+            {
+                RLPspVertex *v = &rlpsp2dSlots[slot][rlpsp2dUsed[slot]];
+
+                rlpsp2dBind(tex.id);
+
+                glEnableClientState(GL_VERTEX_ARRAY);
+                glVertexPointer(3, GL_FLOAT, sizeof(RLPspVertex), &v[0].x);
+                glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+                glTexCoordPointer(2, GL_FLOAT, sizeof(RLPspVertex), &v[0].u);
+                glEnableClientState(GL_COLOR_ARRAY);
+                glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(RLPspVertex), &v[0].r);
+
+                for (int i = 0; i < count; i++)
+                {
+                    Rectangle d = dst[i];
+                    Color c = (colors != NULL)? colors[i] : tint;
+                    RLPspVertex *a = &v[2*i];
+                    RLPspVertex *b = a + 1;
+                    a->u = u0; a->v = v0;
+                    b->u = u1; b->v = v1;
+                    a->r = b->r = c.r;
+                    a->g = b->g = c.g;
+                    a->b = b->b = c.b;
+                    a->a = b->a = c.a;
+                    a->x = d.x;                 a->y = d.y;                 a->z = 0.0f;
+                    b->x = d.x + d.width;       b->y = d.y + d.height;       b->z = 0.0f;
+                }
+
+                if (pspguDrawSpritesPinned(v, 2*count, slot))
+                {
+                    rlpsp2dUsed[slot] += 2*count;
+                    rlpsp.mode = RLPSP_GL_SPRITES;
+                    return;
+                }
+            }
+        }
+    }
+#endif
+
+    while (done < count)
+    {
+        int n = count - done;
+        int room = (RLPSP_BATCH_CAP - rlpsp.count)/2;
+        RLPspVertex *v;
+        const Rectangle *d;
+
+        if (room <= 0) { rlPspBatchFlush(); continue; }
+        if (n > room) n = room;
+
+        rlPspSetMode(RLPSP_GL_SPRITES);
+        v = rlPspReserve(2*n);
+        d = dst + done;
+
+        for (int i = 0; i < n; i++)
+        {
+            Color c = (colors != NULL)? colors[done + i] : tint;
+            v[0].u = u0;  v[0].v = v0;
+            v[1].u = u1;  v[1].v = v1;
+            v[0].r = v[1].r = c.r;
+            v[0].g = v[1].g = c.g;
+            v[0].b = v[1].b = c.b;
+            v[0].a = v[1].a = c.a;
+            v[0].x = d[i].x;              v[0].y = d[i].y;              v[0].z = 0.0f;
+            v[1].x = d[i].x + d[i].width; v[1].y = d[i].y + d[i].height; v[1].z = 0.0f;
+            v += 2;
+        }
+
+        done += n;
+    }
+}
+
+#endif
+
+#if defined(PLATFORM_PSP)
+// Public additive wrappers (P18-S1). Non-batch builds fall back to the ordinary calls.
+void PSP_DrawTextureBatch(Texture2D tex, const Rectangle *src, const Rectangle *dst,
+                          const Color *tints, int count, Color tint)
+{
+#if defined(GRAPHICS_API_OPENGL_11) && defined(PSP_BATCH) && (PSP_BATCH == 1)
+    rlpspDrawTextureQuadsEx(tex, src, dst, tints, count, tint);
+#else
+    if ((tex.id == 0) || (dst == NULL) || (count <= 0)) return;
+    for (int i = 0; i < count; i++)
+    {
+        Rectangle s = (src != NULL)? src[i] : (Rectangle){ 0.0f, 0.0f, (float)tex.width, (float)tex.height };
+        Color c = (tints != NULL)? tints[i] : tint;
+        DrawTexturePro(tex, s, dst[i], (Vector2){ 0.0f, 0.0f }, 0.0f, c);
+    }
+#endif
+}
+
+void PSP_DrawSolidRects(const Rectangle *dst, const Color *colors, int count, Color tint)
+{
+    if ((dst == NULL) || (count <= 0)) return;
+#if defined(GRAPHICS_API_OPENGL_11) && defined(PSP_BATCH) && (PSP_BATCH == 1)
+    Texture2D tex = GetShapesTexture();
+    Rectangle rec = GetShapesTextureRectangle();
+    if (tex.id == 0) return;
+    float invW = (tex.width > 0)? 1.0f/(float)tex.width : 1.0f;
+    float invH = (tex.height > 0)? 1.0f/(float)tex.height : 1.0f;
+    rlpspDrawSolidQuadsEx(tex, rec.x*invW, rec.y*invH,
+                          (rec.x + rec.width)*invW, (rec.y + rec.height)*invH,
+                          dst, colors, count, tint);
+#else
+    for (int i = 0; i < count; i++)
+        DrawRectanglePro(dst[i], (Vector2){ 0.0f, 0.0f }, 0.0f, (colors != NULL)? colors[i] : tint);
+#endif
+}
 #endif

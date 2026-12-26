@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| State | **open** — Sprints 165–168 written, not started |
+| State | **open** — P18-S1 (165) closed; Sprints 166–168 open |
 | Depends on | Phase 12 (native PSPGU final), Phase 15/16/17 (cooked loaders/default, corpus, measured baselines), Phase 7/10/11 (2D/3D/optimisation history) |
 | Exit criterion | CPU consumption per frame, boot/load time and/or memory footprint is measurably lower than the Sprint 164 baseline on the targeted workloads, with pixels unchanged or any deliberate visual change recorded; **no FPS-increase requirement or FPS gate is part of adoption** |
 
@@ -58,7 +58,7 @@ arms without a new measurement.
 
 | sprint | scope | state |
 |---|---|---|
-| [P18-S1 — 165 — 2D CPU fast paths and bulk emission](../../sprints/165-phase18-2d-cpu-fast-paths.md) | inline/identity cull, direct rectangle wrappers, bulk solid-rect + public bulk sprite API, shape trig fast path | **open** |
+| [P18-S1 — 165 — 2D CPU fast paths and bulk emission](../../sprints/165-phase18-2d-cpu-fast-paths.md) | inline/identity cull, direct rectangle wrappers, bulk solid-rect + public bulk sprite API, shape trig fast path | **closed** (2026-12-26): bunnymark M1 work 13.377→11.694 ms, storm 9.148→7.588 ms, shape-heavy 9.598→7.870 ms/f, gates exact |
 | [P18-S2 — 166 — Text formatting, UI cache and timing overhead](../../sprints/166-phase18-text-format-and-timing.md) | TextFormat/DrawFPS fast paths, cache fast lookups, static text cache, GetFPS/GetTime caching, lazy/pre-baked default font | **open** |
 | [P18-S3 — 167 — Asset load I/O, cooked probe and memory footprint](../../sprints/167-phase18-load-and-memory-efficiency.md) | single-open cooked probe, allocator/arena evaluation, BSS/pinned-slot capacity, cooked index/pack | **open** |
 | [P18-S4 — 168 — VFPU trig adoption, 3D CPU and codegen/I-cache](../../sprints/168-phase18-vfpu-trig-3d-and-codegen.md) | app/library fast trig adoption, 3D classifier/merge CPU, compiler/code-size/I-cache experiments | **open** |
