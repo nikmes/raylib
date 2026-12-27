@@ -394,7 +394,12 @@ bones) and two 18×15 treasure chests (closed, open with gold glint).
   room shows layered blue cave rock that lights up under torches. Nearer layers always move
   faster than the ones behind them: camera parallax factors 0.10 / 0.28 / 0.55 (far+mid plane
   → cave frame → foreground), and the title-screen drift also increases toward the front
-  (2 / 4 / 7 px/s in camera units, ×2.25 screen px/s at ZOOM 2.25; the title screen scales its
+  (2 / 4 / 7 px/s in camera units, ×2.25 screen px/s at ZOOM 2.25); on the **title screen** the
+  backdrop layers scroll **sub-pixel** (unrounded layer offsets) with **bilinear filtering**
+  enabled on the three layer textures (`setBackdropFilter(1)` at boot/title; `startNewRun` and
+  `CAVE_TEST` switch back to point with `setBackdropFilter(0)`) so the slow 6–21 px/s drift
+  glides smoothly instead of ticking one pixel at a time, while gameplay keeps crisp point
+  filtering and integer-floored offsets; the title screen scales its
   backdrop camera by 3/ZOOM so the title backdrop keeps the original ZOOM-3 drift speed and
   range; the backdrop layers are also stretched to the full 272 px height so the title
   background reaches the top edge — previously the bottom-aligned 512×256 layers left a
@@ -476,7 +481,7 @@ bones) and two 18×15 treasure chests (closed, open with gold glint).
   rope=… chicks=… potions=… pots=… bullets=… level=… complete=…` every 60 frames and
   `CAVE pot broken / chick / potion / complete / next` events.
 It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.684 ms / 59.94 fps** on
-the title screen with rain + lightning + campfire + floor ledge + ceiling hanging lamp (`work 7.606 ms`) and **16.689 ms / 59.92 fps**
+the title screen with rain + lightning + campfire + floor ledge + ceiling hanging lamp (`work 7.838 ms`) and **16.689 ms / 59.92 fps**
 in the CAVE_TEST gameplay run (`work 5.629 ms`, lights ~40-50 with campfires; PSP Street 16.678 ms /
 59.92 fps, `work 4.572 ms`), ME audio with sound off `backend=0 blocks=0 underruns=0 clips=0`;
 the playable build (lights ~40 per level, silent by default) logs `FRAME 60…840 fps 60` on

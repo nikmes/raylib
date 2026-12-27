@@ -107,7 +107,8 @@
 *       playos build . --profile device  --variant es3 --build-dir build-playos-device
 *       playos build . --profile desktop                --build-dir build-playos-desktop
 *       The PlayOS surface is the compositor fullscreen size; the 480x272 logical frame is
-*       scaled and letterboxed by cave_playos_screen_camera()/cave_playos_world_camera().
+*       scaled full-bleed on ~16:9 (letterboxed on other aspects) by
+*       cave_playos_screen_camera()/cave_playos_world_camera().
 *       Exit is the PlayOS lifecycle TERMINATE (overlay / shell Quit Game) or SIGTERM.
 *
 *   Title screen:
@@ -1899,6 +1900,12 @@ static Sound sThunder = { 0 };
 static Music bgm = { 0 };
 static int jumpOk = 0, coinOk = 0, musicOk = 0, thunderOk = 0;
 
+#if defined(CAVE_PLAYOS)
+/* wall-clock 60-frame rate for the HUD: raylib's GetFPS() averages a 30-sample
+ * ring that reads 57-58 on a steady 60 Hz PlayOS frame loop */
+static float playos_hud_fps = 60.0f;
+#endif
+
 static unsigned int rnd32(void)
 {
     lf ^= lf << 13;
@@ -2905,6 +2912,8 @@ static void saveHighScore(void)
 }
 
 #if !defined(CAVE_TEST)
+static void setBackdropFilter(int bilinear);
+
 static void startNewRun(void)
 {
     levelNo = 1;
@@ -2916,6 +2925,7 @@ static void startNewRun(void)
     caveGenerate(s);
     levelMsgT = 0.0f;
     gameState = GS_PLAY;
+    setBackdropFilter(0);
     TraceLog(LOG_INFO, "CAVE start run seed=%08x", s);
 }
 #endif
@@ -3495,9 +3505,28 @@ static void buildBackdropTextures(void)
     PSP_SetTextureFormat(PSP_TEXTURE_8888);
 }
 
+static void setBackdropFilter(int bilinear)
+{
+    for (int i = 0; i < BG_LAYERS; i++)
+        if (bgLayer[i].id != 0)
+            SetTextureFilter(bgLayer[i], bilinear? TEXTURE_FILTER_BILINEAR : TEXTURE_FILTER_POINT);
+}
+
 static void drawBackdropGradient(void)
 {
+#if defined(CAVE_PLAYOS)
+    /* cover the whole visible logical rectangle (side margins included) so the
+     * un-darkened letterbox strips do not show as vertical seams at the edges */
+    float x0 = 0.0f, y0 = 0.0f, x1 = (float)(VW*S), y1 = (float)(VH*S);
+    cave_playos_screen_bounds(&x0, &y0, &x1, &y1);
+    int ix = (int)floorf(x0) - 1;
+    int iy = (int)floorf(y0) - 1;
+    int iw = (int)ceilf(x1) - ix + 1;
+    int ih = (int)ceilf(y1) - iy + 1;
+    DrawRectangleGradientV(ix, iy, iw, ih, (Color){ 24, 34, 56, 255 }, (Color){ 7, 10, 18, 255 });
+#else
     DrawRectangleGradientV(0, 0, VW*S, VH*S, (Color){ 24, 34, 56, 255 }, (Color){ 7, 10, 18, 255 });
+#endif
 }
 
 /* driftScale: 1 = title screen (layers drift slowly over time), 0 = gameplay (the
@@ -3525,18 +3554,25 @@ static void drawBackdropLayers(float t, float driftScale)
                 float sy = (s == 0)? 0.0f : 110.0f;
                 float sh = (s == 0)? 20.0f : 18.0f;
                 for (int k = -1; k <= 1; k++)
+                {
+                    float px = ox + (float)(BG_W*2)*(float)k;
+                    float py = sy*bgSY;
+                    if (driftScale <= 0.0f) { px = floorf(px); py = floorf(py); }
                     DrawTexturePro(bgLayer[layer], (Rectangle){ 0.0f, sy, (float)BG_W, sh },
-                                   (Rectangle){ floorf(ox + (float)(BG_W*2)*(float)k), floorf(sy*bgSY),
-                                                (float)(BG_W*2), sh*bgSY },
+                                   (Rectangle){ px, py, (float)(BG_W*2), sh*bgSY },
                                    (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+                }
             }
             continue;
         }
         for (int k = -1; k <= 1; k++)
+        {
+            float px = ox + (float)(BG_W*2)*(float)k;
+            if (driftScale <= 0.0f) px = floorf(px);
             DrawTexturePro(bgLayer[layer], (Rectangle){ 0.0f, 0.0f, (float)BG_W, (float)BG_H },
-                           (Rectangle){ floorf(ox + (float)(BG_W*2)*(float)k), 0.0f,
-                                        (float)(BG_W*2), (float)(VH*S) },
+                           (Rectangle){ px, 0.0f, (float)(BG_W*2), (float)(VH*S) },
                            (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+        }
     }
 }
 
@@ -4172,7 +4208,11 @@ static void drawHud(float t, int frame)
     DrawText(TextFormat("CHICKS %02d/%02d", chicksGot, chicksTotal), 340, 25, 10, (Color){ 250, 226, 140, 240 });
     DrawText(TextFormat("POTIONS %02d", potionsGot), 340, 39, 10, (Color){ 222, 178, 248, 235 });
     DrawText(TextFormat("SCORE %05d", runScore), 340, 53, 10, (Color){ 255, 236, 176, 240 });
+#if defined(CAVE_PLAYOS)
+    DrawText(TextFormat("%d FPS", (int)(playos_hud_fps + 0.5f)), 420, 11, 10, (Color){ 210, 196, 156, 210 });
+#else
     DrawText(TextFormat("%d FPS", GetFPS()), 420, 11, 10, (Color){ 210, 196, 156, 210 });
+#endif
 
     // cave intro
     if ((levelMsgT < 1.2f) && !levelComplete)
@@ -5197,7 +5237,22 @@ static void playos_handle_lifecycle(void)
 
 int main(void)
 {
+#if defined(CAVE_PLAYOS)
+    {
+        /* desktop testing: CAVE_WINDOW=1920x1080 reproduces the device letterbox;
+         * the PlayOS backend ignores the request and uses the fullscreen surface */
+        int winW = VW*S, winH = VH*S;
+        const char *ws = getenv("CAVE_WINDOW");
+        int ew = 0, eh = 0;
+        if ((ws != NULL) && (sscanf(ws, "%dx%d", &ew, &eh) == 2) && (ew > 0) && (eh > 0))
+        {
+            winW = ew; winH = eh;
+        }
+        InitWindow(winW, winH, "jungle cave");
+    }
+#else
     InitWindow(VW*S, VH*S, "jungle cave");
+#endif
     PSP_PROFILE_SELF_REPORT("psp_2d_jungle_cave");
 #if defined(CAVE_VITA)
     SetExitKey(KEY_NULL);
@@ -5247,6 +5302,8 @@ int main(void)
 #else
     gameState = GS_TITLE;
 #endif
+    // title backdrop scrolls sub-pixel (bilinear); gameplay keeps crisp point filtering
+    setBackdropFilter((gameState == GS_PLAY)? 0 : 1);
     TraceLog(LOG_INFO, "CAVE boot seed=%08x", bootSeed);
 #if CAVE_LIGHTS
     TraceLog(LOG_INFO, "CAVE lights ready=%d %dx%d downscale=%d fallback=%d lights=%d glow=%u",
@@ -5428,6 +5485,7 @@ int main(void)
             double nowT = GetTime();
             int fps60 = (nowT > lastFrameLogT)? (int)(60.0/(nowT - lastFrameLogT) + 0.5) : 0;
             lastFrameLogT = nowT;
+            playos_hud_fps = (float)fps60;
             if (FRAMES <= 0) TraceLog(LOG_INFO, "FRAME %d fps %d", frame + 1, fps60);
 #else
             if (FRAMES <= 0) TraceLog(LOG_INFO, "FRAME %d fps %d", frame + 1, GetFPS());
