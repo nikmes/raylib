@@ -4450,7 +4450,10 @@ static void buildTitleTexture(void)
 #if !defined(CAVE_TEST)
 static int menuSel = 0, optSel = 0;
 static float creditsScroll = 0.0f;
+static float creditsIntro = 0.0f;
+static int creditsFontSmooth = 0;
 static float titleWindTravel = 0.0f;
+#define CREDITS_INTRO_DUR 0.75f
 
 /* 1D gradient (Perlin) noise for the title wind force: smooth, deterministic, ~[-1,1] */
 static float titleNoise1(float x)
@@ -4475,8 +4478,29 @@ static float titleWindAt(float t)
 
 static void updateTitle(float dt, const CaveInput *in, float t)
 {
-    if (gameState == GS_CREDITS) creditsScroll += dt;
-    else creditsScroll = 0.0f;
+    if (gameState == GS_CREDITS)
+    {
+        creditsIntro += dt;
+        if (creditsIntro >= CREDITS_INTRO_DUR)
+        {
+            if (!creditsFontSmooth)
+            {
+                SetTextureFilter(GetFontDefault().texture, TEXTURE_FILTER_BILINEAR);
+                creditsFontSmooth = 1;
+            }
+            creditsScroll += dt;
+        }
+    }
+    else
+    {
+        if (creditsFontSmooth)
+        {
+            SetTextureFilter(GetFontDefault().texture, TEXTURE_FILTER_POINT);
+            creditsFontSmooth = 0;
+        }
+        creditsIntro = 0.0f;
+        creditsScroll = 0.0f;
+    }
     titleWindTravel += titleWindAt(t)*200.0f*dt;
     // thunder crack-boom on each lightning strike: the flash in drawTitleScreen uses
     // cyc = fmod(t + 1.7, 5.2) and a double strike 0.22 s later; the synthesized thunder
@@ -4516,14 +4540,24 @@ static void updateTitle(float dt, const CaveInput *in, float t)
         {
             if (menuSel == 0) { startNewRun(); return; }
             else if (menuSel == 1) { optSel = 0; gameState = GS_OPTIONS; }
-            else if (menuSel == 2) { creditsScroll = 0.0f; gameState = GS_CREDITS; }
+            else if (menuSel == 2) { creditsScroll = 0.0f; creditsIntro = 0.0f; gameState = GS_CREDITS; }
             else gameState = GS_HIGHSCORE;
             if (coinOk && sfxEnabled) PlaySound(sCoin);
         }
     }
     else if ((gameState == GS_HIGHSCORE) || (gameState == GS_CREDITS))
     {
-        if (confirm || back) gameState = GS_TITLE;
+        if (confirm || back)
+        {
+            if (creditsFontSmooth)
+            {
+                SetTextureFilter(GetFontDefault().texture, TEXTURE_FILTER_POINT);
+                creditsFontSmooth = 0;
+            }
+            creditsIntro = 0.0f;
+            creditsScroll = 0.0f;
+            gameState = GS_TITLE;
+        }
     }
     else if (gameState == GS_OPTIONS)
     {
@@ -4961,77 +4995,236 @@ static void drawTitleScreen(float t, int frame)
     float cfLx = cfGX + 2.5f*sinf(t*15.0f + 2.1f*cfPhase) + 1.2f*sinf(t*33.0f + cfPhase);
     float cfLy = (cfGY - 20.0f) + 1.8f*sinf(t*12.0f + 1.3f*cfPhase);
 
-    // credits screen: no rock logo, torch or menu - the storm backdrop, campfire and
-    // explorer stay and the credits text rolls up from the bottom of the screen in a
-    // left-aligned column at x=24 (leaving the right-side campfire and hero clear)
-    if (gameState == GS_CREDITS)
+    // credits transition: selecting CREDITS slides the menu out to the left and scrolls
+    // the hanging rock logo (chains, decorations, torch) up out of the screen; both use
+    // cubic ease-in so they accelerate from rest, then the credits text starts scrolling
+    int inCredits = (gameState == GS_CREDITS);
+    float introP = clampf(creditsIntro/CREDITS_INTRO_DUR, 0.0f, 1.0f);
+    float introE = inCredits? (introP*introP*introP) : 0.0f;
+    int logoOn = (!inCredits) || (introP < 1.0f);
+    float logoSlideY = inCredits? -260.0f*introE : 0.0f;
+    float menuSlideX = inCredits? -320.0f*introE : 0.0f;
+    float torchFade = inCredits? (1.0f - introE) : 1.0f;
+
+    // "CRAWLER" shakes slightly like a small earthquake; "CREEPY" sits on top of CRAWLER
+    // and moves along with the same quake translation (fx, fy)
+    float env = 0.78f + 0.22f*sinf(t*0.9f + 0.4f);
+    int qx = (int)floorf(env*(1.7f*sinf(t*3.4f) + 0.8f*sinf(t*6.7f + 1.3f)) + 0.5f);
+    int qy = (int)floorf(env*(1.2f*sinf(t*4.1f + 0.5f) + 0.55f*sinf(t*7.9f + 2.1f)) + 0.5f);
+    float fx = (float)qx, fy = (float)qy + logoSlideY;
+    // wind pushes the whole logo downwind and adds a small flutter in strong gusts
+    fx += wind*2.6f;
+    fy += wind*0.8f + ((windAbs > 0.55f)? 0.8f*sinf(t*24.0f)*(windAbs - 0.55f) : 0.0f);
+
+    const float tX = 382.0f + fx, tY = 105.0f + fy;
+    if (logoOn)
     {
+        // line 1 of the rock logo: "CREEPY" (smaller 6 px stones, tightened so letters nearly
+        // touch, seated on top of CRAWLER and quaking with it)
+        if (titleTex.id != 0)
+        {
+            for (int ci = 0; ci < 6; ci++) titleLetter(0, ci, fx, fy);
+        }
+        // vegetation + skeletons resting on the "CREEPY" rock letters, following the tilt of
+        // the letter they sit on and the shared quake
+        titleSpriteOn(0, 0, rcMoss[0], 144.0f, 38.0f, fx, fy);                    // moss on C
+        titleSpriteOn(0, 1, rcMoss[1], 174.0f, 38.0f, fx, fy);                    // moss on R
+        titleSpriteOn(0, 2, rcGrass[0], 205.0f, 14.0f, fx, fy);                   // grass tuft on first E
+        titleSpriteOn(0, 5, rcSkel[0], 298.0f, 22.0f, fx, fy);                    // skeleton lying across Y
+        // chains from the two ceiling ledges down to CRAWLER's C and final R (drawn behind
+        // the rock letters; follow the quake with the letters)
+        {
+            float ctx, cty, rtx, rty;
+            titleLetterTop(1, 0, fx, fy, &ctx, &cty);
+            titleLetterTop(1, 6, fx, fy, &rtx, &rty);
+            drawTitleChain(108.0f, 18.0f + logoSlideY, ctx, cty);
+            drawTitleChain(402.0f, 18.0f + logoSlideY, rtx, rty);
+        }
+        if (titleTex.id != 0)
+        {
+            for (int ci = 0; ci < 7; ci++) titleLetter(1, ci, fx, fy);
+        }
+        titleSpriteOn(1, 0, rcMoss[0], 94.0f, 94.0f, fx, fy);                      // moss on C
+        titleSpriteOn(1, 3, rcMoss[1], 220.0f, 94.0f, fx, fy);                     // moss on W
+        titleSpriteOn(1, 4, rcVine[1], 260.0f, 92.0f, fx, fy);                     // vine over L
+        titleSpriteOn(1, 5, rcGrass[1], 306.0f, 62.0f, fx, fy);                    // fern on E
+        titleSpriteOn(1, 6, rcMoss[0], 346.0f, 94.0f, fx, fy);                     // moss on last R
+
+        // wall torch attached to the right end of "CRAWLER" (shakes with the word)
+        int tf = ((int)(t*9.0f) & 1);
+        DrawTexturePro(atlas, rcWallTorch[tf], (Rectangle){ tX, tY, 36.0f, 36.0f },
+                       (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+    }
+
+    // trembling torch light: stronger flicker + position jitter + radius pulse; during
+    // the CREDITS transition the light rides up with the logo and fades out with it
+    float lx = tX + 26.0f, ly = tY + 6.0f;
+    float flick = 0.90f + 0.07f*sinf(t*11.3f) + 0.05f*sinf(t*26.7f + 0.8f) + 0.035f*sinf(t*4.7f + 0.3f);
+    float k = clampf(flick, 0.72f, 1.00f);
+    unsigned char gc = (unsigned char)clampf(150.0f*k, 0.0f, 255.0f);
+    unsigned char bc = (unsigned char)clampf(62.0f*k, 0.0f, 255.0f);
+    float r0 = 265.0f*flick;
+    float jx = 6.0f*sinf(t*17.0f) + 3.0f*sinf(t*31.0f + 0.6f) + 1.5f*sinf(t*53.0f);
+    float jy = 4.0f*sinf(t*13.0f + 0.7f) + 2.0f*sinf(t*37.0f + 1.9f);
+    int torchOn = logoOn && (torchFade > 0.02f);
 #if CAVE_LIGHTS
-        if (lightReady)
+    if (lightReady)
+    {
+        PspLight2D tl[4];
+        int tn = 0;
+        if (torchOn)
         {
-            PspLight2D tl[3];
-            tl[0].position = (Vector2){ 190.0f, 86.0f };
-            tl[0].radius = 340.0f;
-            tl[0].color = (Color){ 150, 134, 128, 255 };
-            tl[1].position = (Vector2){ cfLx, cfLy };
-            tl[1].radius = cfr0;
-            tl[1].color = (Color){ 255, cgc, cbc, 255 };
-            tl[2].position = (Vector2){ lampLx, lampLy };
-            tl[2].radius = lampR;
-            tl[2].color = (Color){ 255, lgc, lbc, 255 };
-            Color amb = {
-                (unsigned char)clampf(72.0f + 150.0f*flash, 0.0f, 255.0f),
-                (unsigned char)clampf(78.0f + 162.0f*flash, 0.0f, 255.0f),
-                (unsigned char)clampf(102.0f + 148.0f*flash, 0.0f, 255.0f), 255
-            };
-            rlpspBeginLight2D(&lightTarget, amb);
-            rlpspDrawLight2D(&lightTarget, tl, 3);
-            rlpspEndLight2D(&lightTarget);
-            if (glowTex.id != 0)
-            {
-                BeginBlendMode(BLEND_ADDITIVE);
-                unsigned char cga = (unsigned char)clampf(45.0f + (float)cgc*0.22f, 0.0f, 115.0f);
-                float cgr = cfr0*0.40f;
-                DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
-                               (Rectangle){ tl[1].position.x - cgr, tl[1].position.y - cgr, cgr*2.0f, cgr*2.0f },
-                               (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, cga });
-                cgr = cfr0*0.74f;
-                DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
-                               (Rectangle){ tl[1].position.x - cgr, tl[1].position.y - cgr, cgr*2.0f, cgr*2.0f },
-                               (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(cga*0.34f) });
-                unsigned char lga = (unsigned char)clampf(45.0f + (float)lgc*0.22f, 0.0f, 115.0f);
-                float lgr = lampR*0.40f;
-                DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
-                               (Rectangle){ tl[2].position.x - lgr, tl[2].position.y - lgr, lgr*2.0f, lgr*2.0f },
-                               (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, lga });
-                lgr = lampR*0.74f;
-                DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
-                               (Rectangle){ tl[2].position.x - lgr, tl[2].position.y - lgr, lgr*2.0f, lgr*2.0f },
-                               (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(lga*0.34f) });
-                EndBlendMode();
-            }
+            tl[tn].position = (Vector2){ lx + jx, ly + jy };
+            tl[tn].radius = r0;
+            tl[tn].color = (Color){ (unsigned char)clampf(255.0f*torchFade, 0.0f, 255.0f),
+                                    (unsigned char)clampf((float)gc*torchFade, 0.0f, 255.0f),
+                                    (unsigned char)clampf((float)bc*torchFade, 0.0f, 255.0f), 255 };
+            tn++;
         }
-        else
+        tl[tn].position = (Vector2){ 190.0f, 86.0f };
+        tl[tn].radius = 340.0f;
+        tl[tn].color = (Color){ 150, 134, 128, 255 };
+        tn++;
+        tl[tn].position = (Vector2){ cfLx, cfLy };
+        tl[tn].radius = cfr0;
+        tl[tn].color = (Color){ 255, cgc, cbc, 255 };
+        tn++;
+        tl[tn].position = (Vector2){ lampLx, lampLy };
+        tl[tn].radius = lampR;
+        tl[tn].color = (Color){ 255, lgc, lbc, 255 };
+        tn++;
+        Color amb = {
+            (unsigned char)clampf(72.0f + 150.0f*flash, 0.0f, 255.0f),
+            (unsigned char)clampf(78.0f + 162.0f*flash, 0.0f, 255.0f),
+            (unsigned char)clampf(102.0f + 148.0f*flash, 0.0f, 255.0f), 255
+        };
+        rlpspBeginLight2D(&lightTarget, amb);
+        rlpspDrawLight2D(&lightTarget, tl, tn);
+        rlpspEndLight2D(&lightTarget);
+        if (glowTex.id != 0)
+        {
+            BeginBlendMode(BLEND_ADDITIVE);
+            if (torchOn)
+            {
+                unsigned char ga = (unsigned char)clampf((40.0f + (float)gc*0.24f)*torchFade, 0.0f, 120.0f);
+                float gr = r0*0.40f;
+                DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+                               (Rectangle){ lx + jx - gr, ly + jy - gr, gr*2.0f, gr*2.0f },
+                               (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, ga });
+                gr = r0*0.74f;
+                DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+                               (Rectangle){ lx + jx - gr, ly + jy - gr, gr*2.0f, gr*2.0f },
+                               (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(ga*0.34f) });
+            }
+            unsigned char cga = (unsigned char)clampf(45.0f + (float)cgc*0.22f, 0.0f, 115.0f);
+            float cgr = cfr0*0.40f;
+            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+                           (Rectangle){ cfLx - cgr, cfLy - cgr, cgr*2.0f, cgr*2.0f },
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, cga });
+            cgr = cfr0*0.74f;
+            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+                           (Rectangle){ cfLx - cgr, cfLy - cgr, cgr*2.0f, cgr*2.0f },
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(cga*0.34f) });
+            unsigned char lga = (unsigned char)clampf(45.0f + (float)lgc*0.22f, 0.0f, 115.0f);
+            float lgr = lampR*0.40f;
+            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+                           (Rectangle){ lampLx - lgr, lampLy - lgr, lgr*2.0f, lgr*2.0f },
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, lga });
+            lgr = lampR*0.74f;
+            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+                           (Rectangle){ lampLx - lgr, lampLy - lgr, lgr*2.0f, lgr*2.0f },
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(lga*0.34f) });
+            EndBlendMode();
+        }
+    }
+    else
 #endif
+    {
+        if (glowTex.id != 0)
         {
-            if (glowTex.id != 0)
+            BeginBlendMode(BLEND_ADDITIVE);
+            if (torchOn)
             {
+                float gr = r0*0.55f;
+                DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+                               (Rectangle){ lx + jx - gr, ly + jy - gr, gr*2.0f, gr*2.0f },
+                               (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(120.0f*torchFade) });
+            }
+            float cgr = cfr0*0.55f;
+            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+                           (Rectangle){ cfLx - cgr, cfLy - cgr, cgr*2.0f, cgr*2.0f },
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, 105 });
+            float lgr = lampR*0.55f;
+            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+                           (Rectangle){ lampLx - lgr, lampLy - lgr, lgr*2.0f, lgr*2.0f },
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, 105 });
+            EndBlendMode();
+        }
+    }
+    // embers rising from the torch flame
+    if (torchOn)
+    {
+        for (int i = 0; i < 8; i++)
+        {
+            float ph = fmodf(t*0.5f + (float)i*0.371f, 1.0f);
+            if (ph < 0.05f) continue;
+            float ex = lx + sinf((float)i*2.1f + t*2.3f + ph*3.0f)*(4.0f + 10.0f*ph);
+            float ey = ly - 4.0f - ph*54.0f;
+            int a = (int)(230.0f*(1.0f - ph));
+            if (a < 20) continue;
+            DrawRectangle((int)ex, (int)ey, (i & 1)? 2 : 1, (i & 1)? 2 : 1,
+                          (Color){ 255, (unsigned char)(190 - (int)(80.0f*ph)), 80, (unsigned char)a });
+        }
+    }
+    drawTitleCampfireEmbers(t);
+    drawTitleLamp(lampAng, lampTx, lampTy);
+    camTX = saveX; camTY = saveY;
+
+    drawTitleHero(t);
+
+    // ---- menu / sub-screens (drawn after lighting, stays crisp) ----
+    if ((gameState == GS_TITLE) || (inCredits && (introP < 1.0f)))
+    {
+        static const char *items[4] = { "START GAME", "OPTIONS", "CREDITS", "HIGH SCORE" };
+        // selected item: no box and no drifting movement - a soft additive glow plus a
+        // smooth scale pulse in/out (10.0..11.4 px) anchored in place on the left column;
+        // during the CREDITS transition the whole menu slides left with cubic ease-in
+        float menuPulse = 0.5f + 0.5f*sinf(t*4.6f);
+        float menuFs = 10.0f + 1.4f*menuPulse;
+        float menuSp = menuFs/10.0f;
+        Font menuFont = GetFontDefault();
+        for (int i = 0; i < 4; i++)
+        {
+            // left-aligned column on the left side of the title screen (not centred)
+            float y = (float)(166 + i*20);
+            float x = 24.0f + menuSlideX;
+            if (i == menuSel)
+            {
+                float dx = x;
+                float dy = y - (menuFs - 10.0f)*0.5f;
                 BeginBlendMode(BLEND_ADDITIVE);
-                float cgr = cfr0*0.55f;
-                DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
-                               (Rectangle){ cfLx - cgr, cfLy - cgr, cgr*2.0f, cgr*2.0f },
-                               (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, 105 });
-                float lgr = lampR*0.55f;
-                DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
-                               (Rectangle){ lampLx - lgr, lampLy - lgr, lgr*2.0f, lgr*2.0f },
-                               (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, 105 });
+                DrawTextEx(menuFont, items[i], (Vector2){ dx - 1.0f, dy }, menuFs, menuSp, (Color){ 104, 82, 26, 140 });
+                DrawTextEx(menuFont, items[i], (Vector2){ dx + 1.0f, dy }, menuFs, menuSp, (Color){ 104, 82, 26, 140 });
+                DrawTextEx(menuFont, items[i], (Vector2){ dx, dy - 1.0f }, menuFs, menuSp, (Color){ 104, 82, 26, 140 });
+                DrawTextEx(menuFont, items[i], (Vector2){ dx, dy + 1.0f }, menuFs, menuSp, (Color){ 104, 82, 26, 140 });
+                DrawTextEx(menuFont, items[i], (Vector2){ dx - 1.0f, dy - 1.0f }, menuFs, menuSp, (Color){ 88, 68, 20, 80 });
+                DrawTextEx(menuFont, items[i], (Vector2){ dx + 1.0f, dy - 1.0f }, menuFs, menuSp, (Color){ 88, 68, 20, 80 });
+                DrawTextEx(menuFont, items[i], (Vector2){ dx - 1.0f, dy + 1.0f }, menuFs, menuSp, (Color){ 88, 68, 20, 80 });
+                DrawTextEx(menuFont, items[i], (Vector2){ dx + 1.0f, dy + 1.0f }, menuFs, menuSp, (Color){ 88, 68, 20, 80 });
                 EndBlendMode();
+                DrawTextEx(menuFont, items[i], (Vector2){ dx + 1.0f, dy + 1.0f }, menuFs, menuSp, (Color){ 12, 10, 6, 190 });
+                DrawTextEx(menuFont, items[i], (Vector2){ dx, dy }, menuFs, menuSp, (Color){ 255, 246, 140, 255 });
+            }
+            else
+            {
+                DrawTextEx(menuFont, items[i], (Vector2){ x + 1.0f, y + 1.0f }, 10.0f, 1.0f, (Color){ 8, 10, 16, 150 });
+                DrawTextEx(menuFont, items[i], (Vector2){ x, y }, 10.0f, 1.0f, (Color){ 236, 216, 132, 235 });
             }
         }
-        drawTitleCampfireEmbers(t);
-        drawTitleLamp(lampAng, lampTx, lampTy);
-        drawTitleHero(t);
-        camTX = saveX; camTY = saveY;
+    }
+    if (inCredits)
+    {
+        if (introP < 1.0f) return;   // logo/menu still sliding out; credits not started yet
         static const char *clines[] = {
             "CREEPY CRAWLER",
             "",
@@ -5056,211 +5249,23 @@ static void drawTitleScreen(float t, int frame)
         const float speed = 16.0f;
         float travel = (float)cn*lineH + 272.0f + 40.0f;
         float off = fmodf(creditsScroll*speed, travel);
+        Font credFont = GetFontDefault();
         for (int i = 0; i < cn; i++)
         {
             if (clines[i][0] == '\0') continue;
-            int sz = (i == 0)? 12 : 9;
+            // DrawText clamped <10 px to 10 px on the bitmap font; keep the fractional y
+            // (DrawTextEx) so the 16 px/s scroll moves sub-pixel smoothly (the default
+            // font texture is switched to bilinear once the credits start scrolling)
+            float fs = (i == 0)? 12.0f : 10.0f;
             float yy = 274.0f + (float)i*lineH - off;
             if ((yy < -16.0f) || (yy > 286.0f)) continue;
-            int y = (int)floorf(yy);
-            DrawText(clines[i], 25, y + 1, sz, (Color){ 8, 10, 16, 160 });
-            DrawText(clines[i], 24, y, sz,
-                     (i == 0)? (Color){ 255, 236, 176, 255 } : (Color){ 226, 218, 196, 235 });
+            DrawTextEx(credFont, clines[i], (Vector2){ 25.0f, yy + 1.0f }, fs, 1.0f, (Color){ 8, 10, 16, 160 });
+            DrawTextEx(credFont, clines[i], (Vector2){ 24.0f, yy }, fs, 1.0f,
+                       (i == 0)? (Color){ 255, 236, 176, 255 } : (Color){ 226, 218, 196, 235 });
         }
         return;
     }
 
-    // "CRAWLER" shakes slightly like a small earthquake; "CREEPY" sits on top of CRAWLER
-    // and moves along with the same quake translation (fx, fy)
-    float env = 0.78f + 0.22f*sinf(t*0.9f + 0.4f);
-    int qx = (int)floorf(env*(1.7f*sinf(t*3.4f) + 0.8f*sinf(t*6.7f + 1.3f)) + 0.5f);
-    int qy = (int)floorf(env*(1.2f*sinf(t*4.1f + 0.5f) + 0.55f*sinf(t*7.9f + 2.1f)) + 0.5f);
-    float fx = (float)qx, fy = (float)qy;
-    // wind pushes the whole logo downwind and adds a small flutter in strong gusts
-    fx += wind*2.6f;
-    fy += wind*0.8f + ((windAbs > 0.55f)? 0.8f*sinf(t*24.0f)*(windAbs - 0.55f) : 0.0f);
-
-    // line 1 of the rock logo: "CREEPY" (smaller 6 px stones, tightened so letters nearly
-    // touch, seated on top of CRAWLER and quaking with it)
-    if (titleTex.id != 0)
-    {
-        for (int ci = 0; ci < 6; ci++) titleLetter(0, ci, fx, fy);
-    }
-    // vegetation + skeletons resting on the "CREEPY" rock letters, following the tilt of
-    // the letter they sit on and the shared quake
-    titleSpriteOn(0, 0, rcMoss[0], 144.0f, 38.0f, fx, fy);                    // moss on C
-    titleSpriteOn(0, 1, rcMoss[1], 174.0f, 38.0f, fx, fy);                    // moss on R
-    titleSpriteOn(0, 2, rcGrass[0], 205.0f, 14.0f, fx, fy);                   // grass tuft on first E
-    titleSpriteOn(0, 5, rcSkel[0], 298.0f, 22.0f, fx, fy);                    // skeleton lying across Y
-    // chains from the two ceiling ledges down to CRAWLER's C and final R (drawn behind
-    // the rock letters; follow the quake with the letters)
-    {
-        float ctx, cty, rtx, rty;
-        titleLetterTop(1, 0, fx, fy, &ctx, &cty);
-        titleLetterTop(1, 6, fx, fy, &rtx, &rty);
-        drawTitleChain(108.0f, 18.0f, ctx, cty);
-        drawTitleChain(402.0f, 18.0f, rtx, rty);
-    }
-    if (titleTex.id != 0)
-    {
-        for (int ci = 0; ci < 7; ci++) titleLetter(1, ci, fx, fy);
-    }
-    titleSpriteOn(1, 0, rcMoss[0], 94.0f, 94.0f, fx, fy);                      // moss on C
-    titleSpriteOn(1, 3, rcMoss[1], 220.0f, 94.0f, fx, fy);                     // moss on W
-    titleSpriteOn(1, 4, rcVine[1], 260.0f, 92.0f, fx, fy);                     // vine over L
-    titleSpriteOn(1, 5, rcGrass[1], 306.0f, 62.0f, fx, fy);                    // fern on E
-    titleSpriteOn(1, 6, rcMoss[0], 346.0f, 94.0f, fx, fy);                     // moss on last R
-
-    // wall torch attached to the right end of "CRAWLER" (shakes with the word)
-    const float tX = 382.0f + fx, tY = 105.0f + fy;
-    int tf = ((int)(t*9.0f) & 1);
-    DrawTexturePro(atlas, rcWallTorch[tf], (Rectangle){ tX, tY, 36.0f, 36.0f },
-                   (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
-
-    // trembling torch light: stronger flicker + position jitter + radius pulse
-    float lx = tX + 26.0f, ly = tY + 6.0f;
-    float flick = 0.90f + 0.07f*sinf(t*11.3f) + 0.05f*sinf(t*26.7f + 0.8f) + 0.035f*sinf(t*4.7f + 0.3f);
-    float k = clampf(flick, 0.72f, 1.00f);
-    unsigned char gc = (unsigned char)clampf(150.0f*k, 0.0f, 255.0f);
-    unsigned char bc = (unsigned char)clampf(62.0f*k, 0.0f, 255.0f);
-    float r0 = 265.0f*flick;
-    float jx = 6.0f*sinf(t*17.0f) + 3.0f*sinf(t*31.0f + 0.6f) + 1.5f*sinf(t*53.0f);
-    float jy = 4.0f*sinf(t*13.0f + 0.7f) + 2.0f*sinf(t*37.0f + 1.9f);
-#if CAVE_LIGHTS
-    if (lightReady)
-    {
-        PspLight2D tl[4];
-        tl[0].position = (Vector2){ lx + jx, ly + jy };
-        tl[0].radius = r0;
-        tl[0].color = (Color){ 255, gc, bc, 255 };
-        tl[1].position = (Vector2){ 190.0f, 86.0f };
-        tl[1].radius = 340.0f;
-        tl[1].color = (Color){ 150, 134, 128, 255 };
-        tl[2].position = (Vector2){ cfLx, cfLy };
-        tl[2].radius = cfr0;
-        tl[2].color = (Color){ 255, cgc, cbc, 255 };
-        tl[3].position = (Vector2){ lampLx, lampLy };
-        tl[3].radius = lampR;
-        tl[3].color = (Color){ 255, lgc, lbc, 255 };
-        Color amb = {
-            (unsigned char)clampf(72.0f + 150.0f*flash, 0.0f, 255.0f),
-            (unsigned char)clampf(78.0f + 162.0f*flash, 0.0f, 255.0f),
-            (unsigned char)clampf(102.0f + 148.0f*flash, 0.0f, 255.0f), 255
-        };
-        rlpspBeginLight2D(&lightTarget, amb);
-        rlpspDrawLight2D(&lightTarget, tl, 4);
-        rlpspEndLight2D(&lightTarget);
-        if (glowTex.id != 0)
-        {
-            BeginBlendMode(BLEND_ADDITIVE);
-            unsigned char ga = (unsigned char)clampf(40.0f + (float)gc*0.24f, 0.0f, 120.0f);
-            float gr = r0*0.40f;
-            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
-                           (Rectangle){ tl[0].position.x - gr, tl[0].position.y - gr, gr*2.0f, gr*2.0f },
-                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, ga });
-            gr = r0*0.74f;
-            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
-                           (Rectangle){ tl[0].position.x - gr, tl[0].position.y - gr, gr*2.0f, gr*2.0f },
-                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(ga*0.34f) });
-            unsigned char cga = (unsigned char)clampf(45.0f + (float)cgc*0.22f, 0.0f, 115.0f);
-            float cgr = cfr0*0.40f;
-            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
-                           (Rectangle){ tl[2].position.x - cgr, tl[2].position.y - cgr, cgr*2.0f, cgr*2.0f },
-                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, cga });
-            cgr = cfr0*0.74f;
-            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
-                           (Rectangle){ tl[2].position.x - cgr, tl[2].position.y - cgr, cgr*2.0f, cgr*2.0f },
-                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(cga*0.34f) });
-            unsigned char lga = (unsigned char)clampf(45.0f + (float)lgc*0.22f, 0.0f, 115.0f);
-            float lgr = lampR*0.40f;
-            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
-                           (Rectangle){ tl[3].position.x - lgr, tl[3].position.y - lgr, lgr*2.0f, lgr*2.0f },
-                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, lga });
-            lgr = lampR*0.74f;
-            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
-                           (Rectangle){ tl[3].position.x - lgr, tl[3].position.y - lgr, lgr*2.0f, lgr*2.0f },
-                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(lga*0.34f) });
-            EndBlendMode();
-        }
-    }
-    else
-#endif
-    {
-        if (glowTex.id != 0)
-        {
-            BeginBlendMode(BLEND_ADDITIVE);
-            float gr = r0*0.55f;
-            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
-                           (Rectangle){ lx + jx - gr, ly + jy - gr, gr*2.0f, gr*2.0f },
-                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, 120 });
-            float cgr = cfr0*0.55f;
-            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
-                           (Rectangle){ cfLx - cgr, cfLy - cgr, cgr*2.0f, cgr*2.0f },
-                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, 105 });
-            float lgr = lampR*0.55f;
-            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
-                           (Rectangle){ lampLx - lgr, lampLy - lgr, lgr*2.0f, lgr*2.0f },
-                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, 105 });
-            EndBlendMode();
-        }
-    }
-    // embers rising from the torch flame
-    for (int i = 0; i < 8; i++)
-    {
-        float ph = fmodf(t*0.5f + (float)i*0.371f, 1.0f);
-        if (ph < 0.05f) continue;
-        float ex = lx + sinf((float)i*2.1f + t*2.3f + ph*3.0f)*(4.0f + 10.0f*ph);
-        float ey = ly - 4.0f - ph*54.0f;
-        int a = (int)(230.0f*(1.0f - ph));
-        if (a < 20) continue;
-        DrawRectangle((int)ex, (int)ey, (i & 1)? 2 : 1, (i & 1)? 2 : 1,
-                      (Color){ 255, (unsigned char)(190 - (int)(80.0f*ph)), 80, (unsigned char)a });
-    }
-    drawTitleCampfireEmbers(t);
-    drawTitleLamp(lampAng, lampTx, lampTy);
-    camTX = saveX; camTY = saveY;
-
-    drawTitleHero(t);
-
-    // ---- menu / sub-screens (drawn after lighting, stays crisp) ----
-    if (gameState == GS_TITLE)
-    {
-        static const char *items[4] = { "START GAME", "OPTIONS", "CREDITS", "HIGH SCORE" };
-        // selected item: no box and no drifting movement - a soft additive glow plus a
-        // smooth scale pulse in/out (10.0..11.4 px) anchored in place on the left column
-        float menuPulse = 0.5f + 0.5f*sinf(t*4.6f);
-        float menuFs = 10.0f + 1.4f*menuPulse;
-        float menuSp = menuFs/10.0f;
-        Font menuFont = GetFontDefault();
-        for (int i = 0; i < 4; i++)
-        {
-            // left-aligned column on the left side of the title screen (not centred)
-            int y = 166 + i*20;
-            int x = 24;
-            if (i == menuSel)
-            {
-                float dx = (float)x;
-                float dy = (float)y - (menuFs - 10.0f)*0.5f;
-                BeginBlendMode(BLEND_ADDITIVE);
-                DrawTextEx(menuFont, items[i], (Vector2){ dx - 1.0f, dy }, menuFs, menuSp, (Color){ 104, 82, 26, 140 });
-                DrawTextEx(menuFont, items[i], (Vector2){ dx + 1.0f, dy }, menuFs, menuSp, (Color){ 104, 82, 26, 140 });
-                DrawTextEx(menuFont, items[i], (Vector2){ dx, dy - 1.0f }, menuFs, menuSp, (Color){ 104, 82, 26, 140 });
-                DrawTextEx(menuFont, items[i], (Vector2){ dx, dy + 1.0f }, menuFs, menuSp, (Color){ 104, 82, 26, 140 });
-                DrawTextEx(menuFont, items[i], (Vector2){ dx - 1.0f, dy - 1.0f }, menuFs, menuSp, (Color){ 88, 68, 20, 80 });
-                DrawTextEx(menuFont, items[i], (Vector2){ dx + 1.0f, dy - 1.0f }, menuFs, menuSp, (Color){ 88, 68, 20, 80 });
-                DrawTextEx(menuFont, items[i], (Vector2){ dx - 1.0f, dy + 1.0f }, menuFs, menuSp, (Color){ 88, 68, 20, 80 });
-                DrawTextEx(menuFont, items[i], (Vector2){ dx + 1.0f, dy + 1.0f }, menuFs, menuSp, (Color){ 88, 68, 20, 80 });
-                EndBlendMode();
-                DrawTextEx(menuFont, items[i], (Vector2){ dx + 1.0f, dy + 1.0f }, menuFs, menuSp, (Color){ 12, 10, 6, 190 });
-                DrawTextEx(menuFont, items[i], (Vector2){ dx, dy }, menuFs, menuSp, (Color){ 255, 246, 140, 255 });
-            }
-            else
-            {
-                DrawText(items[i], x + 1, y + 1, 10, (Color){ 8, 10, 16, 150 });
-                DrawText(items[i], x, y, 10, (Color){ 236, 216, 132, 235 });
-            }
-        }
-    }
     else if (gameState == GS_HIGHSCORE)
     {
         DrawText("HIGH SCORE", 178, 90, 16, (Color){ 255, 232, 168, 255 });

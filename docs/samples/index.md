@@ -318,13 +318,19 @@ bones) and two 18×15 treasure chests (closed, open with gold glint).
   blown olive/brown leaves drifting down and across the lower screen (`y` loops 150–245 at
   10–24 px/s), both moving with the accumulated wind travel so direction and strength read at
   a glance (credits keep the wind, rain, fog, lamp, campfire and hero). Menu: **START GAME**, **OPTIONS** (music ON/OFF, sound FX ON/OFF),
-  **CREDITS** (the rock logo, chains, decorations, torch and menu disappear; the storm backdrop, the
-  rock floor ledge, campfire (with its light/glow/embers), both ceiling ledges + hanging oil
-  lamp and the idle explorer hero stay on screen while the
+  **CREDITS** (enter transition: the menu accelerates leftwards out of the screen and the
+  hanging rock logo - letters, chains, decorations and torch - accelerates upwards out of
+  the screen, both using cubic ease-in `p³` over `CREDITS_INTRO_DUR` 0.75 s; the torch light
+  rides up with the torch and fades out with `1-p³`; the credit text starts only after both
+  are gone; the storm backdrop, rock floor ledge, campfire (with its light/glow/embers),
+  both ceiling ledges + hanging oil lamp and the idle explorer hero stay on screen while the
   credit lines - procedural art, rFXGen CC0 SFX, the Creepy Cavern Crawl track - scroll up
   slowly from the bottom of the screen at 16 px/s, looping, in a left-aligned column at x=24
-  (title line 12 px, body lines 9 px; leaves the right-side campfire and hero clear), with no
-  fixed hint text)
+  (title line 12 px, body lines 10 px - `DrawText` clamps 9 px to 10 px - leaving the
+  right-side campfire and hero clear), with no fixed hint text; lines are drawn via
+  `DrawTextEx` with a fractional y and the default font texture switched to BILINEAR while
+  credits scroll, fixing the 1-px stepping of the old `floorf(yy)` path (16 px/s = 0.267 px
+  per 60 fps frame))
   and **HIGH SCORE** (best
   score + best cave, persisted to `intothecaves.sav` when writable); D-pad up/down moves,
   X/START selects, Circle goes back. The four menu items are **left-aligned in a column on the
@@ -338,7 +344,11 @@ bones) and two 18×15 treasure chests (closed, open with gold glint).
   shows the run score. A `DEBUG_FLAGS="-DTITLE_TEST"` build steps through every menu screen and
   starts a run automatically (logged `TITLE TEST frame=… state=… menu=… opt=… music=… sfx=…`;
   it opens with `music=0 sfx=0` by default and frame 40 flips SOUND FX to `sfx=1`);
-  while CREDITS is open the credit lines move up 54 px in 200 frames (16 px/s measured).
+  TITLE_TEST opens CREDITS at frame 80 and closes it at frame 95 (inside the 0.75 s
+  transition, so no credit text yet); the transition and scrolling are verified with a
+  temporary longer credits hold build (credits held to frame 805, FRAMES=700: frame 699
+  state=2 shows the full credit column; frame 105 capture shows the menu slid left and the
+  logo moved up mid-transition; frame 420 shows the credits scrolling).
 - **Level method (Spelunky rooms)**: a 4×4 grid of 10×8 tile rooms (40×32 tiles = 480×384 logical
   px, multiple screens). A randomized **Kruskal spanning tree** over the 16 rooms (24 grid edges,
   Fisher-Yates shuffled with a per-level xorshift RNG) picks 15 connecting edges, each setting exit
@@ -508,11 +518,11 @@ bones) and two 18×15 treasure chests (closed, open with gold glint).
   doorway to x=227 logical (which pans the camera) — logging `CAVE TEST frame=… pos=… ground=…
   rope=… chicks=… potions=… pots=… bullets=… level=… complete=…` every 60 frames and
   `CAVE pot broken / chick / potion / complete / next` events.
-It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.683 ms / 59.94 fps** on
+It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.685 ms / 59.93 fps** on
 the title screen with wind + fog + rain + lightning + campfire + floor ledge + ceiling hanging lamp
-and chains (`work 8.890 ms`, swap 11.036 ms; TITLE_TEST 200f on Street 16.634 ms / 60.12 fps,
-work 8.843 ms) and **16.681 ms / 59.95 fps** in the CAVE_TEST gameplay run on the PSP Street
-(`work 4.624 ms`, lights ~40-50 with campfires), ME audio with sound off
+and chains (`work 9.043 ms`, swap 10.912 ms; TITLE_TEST 200f on Street 16.707 ms / 59.85 fps,
+work 8.765 ms) and **16.681 ms / 59.95 fps** in the CAVE_TEST gameplay run on the PSP Street
+(`work 4.707 ms`, lights ~40-50 with campfires), ME audio with sound off
 `backend=0 blocks=0 underruns=0 clips=0`;
 the playable build (lights ~40 per level, silent by default) logs `FRAME 60…720 fps 60` on the
 PSP-1000 (222 MHz default) and `FRAME 60…780 fps 60` on the PSP Street. VRAM
