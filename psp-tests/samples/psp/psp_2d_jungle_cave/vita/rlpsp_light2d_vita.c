@@ -9,6 +9,7 @@
  */
 #include "platforms/rlpsp_light2d.h"
 #include "vita_compat.h"
+#include "vita_post.h"
 
 #include <math.h>
 #include <string.h>
@@ -16,12 +17,20 @@
 #define CAVE_LOGICAL_W 480.0f
 #define CAVE_LOGICAL_H 272.0f
 
+#ifndef CAVE_LIGHT_DOWNSCALE
+    #define CAVE_LIGHT_DOWNSCALE 2
+#endif
+
 static PspLight2DTarget *s_active;
 static int s_fallback;
 
 static void make_falloff(PspLight2DTarget *t)
 {
+#if CAVE_LIGHT_DOWNSCALE <= 1
+    const int n = 128;              /* 480x272 target: finer falloff (matches PlayOS) */
+#else
     const int n = 64;
+#endif
     Image img = GenImageColor(n, n, (Color){ 255, 255, 255, 0 });
     Color *px = (Color *)img.data;
     if (px != NULL) {
@@ -78,6 +87,7 @@ void rlpspBeginLight2D(PspLight2DTarget *t, Color ambient)
         BeginBlendMode(BLEND_ADDITIVE);
         return;
     }
+    if (vita_post_active()) EndTextureMode();   /* v2d: cannot nest BeginTextureMode */
     BeginTextureMode(t->rt);
     ClearBackground(ambient);
     BeginBlendMode(BLEND_ADDITIVE);
@@ -113,7 +123,8 @@ void rlpspEndLight2D(PspLight2DTarget *t)
         EndBlendMode();
     } else {
         EndTextureMode();
-        BeginMode2D(vita_screen_camera());
+        if (vita_post_active()) vita_post_resume_scene();
+        else BeginMode2D(vita_screen_camera());
         BeginBlendMode(BLEND_MULTIPLIED);
         DrawTexturePro(t->rt.texture,
                        (Rectangle){ 0.0f, 0.0f, (float)t->rt.texture.width,

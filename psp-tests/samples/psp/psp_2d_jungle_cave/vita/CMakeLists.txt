@@ -24,7 +24,12 @@ set(GAME_TITLE_ID "VJCV00001" CACHE STRING "9-character title ID (4 letters + 5 
 set(CAVE_FRAMES "0" CACHE STRING "Frame limit (0 = play until quit / WindowShouldClose)")
 set(CAVE_VSYNC "1" CACHE STRING "1 = 60 Hz vblank pacing")
 set(CAVE_LIGHTS "1" CACHE STRING "1 = 2D lightmap pass, 0 = control arm")
-set(CAVE_LIGHT_DOWNSCALE "2" CACHE STRING "Lightmap target downscale (2 = 240x136)")
+set(CAVE_LIGHT_DOWNSCALE "1" CACHE STRING "Lightmap target downscale (1 = 480x272, 2 = 240x136, 3 = 160x91)")
+if(NOT CAVE_LIGHT_DOWNSCALE MATCHES "^[1-3]$")
+    message(FATAL_ERROR "CAVE_LIGHT_DOWNSCALE must be 1, 2 or 3 (got '${CAVE_LIGHT_DOWNSCALE}')")
+endif()
+option(CAVE_HD_BACKDROP "512x272 HD backdrop textures (OFF = 256x128 baseline)" ON)
+option(CAVE_POST "Post-process pass (480x272 scene RT + v2d grade; OFF = direct 2x path)" OFF)
 set(CAVE_FIXED_SEED "" CACHE STRING "Fixed boot seed (hex/int) for determinism; empty = time seed")
 option(CAVE_TEST "Scripted CAVE_TEST run" OFF)
 option(TITLE_TEST "Scripted TITLE_TEST menu navigation" OFF)
@@ -69,6 +74,7 @@ add_custom_command(
 add_executable(psp_2d_jungle_cave
     "${CMAKE_CURRENT_LIST_DIR}/../main.c"
     "${CMAKE_CURRENT_LIST_DIR}/vita_compat.c"
+    "${CMAKE_CURRENT_LIST_DIR}/vita_post.c"
     "${CMAKE_CURRENT_LIST_DIR}/rlpsp_light2d_vita.c"
     "${CMAKE_CURRENT_LIST_DIR}/psp_counters_vita.c"
     "${CAVE_AUDIO_C}"
@@ -88,6 +94,16 @@ target_compile_definitions(psp_2d_jungle_cave PRIVATE
     CAVE_LIGHTS=${CAVE_LIGHTS}
     CAVE_LIGHT_DOWNSCALE=${CAVE_LIGHT_DOWNSCALE}
 )
+if(CAVE_HD_BACKDROP)
+    target_compile_definitions(psp_2d_jungle_cave PRIVATE CAVE_HD_BACKDROP=1)
+else()
+    target_compile_definitions(psp_2d_jungle_cave PRIVATE CAVE_HD_BACKDROP=0)
+endif()
+if(CAVE_POST)
+    target_compile_definitions(psp_2d_jungle_cave PRIVATE CAVE_POST=1)
+else()
+    target_compile_definitions(psp_2d_jungle_cave PRIVATE CAVE_POST=0)
+endif()
 if(CAVE_TEST)
     target_compile_definitions(psp_2d_jungle_cave PRIVATE CAVE_TEST)
 endif()

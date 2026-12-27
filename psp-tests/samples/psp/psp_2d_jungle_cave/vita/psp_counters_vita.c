@@ -63,4 +63,16 @@ void PspCountersDump(const char *tag, int frames)
              as.decode_errors, as.mix_us_avg, as.mix_us_max, ms.cdram_used, ms.cdram_total,
              ms.main_used, ms.main_total, ms.audio_used, ms.audio_total);
     TraceLog(LOG_INFO, "v2d %s build=%s", v2d_version(), v2d_build_id());
+#if defined(CAVE_PROFILE)
+    V2dProfStats ps;
+    memset(&ps, 0, sizeof(ps));
+    v2d_prof_get_stats(&ps);
+    TraceLog(LOG_INFO,
+             "PROF %s samples=%u frame_ms=%.3f wait_ms=%.3f record_ms=%.3f submit_ms=%.3f",
+             tag, ps.span[V2D_PROF_SPAN_FRAME].samples,
+             (double)ps.span[V2D_PROF_SPAN_FRAME].avg_us * 1e-3,
+             (double)ps.span[V2D_PROF_SPAN_WAIT].avg_us * 1e-3,
+             (double)ps.span[V2D_PROF_SPAN_RECORD].avg_us * 1e-3,
+             (double)ps.span[V2D_PROF_SPAN_SUBMIT].avg_us * 1e-3);
+#endif
 }

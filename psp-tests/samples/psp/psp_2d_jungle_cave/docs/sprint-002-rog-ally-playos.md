@@ -8,9 +8,9 @@
 | PlayOS runtime | ROG Ally dev image `0.3.49` (slot b; kernel 7.4.0, Mesa 26.3.2, wlroots 0.20.2, libplayos 0.7.0, device profile `rog-ally`); `playos-devd` on 0.3.49 predates S94 `games_deploy` — see §5.9 |
 | Devices | ROG Ally (2023) RC71L, 1920×1080, AMD Ryzen Z1 Extreme / AMDGPU. PSP-1000 and PS Vita PCH-1000 remain the other two targets |
 | Title / version (proposed) | PlayOS id `com.playos.sample-jungle-cave`; name "Creepy Cavern Crawl"; version `1.0.0`; executable `bin/game`; graphics `gles3`; architecture `x86_64` |
-| Started / closed | 2026-12-26 / — |
-| Tasks | T0–T16 `todo` (specification only) |
-| Status | **Open — specification ready (2026-12-26)**; no implementation yet |
+| Started / closed | 2026-12-26 / 2026-12-26 |
+| Tasks | T0–T12, T14–T16 `done`; T13 `blocked` (PSP clean; Vita regression rerun permission-denied); T15 `done` (PlayOS memory map/skill write-back) |
+| Status | **Closed (2026-12-26)** — implemented and verified on the ROG Ally dev image (`0.3.49`, old devd → manual ustar staging): 1920×1080, 60 fps, XM audio, saves, input, overlay BACKGROUND/FOREGROUND, clean SIGTERM exit; PSP regression 0 warnings / 0 PlayOS tokens; Vita regression not rerun (toolchain permission-denied); overlay "Quit Game" lifecycle TERMINATE path and S94 `playos deploy` CLI path parked |
 
 ## 0. Handover
 
@@ -249,7 +249,8 @@ $DEV shot --out /tmp/jc-shot.png          # shell wlr-screencopy; captures a run
      reuse `vita/include/platforms/rlpsp_light2d.h`; `assets/icon.png` is the only added payload
      subfolder; `docs/` holds the sprint.
   2. **Guard:** `CAVE_PLAYOS` only in `main.c`; PSP/Vita codegen unchanged.
-  3. **Scaling:** dynamic camera scaling + letterbox (`scale = min(w/480, h/272)`), no canvas RT.
+  3. **Scaling:** dynamic camera scaling + full-bleed on near-16:9 (`scale = 4.0` at 1920×1080;
+     letterbox fallback `min(w/480, h/272)` for far-off aspects), no canvas RT.
   4. **Lighting:** PlayOS lightmap shim on a 240×136 `LoadRenderTexture` (same API as PSP/Vita),
      flipped on composite, screen camera re-applied after `EndTextureMode`.
   5. **Audio:** keep embedded XM (`SUPPORT_FILEFORMAT_XM=1`); OGG fallback only if broken;
@@ -261,8 +262,10 @@ $DEV shot --out /tmp/jc-shot.png          # shell wlr-screencopy; captures a run
      freeze sim (`frame`/`t` unchanged), cheap frame + `EndDrawing()` + `WaitTime(0.05)`,
      mute/pause audio; `BACKGROUND` → same freeze/mute without the save; `FOREGROUND`/`RESUME` →
      resume.
-  8. **Pacing:** `SetTargetFPS(VSYNC ? 60 : 0)` on PlayOS (default 60); no extra
-     `PollInputEvents()`; `PSP_SetVsync` is a no-op in the shim.
+  8. **Pacing:** device uses `platform_playos_set_frame_pacing(VSYNC, 60)` + `SetTargetFPS(0)`
+     (implemented via `cave_playos_set_pacing`; `SetTargetFPS(60)` measured ~55.6 fps on the
+     Ally); desktop uses `SetTargetFPS(VSYNC ? 60 : 0)`; no extra `PollInputEvents()`;
+     `PSP_SetVsync` is a no-op in the shim.
   9. **Manifest:** id `com.playos.sample-jungle-cave`; `executable: bin/game`; `api_version: 1`;
      `graphics: gles3`; `architecture: x86_64`; `controllers: true`; `network: false`;
      `icon: assets/icon.png` (copied from existing `vita/sce_sys/icon0.png`, 128×128; a 256×256
@@ -450,28 +453,41 @@ and warning-free from the same checkout.
 
 ### 5.5 Scaling math (480×272 → fullscreen)
 
-`scale = min(GetScreenWidth()/480.0, GetScreenHeight()/272.0)`; origin
-`lx = (W - 480*scale)/2`, `ly = (H - 272*scale)/2` (letterbox):
+The logical frame is 480×272 (30:17 ≈ 16:9). PlayOS uses a **full-bleed** mapping on near-16:9
+surfaces and falls back to a centred **letterbox** on other aspect ratios:
 
-| Output | scale | dst | bars |
-|---|---|---|---|
-| 1920×1080 (Ally) | 3.970588 | 1905.88 × 1080 | 7.06 px left/right |
-| 1280×720 | 2.647059 | 1270.59 × 720 | 4.71 px left/right |
-| 3840×2160 | 7.941176 | 3811.76 × 2160 | 14.12 px left/right |
+```
+sx = W/480, sy = H/272, fit = min(sx, sy), fill = max(sx, sy)
+fill if (480 - W/fill <= 3) and (272 - H/fill <= 3) else fit   # crop <= ~3 logical px per axis
+lx = (W - 480*scale)/2, ly = (H - 272*scale)/2
+```
 
+| Output | mode | scale | dst | bars / crop |
+|---|---|---|---|---|
+| 1920×1080 (Ally) | fill | 4.0 (integer) | 1920 × 1088 | 1 logical px cropped top + bottom, no bars |
+| 1280×720 | fill | 2.666667 | 1280 × 725.33 | 1 logical px cropped top + bottom, no bars |
+| 3840×2160 | fill | 8.0 (integer) | 3840 × 2176 | 1 logical px cropped top + bottom, no bars |
+| 2560×1080 (21:9) | fit | 3.970588 | 1905.88 × 1080 | 7.06 px left/right (letterbox) |
+| 1024×768 (4:3) | fit | 2.133333 | 1024 × 580.27 | 93.87 px top/bottom (letterbox) |
+
+- Why full-bleed: with letterbox on 16:9, the ~7 px side margins showed the parallax layers'
+  adjacent pixel-art texel (the layers are stretched 2×: 256 texels over 512 logical px), so a
+  thin vertical strip at each edge differed from the neighbouring scene column — reported on the
+  Ally as bright vertical lines blending with the parallax. Filling with exact 4× integer scale
+  removes the margins and gives uniform 4×4 art pixels.
 - **Screen camera** (all screen-space draws: backdrop, title/credits, HUD, lightmap composite,
   glow): `{ offset = (lx, ly), target = (0,0), zoom = scale }` → logical (0,0)..(480,272) maps
-  to the letterboxed rectangle.
+  to the visible rectangle (cropped 1 logical px top/bottom at 16:9).
 - **World camera** (`makeCaveCam`): `{ offset = (lx + 240*scale, ly + 136*scale), target =
   (camTX, camTY), zoom = ZOOM * scale }` → exact logical projection scaled by `scale`.
 - `buildFrameLights` stays in logical screen coords (`(lx-camTX)*ZOOM + 240`, etc.), unaffected;
-  the 240×136 lightmap covers the 480×272 logical frame and is composited under the screen
-  camera, so it scales with the scene.
-- Fractional `scale = 3.970588` at 1080p means point-sampled art has an uneven 3/4-row texel
-  pattern (identical to a 480×272 canvas blitted at 3.97×; the existing PlayOS samples accept
-  this for 800×450). Rejected alternatives: integer 3× (1440×816, 27% wasted screen) and a
-  canvas RT (blocked by single-level `BeginTextureMode`, see §5.3). Revisit only if visual
-  review calls it out.
+  the 240×136 lightmap is composited over `cave_playos_screen_bounds()` (`y0..y1` = 1..271 on
+  16:9) with the source rect starting at logical row `y1` (`(272 - y1)*th/272`, negative height).
+- Full-bleed on 16:9 changes the visible logical range to `x 0..480, y 1..271`; the backdrop,
+  world tiles, title ceiling/floor and HUD all stay inside it (HUD panel starts at y=6). Cropping
+  1 logical px top/bottom changes no gameplay/simulation math. Desktop testing can set
+  `CAVE_WINDOW=1920x1080` (e.g. under Xvfb) to reproduce the device surface; the PlayOS backend
+  ignores the requested window size and uses the fullscreen compositor surface.
 
 ### 5.6 Lightmap feasibility
 
@@ -567,7 +583,7 @@ and warning-free from the same checkout.
 | `main.c` | shared game; add `CAVE_PLAYOS` guarded branches (guard table §6.4) | changed |
 | `CMakeLists.txt` | PlayOS SDK CMake project at the sample root (compiles `main.c` + PlayOS shims; never used by PSP/Vita) | added |
 | `manifest.json` | PlayOS game manifest (`com.playos.sample-jungle-cave`, `bin/game`) | added |
-| `playos_compat.h/.c` | PSP→PlayOS shims (`PSP_MODULE_INFO`/`PSP_MAIN_THREAD_ATTR`, `PSP_TEXTURE_*`, `PSP_SetTextureFormat`, `PSP_SetVsync`, `PSP_TextCacheCreate/Replay`), dynamic `cave_playos_screen_camera()`/`cave_playos_world_camera()`, `cave_playos_save_path()`, lifecycle state + `SIGTERM` | added |
+| `playos_compat.h/.c` | PSP→PlayOS shims (`PSP_MODULE_INFO`/`PSP_MAIN_THREAD_ATTR`, `PSP_TEXTURE_*`, `PSP_SetTextureFormat`, `PSP_SetVsync`, `PSP_TextCacheCreate/Replay`), dynamic `cave_playos_screen_camera()`/`cave_playos_world_camera()`/`cave_playos_screen_bounds()`, `cave_playos_save_path()`, lifecycle state + `SIGTERM` | added |
 | `rlpsp_light2d_playos.c` | PlayOS implementation of `platforms/rlpsp_light2d.h` (240×136 RT, falloff, additive, multiply, flip, screen camera) | added |
 | `psp_counters_playos.c` | `PspCountersReset/Dump/SwapSeconds/SwapCalls` + `pspCounters` for PlayOS (stubs + `COUNT` log) | added |
 | `assets/icon.png` | library icon payload (copy of `vita/sce_sys/icon0.png`, 128×128; 256×256 optional) — the only added subfolder | added |
@@ -613,7 +629,7 @@ with these additions:
 | `PLAYOS_PROFILE` | `device` | set by `build-device.sh`/`build-desktop.sh`; selects toolchain, libplayos and raylib backend |
 | `PLAYOS_RAYLIB_VARIANT` | `es3` | `es3` (primary, `raylib-playos.pc`) or `gl43` (`raylib-playos-gl43.pc`) |
 | `CAVE_FRAMES` | `0` | `-DFRAMES=`; interactive when ≤ 0; capture/soak/test when > 0 |
-| `CAVE_VSYNC` | `1` | `-DVSYNC=`; PlayOS uses `SetTargetFPS(VSYNC ? 60 : 0)` |
+| `CAVE_VSYNC` | `1` | `-DVSYNC=`; device uses `platform_playos_set_frame_pacing(VSYNC, 60)` + `SetTargetFPS(0)`; desktop `SetTargetFPS(VSYNC ? 60 : 0)` |
 | `CAVE_LIGHTS` / `CAVE_LIGHT_DOWNSCALE` | `1` / `2` | light pass on/off + 240×136 RT (3 = 160×91 control) |
 | `CAVE_TEST` | OFF | scripted 600-frame gameplay (`GS_PLAY` at boot, saves off) |
 | `TITLE_TEST` | OFF | scripted menu flow (saves stay on) |
@@ -645,12 +661,14 @@ int  PSP_TextCacheReplay(int id);                         /* DrawTextEx */
 void cave_playos_save_path(char *buf, int size);               /* saves_path()/intothecaves.sav */
 
 Camera2D cave_playos_screen_camera(void);                      /* offset=(lx,ly), zoom=scale */
-Camera2D cave_playos_world_camera(Vector2 target, float zoom); /* center+letterbox, zoom*scale */
+Camera2D cave_playos_world_camera(Vector2 target, float zoom); /* center + offset, zoom*scale */
+void cave_playos_screen_bounds(float *x0, float *y0, float *x1, float *y1); /* visible logical rect */
 float cave_playos_video_scale(void);
 float cave_playos_video_x(void), cave_playos_video_y(void);
 
 void cave_playos_log_startup(void);                         /* CAVE playos api=… os=… device=… window=… */
-int  cave_playos_quit_requested(void);                     /* signal or TERMINATE flag */
+void cave_playos_set_pacing(int vsync);                    /* device: backend pacing 60 Hz + SetTargetFPS(0); desktop: SetTargetFPS */
+int  cave_playos_quit_requested(void);                     /* SIGTERM/SIGINT flag */
 void cave_playos_install_signals(void);                    /* SIGTERM/SIGINT -> quit */
 ```
 
@@ -691,16 +709,18 @@ Compat functions use a `cave_playos_` prefix so they never collide with libplayo
   `musicEnabled`; does not mutate the OPTIONS flags. `UpdateMusicStream` skipped while
   backgrounded.
 
-### 6.4 Guarded `main.c` changes inventory (anchors on the 4980-line working tree, 2026-12-26)
+### 6.4 Guarded `main.c` changes inventory (pre-implementation anchors, 4980-line tree, 2026-12-26)
+
+These are the planning anchors from the reviewed pre-implementation WIP tree. The implemented
+tree is 5478 lines and the final guard map/anchors are in `docs/memory-map.md` §4.10 (re-grep
+before editing).
 
 Every shared-file PlayOS branch is `#if defined(CAVE_PLAYOS)` or `#elif defined(CAVE_PLAYOS)`;
-PSP-only code gets `#if !defined(CAVE_VITA) && !defined(CAVE_PLAYOS)`. Re-grep before editing
-(the tree carries an uncommitted hero-sprite WIP; anchors are from the 4980-line tree, sha256
-`dbb636cb…`).
+PSP-only code gets `#if !defined(CAVE_VITA) && !defined(CAVE_PLAYOS)`.
 
 | Concern | `main.c` anchor | PSP / Vita today | PlayOS branch |
 |---|---|---|---|
-| Build note (comment) | 87–104 (Vita block 97–104) | PSP `make` / Vita `cmake` notes | add PlayOS SDK build note after the Vita block (`playos build`, 480×272→fullscreen letterbox note) |
+| Build note (comment) | 87–104 (Vita block 97–104) | PSP `make` / Vita `cmake` notes | add PlayOS SDK build note after the Vita block (`playos build`, 480×272→fullscreen full-bleed scaling note) |
 | PSP-only headers | 143–146 (`#if !defined(CAVE_VITA)` 144) | `<pspkernel.h>`, `<psppower.h>` | add `&& !defined(CAVE_PLAYOS)` |
 | Vita-only headers | 159–162 (`#if defined(CAVE_VITA)` 159) | `"vita_compat.h"`, `"audio_data_vita.h"` | `#elif defined(CAVE_PLAYOS)` → `#include "playos_compat.h"` (before module macros at 164–165) |
 | Module macros | 164–165 | PSP macros / Vita empty `extern` | empty `extern` declarations from `playos_compat.h` |
@@ -735,27 +755,47 @@ Status vocabulary (exact words, single-grep auditable): `todo` · `doing` · `do
 
 | ID | Task | Status | Verification | Evidence |
 |---|---|---|---|---|
-| T0 | Baseline snapshot, SDK and device preconditions | `todo` | HEAD/hash/line count recorded; SDK versions + `playos doctor`; PSP/Vita builds; Ally reachable, devd capability; host display/emulator status | §8 rows |
-| T1 | PlayOS build scaffold at the sample root (`CMakeLists.txt`, `manifest.json`, `assets/icon.png`) | `todo` | `playos validate .` ok; device build musl `bin/game`; desktop build; PSP/Vita untouched | build logs |
-| T2 | PlayOS compat shims + guarded shared-source pass | `todo` | PSP/Vita builds 0 warnings; PSP/Vita prepared source 0 PlayOS tokens; desktop build 0 warnings | shim files, build logs |
-| T3 | Lifecycle, frame loop, fullscreen init and clean exit | `todo` | desktop/Ally boot → title; `TERMINATE` clean exit 0; SIGTERM clean; `WindowShouldClose` path | logs |
-| T4 | 480×272 → fullscreen scaling (screen + world cameras) | `todo` | 1920×1080 screenshots letterboxed (7 px bars), title/gameplay/HUD scale correct; resize/reconfigure on desktop | screenshots |
-| T5 | Lightmap shim on PlayOS render target + blends | `todo` | `LIGHT2D target 240x136 downscale=2 ready=1 fallback=0`; lamp/title glow probes; `CAVE_LIGHTS=0` arm; flip/camera correct | probes, logs |
-| T6 | Audio (XM + WAV + OPTIONS + lifecycle mute) | `todo` | `CAVE audio jump=1 coin=1 music=1 xmBytes=180963`; toggles ON/OFF; background mutes/pauses, foreground resumes; clean close | logs |
-| T7 | High-score save/load on PlayOS profile path | `todo` | seeded (1234,7) loaded/displayed/resaved under `.../saves/<id>/intothecaves.sav`; profile isolation; reset | logs, screenshots |
-| T8 | Counters/reporting shim + STATS/COUNT lines | `todo` | `STATS`/`STAT`/`SPLIT`/`COUNT CAVE frames=… playos=1`; no per-frame alloc | logs |
-| T9 | Input, controller mapping, OPTIONS and label parity | `todo` | D-pad/stick/A/X/B/Start on Ally virtual or physical pad; background/overlay/resume; PlayOS hint/credit labels | logs, screenshots |
-| T10 | Deterministic fixed-seed `CAVE_TEST`/`TITLE_TEST` parity | `todo` | same fixed-seed `CAVE TEST`/`TITLE TEST` lines as PSP/Vita; `score=450`; `DONE frames 600`; `TITLE_TEST` `music=0 sfx=1`, `state=4` | capture/title logs |
-| T11 | Visual/pixel parity screenshots + probes | `todo` | 1920×1080 title/options/credits/highscore/play/completion; probe table; acceptance notes | screenshots, `probes.txt` |
-| T12 | Performance, pacing and soak on ROG Ally | `todo` | steady 60 fps gameplay/title (`STATS avg_ms≈16.67`), `playos-dev perf` p50/p95, 18,000-frame soak stable RSS/no errors, clean exit | perf/soak logs |
-| T13 | PSP + Vita regression and single-checkout verification | `todo` | PSP default/`CAVE_TEST`/`TITLE_TEST` 0 warnings; PSP/Vita prepared 0 PlayOS tokens; Vita build + checks; one checkout | regression logs |
-| T14 | Docs, evidence archive, sprint close | `todo` | `docs/index.md`/`memory-map.md` §4 three-target contract/`mkdocs.yml` nav/`main.c` header note; §8/§12 filled; evidence archived | docs, archive |
-| T15 | Learnings write-back (PlayOS memory map + skills) | `todo` | G-###/recipe in `playos-memorymap` + `check-map.sh`; `playos-raylib` skill canonical+shim if changed | memory map, skill diff |
-| T16 | Ally device install path (S94 devd or manual staging) and launch | `todo` | payload installed under `/data/games/com.playos.sample-jungle-cave`; library entry + icon; launch/quit via devd/shell; logs recorded; path documented | deploy logs |
+| T0 | Baseline snapshot, SDK and device preconditions | `done` | HEAD `36ee30ffb`, `main.c` 5112-line WIP baseline sha `85b67f2c…`; SDK doctor ok (raylib 6.0.0, libplayos 0.7.0, API 1.7); Ally `192.168.0.115` dev image, devd ready, old devd (`games_deploy` missing) | §8 rows, task log |
+| T1 | PlayOS build scaffold at the sample root (`CMakeLists.txt`, `manifest.json`, `assets/icon.png`) | `done` | `playos validate .` ok; `validate --installed` payload ok; device build musl `bin/game` 0 warnings; desktop build 0 warnings; PSP/Vita files untouched | build logs, `playos_compat.*` |
+| T2 | PlayOS compat shims + guarded shared-source pass | `done` | PSP default/CAVE_TEST/TITLE_TEST 0 warnings; PSP-preprocessed `main.c` 1,307,139 B (current 5478-line tree; 1,304,298 on the 5394-line tree) with 0 `CAVE_PLAYOS`/`playos_`/`cave_playos_` tokens; desktop/device PlayOS builds 0 warnings | `playos_compat.*`, `rlpsp_light2d_playos.c`, `psp_counters_playos.c` |
+| T3 | Lifecycle, frame loop, fullscreen init and clean exit | `done` | boot → title 1920×1080; overlay `BACKGROUND`/`FOREGROUND`; SIGTERM clean exit (`DONE` + `CAVE shutdown complete`, rc 0); desktop SIGTERM 202 f; `FRAME … fps 60`; overlay Quit/`TERMINATE` event parked (not navigated) | `logs/ally-interactive-full.log`, `logs/desktop-sigterm.log` |
+| T4 | 480×272 → fullscreen scaling (screen + world cameras) | `done` | 1920×1080 screenshots; full-bleed 4× integer scale (no side margins, 1 logical px cropped top/bottom); lightmap composite over visible bounds; HUD 1-px border = 4 physical px; world/title framing correct | screenshots, `probes.txt` |
+| T5 | Lightmap shim on PlayOS render target + blends | `done` | `LIGHT2D target 240x136 downscale=2 ready=1 fallback=0`; lamp 240.3 vs dark 19.6 (12.2×), title torch 102.6 vs dark 20.8 (4.9×); no flip, screen camera re-applied; `CAVE_LIGHTS=0` arm 16.659 ms / 60.03 fps | logs, `probes.txt` |
+| T6 | Audio (XM + WAV + OPTIONS + lifecycle mute) | `done` | Ally: `CAVE audio jump=1 coin=1 music=1 thunder=0 xmBytes=180963`; ALSA 48000 stereo, STREAM 2158986 frames; `TITLE_TEST` toggle `music=0 sfx=1`; lifecycle mute/resume helper; audio cleaned on exit; audible check human/parked | `logs/ally-interactive-full.log`, `logs/desktop-title-test.log` |
+| T7 | High-score save/load on PlayOS profile path | `done` | seeded `(1234,7)` loaded from `/data/profiles/default/saves/com.playos.sample-jungle-cave/intothecaves.sav`; HIGH SCORE screen `001234 / BEST CAVE 07`; resaved `(1234,7)` at exit; `CAVE_TEST` skips saves | logs, `screenshots/jc-s-highscore.png` |
+| T8 | Counters/reporting shim + STATS/COUNT lines | `done` | `STATS`/`STAT`/`SPLIT swap=0`/`COUNT CAVE frames=N playos=1`; `DONE frames N`; wall-clock `FRAME … fps 60`; no per-frame allocation added; `STATS` includes background wall time | logs |
+| T9 | Input, controller mapping, OPTIONS and label parity | `done` | virtual pad `SOUTH` start, `DPAD_Y`/`DPAD_X` axes navigate/move, `WEST` shoot; overlay via KEY_PROG1 → BACKGROUND/FOREGROUND; PlayOS hint (`A / START: NEXT CAVE`) and credits label; `BTN_DPAD` virtual-pad quirk noted; physical pad restored | logs, screenshots, `probes.txt` |
+| T10 | Deterministic fixed-seed `CAVE_TEST`/`TITLE_TEST` parity | `done` | device vs desktop `CAVE_TEST` shared lines identical (16 lines: seed 5eed1234, score=450, level=2 seed=195b7aa6, frame 599 pos=(208.2,168.0) score=800, DONE 600); device `TITLE_TEST` states 0→3→0→2→0→4, `music=0 sfx=1` from frame 40; saves 1234/7 | `logs/ally-cave-test.log`, `logs/desktop-cave-test.log`, `logs/ally-title-test.log` |
+| T11 | Visual/pixel parity screenshots + probes | `done` | 1920×1080 shots: title (incl. final-tree `jc-final-title.png`), options, credits, HIGH SCORE (001234), gameplay, overlay, new title/gameplay (`jc-new-*`); completion overlay/desktop set not captured — logs cover score/completion; probes/acceptance notes archived | `screenshots/`, `probes.txt` |
+| T12 | Performance, pacing and soak on ROG Ally | `done` | `FRAME … fps 60`; `CAVE_TEST` 16.672 ms/59.98 (16.669 final tree); `TITLE_TEST` 16.691/59.91; interactive clean run 16.668/59.99; `playos-dev perf` game fps_avg 60, p50 16 ms, p95 20 ms, CPU 4%, RSS 39.7 MB; 18,000-frame soak `16.667 ms / 60.00 fps`, `DONE frames 18000`, clean exit | `probes.txt`, `logs/ally-soak.log` |
+| T13 | PSP + Vita regression and single-checkout verification | `blocked` | PSP default/`CAVE_TEST`/`TITLE_TEST` 0 warnings; PSP preprocess 0 PlayOS tokens; one checkout builds PSP/desktop/device. Vita rerun blocked: `/home/psvita/vitasdk` + v2d checkout permission-denied for this account (Vita sources untouched) | `logs/jc-psp-*.log` |
+| T14 | Docs, evidence archive, sprint close | `done` | `docs/index.md`/`docs/memory-map.md` §4.9–4.11/`mkdocs.yml`/`main.c` header note updated; §8/§12 filled; evidence archived at `/home/nikmes/playos-evidence/jungle-cave-playos/`; `mkdocs build --strict` clean | docs, archive |
+| T15 | Learnings write-back (PlayOS memory map + skills) | `done` | `playos-memorymap` G-### entries (`08-gotchas.md`/`INTENTS.md`) + `RECIPES/23-port-psp-sample-to-playos.md`; `check-map.sh` green; `playos-raylib` skill note synced | memory map, skill |
+| T16 | Ally device install path (S94 devd or manual staging) and launch | `done` | Option B manual ustar staging on `0.3.49` (`not_a_dev_device` on S94 deploy CLI): payload `manifest.json` + `bin/game` + `assets/icon.png` at `/data/games/com.playos.sample-jungle-cave`, validate --installed ok, `games list` shows "Creepy Cavern Crawl", launch/terminate/logs recorded; S94 deploy path parked | `probes.txt`, logs |
 
 ### Task log (append-only)
 
 - 2026-12-26 — sprint drafted from the feasibility investigation; all tasks `todo`.
+- 2026-12-26 — implementation: created root `CMakeLists.txt`, `manifest.json`, `assets/icon.png`,
+  `playos_compat.{h,c}`, `rlpsp_light2d_playos.c`, `psp_counters_playos.c`; added `CAVE_PLAYOS`
+  guards in `main.c` (headers, save load/store via storage API + atomic_write, `makeCaveCam`,
+  lifecycle helpers + audio mute/resume, init/pacing, loop/background frame, draw blocks, hints/
+  credits, exit); `CAVE_PLAYOS_DEVICE` pacing via `platform_playos_set_frame_pacing(1,60)` +
+  `SetTargetFPS(0)`; wall-clock `FRAME` fps; fixed `(void)frame` warning; CMake defines
+  `CAVE_TEST`/`TITLE_TEST` only when ON.
+- 2026-12-26 — verification: desktop build + xvfb runs (`CAVE_TEST` 16.662 ms/60.02 fps,
+  `TITLE_TEST` save roundtrip 1234/7, SIGTERM clean, `CAVE_LIGHTS=0` 16.659/60.03); device build
+  musl; emulator `build-emulator.sh` PASSED; Ally `192.168.0.115` manual ustar staging
+  (devd 0.3.49 `not_a_dev_device` for S94 deploy) — boot/title 1920×1080, XM audio 180963 B,
+  LIGHT2D ready, saves 1234/7, screenshots + probes, overlay BACKGROUND/FOREGROUND via KEY_PROG1,
+  `CAVE_TEST` device vs desktop shared lines identical, `TITLE_TEST` `music=0 sfx=1` state=4,
+  clean SIGTERM (`DONE` + `CAVE shutdown complete`), 60 fps (`STATS` 16.668/59.99, perf p95 20 ms,
+  CPU 4%, RSS 39.7 MB), PSP default/`CAVE_TEST`/`TITLE_TEST` 0 warnings + preprocess 0 PlayOS
+  tokens; Vita regression not rerun (permission denied); device restored (interactive build, xpad
+  rebound, virtual pad destroyed).
+- 2026-12-26 — docs/evidence: `docs/index.md`, `docs/memory-map.md` (§4.9–§4.11), sprint close;
+  evidence archive `/home/nikmes/playos-evidence/jungle-cave-playos/`; PlayOS memorymap/skill
+  write-back.
 - 2026-12-26 — readiness review against `raylib-psp` HEAD `d56ebcdbc` (`main.c` 4892 lines,
   sha256 `853a9122…`) and the exported PlayOS SDK (raylib 6.0.0, libplayos 0.7.0, API 1.7):
   raylib API parity checked against `raylib.h`/`libraylib.so.600`; backend facts pinned
@@ -879,17 +919,19 @@ Status vocabulary (exact words, single-grep auditable): `todo` · `doing` · `do
 
 ### T4 — 480×272 → fullscreen scaling (screen + world cameras)
 
-- Implement `cave_playos_video_scale/x/y`, `cave_playos_screen_camera()`, `cave_playos_world_camera()` in
-  `playos_compat.c` (§5.5); `makeCaveCam` PlayOS branch returns `cave_playos_world_camera(target, ZOOM)`;
-  wrap `drawBackdrop`, `drawLighting`+`drawHud`, `drawTitleScreen` in `cave_playos_screen_camera()`
-  in the three draw blocks; keep `drawWorld` on `makeCaveCam`; keep `buildFrameLights` logical.
+- Implement `cave_playos_video_scale/x/y`, `cave_playos_screen_camera()`, `cave_playos_world_camera()`,
+  `cave_playos_screen_bounds()` in `playos_compat.c` (§5.5); `makeCaveCam` PlayOS branch returns
+  `cave_playos_world_camera(target, ZOOM)`; wrap `drawBackdrop`, `drawLighting`+`drawHud`,
+  `drawTitleScreen` in `cave_playos_screen_camera()` in the three draw blocks; keep `drawWorld` on
+  `makeCaveCam`; keep `buildFrameLights` logical.
 - Handle runtime size changes: compute cameras per frame from `GetScreenWidth/Height` (and the
   light2d composite uses the same helper), so HDMI/display reconfigure works.
-- Verify: 1920×1080 screenshots: full frame covered with ~7 px side bars (letterbox) and no
-  clipping; logical 1 px border = ~4 physical px; tiles 12 logical → ~47.6 physical; title
-  logo/hero/menu scaled consistently; world framing matches the PSP/Vita proportions; desktop
-  window resize or xvfb at another size scales; no culling artifacts from `camTX/camTY` (those
-  stay logical).
+- Verify: 1920×1080 screenshots: full-bleed 4× integer scale, screen filled edge-to-edge (no
+  letterbox bars; 1 logical px cropped top/bottom), no edge strips, no clipping; logical 1 px
+  border = 4 physical px; tiles 12 logical → 48 physical; title logo/hero/menu scaled
+  consistently; world framing matches the PSP/Vita proportions; desktop window resize or xvfb
+  at another size scales (letterbox fallback outside near-16:9); no culling artifacts from
+  `camTX/camTY` (those stay logical).
 - Evidence: screenshots + probe measurements.
 
 ### T5 — Lightmap shim on PlayOS render target + blends
@@ -914,7 +956,7 @@ Status vocabulary (exact words, single-grep auditable): `todo` · `doing` · `do
 
 - Keep `audioInit()` non-Vita path: WAVs via `LoadWaveFromMemory`, music
   `LoadMusicStreamFromMemory(".xm", audio_creepy_cavern_xm, sizeof)`; log
-  `CAVE audio jump=1 coin=1 music=1 xmBytes=180963`; `IsAudioDeviceReady()` failure logged
+  `CAVE audio jump=1 coin=1 music=1 thunder=0 xmBytes=180963`; `IsAudioDeviceReady()` failure logged
   `CAVE audio device unavailable`.
 - Keep sound-off default (`musicEnabled=sfxEnabled=0`); OPTIONS toggles call
   `applyAudioSettings()`; `UpdateMusicStream` gated on `musicOk && musicEnabled` (shared).
@@ -922,7 +964,7 @@ Status vocabulary (exact words, single-grep auditable): `todo` · `doing` · `do
   and pauses music (`PauseMusicStream(bgm)` if `musicOk`); foreground restores
   (`SetMasterVolume(1)`, `ResumeMusicStream(bgm)` only if `musicEnabled`); it does not change
   `musicEnabled`/`sfxEnabled`; `audioClose()` on exit.
-- Verify: desktop/Ally logs show `CAVE audio jump=1 coin=1 music=1 xmBytes=180963`; `TITLE_TEST`
+- Verify: desktop/Ally logs show `CAVE audio jump=1 coin=1 music=1 thunder=0 xmBytes=180963`; `TITLE_TEST`
   shows `music=0 sfx=1` from frame 40 and `CAVE start run seed=…` at 130; toggling MUSIC ON in
   OPTIONS plays the XM loop and OFF stops it; background (overlay) → no audio while hidden,
   foreground resumes; no ALSA/device-busy warnings; clean unload on exit (`CloseAudioDevice`).
@@ -1020,11 +1062,11 @@ Status vocabulary (exact words, single-grep auditable): `todo` · `doing` · `do
   `TITLE_TEST=ON CAVE_FRAMES=300`) and take timed bursts / a short `playos-dev stream`; record
   the method per shot. Desktop/xvfb builds may be used for deterministic frame timing, but
   the Ally compositor shots are the parity evidence.
-- Probes (measure pixels, not eyeball): non-black coverage ~99% (letterbox bars ~7 px each
-  side), lamp pool vs dark luminance, title torch glow vs dark, HUD 1-logical-px border ≈ 4
-  physical px, text legibility (bitmap font scaled), lightmap not flipped, no clipped title
-  logo/hero/menu, PlayOS hint/credit strings visible.
-- Compare with PSP/Vita screenshots; record accepted differences (fractional 3.97 scale,
+- Probes (measure pixels, not eyeball): non-clear coverage ~100% (full-bleed, no side bars;
+  edge column averages smooth to the last pixel), lamp pool vs dark luminance, title torch
+  glow vs dark, HUD 1-logical-px border = 4 physical px, text legibility (bitmap font scaled),
+  lightmap not flipped, no clipped title logo/hero/menu, PlayOS hint/credit strings visible.
+- Compare with PSP/Vita screenshots; record accepted differences (integer 4× pixel scaling,
   bitmap font scaling, no 5551 palette).
 - Evidence: `screenshots/`, `probes.txt`, notes in §12.
 
@@ -1126,61 +1168,65 @@ values from sprint-001 are shown for comparison; PlayOS rows are filled during i
 
 | run | build | workload | metric | value | notes |
 |---|---|---|---|---|---|
-| PSP regression | PSP `EBOOT.PBP` (HEAD + `CAVE_PLAYOS` guards) | default / `CAVE_TEST` / `TITLE_TEST` | warnings / prepared tokens | pending (expected 0 / 0 PlayOS tokens) | T13 |
-| Vita regression | `build-vita` v2d 2.2.0 | `check_vpk.py` / `check_no_gl.sh` / build warnings | entries / checks / warnings | pending (expected 6 0/0, OK, 0) | T13 |
-| Host API/compile | desktop profile, SDK raylib 6.0.0 | `playos build --profile desktop` | errors/warnings | pending | T1/T2 |
-| Device build | musl `build-playos-device/bin/game` | `file`, `playos validate .` | ABI / manifest | pending (expected `ld-musl-x86_64.so.1`) | T1 |
-| Desktop boot | `build-playos-desktop` | FRAMES=0 title (xvfb/display) | boot + exit | pending | T3 |
-| Emulator | `build-playos-emulator` (QEMU/TCG) | boot/launch | surface/log | pending | T3/T10 |
-| Ally boot/title | `com.playos.sample-jungle-cave` device build | FRAMES=0 title | log lines / window | pending | T3/T16 |
-| Ally `CAVE_TEST` | `CAVE_TEST=ON FRAMES=600 CAVE_FIXED_SEED=0x5EED1234u` | 600 f | `CAVE` lines, `STATS`, `DONE` | pending (expected `score=450`, ~16.67 ms/60 fps) | T10 |
-| Ally `TITLE_TEST` | `TITLE_TEST=ON FRAMES=150` seed | 150 f | states + `music=0 sfx=1` | pending (final `state=4`) | T10 |
-| Ally light probes | screenshots | title/gameplay | lamp/torch lum vs dark | pending (Vita ref 237 vs 19; 97 vs 25) | T5/T11 |
-| Ally lights-off | `CAVE_LIGHTS=OFF` | `CAVE_TEST` 600 f | avg_ms/fps | pending | T5/T12 |
-| Ally perf | interactive + `CAVE_TEST` | title/gameplay | fps p50/p95, CPU/RSS | pending | T12 |
-| Ally soak | `CAVE_FRAMES=18000` seed | 18,000 f (~300 s) | fps/RSS/errors/exit | pending (Vita ref 59.60 fps) | T12 |
-| Saves | `TITLE_TEST` with seeded `(1234,7)` | save roundtrip | log/path/BEST | pending | T7 |
-| Parity diff | PSP/Vita vs PlayOS | fixed-seed `CAVE TEST`/`TITLE TEST` | identical shared lines | pending | T10 |
+| PSP regression | PSP `EBOOT.PBP` (working tree + `CAVE_PLAYOS` guards) | default / `CAVE_TEST` / `TITLE_TEST` | warnings / prepared tokens | 0 warnings each; preprocess 1,307,139 B (current tree; 1,304,298 on 5394 tree), 0 `CAVE_PLAYOS`/`playos_`/`cave_playos_` tokens | T13 done |
+| Vita regression | `build-vita` v2d 2.2.0 | `check_vpk.py` / `check_no_gl.sh` / build warnings | — | not rerun: `/home/psvita/vitasdk` + v2d permission-denied; Vita sources untouched | T13 blocked |
+| Host API/compile | desktop profile, SDK raylib 6.0.0 | `playos build --profile desktop` | errors/warnings | ok, 0 warnings (glibc, `build-playos-desktop/bin/game`) | T1/T2 |
+| Device build | musl `build-playos-device/bin/game` | `file`, `playos validate .` / `--installed` | ABI / manifest | `ld-musl-x86_64.so.1`, musl; manifest ok, payload `--installed` ok | T1/T16 |
+| Desktop boot | `build-playos-desktop` | FRAMES=0 under Xvfb 1920×1080 | boot + exit | title 480×272 window; SIGTERM → rc 0, `DONE frames 202`, `CAVE shutdown complete`; `FRAME 60..180 fps 60` | T3 |
+| Emulator | `build-playos-emulator` (QEMU/TCG) | autostart | surface/log | PASSED: autostart honoured, manifest/exec/sandbox checks, compositor rendered (1 commits/s TCG) | T3/T10 |
+| Ally boot/title | interactive device build, manual ustar on `0.3.49` | FRAMES=0 title | log lines / window | `CAVE playos api=1 os=unknown device=ROG Ally RC71L_RC71L window=1920x1080`; `LIGHT2D target 240x136 downscale=2 ready=1 fallback=0`; `lights=44 glow=5`; audio XM 180963 B | T3/T16 |
+| Ally `CAVE_TEST` | `CAVE_TEST=ON FRAMES=600 CAVE_FIXED_SEED=0x5EED1234u` | 600 f | `CAVE` lines, `STATS`, `DONE` | `CAVE complete level=1 … score=450`; `STATS avg_ms=16.672 fps=59.98`; `COUNT CAVE frames=600 playos=1`; `DONE frames 600`; shared lines identical to desktop (16/16) | T10 |
+| Ally `TITLE_TEST` | `TITLE_TEST=ON FRAMES=150` seed | 150 f | states + `music=0 sfx=1` | states 0→3→0→2→0→4; `music=0 sfx=1` from frame 40; `CAVE start run seed=e5785043`; `STATS 16.691 / 59.91`; saves 1234/7 | T10 |
+| Ally light probes | screenshots | title/gameplay | lamp/torch lum vs dark | lamp 240.3 vs 19.6 (12.2×); title torch 102.6 vs 20.8 (4.9×); (Vita ref 237/19, 97/25) | T5/T11 |
+| Lights-off arm | desktop `-DCAVE_LIGHTS=0` | `CAVE_TEST` 600 f | avg_ms/fps | 16.659 ms / 60.03 fps; no `LIGHT2D`; `l0=0/0,0`; `DONE frames 600` | T5/T12 |
+| Ally perf | interactive + `CAVE_TEST` | title/gameplay | fps p50/p95, CPU/RSS | `playos-dev perf` game: fps_avg 60, frame avg 16.67 ms, p50 16, p95 20, p99 20, max 21, 300 f/5001 ms; CPU 4%, RSS 39,668 KB; clean interactive run `STATS 16.668 / 59.99` | T12 |
+| Ally soak | `CAVE_FRAMES=18000` seed | 18,000 f (~300 s) | fps/RSS/errors/exit | `STATS frames=18000 vsync=1 avg_ms=16.667 fps=60.00`; `COUNT CAVE frames=18000 playos=1`; `DONE frames 18000`; `CAVE shutdown complete`; process exited; no errors/PANIC | T12 |
+| Saves | device interactive + desktop `TITLE_TEST` with seeded `(1234,7)` | save roundtrip | log/path/BEST | loaded 1234/7 → HIGH SCORE `001234 / BEST CAVE 07`; resaved `(1234,7)` under `/data/profiles/default/saves/<id>/intothecaves.sav` (8 B); `CAVE_TEST` skips saves | T7 |
+| Parity diff | desktop vs Ally PlayOS | fixed-seed `CAVE TEST`/`TITLE TEST` | identical shared lines | desktop vs Ally `CAVE_TEST` 16/16 shared lines identical; `TITLE_TEST` states/music/sfx identical | T10 |
 
 ## 9. Budgets
 
 | budget | limit | measured | tag |
 |---|---|---|---|
-| Frame pacing | steady 60 fps (16.67 ms avg) title + gameplay on Ally | pending | T12 |
-| `CAVE_TEST` 600 f | `STATS avg_ms` ≈ 16.7, `fps` ≈ 60.0 (Ally); TCG slower accepted | pending | T10 |
-| Frame time p95 | no sustained drops; `playos-dev perf` p50/p95 recorded | pending | T12 |
-| Per-frame allocations | 0 added by the game (all arrays static; raylib internal only) | pending (build + code review) | T8 |
-| Audio | `jump=1 coin=1 music=1 xmBytes=180963`; no ALSA/device-busy warnings; 0 audible glitches in manual check | pending | T6 |
-| Memory | RSS stable across 18,000 f soak; no texture leaks (unloads all) | pending | T12 |
-| Shutdown | `DONE frames N` + `shutdown complete`; exit 0 within 2 s of TERMINATE; no crash log | pending | T3 |
-| Display | 1920×1080 letterboxed fullscreen; bars ≤ 8 px per side; ~99% coverage | pending | T4/T11 |
-| Save roundtrip | seeded (1234,7) loaded, displayed, resaved under profile saves path | pending | T7 |
-| Source footprint | 0 new folders except `assets/` (1 PNG); 0 changes to `Makefile`/`vita/`/repo root | pending | T1/T13 |
+| Frame pacing | steady 60 fps (16.67 ms avg) title + gameplay on Ally | `FRAME n fps 60`; `CAVE_TEST` 16.672/59.98; `TITLE_TEST` 16.691/59.91; clean interactive 16.668/59.99; perf game fps_avg 60 | final |
+| `CAVE_TEST` 600 f | `STATS avg_ms` ≈ 16.7, `fps` ≈ 60.0 (Ally); TCG slower accepted | 16.672 ms / 59.98 fps (Ally), 16.662 / 60.02 (desktop) | final |
+| Frame time p95 | no sustained drops; `playos-dev perf` p50/p95 recorded | p50 16 ms, p95 20 ms, p99 20 ms, max 21 ms (300 f / 5 s) | final |
+| Per-frame allocations | 0 added by the game (all arrays static; raylib internal only) | no allocation added in PlayOS code (#if guards, static helpers/arrays) | final |
+| Audio | `jump=1 coin=1 music=1 xmBytes=180963`; no ALSA/device-busy warnings; 0 audible glitches in manual check | XM/WAV loaded, ALSA 48000 stereo, STREAM 2158986 frames, no ALSA warnings on Ally; audible quality human check parked | final (device load), human listen parked |
+| Memory | RSS stable across 18,000 f soak; no texture leaks (unloads all) | RSS 39.7 MB during perf; soak results in §8; atlas/RT/textures unloaded at exit, clean `CAVE shutdown complete` | final |
+| Shutdown | `DONE frames N` + `shutdown complete`; exit 0 within 2 s of TERMINATE; no crash log | SIGTERM exit 0, `DONE frames N` + `CAVE shutdown complete` on desktop/Ally; overlay `TERMINATE` event path parked (SIGTERM path verified) | final |
+| Display | 1920×1080 full-bleed; no bars or edge strips; coverage ~100% | 4× integer scale (480×272→1920×1088, 1 logical px cropped top/bottom); edge columns smooth to x=0/1919; lightmap over visible bounds; HUD 1-px border = 4 physical px | final |
+| Save roundtrip | seeded (1234,7) loaded, displayed, resaved under profile saves path | loaded 1234/7, HIGH SCORE 001234/BEST CAVE 07, resaved (1234,7) 8 B file on device | final |
+| Source footprint | 0 new folders except `assets/` (1 PNG); 0 changes to `Makefile`/`vita/`/repo root | root `CMakeLists.txt`/`manifest.json`/3 shim sources/`assets/icon.png`; `Makefile`, `vita/`, `psp_counters.c`, `audio_data.h`, repo root untouched | final |
 
 ## 10. Exit criteria
 
-- [ ] Objective (§1) met: PlayOS SDK builds `main.c` from the same sample directory (no
+- [x] Objective (§1) met: PlayOS SDK builds `main.c` from the same sample directory (no
       separate source base/folder), fullscreen 1920×1080 60 fps on the ROG Ally with lightmap,
-      audio (XM), save, controller input and PlayOS lifecycle; PSP/Vita builds unchanged
-      (0 warnings, 0 PlayOS tokens in prepared sources).
-- [ ] T0–T16 `done` with evidence in each row (or `blocked` with recorded dependency); T16 uses
-      the documented path (S94 devd or manual staging) with image version recorded.
-- [ ] Fixed-seed `CAVE_TEST` 600 f and `TITLE_TEST` 150/200 f produce the same shared-simulation
-      lines as the PSP/Vita runs (`seed=5eed1234`, `score=450`, `DONE frames 600`,
-      `music=0 sfx=1`, `state=4`).
-- [ ] 1920×1080 screenshots + probes archived: letterbox, lightmap not flipped, glow correct,
-      HUD text legible, PlayOS hint/credit strings, title/gameplay parity.
-- [ ] `playos validate .`, `playos build --profile device` (musl) and `--profile desktop` pass
-      with 0 warnings from our sources; `playos doctor` green.
-- [ ] Lifecycle verified on Ally: background/overlay pauses sim+audio and pumps Wayland,
-      foreground resumes with OPTIONS prefs intact, Quit/`TERMINATE` saves and exits cleanly;
-      no "game crashed" log; process exits 0.
-- [ ] Saves verified under `/data/profiles/<profile>/saves/com.playos.sample-jungle-cave/`,
-      persisted across relaunch, profile-isolated.
-- [ ] Docs updated (`docs/index.md`, `docs/memory-map.md` §4, `mkdocs.yml`, `main.c` build
-      note, this sprint §8/§12) and `mkdocs build --strict` clean.
-- [ ] Learnings written back to `playos-memorymap` (`check-map.sh` green) and `playos-raylib`
-      skill where canonical.
+      audio (XM), save, controller input and PlayOS lifecycle; PSP build unchanged (0 warnings,
+      0 PlayOS tokens in prepared source); Vita sources untouched (regression rerun blocked).
+- [~] T0–T12, T14–T16 `done` with evidence; T13 `blocked` (PSP clean; Vita toolchain
+      permission-denied); T16 used manual ustar staging on `0.3.49` (S94 `playos deploy` path
+      parked).
+- [x] Fixed-seed `CAVE_TEST` 600 f and `TITLE_TEST` 150 f produce the same shared-simulation
+      lines on desktop PlayOS and the Ally (`seed=5eed1234`, `score=450`, `DONE frames 600`,
+      `music=0 sfx=1`, `state=4`); PSP/Vita logs not re-captured this session.
+- [~] 1920×1080 screenshots + probes archived (title/options/credits/highscore/gameplay/overlay;
+      completion-overlay and full 14-shot set not captured; logs cover completion/score).
+      Letterbox/backdrop, lightmap not flipped, glow, HUD scale and PlayOS labels verified.
+- [x] `playos validate .` / `--installed`, `playos build --profile device` (musl) and
+      `--profile desktop` pass with 0 warnings from our sources; `playos doctor` ok (sdk_manifest
+      optional fail on workspace export).
+- [~] Lifecycle verified on Ally: overlay open/close → BACKGROUND/FOREGROUND (audio pause/resume
+      helper), background frame pumps Wayland; SIGTERM → save + `DONE` + `CAVE shutdown complete`,
+      rc 0; overlay "Quit Game" lifecycle TERMINATE event path not navigated (parked).
+- [x] Saves verified under `/data/profiles/default/saves/com.playos.sample-jungle-cave/`,
+      loaded/resaved and persisted across relaunches; `CAVE_TEST` skips saves; second-profile
+      isolation not separately exercised.
+- [x] Docs updated (`docs/index.md`, `docs/memory-map.md` §4.9–§4.11, `mkdocs.yml`, `main.c`
+      build note, this sprint §8/§12) and `mkdocs build --strict` clean.
+- [x] Learnings written back to `playos-memorymap` (`G-###`/`INTENTS.md`/recipe; `check-map.sh`
+      green) and `playos-raylib` skill note synced.
 
 ## 11. Risks, unknowns and mitigations
 
@@ -1246,23 +1292,132 @@ values from sprint-001 are shown for comparison; PlayOS rows are filled during i
 
 ## 12. Result
 
-**Status (2026-12-26): Open — specification only.** No implementation or verification has been
-performed yet; all tasks are `todo`. On close, fill: final PlayOS id/version, device image +
-path (S94 devd vs manual staging), links to the evidence archive
-(`/home/nikmes/playos-evidence/jungle-cave-playos/`), measurement results (§8), accepted
-differences, PSP/Vita regression status, and the PlayOS learnings written back (T15).
+**Status (2026-12-26): implemented and verified on the ROG Ally dev image; sprint closed**
+(T0–T12, T14–T16 `done`; T13 `blocked` on Vita toolchain permissions; T15 `done`).
+
+**Shipped (same directory, same `main.c`, no separate source base/folder)**
+- `CMakeLists.txt`, `manifest.json` (`com.playos.sample-jungle-cave`, `bin/game`, `gles3`,
+  `x86_64`, api 1), `assets/icon.png` (copy of `vita/sce_sys/icon0.png`).
+- `playos_compat.{h,c}`: PSP→PlayOS shims (`PSP_MODULE_INFO`/`PSP_MAIN_THREAD_ATTR`,
+  `PSP_TEXTURE_*`, `PSP_SetTextureFormat`/`PSP_SetVsync` no-ops, `PSP_TextCacheCreate/Replay`),
+  `cave_playos_screen_camera()`/`cave_playos_world_camera()`/`cave_playos_screen_bounds()`
+  (full-bleed on near-16:9: `4.0×` at 1920×1080 cropping 1 logical px top/bottom; letterbox
+  `min(w/480,h/272)` fallback for other aspects), `cave_playos_save_path()`,
+  `cave_playos_log_startup()`, `cave_playos_set_pacing()`, SIGTERM/SIGINT quit flag.
+- `rlpsp_light2d_playos.c`: 240×136 `LoadRenderTexture` lightmap, 64×64 falloff, additive RT +
+  `BLEND_MULTIPLIED` composite over `cave_playos_screen_bounds()` with negative-height source
+  rect anchored at logical row `y1` (unflip; `(272-y1)*th/272`), screen camera re-applied after
+  `EndTextureMode`, additive fallback, `LIGHT2D … ready=1 fallback=0` log.
+- `psp_counters_playos.c`: `PspCountersReset/Dump/Swap*` + `COUNT <tag> frames=N playos=1`.
+- `main.c` `CAVE_PLAYOS` guards (final anchors in memory-map §4.10, current tree 5478 lines):
+  headers/includes, save load/store via `playos_storage_get_saves_path()` +
+  `playos_storage_atomic_write()`, `makeCaveCam` world camera, static lifecycle/audio helpers
+  in main.c (`playos_handle_lifecycle`, `playos_audio_set_active`), init (`SetExitKey(KEY_NULL)`,
+  signals, device pacing, startup log), loop condition + background cheap frame (freezes
+  `frame`/`t`), draw-block screen-camera wrapping, PlayOS hint/credit labels, atlas unload +
+  `CloseWindow(); return 0` + `CAVE shutdown complete`; shared `(void)frame` warning fix in
+  `drawTitleScreen`.
+- Device install: manual deterministic ustar (`manifest.json`, `bin/game`, `assets/icon.png`) into
+  `/data/games/com.playos.sample-jungle-cave` on the `0.3.49` dev image (old devd lacks
+  `games_deploy`; `playos deploy` → `not_a_dev_device`); `validate --installed` ok; library lists
+  "Creepy Cavern Crawl". Device restored to the interactive build, physical xpad rebound,
+  virtual pad destroyed.
+
+**Verified on the Ally (dev image `0.3.49`, profile `default`)**
+- `CAVE playos api=1 os=unknown device=ROG Ally RC71L_RC71L window=1920x1080`;
+  `LIGHT2D target 240x136 downscale=2 ready=1 fallback=0`; `CAVE lights ready=1 … lights=44 glow=5`;
+  `CAVE audio jump=1 coin=1 music=1 thunder=0 xmBytes=180963` (ALSA 48000 stereo, STREAM 2158986 frames).
+- 60 fps: device pacing via `platform_playos_set_frame_pacing(VSYNC, 60)` + `SetTargetFPS(0)`;
+  `FRAME n fps 60`; `CAVE_TEST` 600 f `16.672 ms / 59.98 fps`; `TITLE_TEST` 150 f
+  `16.691 / 59.91`; clean interactive run `16.668 / 59.99`; `playos-dev perf` game fps_avg 60,
+  p50 16 ms, p95 20 ms, p99 20 ms, max 21 ms, CPU 4%, RSS 39.7 MB; `CAVE_LIGHTS=0` arm
+  `16.659 / 60.03` and no `LIGHT2D` log.
+- Fixed-seed parity (`0x5EED1234u`): device vs desktop `CAVE_TEST` shared lines identical;
+  device `TITLE_TEST` states 0→3→0→2→0→4, `music=0 sfx=1` from frame 40, `CAVE start run seed=…`.
+- Saves: seeded `(1234,7)` loaded (`CAVE highscore loaded score=1234 cave=7 path=…`), HIGH SCORE
+  screen `001234 / BEST CAVE 07`, resaved `(1234,7)` at exit under the profile saves path;
+  `CAVE_TEST` skips saves.
+- Lifecycle/input: virtual pad `SOUTH` start, `DPAD_Y`/`DPAD_X` axes navigate/move, `WEST`
+  shoot; `KEY_PROG1` uinput keyboard toggles the PlayOS overlay (`reserved button 0x94 action=1`,
+  `CAVE lifecycle event=BACKGROUND`/`FOREGROUND`); `playos-dev games terminate` (SIGTERM) exits
+  cleanly (`DONE` + `CAVE shutdown complete`, rc 0); desktop SIGTERM clean.
+- Screenshots (`playos-dev shot`, 1920×1080): title, options (MUSIC OFF/SOUND FX OFF), credits,
+  HIGH SCORE (001234/BEST CAVE 07), gameplay, overlay; probes: lamp 240.3 vs dark 19.6 (12.2×),
+  title torch 102.6 vs dark 20.8 (4.9×); full-bleed 4× scale with smooth edge columns to
+  x=0/1919 (follow-up fix 2026-12-27); HUD border = 4 px.
+- Emulator: `build-emulator.sh` PASSED (autostart, manifest/exec/sandbox checks, compositor
+  rendered; QEMU/TCG boot/schema only).
+- PSP regression: default / `CAVE_TEST` / `TITLE_TEST` 0 warnings; PSP-preprocessed `main.c`
+  1,307,139 B (current 5478-line tree; 1,304,298 on the 5394-line tree) with 0 `CAVE_PLAYOS`/`playos_`/`cave_playos_` tokens. Vita regression not rerun
+  (`/home/psvita/vitasdk` + v2d permission-denied); no Vita sources changed.
+
+**Implementation deviations from the plan (recorded)**
+- Pacing uses the exported PlayOS backend hook `platform_playos_set_frame_pacing(VSYNC, 60)` with
+  `SetTargetFPS(0)` on device (`cave_playos_set_pacing`); `SetTargetFPS(60)` measured ~55.6 fps
+  from nanosleep overshoot on the Ally. Desktop keeps `SetTargetFPS(60)`.
+- `FRAME n fps` on PlayOS uses a wall-clock 60-frame window instead of raylib `GetFPS` (which reads
+  low when sampled once per 60 frames); the HUD uses the same wall-clock 60-frame rate
+  (`playos_hud_fps`) and shows `60 FPS` (follow-up fix; earlier screenshots showed 57–58 from
+  `GetFPS` despite a 60.0 fps average).
+- Lifecycle polling/audio-state helpers live in `main.c` (`playos_handle_lifecycle`,
+  `playos_audio_set_active`) because they need file-static save/audio state; compat provides
+  signals, cameras, pacing, save path, startup log and text cache.
+- `CMakeLists.txt` defines `CAVE_PLAYOS_DEVICE` when the profile is not desktop (selects the
+  backend pacing path in `cave_playos_set_pacing`) and defines `CAVE_TEST`/`TITLE_TEST` only when
+  ON (main.c tests use `#if defined(...)`, so `=0` would have enabled them).
+- `drawTitleScreen` gained `(void)frame;` (pre-existing WIP warning after hint lines were removed);
+  shared codegen otherwise unchanged.
+- Edge artifact follow-up (2026-12-27): the initial build letterboxed 1920×1080 at scale 3.9706
+  with ~7 px side margins; the 512-logical-wide parallax layers put an adjacent pixel-art texel
+  into each margin (a bright/dark vertical strip blending with the parallax, reported on the
+  Ally). Fixed by full-bleed scaling on near-16:9 (§5.5: 4× integer at 1080p, no margins) and
+  by compositing the 240×136 lightmap over `cave_playos_screen_bounds()` with the source rect
+  anchored at logical row `y1`; the backdrop gradient also covers the visible bounds. Desktop
+  repro via `CAVE_WINDOW=1920x1080` under Xvfb; Ally title and gameplay shots show smooth
+  columns to the screen edge (no step at logical x=0/480).
+
+**Concurrent WIP note (2026-12-26, after the sprint build was validated)** — the owner committed/continued title-screen
+and procedural-thunder work while this sprint ran (HEAD `8f339028c` and an uncommitted title/thunder
+WIP; `main.c` moved 5391 → 5478 lines). All `CAVE_PLAYOS` guards survived; the PlayOS port was
+rebuilt on the 5478-line tree (0 warnings; device binary sha256 `440076df…`), desktop `CAVE_TEST`
+16.662 ms / 60.02 fps, Ally launch `thunder=0 xmBytes=180963`, `STATS 16.668 / 60.00`, clean exit.
+The owner WIP compiles its procedural thunder SFX out on PlayOS (`!defined(CAVE_PLAYOS)`); evidence
+logs before that WIP show `xmBytes=180963` without the `thunder` field. `assets/icon.png` is ignored by
+the repo `psp-tests/**/*.png` rule — commit it with `git add -f`.
+
+**Parked / accepted differences**
+- Vita regression rerun blocked on `/home/psvita` toolchain permissions (PSP clean; Vita code
+  paths untouched by the PlayOS guards).
+- Overlay "Quit Game" lifecycle `TERMINATE` event not navigated (overlay started before the
+  virtual pad existed); SIGTERM clean exit verified. `SUSPEND`/`RESUME` event path implemented but
+  not exercised on hardware; overlay `BACKGROUND`/`FOREGROUND` verified.
+- S94 `playos deploy/run/logs` CLI path not verified on `0.3.49` old devd (manual ustar staging
+  used); needs a dev image rebuilt with the current `playos-devd`.
+- Screenshot set: 6 Ally shots (title/options/credits/highscore/gameplay/overlay); completion
+  overlay and the full 14-shot/desktop set not captured (completion verified via logs).
+- Human checks parked: audible XM/WAV quality, physical-controller feel, tone/motion, second
+  profile save isolation, HDMI/720p/4K display reconfigure on hardware, optional
+  `CAVE_LIGHT_DOWNSCALE=3` arm, gl43 device variant, production image rebuild.
+- Evidence archive: `/home/nikmes/playos-evidence/jungle-cave-playos/` (logs, screenshots,
+  `probes.txt`, README).
 
 ## 13. Follow-ups
 
+- Rerun the Vita regression (`cmake --build build-vita`, `check_vpk.py`, `check_no_gl.sh`) with
+  `VITASDK`/`V2D_DIR` readable; confirm 0 warnings and 0 `CAVE_PLAYOS` tokens in the Vita-preprocessed
+  source.
+- Verify the S94 `playos deploy/run/logs` end-to-end path on a dev image rebuilt with the new
+  `playos-devd`, then re-stage the game through the CLI.
+- Exercise the overlay "Quit Game" lifecycle `TERMINATE` and `SUSPEND`/`RESUME` paths with a
+  physical controller/Armoury CTA; confirm audio mute/resume audibly.
+- Human checks: XM/WAV audio quality, physical-controller feel, display modes (720p/4K/HDMI
+  hotplug), second-profile save isolation, `CAVE_LIGHT_DOWNSCALE=3` arm, `gl43` variant.
 - Ship the game as a first-boot PlayOS library title (Buildroot package or `playos-samples`
   entry copying `bin/game`, `manifest.json`, `assets/icon.png` to
-  `/usr/share/playos/games/<id>/`) once the SDK build is stable.
+  `/usr/share/playos/games/<id>/`) once the SDK build is stable; optional production image rebuild.
 - `.gpk` packaging/signing and store publication (PlayOS S93/S24) for release distribution.
 - Cloud services (leaderboards/achievements via `playos_cloud.h` + manifest definitions) if
   wanted later.
 - Optional UI font (TTF) / hint-glyph polish and 2× native art (same open item as Vita).
-- Optional `PLAYOS_RAYLIB_VARIANT=gl43` device validation if ES3 shows driver issues.
 - `CAVE_PROFILE`/`playos_perf.h` frame telemetry integration if per-scene metrics are wanted.
-- S94 `playos deploy/run/logs` end-to-end re-verification on a dev image with the new
-  `playos-devd` once the image is rebuilt; record as T16 follow-up if manual staging was used.
 - PSP/Vita sprint-001 T10 PSP hardware parity log (unchanged dependency).

@@ -189,6 +189,7 @@
 #include "psp_selfreport.h"
 #if defined(CAVE_VITA)
 #include "vita_compat.h"
+#include "vita_post.h"
 #include "audio_data_vita.h"
 #elif defined(CAVE_PLAYOS)
 #include "playos_compat.h"
@@ -205,6 +206,12 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 #endif
 #ifndef CAVE_LIGHTS
     #define CAVE_LIGHTS 1
+#endif
+#ifndef CAVE_HD_BACKDROP
+    #define CAVE_HD_BACKDROP 1
+#endif
+#ifndef CAVE_POST
+    #define CAVE_POST 0
 #endif
 #ifndef CAVE_LIGHT_DOWNSCALE
     #define CAVE_LIGHT_DOWNSCALE 2
@@ -3244,10 +3251,20 @@ static Camera2D makeCaveCam(void)
     Camera2D c = { 0 };
     c.target = (Vector2){ camTX, camTY };
 #if defined(CAVE_VITA)
-    // v2d screen is fixed at 960x544: same logical view, exact 2x world scale
-    c.offset = (Vector2){ VW*S, VH*S };
-    c.rotation = 0.0f;
-    c.zoom = ZOOM*2.0f;
+    if (vita_post_active())
+    {
+        // CAVE_POST: the scene renders into a 480x272 logical RT, so use the PSP camera
+        c.offset = (Vector2){ VW*S*0.5f, VH*S*0.5f };
+        c.rotation = 0.0f;
+        c.zoom = ZOOM;
+    }
+    else
+    {
+        // v2d screen is fixed at 960x544: same logical view, exact 2x world scale
+        c.offset = (Vector2){ VW*S, VH*S };
+        c.rotation = 0.0f;
+        c.zoom = ZOOM*2.0f;
+    }
 #elif defined(CAVE_PLAYOS)
     // PlayOS fullscreen surface: same logical view, scaled full-bleed/letterboxed by the helper
     return cave_playos_world_camera(c.target, ZOOM);
@@ -3273,17 +3290,50 @@ static Camera2D makeCaveCam(void)
  * 2 / 4 / 7 px/s from far plane to frame to foreground.
  * ---------------------------------------------------------------------------------------- */
 
-#define BG_W 256
-#define BG_H 128
+#if (defined(CAVE_PLAYOS) || defined(CAVE_VITA)) && CAVE_HD_BACKDROP
+/* PlayOS/PS Vita: bake the backdrop at 512x272 (1 logical px per texel = 4 physical px
+ * at 1080p / 2 physical px at 960x544) instead of 256x128 stretched 2x, so the background
+ * art matches sprite density. The 256x128 design space is sampled at 2x (see bgDx/bgDy). */
+    #define BG_W 512
+    #define BG_H 272
+    #define BG_S 2
+#else
+    #define BG_W 256
+    #define BG_H 128
+    #define BG_S 1
+#endif
+#define BG_DESIGN_W 256
+#define BG_DESIGN_H 128
+#define BG_TILE_W 512
 #define BG_LAYERS 3
 static Texture2D bgLayer[BG_LAYERS];
 
 static float bgWrapDx(float x, float c)
 {
     float d = x - c;
-    while (d > (float)BG_W*0.5f) d -= (float)BG_W;
-    while (d < -(float)BG_W*0.5f) d += (float)BG_W;
+    while (d > (float)BG_DESIGN_W*0.5f) d -= (float)BG_DESIGN_W;
+    while (d < -(float)BG_DESIGN_W*0.5f) d += (float)BG_DESIGN_W;
     return d;
+}
+
+/* design-space coordinate of an output texel (256x128 design units; identity when
+ * BG_S == 1, so the PSP/Vita output is identical to the original formulas) */
+static inline float bgDx(int x)
+{
+#if BG_S == 1
+    return (float)x;
+#else
+    return ((float)x + 0.5f)/(float)BG_S;
+#endif
+}
+
+static inline float bgDy(int y)
+{
+#if BG_S == 1
+    return (float)y;
+#else
+    return ((float)y + 0.5f)/(float)BG_S;
+#endif
 }
 
 /* cave-rock backdrop mask builders (periodic in x, all within 256x128), matching a
@@ -3296,13 +3346,14 @@ static float bgWrapDx(float x, float c)
 static void bgColumn(unsigned char rk[BG_H][BG_W], float cx, float hw, float ph)
 {
     float adx[BG_W];
-    for (int x = 0; x < BG_W; x++) adx[x] = fabsf(bgWrapDx((float)x, cx));
+    for (int x = 0; x < BG_W; x++) adx[x] = fabsf(bgWrapDx(bgDx(x), cx));
     for (int y = 0; y < BG_H; y++)
     {
-        float fl = 1.0f + 0.22f*cosf(2.0f*3.14159265f*(float)y/(float)BG_H);
-        float wv = 0.80f + 0.16f*sinf((float)y*0.17f + ph) + 0.09f*sinf((float)y*0.43f + 1.7f*ph) +
-                   0.05f*sinf((float)y*0.97f + 0.4f*ph);
-        unsigned int hn = hash32((unsigned)(y*131 + (int)cx*17 + 7));
+        float yd = bgDy(y);
+        float fl = 1.0f + 0.22f*cosf(2.0f*3.14159265f*yd/(float)BG_DESIGN_H);
+        float wv = 0.80f + 0.16f*sinf(yd*0.17f + ph) + 0.09f*sinf(yd*0.43f + 1.7f*ph) +
+                   0.05f*sinf(yd*0.97f + 0.4f*ph);
+        unsigned int hn = hash32((unsigned)((int)floorf(yd)*131 + (int)cx*17 + 7));
         float hj = 0.07f*((float)(hn & 7u)/7.0f - 0.5f);
         float th = hw*fl*(wv + hj);
         for (int x = 0; x < BG_W; x++)
@@ -3313,19 +3364,20 @@ static void bgColumn(unsigned char rk[BG_H][BG_W], float cx, float hw, float ph)
 static void bgSpike(unsigned char rk[BG_H][BG_W], float cx, float hw, float len, int fromTop, float ph)
 {
     float adx[BG_W];
-    for (int x = 0; x < BG_W; x++) adx[x] = fabsf(bgWrapDx((float)x, cx));
-    int y0 = fromTop? 0 : BG_H - (int)len - 2;
-    int y1 = fromTop? (int)len + 2 : BG_H;
+    for (int x = 0; x < BG_W; x++) adx[x] = fabsf(bgWrapDx(bgDx(x), cx));
+    int y0 = fromTop? 0 : BG_H - (int)(len*(float)BG_S) - 2*BG_S;
+    int y1 = fromTop? (int)(len*(float)BG_S) + 2*BG_S : BG_H;
     if (y0 < 0) y0 = 0;
     if (y1 > BG_H) y1 = BG_H;
     for (int y = y0; y < y1; y++)
     {
-        float q = fromTop? ((float)y/len) : ((float)(BG_H - 1 - y)/len);
+        float yd = bgDy(y);
+        float q = fromTop? (yd/len) : ((float)(BG_DESIGN_H - 1) - yd)/len;
         if (q < 0.0f) q = 0.0f;
         if (q > 1.0f) q = 1.0f;
         float taper = powf(1.0f - q, 1.05f);
         float lump = 1.0f + 0.12f*sinf(q*7.0f + ph) + 0.07f*sinf(q*15.0f + 2.0f*ph);
-        unsigned int hn = hash32((unsigned)(y*97 + (int)cx*31 + 3));
+        unsigned int hn = hash32((unsigned)((int)floorf(yd)*97 + (int)cx*31 + 3));
         float hj = 0.07f*((float)(hn & 7u)/7.0f - 0.5f);
         float hwRow = hw*taper*(lump + hj);
         for (int x = 0; x < BG_W; x++)
@@ -3351,7 +3403,7 @@ static void bgMask(int layer, unsigned char rk[BG_H][BG_W])
     const float a = 6.2831853f;
     for (int x = 0; x < BG_W; x++)
     {
-        float u = (float)x/(float)BG_W;
+        float u = bgDx(x)/(float)BG_DESIGN_W;
         float cy, by;
         if (layer == 0)
         {
@@ -3374,7 +3426,10 @@ static void bgMask(int layer, unsigned char rk[BG_H][BG_W])
             by = 124.0f + 4.0f*sinf(a*u*4.0f + 1.0f) + 2.5f*sinf(a*u*9.0f + 0.4f);
         }
         for (int y = 0; y < BG_H; y++)
-            if (((float)y < cy) || ((float)y >= by)) rk[y][x] = 1;
+        {
+            float yd = bgDy(y);
+            if ((yd < cy) || (yd >= by)) rk[y][x] = 1;
+        }
     }
     if (layer == 0)
     {
@@ -3464,9 +3519,11 @@ static void bgPaint(int layer, const unsigned char rk[BG_H][BG_W], Color *p)
         for (int x = 0; x < BG_W; x++)
         {
             if (!rk[y][x]) continue;
-            float t = (float)y/(float)BG_H;
+            int dx0 = (int)floorf(bgDx(x));
+            int dy0 = (int)floorf(bgDy(y));
+            float t = bgDy(y)/(float)BG_DESIGN_H;
             Color c = mixc(topC, botC, t);
-            unsigned int n = hash32((unsigned)(x*hBase + y*37u));
+            unsigned int n = hash32((unsigned)((unsigned)dx0*hBase + (unsigned)dy0*37u));
             int nz = (int)(n & 7u) - 3;
             c.r = (unsigned char)clampf((float)c.r + (float)nz, 0.0f, 255.0f);
             c.g = (unsigned char)clampf((float)c.g + (float)nz, 0.0f, 255.0f);
@@ -3476,6 +3533,16 @@ static void bgPaint(int layer, const unsigned char rk[BG_H][BG_W], Color *p)
                 c.r = (unsigned char)((int)c.r*4/5); c.g = (unsigned char)((int)c.g*4/5);
                 c.b = (unsigned char)((int)c.b*4/5);
             }
+#if BG_S > 1
+            {
+                /* finer PlayOS-only mottling inside each design texel */
+                unsigned int fn = hash32((unsigned)((unsigned)x*73u + (unsigned)y*151u + hBase));
+                int fnz = (int)(fn & 3u) - 1;
+                c.r = (unsigned char)clampf((float)c.r + (float)fnz, 0.0f, 255.0f);
+                c.g = (unsigned char)clampf((float)c.g + (float)fnz, 0.0f, 255.0f);
+                c.b = (unsigned char)clampf((float)c.b + (float)fnz, 0.0f, 255.0f);
+            }
+#endif
             if (((n >> 14) & 255u) == 3u) c = rimMid;
             if ((y > 0) && !rk[y - 1][x]) c = rimHi;
             else if ((y > 1) && !rk[y - 2][x]) c = rimMid;
@@ -3497,6 +3564,9 @@ static void buildBackdropTextures(void)
     {
         Image img = GenImageColor(BG_W, BG_H, BLANK);
         Color *p = (Color *)img.data;
+#if defined(CAVE_VITA)
+        double bgT0 = GetTime();
+#endif
         if (out == 0)
         {
             bgMask(0, rkA); bgPaint(0, rkA, p);
@@ -3510,11 +3580,22 @@ static void buildBackdropTextures(void)
         {
             bgMask(3, rkA); bgPaint(3, rkA, p);
         }
+#if defined(CAVE_VITA)
+        double bgT1 = GetTime();
+#endif
         bgLayer[out] = LoadTextureFromImage(img);
         SetTextureFilter(bgLayer[out], TEXTURE_FILTER_POINT);
         UnloadImage(img);
+#if defined(CAVE_VITA)
+        double bgT2 = GetTime();
+        TraceLog(LOG_INFO, "BOOT backdrop layer %d bake=%.1f upload=%.1f ms", out,
+                 (bgT1 - bgT0)*1000.0, (bgT2 - bgT1)*1000.0);
+#endif
     }
     PSP_SetTextureFormat(PSP_TEXTURE_8888);
+#if defined(CAVE_PLAYOS) || defined(CAVE_VITA)
+    TraceLog(LOG_INFO, "BACKDROP layers %dx%d scale=%d", BG_W, BG_H, BG_S);
+#endif
 }
 
 static void setBackdropFilter(int bilinear)
@@ -3556,22 +3637,22 @@ static void drawBackdropLayers(float t, float driftScale)
     {
         if (bgLayer[layer].id == 0) continue;
         float cam = camTX*factors[layer] + t*drift[layer]*driftScale;
-        float ox = -fmodf(cam*ZOOM, (float)(BG_W*2));
+        float ox = -fmodf(cam*ZOOM, (float)BG_TILE_W);
         if (layer == 2)
         {
             // foreground design only has rock in the ceiling strip (rows 0..19) and the
             // floor strip (rows 110..127): draw two thin strips instead of the full quad
             for (int s = 0; s < 2; s++)
             {
-                float sy = (s == 0)? 0.0f : 110.0f;
-                float sh = (s == 0)? 20.0f : 18.0f;
+                float sy = ((s == 0)? 0.0f : 110.0f)*(float)BG_S;
+                float sh = ((s == 0)? 20.0f : 18.0f)*(float)BG_S;
                 for (int k = -1; k <= 1; k++)
                 {
-                    float px = ox + (float)(BG_W*2)*(float)k;
+                    float px = ox + (float)BG_TILE_W*(float)k;
                     float py = sy*bgSY;
                     if (driftScale <= 0.0f) { px = floorf(px); py = floorf(py); }
                     DrawTexturePro(bgLayer[layer], (Rectangle){ 0.0f, sy, (float)BG_W, sh },
-                                   (Rectangle){ px, py, (float)(BG_W*2), sh*bgSY },
+                                   (Rectangle){ px, py, (float)BG_TILE_W, sh*bgSY },
                                    (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
                 }
             }
@@ -3579,10 +3660,10 @@ static void drawBackdropLayers(float t, float driftScale)
         }
         for (int k = -1; k <= 1; k++)
         {
-            float px = ox + (float)(BG_W*2)*(float)k;
+            float px = ox + (float)BG_TILE_W*(float)k;
             if (driftScale <= 0.0f) px = floorf(px);
             DrawTexturePro(bgLayer[layer], (Rectangle){ 0.0f, 0.0f, (float)BG_W, (float)BG_H },
-                           (Rectangle){ px, 0.0f, (float)(BG_W*2), (float)(VH*S) },
+                           (Rectangle){ px, 0.0f, (float)BG_TILE_W, (float)(VH*S) },
                            (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
         }
     }
@@ -3940,6 +4021,24 @@ static void drawWorld(float t)
 #if CAVE_LIGHTS
 static PspLight2DTarget lightTarget;
 static int lightReady = 0;
+#if defined(CAVE_PLAYOS) || defined(CAVE_VITA)
+    #define GLOW_TEX_N 128
+#else
+    /* PSP polish keeps the 64x64 glow: 128x128 bilinear glow cost ~1.1 ms on the
+     * PSP-1000 GE (CAVE_TEST 55.42 fps, title 52.40 fps) */
+    #define GLOW_TEX_N 64
+#endif
+#if defined(CAVE_VITA)
+    /* Vita fill-rate budget: two rings (the wide 1.15r PlayOS ring costs ~6 ms of
+     * additive fill at 2x on SGX543); widen the outer ring slightly instead.
+     * PSP polish keeps the 0.74r/0.34 ring: measured 0.90r breaks the 60 fps gate
+     * on PSP-1000 (title 53.74 fps, CAVE_TEST 59.17 fps at 64x64 glow) */
+    #define GLOW_OUTER_R 0.90f
+    #define GLOW_OUTER_A 0.28f
+#else
+    #define GLOW_OUTER_R 0.74f
+    #define GLOW_OUTER_A 0.34f
+#endif
 static Texture2D glowTex = { 0 };
 #endif
 #if defined(CAVE_TEST)
@@ -3950,7 +4049,7 @@ static int dbgLightG = 0, dbgLightB = 0;
 #if CAVE_LIGHTS
 static void buildGlowTexture(void)
 {
-    const int n = 64;
+    const int n = GLOW_TEX_N;
     Image img = GenImageColor(n, n, BLANK);
     Color *p = (Color *)img.data;
     for (int y = 0; y < n; y++)
@@ -4044,13 +4143,19 @@ static void drawLighting(float t)
             float r = lights[i].radius;
             unsigned char ga = (unsigned char)clampf(45.0f + (float)lights[i].color.g*0.22f, 0.0f, 115.0f);
             float gr = r*0.40f;
-            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, (float)glowTex.width, (float)glowTex.height },
                            (Rectangle){ lights[i].position.x - gr, lights[i].position.y - gr, gr*2.0f, gr*2.0f },
                            (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, ga });
-            gr = r*0.74f;
-            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+            gr = r*GLOW_OUTER_R;
+            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, (float)glowTex.width, (float)glowTex.height },
                            (Rectangle){ lights[i].position.x - gr, lights[i].position.y - gr, gr*2.0f, gr*2.0f },
-                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(ga*0.34f) });
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(ga*GLOW_OUTER_A) });
+#if defined(CAVE_PLAYOS)
+            gr = r*1.15f;
+            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, (float)glowTex.width, (float)glowTex.height },
+                           (Rectangle){ lights[i].position.x - gr, lights[i].position.y - gr, gr*2.0f, gr*2.0f },
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(ga*0.16f) });
+#endif
         }
         EndBlendMode();
     }
@@ -4261,10 +4366,16 @@ static void drawHud(float t, int frame)
 #define TITLE_H 64
 static Texture2D titleTex = { 0 };
 
-// soft tileable mist layer for the title/credits backdrop (128x48 RGBA, stretched to
-// 512x60-90 bands and drawn with alpha blending behind the logo/menu)
-#define FOG_W 128
-#define FOG_H 48
+// soft tileable mist layer for the title/credits backdrop (RGBA; 128x48 PSP baseline,
+// 256x96 PlayOS/Vita; PSP polish keeps 128x48 because 256x64 drops the title to 54.01 fps;
+// stretched to 512x60-90 bands and drawn with alpha blending behind the logo/menu)
+#if defined(CAVE_PLAYOS) || defined(CAVE_VITA)
+    #define FOG_W 256
+    #define FOG_H 96
+#else
+    #define FOG_W 128
+    #define FOG_H 48
+#endif
 static Texture2D fogTex = { 0 };
 
 static float fogLattice(int ix, int iy, int period, unsigned int seed)
@@ -4447,6 +4558,78 @@ static void buildTitleTexture(void)
     SetTextureFilter(titleTex, TEXTURE_FILTER_POINT);
     UnloadImage(img);
 }
+
+#if defined(CAVE_PLAYOS) || defined(CAVE_VITA) || defined(CAVE_PSP_POLISH)
+static Texture2D vignetteTex = { 0 };
+
+static void buildPlayosVignetteTexture(void)
+{
+#if defined(CAVE_PSP_POLISH)
+    const int w = 64, h = 32;
+#else
+    const int w = 64, h = 36;
+#endif
+    Image img = GenImageColor(w, h, BLANK);
+    Color *p = (Color *)img.data;
+    if (p != NULL)
+    {
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                float dx = ((float)x + 0.5f)/(float)w*2.0f - 1.0f;
+                float dy = ((float)y + 0.5f)/(float)h*2.0f - 1.0f;
+                float d = sqrtf(dx*dx*0.85f + dy*dy);
+                float a = clampf((d - 0.55f)/0.75f, 0.0f, 1.0f);
+                a = a*a;
+                p[y*w + x] = (Color){ 4, 7, 14, (unsigned char)(a*90.0f + 0.5f) };
+            }
+        }
+    }
+    vignetteTex = LoadTextureFromImage(img);
+    SetTextureFilter(vignetteTex, TEXTURE_FILTER_BILINEAR);
+    UnloadImage(img);
+}
+
+/* soft screen-edge vignette over the visible logical bounds (after lighting) */
+static void drawPlayosVignette(void)
+{
+    if (vignetteTex.id == 0) return;
+#if defined(CAVE_PLAYOS)
+    float x0 = 0.0f, y0 = 0.0f, x1 = (float)(VW*S), y1 = (float)(VH*S);
+    cave_playos_screen_bounds(&x0, &y0, &x1, &y1);
+#else
+    const float x0 = 0.0f, y0 = 0.0f, x1 = (float)(VW*S), y1 = (float)(VH*S);
+#endif
+    DrawTexturePro(vignetteTex, (Rectangle){ 0.0f, 0.0f, (float)vignetteTex.width, (float)vignetteTex.height },
+                   (Rectangle){ x0, y0, x1 - x0, y1 - y0 }, (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+}
+
+/* deterministic drifting dust motes in the lit cave air (PlayOS/Vita polish) */
+static void drawPlayosDust(float t)
+{
+#if CAVE_LIGHTS
+    BeginBlendMode(BLEND_ADDITIVE);
+    for (int i = 0; i < 36; i++)
+    {
+        float r1 = hf((unsigned)i, 401u);
+        float r2 = hf((unsigned)i, 409u);
+        float r3 = hf((unsigned)i, 419u);
+        float x = r1*480.0f + 14.0f*sinf(t*(0.21f + 0.17f*r3) + r2*6.3f);
+        float y = r2*272.0f - 9.0f*fmodf(t*(0.10f + 0.08f*r3) + r1, 1.0f) + 6.0f*sinf(t*(0.33f + 0.2f*r1) + r3*5.1f);
+        int px = (int)floorf(x);
+        int py = (int)floorf(y);
+        if ((px < 0) || (px >= 479) || (py < 0) || (py >= 271)) continue;
+        float tw = 0.5f + 0.5f*sinf(t*(0.9f + 1.3f*r3) + r1*10.0f);
+        unsigned char a = (unsigned char)(22.0f + 46.0f*tw);
+        DrawRectangle(px, py, 1, 1, (Color){ 255, 224, 176, a });
+    }
+    EndBlendMode();
+#else
+    (void)t;
+#endif
+}
+#endif
 
 #if !defined(CAVE_TEST)
 static int menuSel = 0, optSel = 0;
@@ -4972,21 +5155,26 @@ static void drawTitleScreen(float t, int frame)
     float lampAng = 0.30f*sinf(t*2.6f + 0.7f) + 0.09f*sinf(t*5.6f + 1.2f)
                   + clampf(wind*0.62f, -0.65f, 0.65f) + 0.05f*wind*sinf(t*9.0f);
     lampAng = clampf(lampAng, -0.9f, 0.9f);
+#if CAVE_LIGHTS
     float lampFlick = 0.93f + 0.05f*sinf(t*9.7f + 0.4f) + 0.035f*sinf(t*21.3f + 0.8f) + 0.025f*sinf(t*4.1f + 0.2f);
     float lampK = clampf(lampFlick, 0.78f, 1.00f);
     unsigned char lgc = (unsigned char)clampf(150.0f*lampK, 0.0f, 255.0f);
     unsigned char lbc = (unsigned char)clampf(62.0f*lampK, 0.0f, 255.0f);
     float lampR = 175.0f*lampFlick;
+#endif
     float lampTx = TITLE_LAMP_AX + sinf(lampAng)*TITLE_LAMP_CHAIN;
     float lampTy = TITLE_LAMP_AY + cosf(lampAng)*TITLE_LAMP_CHAIN;
+#if CAVE_LIGHTS
     float lampLx = TITLE_LAMP_AX + sinf(lampAng)*(TITLE_LAMP_CHAIN + 16.0f) + 1.5f*sinf(t*12.0f);
     float lampLy = TITLE_LAMP_AY + cosf(lampAng)*(TITLE_LAMP_CHAIN + 16.0f) + 1.0f*sinf(t*15.0f);
+#endif
     drawTitleCeilingTiles();
 
     // right-side rock floor ledge + campsite campfire scene (left of the hero); rendered
     // before the lightmap and kept on screen during CREDITS too
     drawTitleFloor();
     drawTitleCampfireScene(t);
+#if CAVE_LIGHTS
     const float cfGX = TITLE_CF_GX, cfGY = TITLE_CF_GY, cfPhase = TITLE_CF_PHASE;
     float cfflick = 0.90f + 0.06f*sinf(t*12.7f) + 0.04f*sinf(t*27.3f + 1.7f) + 0.03f*sinf(t*5.1f + 0.6f);
     float cfk = clampf(cfflick, 0.78f, 1.00f);
@@ -4995,6 +5183,7 @@ static void drawTitleScreen(float t, int frame)
     float cfr0 = 178.0f*cfflick;
     float cfLx = cfGX + 2.5f*sinf(t*15.0f + 2.1f*cfPhase) + 1.2f*sinf(t*33.0f + cfPhase);
     float cfLy = (cfGY - 20.0f) + 1.8f*sinf(t*12.0f + 1.3f*cfPhase);
+#endif
 
     // credits transition: selecting CREDITS slides the menu out to the left and scrolls
     // the hanging rock logo (chains, decorations, torch) up out of the screen; both use
@@ -5060,6 +5249,7 @@ static void drawTitleScreen(float t, int frame)
     // trembling torch light: stronger flicker + position jitter + radius pulse; during
     // the CREDITS transition the light rides up with the logo and fades out with it
     float lx = tX + 26.0f, ly = tY + 6.0f;
+#if CAVE_LIGHTS
     float flick = 0.90f + 0.07f*sinf(t*11.3f) + 0.05f*sinf(t*26.7f + 0.8f) + 0.035f*sinf(t*4.7f + 0.3f);
     float k = clampf(flick, 0.72f, 1.00f);
     unsigned char gc = (unsigned char)clampf(150.0f*k, 0.0f, 255.0f);
@@ -5067,6 +5257,7 @@ static void drawTitleScreen(float t, int frame)
     float r0 = 265.0f*flick;
     float jx = 6.0f*sinf(t*17.0f) + 3.0f*sinf(t*31.0f + 0.6f) + 1.5f*sinf(t*53.0f);
     float jy = 4.0f*sinf(t*13.0f + 0.7f) + 2.0f*sinf(t*37.0f + 1.9f);
+#endif
     int torchOn = logoOn && (torchFade > 0.02f);
 #if CAVE_LIGHTS
     if (lightReady)
@@ -5109,37 +5300,54 @@ static void drawTitleScreen(float t, int frame)
             {
                 unsigned char ga = (unsigned char)clampf((40.0f + (float)gc*0.24f)*torchFade, 0.0f, 120.0f);
                 float gr = r0*0.40f;
-                DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+                DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, (float)glowTex.width, (float)glowTex.height },
                                (Rectangle){ lx + jx - gr, ly + jy - gr, gr*2.0f, gr*2.0f },
                                (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, ga });
-                gr = r0*0.74f;
-                DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+                gr = r0*GLOW_OUTER_R;
+                DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, (float)glowTex.width, (float)glowTex.height },
                                (Rectangle){ lx + jx - gr, ly + jy - gr, gr*2.0f, gr*2.0f },
-                               (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(ga*0.34f) });
+                               (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(ga*GLOW_OUTER_A) });
+#if defined(CAVE_PLAYOS)
+                gr = r0*1.15f;
+                DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, (float)glowTex.width, (float)glowTex.height },
+                               (Rectangle){ lx + jx - gr, ly + jy - gr, gr*2.0f, gr*2.0f },
+                               (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(ga*0.16f) });
+#endif
             }
             unsigned char cga = (unsigned char)clampf(45.0f + (float)cgc*0.22f, 0.0f, 115.0f);
             float cgr = cfr0*0.40f;
-            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, (float)glowTex.width, (float)glowTex.height },
                            (Rectangle){ cfLx - cgr, cfLy - cgr, cgr*2.0f, cgr*2.0f },
                            (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, cga });
-            cgr = cfr0*0.74f;
-            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+            cgr = cfr0*GLOW_OUTER_R;
+            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, (float)glowTex.width, (float)glowTex.height },
                            (Rectangle){ cfLx - cgr, cfLy - cgr, cgr*2.0f, cgr*2.0f },
-                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(cga*0.34f) });
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(cga*GLOW_OUTER_A) });
+#if defined(CAVE_PLAYOS)
+            cgr = cfr0*1.15f;
+            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, (float)glowTex.width, (float)glowTex.height },
+                           (Rectangle){ cfLx - cgr, cfLy - cgr, cgr*2.0f, cgr*2.0f },
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(cga*0.16f) });
+#endif
             unsigned char lga = (unsigned char)clampf(45.0f + (float)lgc*0.22f, 0.0f, 115.0f);
             float lgr = lampR*0.40f;
-            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, (float)glowTex.width, (float)glowTex.height },
                            (Rectangle){ lampLx - lgr, lampLy - lgr, lgr*2.0f, lgr*2.0f },
                            (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, lga });
-            lgr = lampR*0.74f;
-            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+            lgr = lampR*GLOW_OUTER_R;
+            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, (float)glowTex.width, (float)glowTex.height },
                            (Rectangle){ lampLx - lgr, lampLy - lgr, lgr*2.0f, lgr*2.0f },
-                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(lga*0.34f) });
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(lga*GLOW_OUTER_A) });
+#if defined(CAVE_PLAYOS)
+            lgr = lampR*1.15f;
+            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, (float)glowTex.width, (float)glowTex.height },
+                           (Rectangle){ lampLx - lgr, lampLy - lgr, lgr*2.0f, lgr*2.0f },
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(lga*0.16f) });
+#endif
             EndBlendMode();
         }
     }
     else
-#endif
     {
         if (glowTex.id != 0)
         {
@@ -5147,21 +5355,22 @@ static void drawTitleScreen(float t, int frame)
             if (torchOn)
             {
                 float gr = r0*0.55f;
-                DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+                DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, (float)glowTex.width, (float)glowTex.height },
                                (Rectangle){ lx + jx - gr, ly + jy - gr, gr*2.0f, gr*2.0f },
                                (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, (unsigned char)(120.0f*torchFade) });
             }
             float cgr = cfr0*0.55f;
-            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, (float)glowTex.width, (float)glowTex.height },
                            (Rectangle){ cfLx - cgr, cfLy - cgr, cgr*2.0f, cgr*2.0f },
                            (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, 105 });
             float lgr = lampR*0.55f;
-            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, 64.0f, 64.0f },
+            DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, (float)glowTex.width, (float)glowTex.height },
                            (Rectangle){ lampLx - lgr, lampLy - lgr, lgr*2.0f, lgr*2.0f },
                            (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 255, 255, 105 });
             EndBlendMode();
         }
     }
+#endif
     // embers rising from the torch flame
     if (torchOn)
     {
@@ -5182,6 +5391,10 @@ static void drawTitleScreen(float t, int frame)
     camTX = saveX; camTY = saveY;
 
     drawTitleHero(t);
+#if defined(CAVE_PLAYOS) || defined(CAVE_VITA) || defined(CAVE_PSP_POLISH)
+    drawPlayosVignette();
+    drawPlayosDust(t);
+#endif
 
     // ---- menu / sub-screens (drawn after lighting, stays crisp) ----
     if ((gameState == GS_TITLE) || (inCredits && (introP < 1.0f)))
@@ -5489,11 +5702,17 @@ int main(void)
     SetExitKey(KEY_NULL);
     v2d_set_input_deadzone(0.0f);
     TraceLog(LOG_INFO, "CAVE vita v2d=%s build=%s", v2d_version(), v2d_build_id());
+#if CAVE_POST
+    vita_post_init();
+#endif
 #elif defined(CAVE_PLAYOS)
     SetExitKey(KEY_NULL);
     cave_playos_install_signals();
     cave_playos_set_pacing(VSYNC);
     cave_playos_log_startup();
+#if CAVE_POST
+    cave_playos_post_init();
+#endif
 #endif
 #if defined(PSP_CLOCK_MHZ) && (PSP_CLOCK_MHZ > 0)
     scePowerSetClockFrequency(PSP_CLOCK_MHZ, PSP_CLOCK_MHZ, PSP_CLOCK_MHZ/2);
@@ -5503,20 +5722,34 @@ int main(void)
     SetTargetFPS(0);
 #endif
 
+#if defined(CAVE_VITA)
+    double bootL0 = GetTime();
+#endif
 #if CAVE_LIGHTS
     lightTarget = rlpspLoadLight2DTarget(CAVE_LIGHT_DOWNSCALE);
     lightReady = lightTarget.ready || (lightTarget.falloff.id != 0);
     buildGlowTexture();
 #endif
+#if defined(CAVE_VITA)
+    double bootT0 = GetTime();
+    TraceLog(LOG_INFO, "BOOT lights RT/glow/falloff %.1f ms", (bootT0 - bootL0)*1000.0);
+#endif
     validateTemplates();
     buildAtlas();
     buildTitleTexture();
     buildFogTexture();
+#if defined(CAVE_PLAYOS) || defined(CAVE_VITA) || defined(CAVE_PSP_POLISH)
+    buildPlayosVignetteTexture();
+#endif
     buildBackdropTextures();
     hudInit();
     audioInit();
     loadHighScore();
     applyAudioSettings();
+#if defined(CAVE_VITA)
+    double bootT1 = GetTime();
+    TraceLog(LOG_INFO, "BOOT atlas/title/fog/vignette/backdrop/hud/audio %.1f ms", (bootT1 - bootT0)*1000.0);
+#endif
 
 #if defined(CAVE_FIXED_SEED)
     unsigned int seed = (unsigned int)(CAVE_FIXED_SEED);
@@ -5529,6 +5762,9 @@ int main(void)
     bootSeed = seed;
     levelNo = 1;
     caveGenerate(bootSeed);
+#if defined(CAVE_VITA)
+    TraceLog(LOG_INFO, "BOOT level gen %.1f ms", (GetTime() - bootT1)*1000.0);
+#endif
 #if defined(CAVE_TEST)
     gameState = GS_PLAY;
 #else
@@ -5605,7 +5841,15 @@ int main(void)
         if (musicOk && musicEnabled) UpdateMusicStream(bgm);
 
         BeginDrawing();
+#if defined(CAVE_PLAYOS) && CAVE_POST
+            if (cave_playos_post_active()) cave_playos_post_begin();
+            else ClearBackground((Color){ 5, 7, 12, 255 });
+#elif defined(CAVE_VITA) && CAVE_POST
+            if (vita_post_active()) vita_post_begin();
+            else ClearBackground((Color){ 5, 7, 12, 255 });
+#else
             ClearBackground((Color){ 5, 7, 12, 255 });
+#endif
 #if defined(CAVE_TEST)
 #if defined(CAVE_VITA)
             BeginMode2D(vita_screen_camera());
@@ -5614,6 +5858,8 @@ int main(void)
             drawWorld(t);
             BeginMode2D(vita_screen_camera());
             drawLighting(t);
+            drawPlayosVignette();
+            drawPlayosDust(t);
             drawHud(t, frame);
             EndMode2D();
 #elif defined(CAVE_PLAYOS)
@@ -5623,12 +5869,18 @@ int main(void)
             drawWorld(t);
             BeginMode2D(cave_playos_screen_camera());
             drawLighting(t);
+            drawPlayosVignette();
+            drawPlayosDust(t);
             drawHud(t, frame);
             EndMode2D();
 #else
             drawBackdrop();
             drawWorld(t);
             drawLighting(t);
+#if defined(CAVE_PSP_POLISH)
+            drawPlayosVignette();
+            drawPlayosDust(t);
+#endif
             drawHud(t, frame);
 #endif
 #else
@@ -5641,6 +5893,8 @@ int main(void)
                 drawWorld(t);
                 BeginMode2D(vita_screen_camera());
                 drawLighting(t);
+                drawPlayosVignette();
+                drawPlayosDust(t);
                 drawHud(t, frame);
                 EndMode2D();
 #elif defined(CAVE_PLAYOS)
@@ -5650,12 +5904,18 @@ int main(void)
                 drawWorld(t);
                 BeginMode2D(cave_playos_screen_camera());
                 drawLighting(t);
+                drawPlayosVignette();
+                drawPlayosDust(t);
                 drawHud(t, frame);
                 EndMode2D();
 #else
                 drawBackdrop();
                 drawWorld(t);
                 drawLighting(t);
+#if defined(CAVE_PSP_POLISH)
+                drawPlayosVignette();
+                drawPlayosDust(t);
+#endif
                 drawHud(t, frame);
 #endif
             }
@@ -5673,6 +5933,11 @@ int main(void)
                 drawTitleScreen(t, frame);
 #endif
             }
+#endif
+#if defined(CAVE_PLAYOS) && CAVE_POST
+        if (cave_playos_post_active()) cave_playos_post_end();
+#elif defined(CAVE_VITA) && CAVE_POST
+        if (vita_post_active()) vita_post_end();
 #endif
         EndDrawing();
 
@@ -5747,6 +6012,9 @@ int main(void)
         if (bgLayer[i].id != 0) UnloadTexture(bgLayer[i]);
     if (titleTex.id != 0) UnloadTexture(titleTex);
     if (fogTex.id != 0) UnloadTexture(fogTex);
+#if defined(CAVE_PLAYOS) || defined(CAVE_VITA) || defined(CAVE_PSP_POLISH)
+    if (vignetteTex.id != 0) UnloadTexture(vignetteTex);
+#endif
 #if defined(CAVE_VITA) || defined(CAVE_PLAYOS)
     if (atlas.id != 0) UnloadTexture(atlas);
 #endif
@@ -5756,6 +6024,14 @@ int main(void)
 
 #if defined(CAVE_VITA) || defined(CAVE_PLAYOS)
 #if defined(CAVE_PLAYOS)
+#if CAVE_POST
+    cave_playos_post_shutdown();
+#endif
+    TraceLog(LOG_INFO, "CAVE shutdown complete");
+#else
+#if CAVE_POST
+    vita_post_shutdown();
+#endif
     TraceLog(LOG_INFO, "CAVE shutdown complete");
 #endif
     CloseWindow();

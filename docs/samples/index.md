@@ -181,9 +181,10 @@ Source: `psp-tests/samples/psp/psp_2d_jungle_run/`. Build with `make` (FRAMES=60
 `make DEBUG_FLAGS="-DAUTOPILOT"` enables the scripted jump bot (`AUTODBG` every 120 frames).
 
 **`psp_2d_jungle_cave`** — **"Creepy Crawler"**, a polished **Spelunky-style cave explorer** built
-on the native PSPGU 2D path (`PSP_BATCH=1`, **work ~4.6 ms** in gameplay / **~8.9 ms** on the
-title at 60 fps on a PSP-1000 at its default 222 MHz, no clock bump; PSP Street ~4.4 ms
-gameplay). World pixel art is authored at **1.5× art detail** (18×18 art-texel tiles on a
+on the native PSPGU 2D path (`PSP_BATCH=1`, **boot-free work ~4.6 ms** in gameplay / **~6.0 ms**
+on the title at 60 fps on a PSP-1000 at its default 222 MHz, no clock bump; PSP Street ~2.7 ms
+gameplay / ~3.6 ms title; `POLISH=1` default adds a 64×32 vignette + 36 dust motes, VRAM free
+89,600 B). World pixel art is authored at **1.5× art detail** (18×18 art-texel tiles on a
 12×12 logical grid, 18×24 player): at **Camera2D zoom 2.25** one art texel maps to
 **1.5×1.5 screen px** (visible art grid **320×181** inside the 480×272 screen), so tiles draw
 at **27×27 px**, the player at **27×36 px**, and the visible view is **~213×121 logical px =
@@ -544,6 +545,7 @@ Source: `psp-tests/samples/psp/psp_2d_jungle_cave/`. Build with `make` (FRAMES=6
 run) or `make FRAMES=0` for the playable build; `make DEBUG_FLAGS="-DCAVE_TEST"` enables the
 scripted test arm; `make LIGHTS=0` disables the torch light pass (control arm);
 `make LIGHT_DOWNSCALE=3` uses a coarser lightmap target; `make VSYNC=0` uncapped;
+`make POLISH=0` disables the PSP visual polish (bit-identical to the pre-sprint build);
 `make CLOCK=333` for a PSP-1000 clock bump.
 
 Controls: D-pad left/right or the analog nub run (nub scales speed), up/down grabs and climbs

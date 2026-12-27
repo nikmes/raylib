@@ -1,4 +1,5 @@
 #include "vita_compat.h"
+#include "vita_post.h"
 
 #include <stdio.h>
 
@@ -55,7 +56,8 @@ Camera2D vita_screen_camera(void)
     c.offset = (Vector2){ 0.0f, 0.0f };
     c.target = (Vector2){ 0.0f, 0.0f };
     c.rotation = 0.0f;
-    c.zoom = 2.0f;
+    /* CAVE_POST renders into a 480x272 logical RT: the screen camera is 1:1 there */
+    c.zoom = vita_post_active() ? 1.0f : 2.0f;
     return c;
 }
 

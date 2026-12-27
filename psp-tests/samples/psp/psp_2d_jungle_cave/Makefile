@@ -9,9 +9,13 @@ include ../../Makefile.inc
 # The shared file assigns CFLAGS and LDFLAGS, so the demo's own switches come after it.
 LIGHTS ?= 1
 LIGHT_DOWNSCALE ?= 2
+POLISH ?= 1
 
 CFLAGS += -DFRAMES=$(FRAMES) -DVSYNC=$(VSYNC) -I../../../profile
 CFLAGS += -DCAVE_LIGHTS=$(LIGHTS) -DCAVE_LIGHT_DOWNSCALE=$(LIGHT_DOWNSCALE)
+ifeq ($(POLISH),1)
+CFLAGS += -DCAVE_PSP_POLISH
+endif
 TRIG_VFPU ?= 1
 CFLAGS += -DPSP_TRIG_VFPU=$(TRIG_VFPU)
 ifneq ($(CLOCK),0)
