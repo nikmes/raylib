@@ -325,12 +325,13 @@ bones) and two 18×15 treasure chests (closed, open with gold glint).
   are gone; the storm backdrop, rock floor ledge, campfire (with its light/glow/embers),
   both ceiling ledges + hanging oil lamp and the idle explorer hero stay on screen while the
   credit lines - procedural art, rFXGen CC0 SFX, the Creepy Cavern Crawl track - scroll up
-  slowly from the bottom of the screen at 16 px/s, looping, in a left-aligned column at x=24
-  (title line 12 px, body lines 10 px - `DrawText` clamps 9 px to 10 px - leaving the
-  right-side campfire and hero clear), with no fixed hint text; lines are drawn via
-  `DrawTextEx` with a fractional y and the default font texture switched to BILINEAR while
-  credits scroll, fixing the 1-px stepping of the old `floorf(yy)` path (16 px/s = 0.267 px
-  per 60 fps frame))
+  slowly from the bottom of the screen at 16 px/s, looping, as a column centered in the
+  left part of the screen (center x=120; each line centered to the others via
+  `xLine = floor(cx - MeasureTextEx(...).x/2)` clamped to >=4 px; title line 12 px, body
+  lines 10 px - `DrawText` clamps 9 px to 10 px - leaving the right-side campfire and hero
+  clear), with no fixed hint text; lines are drawn via `DrawTextEx` with a fractional y and
+  the default font texture switched to BILINEAR while credits scroll, fixing the 1-px
+  stepping of the old `floorf(yy)` path (16 px/s = 0.267 px per 60 fps frame))
   and **HIGH SCORE** (best
   score + best cave, persisted to `intothecaves.sav` when writable); D-pad up/down moves,
   X/START selects, Circle goes back. The four menu items are **left-aligned in a column on the
@@ -346,9 +347,9 @@ bones) and two 18×15 treasure chests (closed, open with gold glint).
   it opens with `music=0 sfx=0` by default and frame 40 flips SOUND FX to `sfx=1`);
   TITLE_TEST opens CREDITS at frame 80 and closes it at frame 95 (inside the 0.75 s
   transition, so no credit text yet); the transition and scrolling are verified with a
-  temporary longer credits hold build (credits held to frame 805, FRAMES=700: frame 699
-  state=2 shows the full credit column; frame 105 capture shows the menu slid left and the
-  logo moved up mid-transition; frame 420 shows the credits scrolling).
+  temporary longer credits hold build (credits held to frame 805, FRAMES=700): frame 105
+  capture shows the menu slid left and the logo moved up mid-transition; frame 430 shows the
+  credits scrolling with each line centered around x=120.)
 - **Level method (Spelunky rooms)**: a 4×4 grid of 10×8 tile rooms (40×32 tiles = 480×384 logical
   px, multiple screens). A randomized **Kruskal spanning tree** over the 16 rooms (24 grid edges,
   Fisher-Yates shuffled with a per-level xorshift RNG) picks 15 connecting edges, each setting exit

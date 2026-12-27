@@ -158,8 +158,9 @@
 *       music stream starts only when enabled).
 *       CREDITS hides the logo, chains, decorations, torch and menu: the storm backdrop,
 *       ceiling ledges + lamp, floor ledge, campfire and hero stay on screen and the credits
-*       roll up slowly from the bottom of the screen (16 px/s, looping) in a left-aligned
-*       column at x=24, leaving the right-side campfire and hero clear.
+*       roll up slowly from the bottom of the screen (16 px/s, looping) as a column centered
+*       in the left part of the screen (center x=120, lines centered to each other), leaving
+*       the right-side campfire and hero clear.
 *       Score: chick +100, potion +50, cave clear +250; shown in the gameplay status panel.
 *
 *   Controls:
@@ -5250,17 +5251,21 @@ static void drawTitleScreen(float t, int frame)
         float travel = (float)cn*lineH + 272.0f + 40.0f;
         float off = fmodf(creditsScroll*speed, travel);
         Font credFont = GetFontDefault();
+        const float cx = 120.0f;   // column center in the left part of the screen
         for (int i = 0; i < cn; i++)
         {
             if (clines[i][0] == '\0') continue;
             // DrawText clamped <10 px to 10 px on the bitmap font; keep the fractional y
             // (DrawTextEx) so the 16 px/s scroll moves sub-pixel smoothly (the default
-            // font texture is switched to bilinear once the credits start scrolling)
+            // font texture is switched to bilinear once credits start scrolling). Each
+            // line is centered horizontally to the others around cx.
             float fs = (i == 0)? 12.0f : 10.0f;
             float yy = 274.0f + (float)i*lineH - off;
             if ((yy < -16.0f) || (yy > 286.0f)) continue;
-            DrawTextEx(credFont, clines[i], (Vector2){ 25.0f, yy + 1.0f }, fs, 1.0f, (Color){ 8, 10, 16, 160 });
-            DrawTextEx(credFont, clines[i], (Vector2){ 24.0f, yy }, fs, 1.0f,
+            float xLine = floorf(cx - MeasureTextEx(credFont, clines[i], fs, 1.0f).x*0.5f);
+            if (xLine < 4.0f) xLine = 4.0f;
+            DrawTextEx(credFont, clines[i], (Vector2){ xLine + 1.0f, yy + 1.0f }, fs, 1.0f, (Color){ 8, 10, 16, 160 });
+            DrawTextEx(credFont, clines[i], (Vector2){ xLine, yy }, fs, 1.0f,
                        (i == 0)? (Color){ 255, 236, 176, 255 } : (Color){ 226, 218, 196, 235 });
         }
         return;
