@@ -112,17 +112,24 @@
 *       Exit is the PlayOS lifecycle TERMINATE (overlay / shell Quit Game) or SIGTERM.
 *
 *   Title screen:
-*       "CREEPY CAVERN CRAWL" logo carved from rounded pebble-like rock shapes (two-line
+*       "CREEPY CRAWLER" logo carved from rounded pebble-like rock shapes (two-line
 *       256x64 texture, each block a randomly rounded stone with 2-4 corner texels cut and
 *       dark outline notches between stones, drawn 2x, each letter drawn separately with its
 *       own random tilt (+-2.0-5.5 deg lean left/right) and offset (up/down) so the words
 *       read as hand-stacked stone; decorations follow their letter's tilt and quake
 *       translation): line 1
-*       "CREEPY CAVERN" uses 3x3-px stones (6x6 px on screen) to fit 13 letters and carries
-*       moss, a grass tuft, a mushroom, a skeleton, a hanging vine over the V, moss and a
-*       fern; line 2 "CRAWL" keeps the big 4x4-px stones (8x8 px) and shudders slowly and
+*       "CREEPY" uses 3x3-px stones (6x6 px on screen), tightened so its letters nearly
+*       touch, carries moss, a grass tuft, a mushroom and a skeleton, sits on top of
+*       CRAWLER and quakes with it; line 2 "CRAWLER" keeps the big 4x4-px stones (8x8 px),
+*       tightened so the letters nearly touch, and shudders slowly and
 *       smoothly like a small earthquake (gentle 0.5-1.3 Hz sines, 1-2 px) with its moss,
-*       mushroom, vine and the wall torch mounted on its right end. The torch light trembles
+*       mushroom, vine, fern and the wall torch mounted on its right end. Both lines are
+*       centred (y 46 / 92) clear of the top-left ceiling lamp. A dynamic 1D Perlin wind
+*       force (signed gusts via titleWindAt/titleNoise1) pushes the logo and lamp, slants
+*       and drifts the rain, bends campfire flames/smoke/embers, and drives translucent
+*       gust streaks + blown leaves so wind direction and strength read clearly. Two ceiling
+*       ledges (top-left and top-right) carry chains down to CRAWLER's C and final R.
+*       The torch light trembles
 *       (stronger flicker, radius/brightness pulse, position jitter, additive radial glow and
 *       rising embers) over the drifting cave backdrop using the same 240x136 downscale-2
 *       lightmap as gameplay. The backdrop also has 140 drifting rain streaks drawn behind the
@@ -141,14 +148,16 @@
 *       2x-scale rock edge tiles, top surface y=252, rounded west end) with two-frame sprite,
 *       flame licks, smoke, embers and its own trembling warm light + additive glow. A top-left
 *       ceiling rock ledge (three 2x-scale edge tiles) carries a swinging hanging oil lamp on a
-*       22 px chain over the title letters (own warm trembling light + glow). The logo is
-*       shifted down 16 px and the menu is a left-aligned column at x=24. The ceiling ledge +
-*       lamp, floor ledge, campfire and hero stay on screen while the CREDITS text scrolls.
+*       22 px chain (own warm trembling light + glow). The menu is a left-aligned column at
+*       x=24; the selected item glows with a soft additive halo and a smooth in-place scale
+*       pulse (10.0..11.4 px). The ceiling ledges + lamp, floor ledge, campfire and hero stay
+*       on screen while the CREDITS text scrolls.
 *       No BEST label or bottom hint text on the title.
 *       Sound (music + SFX) is OFF by default; OPTIONS toggles MUSIC / SOUND FX ON (the ME
 *       music stream starts only when enabled).
-*       CREDITS hides the logo, torch and menu: only the storm backdrop stays and the
-*       credits roll up slowly from the bottom of the screen (16 px/s, looping).
+*       CREDITS hides the logo, chains, decorations, torch and menu: the storm backdrop,
+*       ceiling ledges + lamp, floor ledge, campfire and hero stay on screen and the credits
+*       roll up slowly from the bottom of the screen (16 px/s, looping).
 *       Score: chick +100, potion +50, cave clear +250; shown in the gameplay status panel.
 *
 *   Controls:
@@ -3237,7 +3246,7 @@ static Camera2D makeCaveCam(void)
     c.rotation = 0.0f;
     c.zoom = ZOOM*2.0f;
 #elif defined(CAVE_PLAYOS)
-    // PlayOS fullscreen surface: same logical view, scaled + letterboxed by the video helper
+    // PlayOS fullscreen surface: same logical view, scaled full-bleed/letterboxed by the helper
     return cave_playos_world_camera(c.target, ZOOM);
 #else
     c.offset = (Vector2){ VW*S*0.5f, VH*S*0.5f };
@@ -4240,7 +4249,7 @@ static void drawHud(float t, int frame)
 }
 
 /* ------------------------------------------------------------------------------------------
- * Title screen: rock-lettered "CREEPY CAVERN CRAWL" logo texture, a wall torch attached to its
+ * Title screen: rock-lettered "CREEPY CRAWLER" logo texture, a wall torch attached to its
  * right end with a trembling radial light + additive glow, rising embers, and the menu
  * (START GAME / OPTIONS / CREDITS / HIGH SCORE).
  * ---------------------------------------------------------------------------------------- */
@@ -4278,11 +4287,14 @@ static const char *const *titleGlyph(char ch)
     }
 }
 
-/* title logo text and per-line glyph geometry: line 0 "CREEPY CAVERN" uses 3x3-px stones
- * (6x6 px on screen) so 13 letters fit the 512-px-wide logo; line 1 "CRAWL" keeps the big
- * 4x4-px stones (8x8 px on screen) and shakes like an earthquake. */
-static const char *const TITLE_LINES[2] = { "CREEPY CAVERN", "CRAWL" };
+/* title logo text and per-line glyph geometry: line 0 "CREEPY" uses 3x3-px stones
+ * (6x6 px on screen); line 1 "CRAWLER" keeps the big 4x4-px stones (8x8 px on screen) and
+ * shakes like an earthquake. Both lines are centred, advances tightened so letters nearly
+ * touch (CREEPY 16, CRAWLER 21 texels), and CREEPY is seated directly on CRAWLER
+ * (line tops y=46/92) sharing its quake translation. */
+static const char *const TITLE_LINES[2] = { "CREEPY", "CRAWLER" };
 static const int TITLE_BS[2] = { 3, 4 };     // stone block size (texels)
+static const int TITLE_ADV[2] = { 16, 21 };  // glyph advance (both lines tightened so letters nearly touch)
 static const int TITLE_GY[2] = { 2, 33 };    // glyph top row in the texture
 #if !defined(CAVE_TEST)
 static const int TITLE_SY[2] = { 1, 32 };    // letter sprite src y (glyph top - 1)
@@ -4297,9 +4309,9 @@ static void buildTitleTexture(void)
     for (int li = 0; li < 2; li++)
     {
         const int BS = TITLE_BS[li];   // stone block size (px; drawn 2x on screen)
-        const int ADV = 6*BS;          // glyph advance: 5 blocks + 1 gap
+        const int ADV = TITLE_ADV[li]; // glyph advance (per line)
         int len = (int)strlen(TITLE_LINES[li]);
-        int totalW = len*ADV - BS;
+        int totalW = (len - 1)*ADV + 5*BS;
         int startX = (TITLE_W - totalW)/2;
         for (int ci = 0; ci < len; ci++)
         {
@@ -4338,9 +4350,9 @@ static void buildTitleTexture(void)
             // which line/block does this pixel belong to?
             int li = (y < 32)? 0 : 1;
             int BS = TITLE_BS[li];
-            int ADV = 6*BS;
+            int ADV = TITLE_ADV[li];
             int len = (int)strlen(TITLE_LINES[li]);
-            int totalW = len*ADV - BS;
+            int totalW = (len - 1)*ADV + 5*BS;
             int startX = (TITLE_W - totalW)/2;
             int rx = x - startX;
             int ry = y - TITLE_GY[li];
@@ -4387,11 +4399,34 @@ static void buildTitleTexture(void)
 #if !defined(CAVE_TEST)
 static int menuSel = 0, optSel = 0;
 static float creditsScroll = 0.0f;
+static float titleWindTravel = 0.0f;
+
+/* 1D gradient (Perlin) noise for the title wind force: smooth, deterministic, ~[-1,1] */
+static float titleNoise1(float x)
+{
+    float xi = floorf(x), xf = x - xi;
+    int i = (int)xi;
+    float g0 = (float)(hash32((unsigned)(i)*374761393u + 668265263u) & 0xFFFFu)/32767.5f - 1.0f;
+    float g1 = (float)(hash32((unsigned)(i + 1)*374761393u + 668265263u) & 0xFFFFu)/32767.5f - 1.0f;
+    float u = xf*xf*xf*(xf*(xf*6.0f - 15.0f) + 10.0f);
+    float a = g0*xf, b = g1*(xf - 1.0f);
+    return (a + (b - a)*u)*2.0f;
+}
+
+/* dynamic 1D title wind: slow gust base + mid breeze + fast flutter, signed (+ = blowing
+ * right, - = blowing left) and soft-clamped to [-1, 1] */
+static float titleWindAt(float t)
+{
+    float w = 0.58f*titleNoise1(t*0.33f + 3.1f) + 0.30f*titleNoise1(t*1.05f + 17.3f) + 0.16f*titleNoise1(t*2.70f + 41.9f);
+    if (w > 1.0f) w = 1.0f; else if (w < -1.0f) w = -1.0f;
+    return w;
+}
 
 static void updateTitle(float dt, const CaveInput *in, float t)
 {
     if (gameState == GS_CREDITS) creditsScroll += dt;
     else creditsScroll = 0.0f;
+    titleWindTravel += titleWindAt(t)*200.0f*dt;
     // thunder crack-boom on each lightning strike: the flash in drawTitleScreen uses
     // cyc = fmod(t + 1.7, 5.2) and a double strike 0.22 s later; the synthesized thunder
     // starts with the first crack and rolls into the boom (SOUND FX must be enabled)
@@ -4463,11 +4498,22 @@ static void updateTitle(float dt, const CaveInput *in, float t)
 
 typedef struct { float cx, cy, rot; } TitleLetterXf;
 
+static TitleLetterXf titleLetterXf(int li, int ci, float xoff, float yoff);
+
+static void titleLetterTop(int li, int ci, float xoff, float yoff, float *tx, float *ty)
+{
+    TitleLetterXf xf = titleLetterXf(li, ci, xoff, yoff);
+    float h = (float)TITLE_SH[li]*2.0f;
+    float a = xf.rot*0.01745329f;
+    *tx = xf.cx + (h*0.5f)*sinf(a);
+    *ty = xf.cy - (h*0.5f)*cosf(a);
+}
+
 /* Per-letter placement of the rock logo: every letter leans a random 2.0-5.5 deg left or
  * right and sits a random 1.0-2.5 px up or down, so the words read as hand-stacked stone. */
 static TitleLetterXf titleLetterXf(int li, int ci, float xoff, float yoff)
 {
-    const int BS = TITLE_BS[li], ADV = 6*BS;
+    const int BS = TITLE_BS[li], ADV = TITLE_ADV[li];
     int len = (int)strlen(TITLE_LINES[li]);
     int startX = (TITLE_W - (len*ADV - BS))/2;
     int gx = startX + ci*ADV;
@@ -4475,7 +4521,7 @@ static TitleLetterXf titleLetterXf(int li, int ci, float xoff, float yoff)
     int sw = TITLE_SW[li], sh = TITLE_SH[li];
     float w = (float)sw*2.0f, h = (float)sh*2.0f;
     float dx = -16.0f + (float)(gx - 1)*2.0f + xoff;
-    float dy = ((li == 0)? (44.0f + (float)sy*2.0f) : (108.0f + (float)(sy - 32)*2.0f)) + yoff;
+    float dy = ((li == 0)? (46.0f + (float)sy*2.0f) : (92.0f + (float)(sy - 32)*2.0f)) + yoff;
     unsigned int n = hash32((unsigned)(li*97 + ci*31 + 0x4u));
     float mag = 2.0f + 3.5f*((float)((n >> 16) & 255u)/255.0f);
     float tilt = ((n & 1u)? mag : -mag);
@@ -4492,7 +4538,7 @@ static TitleLetterXf titleLetterXf(int li, int ci, float xoff, float yoff)
 
 static void titleLetter(int li, int ci, float xoff, float yoff)
 {
-    const int BS = TITLE_BS[li], ADV = 6*BS;
+    const int BS = TITLE_BS[li], ADV = TITLE_ADV[li];
     if (TITLE_LINES[li][ci] == ' ') return;
     int len = (int)strlen(TITLE_LINES[li]);
     int startX = (TITLE_W - (len*ADV - BS))/2;
@@ -4543,6 +4589,30 @@ static void drawTitleCeilingTiles(void)
         DrawTexturePro(atlas, rcRockEdge(masks[i], (i + 1) % 3),
                        (Rectangle){ cellX[i] - 6.0f, -24.0f - 6.0f, 48.0f, 48.0f },
                        (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+    // matching top-right ceiling ledge (west end rounded) carrying the chain to CRAWLER's R
+    static const float cellXR[3] = { 372.0f, 408.0f, 444.0f };
+    static const int masksR[3] = { 12, 4, 4 };  // S|W, S, S
+    for (int i = 0; i < 3; i++)
+        DrawTexturePro(atlas, rcRockEdge(masksR[i], (i + 2) % 3),
+                       (Rectangle){ cellXR[i] - 6.0f, -24.0f - 6.0f, 48.0f, 48.0f },
+                       (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+}
+
+static void drawTitleChain(float x0, float y0, float x1, float y1)
+{
+    // hanging chain drawn as a line of 2x2 grey links
+    float dx = x1 - x0, dy = y1 - y0;
+    float len = sqrtf(dx*dx + dy*dy);
+    int n = (int)(len/3.0f);
+    if (n < 4) n = 4;
+    if (n > 40) n = 40;
+    for (int k = 0; k <= n; k++)
+    {
+        float u = (float)k/(float)n;
+        int px = (int)floorf(x0 + dx*u);
+        int py = (int)floorf(y0 + dy*u);
+        DrawRectangle(px, py, 2, 2, (Color){ 112, 118, 134, 255 });
+    }
 }
 
 static void drawTitleLamp(float ang, float tx, float ty)
@@ -4580,6 +4650,7 @@ static void drawTitleFloor(void)
 static void drawTitleCampfireScene(float t)
 {
     const float cfGX = TITLE_CF_GX, cfGY = TITLE_CF_GY, cfPhase = TITLE_CF_PHASE;
+    const float wind = titleWindAt(t);
     DrawRectangle((int)cfGX - 18, (int)cfGY - 4, 36, 6, (Color){ 8, 8, 12, 120 });
     DrawRectangle((int)cfGX - 12, (int)cfGY + 1, 24, 3, (Color){ 8, 8, 12, 85 });
     for (int k = 0; k < 5; k++)
@@ -4588,7 +4659,7 @@ static void drawTitleCampfireScene(float t)
         float ph = fmodf(t/per + cfPhase*0.73f + (float)k*0.29f, 1.0f);
         if (ph < 0.12f) continue;
         float u = (ph - 0.12f)/0.88f;
-        float wob = sinf(t*1.8f + cfPhase + (float)k*2.1f + u*3.4f)*(2.0f + 9.0f*u) - 4.0f*u;
+        float wob = sinf(t*1.8f + cfPhase + (float)k*2.1f + u*3.4f)*(2.0f + 9.0f*u) - 4.0f*u + wind*(4.0f + 14.0f*u);
         int px0 = (int)floorf(cfGX + wob);
         int py0 = (int)floorf(cfGY - 24.0f - u*38.0f);
         int sz = (u < 0.22f)? 2 : ((u < 0.62f)? 4 : 6);
@@ -4607,7 +4678,7 @@ static void drawTitleCampfireScene(float t)
     {
         float per = 0.42f + 0.07f*(float)(k % 3);
         float ph = fmodf(t/per + cfPhase*0.41f + (float)k*0.37f, 1.0f);
-        float wob = sinf(t*8.5f + cfPhase + (float)k*1.9f)*(2.0f + 3.5f*ph);
+        float wob = sinf(t*8.5f + cfPhase + (float)k*1.9f)*(2.0f + 3.5f*ph) + wind*(2.0f + 4.0f*ph);
         int lx0 = (int)floorf(cfGX - 8.0f + (float)(k % 4)*4.0f + wob);
         int ly0 = (int)floorf(cfGY - 14.0f - ph*(14.0f + 3.0f*(float)(k & 1)));
         int lw = (ph < 0.5f)? 4 : 2;
@@ -4630,7 +4701,7 @@ static void drawTitleCampfireEmbers(float t)
     {
         float ph = fmodf(t*0.45f + (float)i*0.263f + cfPhase*0.17f, 1.0f);
         if (ph < 0.06f) continue;
-        float ex = cfGX + sinf((float)i*2.3f + t*2.7f + ph*3.1f)*(3.0f + 7.0f*ph);
+        float ex = cfGX + sinf((float)i*2.3f + t*2.7f + ph*3.1f)*(3.0f + 7.0f*ph) + titleWindAt(t)*9.0f*ph;
         float ey = cfGY - 22.0f - ph*26.0f;
         int a = (int)(220.0f*(1.0f - ph));
         if (a < 20) continue;
@@ -4669,6 +4740,8 @@ static void drawTitleScreen(float t, int frame)
     // the title scene is screen-space (logo/menu/hero/torch do not use Camera2D zoom), so
     // compensate the backdrop parallax to keep its original ZOOM-3 drift speed and range
     const float tkz = 3.0f/ZOOM;
+    const float wind = titleWindAt(t);
+    const float windAbs = fabsf(wind);
     float saveX = camTX, saveY = camTY;
     camTX = (100.0f + 70.0f*sinf(t*0.10f))*tkz;
     camTY = 65.0f;
@@ -4680,14 +4753,15 @@ static void drawTitleScreen(float t, int frame)
     {
         float s1 = hf((unsigned)i, 31u);
         float s2 = hf((unsigned)i, 73u);
-        float spd = 190.0f + 140.0f*s1;
-        float rx = fmodf(s2*560.0f + (float)i*37.0f - t*36.0f + 6000.0f, 540.0f) - 30.0f;
+        float spd = (190.0f + 140.0f*s1)*(1.0f + 0.25f*windAbs);
+        float rx = fmodf(s2*560.0f + (float)i*37.0f - t*36.0f + titleWindTravel*0.9f + 6000.0f, 540.0f) - 30.0f;
         float ry = fmodf(s1*330.0f + t*spd + 6000.0f, 330.0f) - 26.0f;
         unsigned char ra = (unsigned char)(150 + (int)(95.0f*s2));
         Color rc = { 218, 234, 255, ra };
+        float slant = -1.2f + wind*3.2f;
         for (int k = 0; k < 4; k++)
         {
-            int px = (int)floorf(rx - (float)k*1.2f);
+            int px = (int)floorf(rx + (float)k*slant);
             int py = (int)floorf(ry + (float)k*3.0f);
             if ((px >= 0) && (px < 479) && (py >= 0) && (py < 269))
                 DrawRectangle(px, py, 1, 3, rc);
@@ -4728,9 +4802,51 @@ static void drawTitleScreen(float t, int frame)
         }
     }
 
-    // hanging oil lamp under the top-left ceiling ledge (swings on its chain); rendered
-    // before the lightmap and kept on screen during CREDITS too
-    const float lampAng = 0.30f*sinf(t*2.6f + 0.7f) + 0.09f*sinf(t*5.6f + 1.2f);
+    // wind feedback layer: translucent horizontal gust streaks + blown leaves/debris
+    // moving with the accumulated wind travel (direction and density scale with |wind|)
+    if (windAbs > 0.08f)
+    {
+        for (int i = 0; i < 26; i++)
+        {
+            float r1 = hf((unsigned)i, 211u);
+            float r2 = hf((unsigned)i, 227u);
+            float r3 = hf((unsigned)i, 241u);
+            float xp = fmodf(r2*560.0f + titleWindTravel*(0.55f + 0.45f*r3), 560.0f);
+            if (xp < 0.0f) xp += 560.0f;
+            int len = (int)(8.0f + 22.0f*(0.35f + 0.65f*windAbs)*(0.5f + 0.5f*r3));
+            int py = (int)floorf(24.0f + r1*224.0f + 3.0f*sinf(t*(1.7f + r3) + r2*6.0f));
+            int a = (int)((16.0f + 54.0f*windAbs)*(0.5f + 0.5f*r2));
+            int px = (int)floorf(xp - 40.0f);
+            if ((px > -len) && (px < 480))
+            {
+                DrawRectangle(px, py, len, 1, (Color){ 150, 172, 205, (unsigned char)a });
+                DrawRectangle(px + len/4, py - 1, len/2, 1, (Color){ 172, 192, 222, (unsigned char)(a*2/3) });
+            }
+        }
+        for (int i = 0; i < 18; i++)
+        {
+            float r1 = hf((unsigned)i, 307u);
+            float r2 = hf((unsigned)i, 313u);
+            float r3 = hf((unsigned)i, 331u);
+            float xp = fmodf(r3*540.0f + titleWindTravel*(0.85f + 0.5f*r1), 540.0f);
+            if (xp < 0.0f) xp += 540.0f;
+            int px = (int)floorf(xp - 30.0f);
+            int py = (int)floorf(150.0f + r2*95.0f + 7.0f*sinf(t*(2.1f + 2.2f*r1) + r2*6.0f));
+            int a = (int)((50.0f + 130.0f*windAbs)*(0.4f + 0.6f*r1));
+            if ((px > -4) && (px < 480))
+            {
+                Color lc = (i & 1)? (Color){ 118, 104, 66, (unsigned char)a } : (Color){ 86, 78, 48, (unsigned char)a };
+                DrawRectangle(px, py, 3, 2, lc);
+                DrawRectangle(px + 2, py + (i & 1), 1, 1, (Color){ 142, 126, 82, (unsigned char)a });
+            }
+        }
+    }
+
+    // hanging oil lamp under the top-left ceiling ledge (swings on its chain + wind push);
+    // rendered before the lightmap and kept on screen during CREDITS too
+    float lampAng = 0.30f*sinf(t*2.6f + 0.7f) + 0.09f*sinf(t*5.6f + 1.2f)
+                  + clampf(wind*0.62f, -0.65f, 0.65f) + 0.05f*wind*sinf(t*9.0f);
+    lampAng = clampf(lampAng, -0.9f, 0.9f);
     float lampFlick = 0.93f + 0.05f*sinf(t*9.7f + 0.4f) + 0.035f*sinf(t*21.3f + 0.8f) + 0.025f*sinf(t*4.1f + 0.2f);
     float lampK = clampf(lampFlick, 0.78f, 1.00f);
     unsigned char lgc = (unsigned char)clampf(150.0f*lampK, 0.0f, 255.0f);
@@ -4826,7 +4942,7 @@ static void drawTitleScreen(float t, int frame)
         drawTitleHero(t);
         camTX = saveX; camTY = saveY;
         static const char *clines[] = {
-            "CREEPY CAVERN CRAWL",
+            "CREEPY CRAWLER",
             "",
             "A PROCEDURAL 2D CAVE EXPLORER",
 #if defined(CAVE_PLAYOS)
@@ -4864,38 +4980,51 @@ static void drawTitleScreen(float t, int frame)
         return;
     }
 
-    // line 1 of the rock logo: "CREEPY CAVERN" (smaller 6 px stones) - each rock letter
-    // tilted slightly at a random angle / offset so the line reads as hand-stacked blocks
-    if (titleTex.id != 0)
-    {
-        for (int ci = 0; ci < 13; ci++) titleLetter(0, ci, 0.0f, 0.0f);
-    }
-    // vegetation + skeletons resting on / hanging from the "CREEPY CAVERN" rock letters,
-    // following the tilt of the letter they sit on
-    titleSpriteOn(0, 0, rcMoss[0], 8.0f, 36.0f, 0.0f, 0.0f);                  // moss on first C
-    titleSpriteOn(0, 2, rcGrass[0], 77.0f, 12.0f, 0.0f, 0.0f);                // grass tuft on first E
-    titleSpriteOn(0, 4, rcGrass[2], 146.0f, 12.0f, 0.0f, 0.0f);               // mushroom on P
-    titleSpriteOn(0, 5, rcSkel[0], 182.0f, 20.0f, 0.0f, 0.0f);                 // skeleton lying across Y
-    titleSpriteOn(0, 9, rcVine[0], 330.0f, 46.0f, 0.0f, 0.0f);                // vine draped over V
-    titleSpriteOn(0, 11, rcMoss[1], 402.0f, 36.0f, 0.0f, 0.0f);               // moss on last R
-    titleSpriteOn(0, 12, rcGrass[1], 438.0f, 12.0f, 0.0f, 0.0f);              // fern on N
-
-    // "CRAWL" shakes slightly like a small earthquake, with its decorations and torch
+    // "CRAWLER" shakes slightly like a small earthquake; "CREEPY" sits on top of CRAWLER
+    // and moves along with the same quake translation (fx, fy)
     float env = 0.78f + 0.22f*sinf(t*0.9f + 0.4f);
     int qx = (int)floorf(env*(1.7f*sinf(t*3.4f) + 0.8f*sinf(t*6.7f + 1.3f)) + 0.5f);
     int qy = (int)floorf(env*(1.2f*sinf(t*4.1f + 0.5f) + 0.55f*sinf(t*7.9f + 2.1f)) + 0.5f);
     float fx = (float)qx, fy = (float)qy;
+    // wind pushes the whole logo downwind and adds a small flutter in strong gusts
+    fx += wind*2.6f;
+    fy += wind*0.8f + ((windAbs > 0.55f)? 0.8f*sinf(t*24.0f)*(windAbs - 0.55f) : 0.0f);
+
+    // line 1 of the rock logo: "CREEPY" (smaller 6 px stones, tightened so letters nearly
+    // touch, seated on top of CRAWLER and quaking with it)
     if (titleTex.id != 0)
     {
-        for (int ci = 0; ci < 5; ci++) titleLetter(1, ci, fx, fy);
+        for (int ci = 0; ci < 6; ci++) titleLetter(0, ci, fx, fy);
     }
-    titleSpriteOn(1, 0, rcMoss[0], 124.0f, 110.0f, fx, fy);                    // moss on C
-    titleSpriteOn(1, 2, rcGrass[2], 236.0f, 76.0f, fx, fy);                   // mushroom on A (base at 94)
-    titleSpriteOn(1, 3, rcMoss[1], 268.0f, 110.0f, fx, fy);                    // moss on W
-    titleSpriteOn(1, 4, rcVine[1], 314.0f, 108.0f, fx, fy);                    // vine over L
+    // vegetation + skeletons resting on the "CREEPY" rock letters, following the tilt of
+    // the letter they sit on and the shared quake
+    titleSpriteOn(0, 0, rcMoss[0], 144.0f, 38.0f, fx, fy);                    // moss on C
+    titleSpriteOn(0, 1, rcMoss[1], 174.0f, 38.0f, fx, fy);                    // moss on R
+    titleSpriteOn(0, 2, rcGrass[0], 205.0f, 14.0f, fx, fy);                   // grass tuft on first E
+    titleSpriteOn(0, 4, rcGrass[2], 266.0f, 14.0f, fx, fy);                   // mushroom on P
+    titleSpriteOn(0, 5, rcSkel[0], 298.0f, 22.0f, fx, fy);                    // skeleton lying across Y
+    // chains from the two ceiling ledges down to CRAWLER's C and final R (drawn behind
+    // the rock letters; follow the quake with the letters)
+    {
+        float ctx, cty, rtx, rty;
+        titleLetterTop(1, 0, fx, fy, &ctx, &cty);
+        titleLetterTop(1, 6, fx, fy, &rtx, &rty);
+        drawTitleChain(108.0f, 18.0f, ctx, cty);
+        drawTitleChain(402.0f, 18.0f, rtx, rty);
+    }
+    if (titleTex.id != 0)
+    {
+        for (int ci = 0; ci < 7; ci++) titleLetter(1, ci, fx, fy);
+    }
+    titleSpriteOn(1, 0, rcMoss[0], 94.0f, 94.0f, fx, fy);                      // moss on C
+    titleSpriteOn(1, 2, rcGrass[2], 194.0f, 60.0f, fx, fy);                    // mushroom on A (base at 94)
+    titleSpriteOn(1, 3, rcMoss[1], 220.0f, 94.0f, fx, fy);                     // moss on W
+    titleSpriteOn(1, 4, rcVine[1], 260.0f, 92.0f, fx, fy);                     // vine over L
+    titleSpriteOn(1, 5, rcGrass[1], 306.0f, 62.0f, fx, fy);                    // fern on E
+    titleSpriteOn(1, 6, rcMoss[0], 346.0f, 94.0f, fx, fy);                     // moss on last R
 
-    // wall torch attached to the right end of "CRAWL" (shakes with the word)
-    const float tX = 352.0f + fx, tY = 121.0f + fy;
+    // wall torch attached to the right end of "CRAWLER" (shakes with the word)
+    const float tX = 382.0f + fx, tY = 105.0f + fy;
     int tf = ((int)(t*9.0f) & 1);
     DrawTexturePro(atlas, rcWallTorch[tf], (Rectangle){ tX, tY, 36.0f, 36.0f },
                    (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
@@ -5009,9 +5138,12 @@ static void drawTitleScreen(float t, int frame)
     if (gameState == GS_TITLE)
     {
         static const char *items[4] = { "START GAME", "OPTIONS", "CREDITS", "HIGH SCORE" };
-        // selected item: no box - just a soft additive glow and a very gentle tremble
-        int selDx = (int)floorf(1.4f*sinf(t*5.2f) + 0.6f*sinf(t*9.7f + 1.1f) + 0.5f);
-        int selDy = (int)floorf(1.0f*sinf(t*4.3f + 0.7f) + 0.5f*sinf(t*8.1f + 2.3f) + 0.5f);
+        // selected item: no box and no drifting movement - a soft additive glow plus a
+        // smooth scale pulse in/out (10.0..11.4 px) anchored in place on the left column
+        float menuPulse = 0.5f + 0.5f*sinf(t*4.6f);
+        float menuFs = 10.0f + 1.4f*menuPulse;
+        float menuSp = menuFs/10.0f;
+        Font menuFont = GetFontDefault();
         for (int i = 0; i < 4; i++)
         {
             // left-aligned column on the left side of the title screen (not centred)
@@ -5019,19 +5151,20 @@ static void drawTitleScreen(float t, int frame)
             int x = 24;
             if (i == menuSel)
             {
-                int sx = x + selDx, sy = y + selDy;
+                float dx = (float)x;
+                float dy = (float)y - (menuFs - 10.0f)*0.5f;
                 BeginBlendMode(BLEND_ADDITIVE);
-                DrawText(items[i], sx - 1, sy, 10, (Color){ 104, 82, 26, 140 });
-                DrawText(items[i], sx + 1, sy, 10, (Color){ 104, 82, 26, 140 });
-                DrawText(items[i], sx, sy - 1, 10, (Color){ 104, 82, 26, 140 });
-                DrawText(items[i], sx, sy + 1, 10, (Color){ 104, 82, 26, 140 });
-                DrawText(items[i], sx - 1, sy - 1, 10, (Color){ 88, 68, 20, 80 });
-                DrawText(items[i], sx + 1, sy - 1, 10, (Color){ 88, 68, 20, 80 });
-                DrawText(items[i], sx - 1, sy + 1, 10, (Color){ 88, 68, 20, 80 });
-                DrawText(items[i], sx + 1, sy + 1, 10, (Color){ 88, 68, 20, 80 });
+                DrawTextEx(menuFont, items[i], (Vector2){ dx - 1.0f, dy }, menuFs, menuSp, (Color){ 104, 82, 26, 140 });
+                DrawTextEx(menuFont, items[i], (Vector2){ dx + 1.0f, dy }, menuFs, menuSp, (Color){ 104, 82, 26, 140 });
+                DrawTextEx(menuFont, items[i], (Vector2){ dx, dy - 1.0f }, menuFs, menuSp, (Color){ 104, 82, 26, 140 });
+                DrawTextEx(menuFont, items[i], (Vector2){ dx, dy + 1.0f }, menuFs, menuSp, (Color){ 104, 82, 26, 140 });
+                DrawTextEx(menuFont, items[i], (Vector2){ dx - 1.0f, dy - 1.0f }, menuFs, menuSp, (Color){ 88, 68, 20, 80 });
+                DrawTextEx(menuFont, items[i], (Vector2){ dx + 1.0f, dy - 1.0f }, menuFs, menuSp, (Color){ 88, 68, 20, 80 });
+                DrawTextEx(menuFont, items[i], (Vector2){ dx - 1.0f, dy + 1.0f }, menuFs, menuSp, (Color){ 88, 68, 20, 80 });
+                DrawTextEx(menuFont, items[i], (Vector2){ dx + 1.0f, dy + 1.0f }, menuFs, menuSp, (Color){ 88, 68, 20, 80 });
                 EndBlendMode();
-                DrawText(items[i], sx + 1, sy + 1, 10, (Color){ 12, 10, 6, 190 });
-                DrawText(items[i], sx, sy, 10, (Color){ 255, 246, 140, 255 });
+                DrawTextEx(menuFont, items[i], (Vector2){ dx + 1.0f, dy + 1.0f }, menuFs, menuSp, (Color){ 12, 10, 6, 190 });
+                DrawTextEx(menuFont, items[i], (Vector2){ dx, dy }, menuFs, menuSp, (Color){ 255, 246, 140, 255 });
             }
             else
             {
