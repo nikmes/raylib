@@ -768,6 +768,38 @@ sha256 `6bf1db14…`, desktop 0 warnings): anchors above are re-grepped on this 
 near-16:9 surfaces now fill the screen (4× integer at 1920×1080) instead of letterboxing 7 px
 side margins, fixing the parallax edge strips; `CAVE_WINDOW=WxH` enables desktop 1080p repro.
 
+Sprint JC-A6 smooth motion + refresh (2026-12-27, `main.c` 6402 lines, sha256 `18c46694…`;
+device default `eb9daed7…` 60 Hz, 120 Hz build `a2742bfd…`): implemented and verified on the
+Ally — full record in `docs/sprint-006-smooth-motion-and-refresh.md` §12. Essentials:
+
+- **Camera split** (`view_pixel_scale` 3212, `camera_apply_render` 3243, `updateCamera` 3260):
+  logic state (`camTarget/camSmooth/camVel`) advances once per logic tick in `updateGame`
+  (`3169`); the render camera `camTX/camTY` (draw-only readers) is snapped to whole surface
+  pixels (`floorf(smooth*ZOOM*scale+0.5)/(ZOOM*scale)`): PSP scale 1 = unchanged, PlayOS 4→1 px,
+  Vita direct 2→1 px (Vita post RT stays 2 px). Spring `cam_smooth_damp` (0.18/0.14 s) with
+  `CAM_LOOKAHEAD_X/Y 0.10/0.03 s` and soft catch-up `CAM_CATCHUP_MAX 600` px/s.
+- **Interpolation** (`CAVE_INTERP`, ON PlayOS / OFF PSP+Vita by default): unified main loop with
+  `interpMode` only for interactive `FRAMES == 0` above 60 Hz (60 Hz and all test/soak builds run
+  the one-tick path `alpha = 1`); `renderScene` (5932) extracted; `render_prev_snapshot`/
+  `render_prepare` (3388/3410) lerp player/bullets/fx/title transition floats (`DRAW_*` macros),
+  `snap_world_px` (3457) snaps moving entity origins to the physical-pixel grid; time-based
+  visuals use `tRender`; `readInputLatched` (5793) latches the four gamepad press edges per
+  render frame. `CAVE_TEST`/`TITLE_TEST`/`FRAMES > 0` logs are byte-identical to baseline
+  (desktop/device `CAVE_TEST` 16.671/16.669 ms, 59.99 fps, identical `l0=154/133,55`).
+- **Ally refresh**: root `CMakeLists.txt` `CAVE_PLAYOS_REFRESH` string `60` (default) | `120`
+  (validated), `CAVE_INTERP` ON; `playos_compat.c` `cave_playos_pacing_target()`,
+  `CAVE_REFRESH` env override (invalid → build value), `PACING target=%d vsync=%d mode=%s`;
+  test/soak builds and `CAVE_INTERP=0` builds are capped to 60 Hz pacing so logic never runs
+  above 60 in tests. Logs: `PACING target=120 vsync=1 mode=interp120`,
+  `INTERP mode=on (logic 60 Hz, render interpolated)`, `PRESENT fps=120 logic=60 dropped=0`
+  (once per second) while `FRAME n fps 60`/`STATS`/`COUNT`/HUD stay logic-rate.
+- **Measured**: Ally 60 Hz `CPU 24 ticks/3 s = 8 %`, RSS 40.5 MB; 120 Hz title CPU ~14.8 %,
+  gameplay CPU 41 ticks/3 s ≈ 13.7 %, RSS 40.1 MB, `dropped=0`; desktop `CAVE_REFRESH=120`
+  logs interp120, invalid 999 falls back to 60. PSP default/`CAVE_TEST`/`TITLE_TEST`/`INTERP=1`
+  0 warnings, preprocessed 1,314,996 B / 0 PlayOS tokens (hardware not re-run); Vita build
+  `blocked` (toolchain permissions; only the `CAVE_INTERP` CMake option added). Evidence:
+  `/home/nikmes/playos-evidence/jungle-cave-playos/` (`jc-s6-*.png`, `probes.txt`).
+
 Sprint JC-A2 visual polish (2026-12-27, `main.c` 5956 lines, device binary sha256 `3bb03c4f…`
 default `CAVE_POST=ON`, `CAVE_POST=OFF` arm `cc421fb5…`, desktop 0 warnings): implemented and
 verified on the Ally — see `docs/sprint-003-rog-ally-visual-polish.md` §12 for the full record.
@@ -803,6 +835,15 @@ Highlights:
 
 PlayOS traps:
 
+- **Camera is draw-only; spring is logic.** `camTX/camTY` have no simulation readers — keep the
+  spring state (`camSmooth/camVel/camTarget`) advancing exactly once per logic tick from
+  `updateGame`, and never in the render pass. Test/soak arms force `alpha = 1` and the legacy
+  one-tick path; `interpMode` only activates for interactive `FRAMES == 0` with target > 60 Hz.
+- **Refresh/pacing caps.** `CAVE_PLAYOS_REFRESH` is 60 (default) or 120; `CAVE_REFRESH` env is
+  parsed first (invalid → build value); `VSYNC=0` ignores the target; builds with
+  `CAVE_INTERP=0` or test/soak arms (`FRAMES > 0`, `CAVE_TEST`, `TITLE_TEST`) are capped to
+  60 Hz pacing (`cave_playos_set_pacing`), else logic would run at 120 Hz. `PRESENT` is a
+  separate render-frame log; `FRAME`/`STATS`/`COUNT`/HUD stay logic-60.
 - **Single-level render targets.** PlayOS raylib `BeginTextureMode`/`EndTextureMode` have no FBO
   stack (`EndTextureMode` restores the window); sequential target switches are legal and FBO
   content persists (the `CAVE_POST` scene RT relies on it). Re-applying `BeginTextureMode(sceneRT)`

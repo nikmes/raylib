@@ -26,6 +26,11 @@ if(NOT CAVE_LIGHT_DOWNSCALE MATCHES "^[1-3]$")
     message(FATAL_ERROR "CAVE_LIGHT_DOWNSCALE must be 1, 2 or 3 (got '${CAVE_LIGHT_DOWNSCALE}')")
 endif()
 option(CAVE_HD_BACKDROP "PlayOS 512x272 backdrop textures (OFF = 256x128 baseline)" ON)
+set(CAVE_PLAYOS_REFRESH "60" CACHE STRING "PlayOS target refresh rate (60 or 120)")
+if(NOT CAVE_PLAYOS_REFRESH MATCHES "^(60|120)$")
+    message(FATAL_ERROR "CAVE_PLAYOS_REFRESH must be 60 or 120 (got '${CAVE_PLAYOS_REFRESH}')")
+endif()
+option(CAVE_INTERP "Fixed-step logic + interpolated render (needed for 120 Hz; OFF = legacy loop)" ON)
 if(PLAYOS_PROFILE STREQUAL "desktop")
     set(_cave_post_default OFF)
 else()
@@ -55,6 +60,11 @@ if(CAVE_POST)
     set(CAVE_POST_DEF 1)
 else()
     set(CAVE_POST_DEF 0)
+endif()
+if(CAVE_INTERP)
+    set(CAVE_INTERP_DEF 1)
+else()
+    set(CAVE_INTERP_DEF 0)
 endif()
 
 if(NOT DEFINED ENV{PLAYOS_SDK})
@@ -121,7 +131,9 @@ target_compile_definitions(game PRIVATE
     CAVE_LIGHTS=${CAVE_LIGHTS_DEF}
     CAVE_LIGHT_DOWNSCALE=${CAVE_LIGHT_DOWNSCALE}
     CAVE_HD_BACKDROP=${CAVE_HD_BACKDROP_DEF}
-    CAVE_POST=${CAVE_POST_DEF})
+    CAVE_POST=${CAVE_POST_DEF}
+    CAVE_PLAYOS_REFRESH=${CAVE_PLAYOS_REFRESH}
+    CAVE_INTERP=${CAVE_INTERP_DEF})
 if(CAVE_TEST)
     target_compile_definitions(game PRIVATE CAVE_TEST=1)
 endif()

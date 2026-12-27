@@ -213,6 +213,12 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 #ifndef CAVE_POST
     #define CAVE_POST 0
 #endif
+#ifndef CAVE_INTERP
+    #define CAVE_INTERP 0
+#endif
+#ifndef CAVE_PLAYOS_REFRESH
+    #define CAVE_PLAYOS_REFRESH 60
+#endif
 #ifndef CAVE_LIGHT_DOWNSCALE
     #define CAVE_LIGHT_DOWNSCALE 2
 #endif
@@ -3173,9 +3179,11 @@ static void updateGame(float dt, const CaveInput *in)
  * Rendering
  * ---------------------------------------------------------------------------------------- */
 
-static float camTX, camTY;          // displayed camera centre (feeds Camera2D + backdrop)
+static float camTX, camTY;          // displayed (render) camera centre (feeds Camera2D + backdrop)
 static float camTargetL, camTargetT; // dead-zone target top-left (logical px)
-static float camSmoothL, camSmoothT; // eased camera top-left (logical px)
+static float camSmoothL, camSmoothT; // eased camera top-left (logical px, logic tick state)
+static float camVelL, camVelT;       // critically damped spring velocity (world px/s)
+static float camPrevSmoothL, camPrevSmoothT; // previous logic tick smooth top-left (render lerp)
 
 /* Smooth dead-zone ("window") camera, classic arcade platformer style: the target stays put
  * while the player moves inside a window of the screen, is pushed once the player crosses a
@@ -3198,8 +3206,56 @@ static float camSmoothL, camSmoothT; // eased camera top-left (logical px)
 #define CAM_MARGIN_R_FRAC 0.550f
 #define CAM_MARGIN_T_FRAC 0.176f
 #define CAM_MARGIN_B_FRAC 0.838f
-#define CAM_EASE_X 12.0f          // horizontal ease rate (95% in ~0.25 s)
-#define CAM_EASE_Y 16.0f          // vertical ease rate (95% in ~0.19 s)
+/* surface pixels per logical screen pixel for the active render target: PSP 480x272 = 1,
+ * PS Vita 960x544 direct = 2 (v2d post RT 480x272 = 1), PlayOS fullscreen = video scale
+ * (4.0 full-bleed at 1920x1080); world zoom x this = physical px per world unit */
+static float view_pixel_scale(void)
+{
+#if defined(CAVE_PLAYOS)
+    return cave_playos_video_scale();
+#elif defined(CAVE_VITA)
+    return vita_post_active() ? 1.0f : 2.0f;
+#else
+    return 1.0f;
+#endif
+}
+
+/* critically damped spring (SmoothDamp): continuous accel/decel, no overshoot */
+static float cam_smooth_damp(float cur, float target, float *vel, float smoothTime, float dt)
+{
+    if (smoothTime < 0.0001f) smoothTime = 0.0001f;
+    float omega = 2.0f/smoothTime;
+    float x = omega*dt;
+    float ex = 1.0f/(1.0f + x + 0.48f*x*x + 0.235f*x*x*x);
+    float change = cur - target;
+    float maxChange = 100000.0f*smoothTime;
+    if (change > maxChange) change = maxChange;
+    else if (change < -maxChange) change = -maxChange;
+    float temp = (*vel + omega*change)*dt;
+    *vel = (*vel - omega*temp)*ex;
+    return target + (change + temp)*ex;
+}
+
+/* display camera from the (optionally interpolated) smooth position, snapped to whole
+ * surface pixels (1 physical px on the target) so world scrolling stays pixel-exact.
+ * alpha 1.0 = current logic state (non-interpolated / legacy 60 Hz), 0..1 = lerp from the
+ * previous logic tick to the current one (interpolated render loop). */
+static void camera_apply_render(float alpha)
+{
+    const float halfW = (VW*S*0.5f)/ZOOM;
+    const float halfH = (VH*S*0.5f)/ZOOM;
+    float sl = camPrevSmoothL + (camSmoothL - camPrevSmoothL)*alpha;
+    float st = camPrevSmoothT + (camSmoothT - camPrevSmoothT)*alpha;
+    float q = ZOOM*view_pixel_scale();
+    camTX = floorf(sl*q + 0.5f)/q + halfW;
+    camTY = floorf(st*q + 0.5f)/q + halfH;
+}
+
+#define CAM_SMOOTH_TIME_X 0.18f  /* critically damped settle ~0.18 s */
+#define CAM_SMOOTH_TIME_Y 0.14f  /* ~0.14 s */
+#define CAM_LOOKAHEAD_X 0.10f    /* seconds of player velocity added as look-ahead */
+#define CAM_LOOKAHEAD_Y 0.03f
+#define CAM_CATCHUP_MAX 600.0f   /* max soft catch-up speed while holding the player in view */
 
 static void updateCamera(float dt)
 {
@@ -3209,6 +3265,8 @@ static void updateCamera(float dt)
     const float levelW = (float)(LEVEL_W*TILE), levelH = (float)(LEVEL_H*TILE);
     const float mLeft = viewW*CAM_MARGIN_L_FRAC, mRight = viewW*CAM_MARGIN_R_FRAC;
     const float mTop = viewH*CAM_MARGIN_T_FRAC, mBottom = viewH*CAM_MARGIN_B_FRAC;
+    camPrevSmoothL = camSmoothL;
+    camPrevSmoothT = camSmoothT;
     if (!camInit)
     {
         // first frame of a level: place the window so the player starts at its bottom edge
@@ -3216,6 +3274,10 @@ static void updateCamera(float dt)
         camTargetT = clampf(plY - mBottom, 0.0f, levelH - viewH);
         camSmoothL = camTargetL;
         camSmoothT = camTargetT;
+        camVelL = 0.0f;
+        camVelT = 0.0f;
+        camPrevSmoothL = camSmoothL;
+        camPrevSmoothT = camSmoothT;
         camInit = 1;
     }
     else
@@ -3228,22 +3290,44 @@ static void updateCamera(float dt)
         camTargetL = clampf(camTargetL, 0.0f, levelW - viewW);
         camTargetT = clampf(camTargetT, 0.0f, levelH - viewH);
 
-        float kx = 1.0f - expf(-CAM_EASE_X*dt);
-        float ky = 1.0f - expf(-CAM_EASE_Y*dt);
-        camSmoothL += (camTargetL - camSmoothL)*kx;
-        camSmoothT += (camTargetT - camSmoothT)*ky;
-        if (fabsf(camTargetL - camSmoothL) < 0.02f) camSmoothL = camTargetL;
-        if (fabsf(camTargetT - camSmoothT) < 0.02f) camSmoothT = camTargetT;
+        /* critically damped spring toward the target (+ small velocity look-ahead) */
+        float goalL = clampf(camTargetL + plVx*CAM_LOOKAHEAD_X, 0.0f, levelW - viewW);
+        float goalT = clampf(camTargetT + plVy*CAM_LOOKAHEAD_Y, 0.0f, levelH - viewH);
+        camSmoothL = cam_smooth_damp(camSmoothL, goalL, &camVelL, CAM_SMOOTH_TIME_X, dt);
+        camSmoothT = cam_smooth_damp(camSmoothT, goalT, &camVelT, CAM_SMOOTH_TIME_Y, dt);
+        if (fabsf(goalL - camSmoothL) < 0.02f) { camSmoothL = goalL; camVelL = 0.0f; }
+        if (fabsf(goalT - camSmoothT) < 0.02f) { camSmoothT = goalT; camVelT = 0.0f; }
     }
-    // keep the player inside the view even while the eased camera catches up
-    camSmoothL = clampf(camSmoothL, plX - (viewW - 8.0f), plX - 8.0f);
-    camSmoothT = clampf(camSmoothT, plY - (viewH - 6.0f), plY - 20.0f);
+    // keep the player inside the view while the eased camera catches up (soft-limited
+    // catch-up speed instead of a hard jump)
+    {
+        float minL = plX - (viewW - 8.0f), maxL = plX - 8.0f;
+        float minT = plY - (viewH - 6.0f), maxT = plY - 20.0f;
+        if (camSmoothL < minL)
+        {
+            camSmoothL = fminf(minL, camSmoothL + CAM_CATCHUP_MAX*dt);
+            if (camVelL < 0.0f) camVelL = 0.0f;
+        }
+        else if (camSmoothL > maxL)
+        {
+            camSmoothL = fmaxf(maxL, camSmoothL - CAM_CATCHUP_MAX*dt);
+            if (camVelL > 0.0f) camVelL = 0.0f;
+        }
+        if (camSmoothT < minT)
+        {
+            camSmoothT = fminf(minT, camSmoothT + CAM_CATCHUP_MAX*dt);
+            if (camVelT < 0.0f) camVelT = 0.0f;
+        }
+        else if (camSmoothT > maxT)
+        {
+            camSmoothT = fmaxf(maxT, camSmoothT - CAM_CATCHUP_MAX*dt);
+            if (camVelT > 0.0f) camVelT = 0.0f;
+        }
+    }
     camSmoothL = clampf(camSmoothL, 0.0f, levelW - viewW);
     camSmoothT = clampf(camSmoothT, 0.0f, levelH - viewH);
-    // snap the displayed camera to whole screen pixels (1/ZOOM logical px) so the
-    // non-integer zoom keeps a stable texel pattern while scrolling
-    camTX = floorf(camSmoothL*ZOOM + 0.5f)/ZOOM + halfW;
-    camTY = floorf(camSmoothT*ZOOM + 0.5f)/ZOOM + halfH;
+    // default (non-interpolated) display camera; the render loop re-applies with alpha
+    camera_apply_render(1.0f);
 }
 
 static Camera2D makeCaveCam(void)
@@ -3275,6 +3359,107 @@ static Camera2D makeCaveCam(void)
 #endif
     return c;
 }
+
+/* ------------------------------------------------------------------------------------------
+ * Render interpolation (CAVE_INTERP): snapshot of the previous logic tick and render
+ * values lerped from previous -> current by the fractional tick alpha. The camera has its
+ * own snapshot in updateCamera (camPrevSmoothL/T); drawWorld also snaps moving entity
+ * origins to the physical-pixel grid so 1-px motion stays crisp (point-sampled).
+ * ---------------------------------------------------------------------------------------- */
+#if CAVE_INTERP
+static float rPlX, rPlY;
+static float rBulletX[BULLET_MAX], rBulletY[BULLET_MAX];
+static float rFxX[FX_MAX], rFxY[FX_MAX];
+#if !defined(CAVE_TEST)
+static void render_title_snapshot(void);
+static void render_title_prepare(float a, int lerpOk);
+#endif
+
+typedef struct {
+    int gameState;
+    float plX, plY;
+    float bulletX[BULLET_MAX], bulletY[BULLET_MAX];
+    unsigned char bulletActive[BULLET_MAX];
+    float fxX[FX_MAX], fxY[FX_MAX];
+    int fxN;
+} CavePrevState;
+static CavePrevState rprev;
+
+static void render_prev_snapshot(void)
+{
+    rprev.gameState = gameState;
+    rprev.plX = plX;
+    rprev.plY = plY;
+    for (int i = 0; i < BULLET_MAX; i++)
+    {
+        rprev.bulletX[i] = bullets[i].x;
+        rprev.bulletY[i] = bullets[i].y;
+        rprev.bulletActive[i] = bullets[i].active;
+    }
+    rprev.fxN = fxN;
+    for (int i = 0; i < fxN; i++)
+    {
+        rprev.fxX[i] = fx[i].x;
+        rprev.fxY[i] = fx[i].y;
+    }
+#if !defined(CAVE_TEST)
+    render_title_snapshot();
+#endif
+}
+
+static void render_prepare(float alpha, int interp)
+{
+    int lerpOk = interp && (rprev.gameState == gameState);
+    float a = lerpOk ? alpha : 1.0f;
+    if (lerpOk)
+    {
+        rPlX = rprev.plX + (plX - rprev.plX)*a;
+        rPlY = rprev.plY + (plY - rprev.plY)*a;
+    }
+    else
+    {
+        rPlX = plX;
+        rPlY = plY;
+    }
+    for (int i = 0; i < BULLET_MAX; i++)
+    {
+        if (lerpOk && rprev.bulletActive[i] && bullets[i].active)
+        {
+            rBulletX[i] = rprev.bulletX[i] + (bullets[i].x - rprev.bulletX[i])*a;
+            rBulletY[i] = rprev.bulletY[i] + (bullets[i].y - rprev.bulletY[i])*a;
+        }
+        else
+        {
+            rBulletX[i] = bullets[i].x;
+            rBulletY[i] = bullets[i].y;
+        }
+    }
+    for (int i = 0; i < fxN; i++)
+    {
+        if (lerpOk && (i < rprev.fxN))
+        {
+            rFxX[i] = rprev.fxX[i] + (fx[i].x - rprev.fxX[i])*a;
+            rFxY[i] = rprev.fxY[i] + (fx[i].y - rprev.fxY[i])*a;
+        }
+        else
+        {
+            rFxX[i] = fx[i].x;
+            rFxY[i] = fx[i].y;
+        }
+    }
+#if !defined(CAVE_TEST)
+    render_title_prepare(a, lerpOk);
+#endif
+}
+
+/* snap a world coordinate to the physical-pixel grid (integer screen px after the
+ * surface-pixel-snapped camera transform) so point-sampled art stays crisp */
+static inline float snap_world_px(float v)
+{
+    float q = ZOOM*view_pixel_scale();
+    return floorf(v*q + 0.5f)/q;
+}
+#endif
 
 /* ------------------------------------------------------------------------------------------
  * Parallax backdrop: three 256x128 cave-rock textures (periodic in x, drawn 2x) over a
@@ -3942,9 +4127,15 @@ static void drawWorld(float t)
     for (int i = 0; i < BULLET_MAX; i++)
     {
         if (!bullets[i].active) continue;
+#if CAVE_INTERP
+        float bx = snap_world_px(rBulletX[i]), by = snap_world_px(rBulletY[i]);
+        DrawRectanglePro((Rectangle){ bx - 1.0f, by - 1.0f, 3.0f, 3.0f }, (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 236, 150, 255 });
+        DrawRectanglePro((Rectangle){ bx - (float)bullets[i].dir*5.0f, by, 5.0f, 1.0f }, (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 196, 96, 200 });
+#else
         int bx = (int)floorf(bullets[i].x), by = (int)floorf(bullets[i].y);
         DrawRectangle(bx - 1, by - 1, 3, 3, (Color){ 255, 236, 150, 255 });
         DrawRectangle(bx - bullets[i].dir*5, by, 5, 1, (Color){ 255, 196, 96, 200 });
+#endif
     }
 
     for (int i = 0; i < fxN; i++)
@@ -3953,7 +4144,11 @@ static void drawWorld(float t)
         float u = p->age/p->life;
         Color c = p->col;
         c.a = (unsigned char)((float)c.a*(1.0f - u));
+#if CAVE_INTERP
+        DrawRectanglePro((Rectangle){ snap_world_px(rFxX[i]), snap_world_px(rFxY[i]), 2.0f, 2.0f }, (Vector2){ 0.0f, 0.0f }, 0.0f, c);
+#else
         DrawRectangle((int)floorf(p->x), (int)floorf(p->y), 2, 2, c);
+#endif
     }
 
     {
@@ -3998,6 +4193,16 @@ static void drawWorld(float t)
             srcW = (face >= 0)? 18.0f : -18.0f;
         }
         Rectangle src = { srcX, srcY, srcW, 24.0f };
+#if CAVE_INTERP
+        DrawTexturePro(atlas, src, (Rectangle){ snap_world_px(rPlX) - 6.0f, snap_world_px(rPlY) - 16.0f, 12.0f, 16.0f },
+                       (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+        if (shootFlash > 0.0f)
+        {
+            float mx = snap_world_px(rPlX + (float)face*7.0f), my = snap_world_px(rPlY - 9.0f);
+            DrawRectanglePro((Rectangle){ mx - 1.0f, my - 1.0f, 3.0f, 3.0f }, (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 240, 160, 235 });
+            DrawRectanglePro((Rectangle){ mx + (float)face*2.0f - 1.0f, my - 1.0f, 2.0f, 2.0f }, (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 190, 90, 170 });
+        }
+#else
         DrawTexturePro(atlas, src, (Rectangle){ floorf(plX - 6.0f), floorf(plY) - 16.0f, 12.0f, 16.0f },
                        (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
         if (shootFlash > 0.0f)
@@ -4006,6 +4211,7 @@ static void drawWorld(float t)
             DrawRectangle(mx - 1, my - 1, 3, 3, (Color){ 255, 240, 160, 235 });
             DrawRectangle(mx + face*2 - 1, my - 1, 2, 2, (Color){ 255, 190, 90, 170 });
         }
+#endif
     }
 
     EndMode2D();
@@ -4639,6 +4845,39 @@ static int creditsFontSmooth = 0;
 static float titleWindTravel = 0.0f;
 #define CREDITS_INTRO_DUR 0.75f
 
+#if CAVE_INTERP
+static float rTitleWindTravel, rCreditsIntro, rCreditsScroll;
+static float rprevCreditsIntro, rprevCreditsScroll, rprevTitleWindTravel;
+static void render_title_snapshot(void)
+{
+    rprevCreditsIntro = creditsIntro;
+    rprevCreditsScroll = creditsScroll;
+    rprevTitleWindTravel = titleWindTravel;
+}
+static void render_title_prepare(float a, int lerpOk)
+{
+    if (lerpOk)
+    {
+        rCreditsIntro = rprevCreditsIntro + (creditsIntro - rprevCreditsIntro)*a;
+        rCreditsScroll = rprevCreditsScroll + (creditsScroll - rprevCreditsScroll)*a;
+        rTitleWindTravel = rprevTitleWindTravel + (titleWindTravel - rprevTitleWindTravel)*a;
+    }
+    else
+    {
+        rCreditsIntro = creditsIntro;
+        rCreditsScroll = creditsScroll;
+        rTitleWindTravel = titleWindTravel;
+    }
+}
+#define DRAW_CREDITS_INTRO rCreditsIntro
+#define DRAW_CREDITS_SCROLL rCreditsScroll
+#define DRAW_TITLE_WIND_TRAVEL rTitleWindTravel
+#else
+#define DRAW_CREDITS_INTRO creditsIntro
+#define DRAW_CREDITS_SCROLL creditsScroll
+#define DRAW_TITLE_WIND_TRAVEL titleWindTravel
+#endif
+
 /* 1D gradient (Perlin) noise for the title wind force: smooth, deterministic, ~[-1,1] */
 static float titleNoise1(float x)
 {
@@ -5015,7 +5254,7 @@ static void drawTitleFog(float t, float wind, float flash)
     static const float bandA[3] = { 38.0f, 52.0f, 64.0f };
     for (int b = 0; b < 3; b++)
     {
-        float off = fmodf((float)b*173.0f + t*bandSpd[b] + titleWindTravel*(0.22f + 0.10f*b), 512.0f);
+        float off = fmodf((float)b*173.0f + t*bandSpd[b] + DRAW_TITLE_WIND_TRAVEL*(0.22f + 0.10f*b), 512.0f);
         if (off < 0.0f) off += 512.0f;
         float yo = 3.0f*sinf(t*(0.35f + 0.15f*(float)b) + (float)b*1.7f);
         int a = (int)clampf(bandA[b] + 30.0f*flash, 0.0f, 132.0f);
@@ -5055,7 +5294,7 @@ static void drawTitleScreen(float t, int frame)
         float s3 = hf((unsigned)i, 109u);
         int nearDrop = ((i & 3) != 0);
         float spd = nearDrop? (170.0f + 90.0f*s1) : (110.0f + 60.0f*s1);
-        float drift = clampf(titleWindTravel*0.25f, -3000.0f, 3000.0f) - t*(nearDrop? 36.0f : 22.0f);
+        float drift = clampf(DRAW_TITLE_WIND_TRAVEL*0.25f, -3000.0f, 3000.0f) - t*(nearDrop? 36.0f : 22.0f);
         float rx = fmodf(s2*560.0f + (float)i*37.0f + drift + 6000.0f, 540.0f) - 30.0f;
         float ry = fmodf(s1*330.0f + t*spd + 6000.0f, 330.0f) - 26.0f;
         int segs = nearDrop? (4 + (int)(s3*3.0f)) : (2 + (int)(s3*2.0f));
@@ -5119,7 +5358,7 @@ static void drawTitleScreen(float t, int frame)
             float r1 = hf((unsigned)i, 211u);
             float r2 = hf((unsigned)i, 227u);
             float r3 = hf((unsigned)i, 241u);
-            float xp = fmodf(r2*560.0f + titleWindTravel*(0.55f + 0.45f*r3), 560.0f);
+            float xp = fmodf(r2*560.0f + DRAW_TITLE_WIND_TRAVEL*(0.55f + 0.45f*r3), 560.0f);
             if (xp < 0.0f) xp += 560.0f;
             int len = (int)(8.0f + 22.0f*(0.35f + 0.65f*windAbs)*(0.5f + 0.5f*r3));
             int py = (int)floorf(24.0f + r1*224.0f);
@@ -5136,7 +5375,7 @@ static void drawTitleScreen(float t, int frame)
             float r1 = hf((unsigned)i, 307u);
             float r2 = hf((unsigned)i, 313u);
             float r3 = hf((unsigned)i, 331u);
-            float xp = fmodf(r3*540.0f + titleWindTravel*(0.85f + 0.5f*r1), 540.0f);
+            float xp = fmodf(r3*540.0f + DRAW_TITLE_WIND_TRAVEL*(0.85f + 0.5f*r1), 540.0f);
             if (xp < 0.0f) xp += 540.0f;
             int px = (int)floorf(xp - 30.0f);
             int py = (int)floorf(150.0f + fmodf(r2*95.0f + t*(10.0f + 14.0f*r1) + 2000.0f, 95.0f));
@@ -5189,7 +5428,7 @@ static void drawTitleScreen(float t, int frame)
     // the hanging rock logo (chains, decorations, torch) up out of the screen; both use
     // cubic ease-in so they accelerate from rest, then the credits text starts scrolling
     int inCredits = (gameState == GS_CREDITS);
-    float introP = clampf(creditsIntro/CREDITS_INTRO_DUR, 0.0f, 1.0f);
+    float introP = clampf(DRAW_CREDITS_INTRO/CREDITS_INTRO_DUR, 0.0f, 1.0f);
     float introE = inCredits? (introP*introP*introP) : 0.0f;
     int logoOn = (!inCredits) || (introP < 1.0f);
     float logoSlideY = inCredits? -260.0f*introE : 0.0f;
@@ -5462,7 +5701,7 @@ static void drawTitleScreen(float t, int frame)
         const float lineH = 16.0f;
         const float speed = 16.0f;
         float travel = (float)cn*lineH + 272.0f + 40.0f;
-        float off = fmodf(creditsScroll*speed, travel);
+        float off = fmodf(DRAW_CREDITS_SCROLL*speed, travel);
         Font credFont = GetFontDefault();
         const float cx = 120.0f;   // column center in the left part of the screen
         for (int i = 0; i < cn; i++)
@@ -5549,6 +5788,17 @@ static CaveInput readInput(void)
     in.analogX = clampf(ax, -1.0f, 1.0f);
     return in;
 }
+#if CAVE_INTERP
+/* same input sample, with button-press edges latched across render frames */
+static CaveInput readInputLatched(int jumpP, int nextP, int backP)
+{
+    CaveInput in = readInput();
+    in.jumpPressed = jumpP;
+    in.nextPressed = nextP;
+    in.backPressed = backP;
+    return in;
+}
+#endif
 #endif
 
 #if defined(CAVE_TEST)
@@ -5679,6 +5929,142 @@ static void playos_handle_lifecycle(void)
  * main
  * ---------------------------------------------------------------------------------------- */
 
+static void renderScene(float tDraw, int frame)
+{
+    BeginDrawing();
+#if defined(CAVE_PLAYOS) && CAVE_POST
+        if (cave_playos_post_active()) cave_playos_post_begin();
+        else ClearBackground((Color){ 5, 7, 12, 255 });
+#elif defined(CAVE_VITA) && CAVE_POST
+        if (vita_post_active()) vita_post_begin();
+        else ClearBackground((Color){ 5, 7, 12, 255 });
+#else
+        ClearBackground((Color){ 5, 7, 12, 255 });
+#endif
+#if defined(CAVE_TEST)
+#if defined(CAVE_VITA)
+        BeginMode2D(vita_screen_camera());
+        drawBackdrop();
+        EndMode2D();
+        drawWorld(tDraw);
+        BeginMode2D(vita_screen_camera());
+        drawLighting(tDraw);
+        drawPlayosVignette();
+        drawPlayosDust(tDraw);
+        drawHud(tDraw, frame);
+        EndMode2D();
+#elif defined(CAVE_PLAYOS)
+        BeginMode2D(cave_playos_screen_camera());
+        drawBackdrop();
+        EndMode2D();
+        drawWorld(tDraw);
+        BeginMode2D(cave_playos_screen_camera());
+        drawLighting(tDraw);
+        drawPlayosVignette();
+        drawPlayosDust(tDraw);
+        drawHud(tDraw, frame);
+        EndMode2D();
+#else
+        drawBackdrop();
+        drawWorld(tDraw);
+        drawLighting(tDraw);
+#if defined(CAVE_PSP_POLISH)
+        drawPlayosVignette();
+        drawPlayosDust(tDraw);
+#endif
+        drawHud(tDraw, frame);
+#endif
+#else
+        if (gameState == GS_PLAY)
+        {
+#if defined(CAVE_VITA)
+            BeginMode2D(vita_screen_camera());
+            drawBackdrop();
+            EndMode2D();
+            drawWorld(tDraw);
+            BeginMode2D(vita_screen_camera());
+            drawLighting(tDraw);
+            drawPlayosVignette();
+            drawPlayosDust(tDraw);
+            drawHud(tDraw, frame);
+            EndMode2D();
+#elif defined(CAVE_PLAYOS)
+            BeginMode2D(cave_playos_screen_camera());
+            drawBackdrop();
+            EndMode2D();
+            drawWorld(tDraw);
+            BeginMode2D(cave_playos_screen_camera());
+            drawLighting(tDraw);
+            drawPlayosVignette();
+            drawPlayosDust(tDraw);
+            drawHud(tDraw, frame);
+            EndMode2D();
+#else
+            drawBackdrop();
+            drawWorld(tDraw);
+            drawLighting(tDraw);
+#if defined(CAVE_PSP_POLISH)
+            drawPlayosVignette();
+            drawPlayosDust(tDraw);
+#endif
+            drawHud(tDraw, frame);
+#endif
+        }
+        else
+        {
+#if defined(CAVE_VITA)
+            BeginMode2D(vita_screen_camera());
+            drawTitleScreen(tDraw, frame);
+            EndMode2D();
+#elif defined(CAVE_PLAYOS)
+            BeginMode2D(cave_playos_screen_camera());
+            drawTitleScreen(tDraw, frame);
+            EndMode2D();
+#else
+            drawTitleScreen(tDraw, frame);
+#endif
+        }
+#endif
+#if defined(CAVE_PLAYOS) && CAVE_POST
+    if (cave_playos_post_active()) cave_playos_post_end();
+#elif defined(CAVE_VITA) && CAVE_POST
+    if (vita_post_active()) vita_post_end();
+#endif
+    EndDrawing();
+
+#if defined(CAVE_VITA) && defined(CAVE_VITA_SHOTS)
+    {
+        const char *shot = NULL;
+#if defined(CAVE_TEST)
+        if (frame == 0) shot = "cave_gp_000.png";
+        else if (frame == 60) shot = "cave_gp_060.png";
+        else if (frame == 150) shot = "cave_gp_150.png";
+        else if (frame == 300) shot = "cave_gp_300.png";
+        else if (frame == 599) shot = "cave_gp_599.png";
+        else if (frame == 340) shot = "cave_complete_340.png";
+        else if (frame == 365) shot = "cave_complete_365.png";
+#elif defined(TITLE_TEST)
+        if (frame == 5) shot = "cave_title_005.png";
+        else if (frame == 25) shot = "cave_options_025.png";
+        else if (frame == 85) shot = "cave_credits_085.png";
+        else if (frame == 115) shot = "cave_highscore_115.png";
+        else if (frame == 131) shot = "cave_play_131.png";
+#else
+        if (frame == 30) shot = "cave_title_030.png";
+        else if (frame == 120) shot = "cave_title_120.png";
+#endif
+        if (shot != NULL) v2d_screenshot(shot);
+    }
+#endif
+
+#if defined(CAVE_TEST)
+    if (((frame % 60) == 0) || (frame == 599))
+        TraceLog(LOG_INFO, "CAVE TEST frame=%d pos=(%.1f,%.1f) ground=%d rope=%d chicks=%d/%d potions=%d pots=%d bullets=%d level=%d complete=%d l0=%.0f/%d,%d score=%d",
+                 frame, plX, plY, grounded, onRope, chicksGot, chicksTotal, potionsGot, potsBroken,
+                 bulletsActiveCount(), levelNo, levelComplete, dbgLightR, dbgLightG, dbgLightB, runScore);
+#endif
+}
+
 int main(void)
 {
 #if defined(CAVE_PLAYOS)
@@ -5786,15 +6172,29 @@ int main(void)
 #if defined(CAVE_PLAYOS)
     double lastFrameLogT = GetTime();
 #endif
-
-#if defined(CAVE_VITA)
-    for (; ((FRAMES <= 0) || (frame < FRAMES)) && !WindowShouldClose(); frame++)
-#elif defined(CAVE_PLAYOS)
-    for (; ((FRAMES <= 0) || (frame < FRAMES)) && !cave_playos_quit_requested() && !playos_quit && !WindowShouldClose(); frame++)
-#else
-    for (; (FRAMES <= 0) || (frame < FRAMES); frame++)
+    int interpMode = 0;
+#if CAVE_INTERP && (FRAMES == 0) && !defined(CAVE_TEST) && !defined(TITLE_TEST)
+  #if defined(CAVE_PLAYOS)
+    interpMode = (VSYNC != 0) && (cave_playos_pacing_target() > 60);
+  #elif defined(CAVE_VITA)
+    interpMode = (VSYNC != 0);
+  #endif
 #endif
+    double accTime = 0.0;
+    double lastTickWall = GetTime();
+    int pendingJump = 0, pendingNext = 0, pendingBack = 0;
+    int presentFrames = 0;
+    double lastPresentT = GetTime();
+    int droppedTicks = 0;
+#if CAVE_INTERP
+    render_prev_snapshot();
+#endif
+    if (interpMode && (FRAMES <= 0))
+        TraceLog(LOG_INFO, "INTERP mode=on (logic 60 Hz, render interpolated)");
+
+    for (;;)
     {
+        if ((FRAMES > 0) && (frame >= FRAMES)) break;
 #if defined(CAVE_PLAYOS)
         playos_handle_lifecycle();
         if (playos_quit || cave_playos_quit_requested()) break;
@@ -5805,191 +6205,146 @@ int main(void)
             EndDrawing();
             WaitTime(0.05f);
             lastFrameLogT = GetTime();
-            frame--;
+            lastTickWall = GetTime();
+            accTime = 0.0;
+            pendingJump = pendingNext = pendingBack = 0;
+#if CAVE_INTERP
+            render_prev_snapshot();
+#endif
             continue;
         }
+        if (WindowShouldClose()) break;
+#elif defined(CAVE_VITA)
+        if (WindowShouldClose()) break;
 #endif
-        const float dt = 1.0f/60.0f;
-        const float t = (float)frame/60.0f;
-        CaveInput in;
-#if defined(CAVE_TEST)
-        in = testInput(frame);
-        if (frame == 340) testForceCollectAll();
-        updateGame(dt, &in);
-        if (!camInit) updateCamera(dt);
-#else
-#if defined(TITLE_TEST)
-        in = titleTestInput(frame);
-#else
-#if defined(CAVE_VITA)
-        // v2d's frame guard makes this the frame's single poll (BeginDrawing skips its own)
-        PollInputEvents();
-#endif
-        in = readInput();
-#endif
-        if (gameState == GS_PLAY) updateGame(dt, &in);
-        else updateTitle(dt, &in, t);
-        if ((gameState == GS_PLAY) && !camInit) updateCamera(dt);
-        if (((frame % 10) == 9) || (frame == 0))
+        int ticks = 1;
+        float alpha = 1.0f;
+        if (interpMode)
         {
-#if defined(TITLE_TEST)
-            TraceLog(LOG_INFO, "TITLE TEST frame=%d state=%d menu=%d opt=%d music=%d sfx=%d level=%d score=%d",
-                     frame, gameState, menuSel, optSel, musicEnabled, sfxEnabled, levelNo, runScore);
+            double nowWall = GetTime();
+            accTime += nowWall - lastTickWall;
+            lastTickWall = nowWall;
+            if (accTime > 0.1) accTime = 0.1;
+            const double tickDt = 1.0/60.0;
+            ticks = (int)(accTime/tickDt);
+            if (ticks > 2) { droppedTicks += ticks - 2; ticks = 2; }
+            accTime -= (double)ticks*tickDt;
+            if (accTime < 0.0) accTime = 0.0;
+            alpha = (float)(accTime/tickDt);
+            if (alpha < 0.0f) alpha = 0.0f;
+            else if (alpha > 1.0f) alpha = 1.0f;
+#if defined(CAVE_VITA)
+            PollInputEvents();
 #endif
+            pendingJump |= IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_FACE_DOWN);
+            pendingNext |= IsGamepadButtonPressed(0, GAMEPAD_BUTTON_MIDDLE_RIGHT) ||
+                           IsGamepadButtonPressed(0, GAMEPAD_BUTTON_MIDDLE_LEFT);
+            pendingBack |= IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_FACE_RIGHT) ||
+                           IsGamepadButtonPressed(0, GAMEPAD_BUTTON_MIDDLE_LEFT);
         }
+        for (int ti = 0; ti < ticks; ti++)
+        {
+            int tickFrame = frame;
+            const float dt = 1.0f/60.0f;
+            const float t = (float)tickFrame/60.0f;
+            CaveInput in;
+#if defined(CAVE_TEST)
+            (void)t;
 #endif
-        if (musicOk && musicEnabled) UpdateMusicStream(bgm);
-
-        BeginDrawing();
-#if defined(CAVE_PLAYOS) && CAVE_POST
-            if (cave_playos_post_active()) cave_playos_post_begin();
-            else ClearBackground((Color){ 5, 7, 12, 255 });
-#elif defined(CAVE_VITA) && CAVE_POST
-            if (vita_post_active()) vita_post_begin();
-            else ClearBackground((Color){ 5, 7, 12, 255 });
-#else
-            ClearBackground((Color){ 5, 7, 12, 255 });
+#if CAVE_INTERP
+            if (interpMode) render_prev_snapshot();
 #endif
 #if defined(CAVE_TEST)
+            in = testInput(tickFrame);
+            if (tickFrame == 340) testForceCollectAll();
+            updateGame(dt, &in);
+            if (!camInit) updateCamera(dt);
+#else
+#if defined(TITLE_TEST)
+            in = titleTestInput(tickFrame);
+#else
 #if defined(CAVE_VITA)
-            BeginMode2D(vita_screen_camera());
-            drawBackdrop();
-            EndMode2D();
-            drawWorld(t);
-            BeginMode2D(vita_screen_camera());
-            drawLighting(t);
-            drawPlayosVignette();
-            drawPlayosDust(t);
-            drawHud(t, frame);
-            EndMode2D();
-#elif defined(CAVE_PLAYOS)
-            BeginMode2D(cave_playos_screen_camera());
-            drawBackdrop();
-            EndMode2D();
-            drawWorld(t);
-            BeginMode2D(cave_playos_screen_camera());
-            drawLighting(t);
-            drawPlayosVignette();
-            drawPlayosDust(t);
-            drawHud(t, frame);
-            EndMode2D();
-#else
-            drawBackdrop();
-            drawWorld(t);
-            drawLighting(t);
-#if defined(CAVE_PSP_POLISH)
-            drawPlayosVignette();
-            drawPlayosDust(t);
+            if (!interpMode) PollInputEvents();
 #endif
-            drawHud(t, frame);
-#endif
-#else
-            if (gameState == GS_PLAY)
+#if CAVE_INTERP
+            if (interpMode)
             {
-#if defined(CAVE_VITA)
-                BeginMode2D(vita_screen_camera());
-                drawBackdrop();
-                EndMode2D();
-                drawWorld(t);
-                BeginMode2D(vita_screen_camera());
-                drawLighting(t);
-                drawPlayosVignette();
-                drawPlayosDust(t);
-                drawHud(t, frame);
-                EndMode2D();
-#elif defined(CAVE_PLAYOS)
-                BeginMode2D(cave_playos_screen_camera());
-                drawBackdrop();
-                EndMode2D();
-                drawWorld(t);
-                BeginMode2D(cave_playos_screen_camera());
-                drawLighting(t);
-                drawPlayosVignette();
-                drawPlayosDust(t);
-                drawHud(t, frame);
-                EndMode2D();
-#else
-                drawBackdrop();
-                drawWorld(t);
-                drawLighting(t);
-#if defined(CAVE_PSP_POLISH)
-                drawPlayosVignette();
-                drawPlayosDust(t);
-#endif
-                drawHud(t, frame);
-#endif
+                in = readInputLatched(pendingJump, pendingNext, pendingBack);
+                pendingJump = pendingNext = pendingBack = 0;
             }
             else
+#endif
             {
-#if defined(CAVE_VITA)
-                BeginMode2D(vita_screen_camera());
-                drawTitleScreen(t, frame);
-                EndMode2D();
-#elif defined(CAVE_PLAYOS)
-                BeginMode2D(cave_playos_screen_camera());
-                drawTitleScreen(t, frame);
-                EndMode2D();
-#else
-                drawTitleScreen(t, frame);
+                in = readInput();
+            }
+#endif
+            if (gameState == GS_PLAY) updateGame(dt, &in);
+            else updateTitle(dt, &in, t);
+            if ((gameState == GS_PLAY) && !camInit) updateCamera(dt);
+            if (((tickFrame % 10) == 9) || (tickFrame == 0))
+            {
+#if defined(TITLE_TEST)
+                TraceLog(LOG_INFO, "TITLE TEST frame=%d state=%d menu=%d opt=%d music=%d sfx=%d level=%d score=%d",
+                         tickFrame, gameState, menuSel, optSel, musicEnabled, sfxEnabled, levelNo, runScore);
 #endif
             }
 #endif
-#if defined(CAVE_PLAYOS) && CAVE_POST
-        if (cave_playos_post_active()) cave_playos_post_end();
-#elif defined(CAVE_VITA) && CAVE_POST
-        if (vita_post_active()) vita_post_end();
+            if (musicOk && musicEnabled) UpdateMusicStream(bgm);
+            frame++;
+#if CAVE_INTERP
+            if (interpMode && !camInit) render_prev_snapshot();
 #endif
-        EndDrawing();
-
-#if defined(CAVE_VITA) && defined(CAVE_VITA_SHOTS)
-        {
-            const char *shot = NULL;
-#if defined(CAVE_TEST)
-            if (frame == 0) shot = "cave_gp_000.png";
-            else if (frame == 60) shot = "cave_gp_060.png";
-            else if (frame == 150) shot = "cave_gp_150.png";
-            else if (frame == 300) shot = "cave_gp_300.png";
-            else if (frame == 599) shot = "cave_gp_599.png";
-            else if (frame == 340) shot = "cave_complete_340.png";
-            else if (frame == 365) shot = "cave_complete_365.png";
-#elif defined(TITLE_TEST)
-            if (frame == 5) shot = "cave_title_005.png";
-            else if (frame == 25) shot = "cave_options_025.png";
-            else if (frame == 85) shot = "cave_credits_085.png";
-            else if (frame == 115) shot = "cave_highscore_115.png";
-            else if (frame == 131) shot = "cave_play_131.png";
-#else
-            if (frame == 30) shot = "cave_title_030.png";
-            else if (frame == 120) shot = "cave_title_120.png";
-#endif
-            if (shot != NULL) v2d_screenshot(shot);
-        }
-#endif
-
-#if defined(CAVE_TEST)
-        if (((frame % 60) == 0) || (frame == 599))
-            TraceLog(LOG_INFO, "CAVE TEST frame=%d pos=(%.1f,%.1f) ground=%d rope=%d chicks=%d/%d potions=%d pots=%d bullets=%d level=%d complete=%d l0=%.0f/%d,%d score=%d",
-                     frame, plX, plY, grounded, onRope, chicksGot, chicksTotal, potionsGot, potsBroken,
-                     bulletsActiveCount(), levelNo, levelComplete, dbgLightR, dbgLightG, dbgLightB, runScore);
-#endif
-
-        sumFrame += GetFrameTime();
-        if ((frame % 60) == 59)
-        {
+            if ((tickFrame % 60) == 59)
+            {
 #if defined(CAVE_PLAYOS)
-            /* measure the last 60 frames by wall clock (raylib's GetFPS is a
-             * 30-sample average that reads low when sampled once per second) */
-            double nowT = GetTime();
-            int fps60 = (nowT > lastFrameLogT)? (int)(60.0/(nowT - lastFrameLogT) + 0.5) : 0;
-            lastFrameLogT = nowT;
-            playos_hud_fps = (float)fps60;
-            if (FRAMES <= 0) TraceLog(LOG_INFO, "FRAME %d fps %d", frame + 1, fps60);
+                /* measure the last 60 logic frames by wall clock (raylib's GetFPS is a
+                 * 30-sample average that reads low when sampled once per second) */
+                double nowT = GetTime();
+                int fps60 = (nowT > lastFrameLogT)? (int)(60.0/(nowT - lastFrameLogT) + 0.5) : 0;
+                lastFrameLogT = nowT;
+                playos_hud_fps = (float)fps60;
+                if (FRAMES <= 0) TraceLog(LOG_INFO, "FRAME %d fps %d", tickFrame + 1, fps60);
 #else
-            if (FRAMES <= 0) TraceLog(LOG_INFO, "FRAME %d fps %d", frame + 1, GetFPS());
+                if (FRAMES <= 0) TraceLog(LOG_INFO, "FRAME %d fps %d", tickFrame + 1, GetFPS());
 #endif
 #if !defined(CAVE_VITA) && !defined(CAVE_PLAYOS)
-            scePowerTick(PSP_POWER_TICK_ALL);
+                scePowerTick(PSP_POWER_TICK_ALL);
 #endif
+            }
+        }
+        int drawFrame = (frame > 0) ? (frame - 1) : 0;
+        float tRender;
+        if (interpMode)
+        {
+            float tt = ((float)drawFrame - 1.0f + alpha)/60.0f;
+            if (tt < 0.0f) tt = 0.0f;
+            tRender = tt;
+            camera_apply_render(alpha);
+#if CAVE_INTERP
+            render_prepare(alpha, 1);
+#endif
+        }
+        else
+        {
+            tRender = (float)drawFrame/60.0f;
+            camera_apply_render(1.0f);
+#if CAVE_INTERP
+            render_prepare(1.0f, 0);
+#endif
+        }
+        renderScene(tRender, drawFrame);
+        sumFrame += GetFrameTime();
+        if (interpMode)
+        {
+            presentFrames++;
+            double nowP = GetTime();
+            if (nowP - lastPresentT >= 1.0)
+            {
+                int pfps = (int)((double)presentFrames/(nowP - lastPresentT) + 0.5);
+                TraceLog(LOG_INFO, "PRESENT fps=%d logic=%d dropped=%d", pfps, 60, droppedTicks);
+                presentFrames = 0;
+                lastPresentT = nowP;
+            }
         }
     }
 

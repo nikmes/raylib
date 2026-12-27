@@ -33,6 +33,7 @@ void cave_playos_surface_override(int w, int h);
 void cave_playos_save_path(char *buf, int size);
 void cave_playos_log_startup(void);
 void cave_playos_set_pacing(int vsync);
+int cave_playos_pacing_target(void);
 int cave_playos_quit_requested(void);
 void cave_playos_install_signals(void);
 

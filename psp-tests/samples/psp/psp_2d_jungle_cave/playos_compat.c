@@ -12,6 +12,7 @@
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define CAVE_LOGICAL_W 480.0f
@@ -221,18 +222,52 @@ void cave_playos_log_startup(void)
 
 #if defined(CAVE_PLAYOS_DEVICE)
 /* raylib PLATFORM_PLAYOS opt-in frame pacing: compositor frame callback + absolute
- * 60 Hz deadline (every second vblank on a 120 Hz panel). Exported by libraylib.so.600. */
+ * deadline (60 Hz = every second vblank on a 120 Hz panel, 120 Hz = every vblank).
+ * Exported by libraylib.so.600. */
 extern void platform_playos_set_frame_pacing(int enabled, double target_fps);
 #endif
 
+#ifndef CAVE_PLAYOS_REFRESH
+    #define CAVE_PLAYOS_REFRESH 60
+#endif
+#ifndef CAVE_INTERP
+    #define CAVE_INTERP 0
+#endif
+#ifndef FRAMES
+    #define FRAMES 0
+#endif
+
+static int s_pacingTarget = CAVE_PLAYOS_REFRESH;
+
+int cave_playos_pacing_target(void)
+{
+    return s_pacingTarget;
+}
+
 void cave_playos_set_pacing(int vsync)
 {
+    int target = CAVE_PLAYOS_REFRESH;
+    const char *env = getenv("CAVE_REFRESH");
+    if (env != NULL)
+    {
+        if ((strcmp(env, "60") == 0) || (strcmp(env, "120") == 0))
+            target = atoi(env);
+    }
+#if (FRAMES > 0) || defined(CAVE_TEST) || defined(TITLE_TEST) || !CAVE_INTERP
+    /* test/soak arms run one logic tick per loop iteration, and an interpolation-less
+     * build cannot present above 60 Hz without running logic faster: keep 60 Hz pacing */
+    target = 60;
+#endif
+    s_pacingTarget = target;
 #if defined(CAVE_PLAYOS_DEVICE)
-    platform_playos_set_frame_pacing(vsync ? 1 : 0, 60.0);
+    platform_playos_set_frame_pacing(vsync ? 1 : 0, (double)target);
     SetTargetFPS(0);
 #else
-    SetTargetFPS(vsync ? 60 : 0);
+    SetTargetFPS(vsync ? target : 0);
 #endif
+    TraceLog(LOG_INFO, "PACING target=%d vsync=%d mode=%s",
+             target, vsync,
+             (!vsync)? "uncapped" : ((target > 60)? "interp120" : "logic60"));
 }
 
 /* ------------------------------------------------------------------------------------------

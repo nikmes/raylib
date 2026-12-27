@@ -55,7 +55,20 @@ mkdocs build --strict -f psp-tests/samples/psp/psp_2d_jungle_cave/mkdocs.yml -d 
    (glow stays 64×64 + 0.74r/0.34, fog stays 128×48); vignette + dust hold 59.89–59.99 fps.
    VRAM with polish: `requested 892,932 B / free 89,600 B` (T0 baseline 884,740 / 97,792; the
    old 130,560 B figure predated fog). HD backdrop/downscale 1/post remain excluded (§4.5).
-8. Before editing, `grep` the symbol name in `main.c` and confirm its line anchor — memory-map
+8. **[Smooth motion + 60/120 Hz sprint plan](sprint-006-smooth-motion-and-refresh.md)** —
+   **implemented 2026-12-27** motion/refresh sprint across all three targets from the same
+   `main.c`: physical-pixel camera snap (PlayOS 4→1 px steps, Vita 2→1, PSP unchanged 1 px),
+   critically damped spring camera + look-ahead + soft catch-up, fixed 60 Hz logic with render
+   interpolation (`CAVE_INTERP` ON PlayOS / OFF PSP+Vita), configurable Ally refresh
+   (`CAVE_PLAYOS_REFRESH` 60 default / 120 opt-in, `CAVE_REFRESH` env) — validated on the Ally
+   (`PRESENT fps=120 logic=60 dropped=0`, CPU ~14 %, RSS 40 MB; 60 Hz default identical);
+   tests unchanged, no filtering/zoom changes.
+9. **[Experimental camera zoom sprint plan](sprint-007-experimental-camera-zoom.md)** —
+   **planned** experiment: runtime `viewZoom`/shoulder L/R gameplay camera zoom with clean
+   pixel-grid presets `{2/3, 1, 4/3, 2}` (integer art texels on Ally/Vita/PSP), camera/entity
+   snap on the render zoom, 60/120 Hz interpolation aware, tests locked to 1×; PSP zoom-out
+   gated by GE measurement; title/menus/HUD unchanged.
+10. Before editing, `grep` the symbol name in `main.c` and confirm its line anchor — memory-map
    §1–§3 anchors are from commit `a1728af23` (`main.c` 4712 lines, pre-Vita); the T0 tree was
    6022 lines and the current tree is 6047 lines (6022 + sprint-005 PSP polish guards/comments:
    Vita + PlayOS guards + title/credits/fog/rain work + visual polish + PSP polish guards), and
@@ -65,7 +78,7 @@ mkdocs build --strict -f psp-tests/samples/psp/psp_2d_jungle_cave/mkdocs.yml -d 
 
 ```yaml
 game: psp_2d_jungle_cave        # "Creepy Cavern Crawl"
-source: main.c                  # single translation unit, 6047 lines (6022 T0 + sprint-005 PSP polish guards/comments; 4712 + CAVE_VITA + CAVE_PLAYOS guards + title/fog/rain/credits + PlayOS/Vita visual polish); gcc 15.2
+source: main.c                  # single translation unit, 6402 lines (4712 + CAVE_VITA + CAVE_PLAYOS guards + title/fog/rain/credits + visual polish + motion/interp); gcc 15.2
 platform: psp                   # PSP-1000 222 MHz, PSP Street; always NATIVE=1 (PSP GU)
 playos_target: rog-ally         # IMPLEMENTED (sprint-002): PlayOS SDK, raylib 6.0 PLATFORM_PLAYOS, libplayos 0.7.0, 1920x1080 fullscreen
 playos_id: com.playos.sample-jungle-cave   # installed dir /data/games/<id>; build files at this sample root, no separate folder
@@ -74,6 +87,8 @@ playos_music: XM                # embedded audio_creepy_cavern_xm (PlayOS raylib
 playos_save: /data/profiles/<profile>/saves/com.playos.sample-jungle-cave/intothecaves.sav
 playos_tests: CAVE_TEST / TITLE_TEST + CAVE_FIXED_SEED shared; CMake options CAVE_TEST/TITLE_TEST/CAVE_FRAMES/CAVE_FIXED_SEED
 playos_pacing: platform_playos_set_frame_pacing(1, 60) on device (SetTargetFPS(60) on desktop)
+motion: sprint-006 implemented: physical-px camera snap + spring camera + fixed-step render interpolation; CAVE_PLAYOS_REFRESH=60 default / 120 opt-in (CAVE_REFRESH env); CAVE_INTERP=ON PlayOS / OFF PSP+Vita; logs PACING/INTERP/PRESENT
+zoom_plan: sprint-007 (planned) experimental L/R shoulder gameplay zoom, presets k={2/3,1,4/3,2} (integer art texels Ally/Vita/PSP), runtime viewZoom in camera/culling/lights/backdrop, tests locked 1x
 playos_polish: CAVE_HD_BACKDROP=ON (512x272 backdrop), CAVE_LIGHT_DOWNSCALE=1 device/2 desktop, CAVE_POST=ON device/OFF desktop (bloom/grade/vignette shader; OFF=direct path)
 budgets_playos: {cave_test_avg_ms: 16.672, fps: 59.98, title_test_fps: 59.91, lights_off_ms: 16.659, interactive_fps: 59.99}
 screen: 480x272                 # VW*S x VH*S = 240*2 x 136*2, VSYNC 1
@@ -179,6 +194,11 @@ reset with `pspsh -p <port> -e reset`, send `./<prx>`, then capture with
   `CAVE TEST frame=… pos=(18.0,72.0) …` at frame 0, `CAVE complete level=1 … score=450`,
   `STATS frames=600 … avg_ms≈16.65 fps≈60.04`, `COUNT CAVE … draws=14384 verts=996384 … audio_xruns=0`,
   `DONE frames 600`. Soak 18,000 f: `fps≈59.6`, `shutdown: complete`.
+- PlayOS motion (sprint-006): `PACING target=60 vsync=1 mode=logic60` (default) or
+  `PACING target=120 vsync=1 mode=interp120` + `INTERP mode=on (logic 60 Hz, render interpolated)`;
+  120 Hz logs `PRESENT fps=120 logic=60 dropped=0` once per second while `FRAME n fps 60`,
+  `STATS`/`COUNT` and HUD FPS stay at the 60 Hz logic rate; `CAVE_REFRESH=120` env overrides the
+  desktop build target; test/soak builds are capped to 60 Hz pacing.
 - PlayOS (sprint-002 + sprint-003 polish): `CAVE playos api=1 os=… device=… window=1920x1080`,
   `LIGHT2D target 480x272 downscale=1 ready=1 fallback=0` (240×136 with `-DCAVE_LIGHT_DOWNSCALE=2`),
   `BACKDROP layers 512x272 scale=2` (`-DCAVE_HD_BACKDROP=OFF` → 256x128),
@@ -218,6 +238,8 @@ reset with `pspsh -p <port> -e reset`, send `./<prx>`, then capture with
 | PlayOS gotchas / traps (icon note: `assets/icon.png` is ignored by the repo `psp-tests/**/*.png` rule — commit it with `git add -f`) | `docs/memory-map.md` §4.9–4.11; sprint-002 §11 | single-level `BeginTextureMode`/no nested RT; RT flip; re-apply screen camera after `EndTextureMode`; `platform_playos_set_frame_pacing` vs `SetTargetFPS` (sleep overshoot → 55 fps); `playos-dev shot` (shell wlr-screencopy), not raylib `TakeScreenshot`; virtual-pad `BTN_DPAD` ignored → use `DPAD_Y/X` axes; old devd on 0.3.49 lacks `games_deploy` |
 | ROG Ally visual polish (implemented, sprint-003) | `docs/sprint-003-rog-ally-visual-polish.md`; PlayOS-only guards in `main.c` (`BG_W/H/S` 3282, `bgDx/bgDy`, `buildBackdropTextures` 3544, `drawBackdropLayers` 3610, `GLOW_TEX_N` 4003, `buildPlayosVignetteTexture` 4529, `drawPlayosVignette` 4555, `drawPlayosDust` 4565, `FOG_W/H` 4337), `rlpsp_light2d_playos.c` (lightmap/falloff), `playos_compat.c` (`cave_playos_post_*`, `cave_playos_surface_override`), root `CMakeLists.txt` (`CAVE_LIGHT_DOWNSCALE`, `CAVE_HD_BACKDROP`, `CAVE_POST`) | 512×272 backdrop (design-space sampling), lightmap 480×272 downscale 1 + 128 falloff, 128 glow + wider ring, vignette/dust, 256×96 fog, `CAVE_POST` scene-RT shader pass (bloom/grade/vignette; default ON device); `CAVE_LIGHTS=0` build fixed; PSP/Vita code paths untouched (0 PlayOS tokens) |
 | PSP visual polish (implemented, sprint-005) | memory-map §2.8/§3.4/§4.13/§5; `docs/sprint-005-psp-visual-polish.md` §12; `main.c` guards 4562/4567/5394/5741/5880/5915/6015, glow/fog defines 4024–4037/4367–4373, `Makefile` (`POLISH ?= 1` → `-DCAVE_PSP_POLISH`; `POLISH=0` bit-identical to T0 title/cave/ttest) | shipped: 64×32 POT vignette (8,192 B) + 36 dust motes after lighting before HUD/menu + `LIGHTS=0` 0-warning cleanup; 128 glow / 0.90r ring / 256×64 fog built and measured over the PSP-1000 60 fps GE gate (52–59 fps) and reverted per fallback; final VRAM `requested=892932 free=89600 largest=56832`, shadow 630,784, 0 failures/evictions; final perf title 16.681/59.95, CAVE_TEST 16.698/59.89, TITLE_TEST 16.675/59.97, LIGHTS=0 16.678/59.96 (Lane A), Street 59.93–59.99; no HD/downscale 1/post |
-| Docs / memory map | `docs/index.md`, `docs/memory-map.md`, `docs/sprint-001-psvita-port.md`, `docs/sprint-002-rog-ally-playos.md`, `docs/sprint-003-rog-ally-visual-polish.md`, `docs/sprint-004-vita-visual-polish.md` | `mkdocs build --strict -f mkdocs.yml -d /tmp/jc-mkdocs` |
+| Smooth motion + refresh (implemented, sprint-006) | `docs/sprint-006-smooth-motion-and-refresh.md` §12; shared `main.c`: `view_pixel_scale` 3212, `cam_smooth_damp` 3224, `camera_apply_render` 3243, `updateCamera` 3260, `render_prev_snapshot`/`render_prepare` 3388/3410, `snap_world_px` 3457, `DRAW_TITLE_WIND_TRAVEL` 4874, `readInputLatched` 5793, `renderScene` 5932, unified loop 6175+; `playos_compat.c` (`cave_playos_pacing_target` 242, `CAVE_REFRESH`, `PACING` log); root `CMakeLists.txt` (`CAVE_PLAYOS_REFRESH` 60/120, `CAVE_INTERP`), `Makefile`/`vita/CMakeLists.txt` (`CAVE_INTERP`, default 0) | physical-px camera snap (PlayOS 4→1 px, Vita direct 2→1 px, PSP unchanged), spring camera + look-ahead + soft catch-up, fixed 60 Hz logic + interpolated render (player/bullets/fx/title floats, time-based visuals, gamepad edge latch), Ally 60 Hz default / 120 Hz opt-in (`PRESENT fps=120 logic=60 dropped=0`), test arms capped to 60 Hz and byte-identical logs; desktop env override; PSP build-only, Vita blocked |
+| Experimental camera zoom (planned, sprint-007) | `docs/sprint-007-experimental-camera-zoom.md`; shared `main.c`: `ZOOM` call sites 3243/3249, 3260/3262–3263, 3343–3358, 3457/3459, 3825, 3868–3869, 4005–4006, 4314–4316, title `tkz` 5276 (unchanged); `CaveInput` 1865, `readInput`/`readInputLatched` 5793; sprint-006 camera/render anchors 3212/3243/3260/3388/3410 | runtime `viewZoom`/`viewZoomRender` in gameplay camera/culling/lights/backdrop (base `ZOOM 2.25f` + title kept); L/R shoulder presets `{2/3, 1, 4/3, 2}` with short ease + exact settle; camera/entity snap on `viewZoomRender`; 120 Hz zoom interpolation; log `ZOOM k=…`; tests locked 1×; PSP zoom-out GE-gated; title/HUD unchanged |
+| Docs / memory map | `docs/index.md`, `docs/memory-map.md`, `docs/sprint-001-psvita-port.md`, `docs/sprint-002-rog-ally-playos.md`, `docs/sprint-003-rog-ally-visual-polish.md`, `docs/sprint-004-vita-visual-polish.md`, `docs/sprint-005-psp-visual-polish.md`, `docs/sprint-006-smooth-motion-and-refresh.md`, `docs/sprint-007-experimental-camera-zoom.md` | `mkdocs build --strict -f mkdocs.yml -d /tmp/jc-mkdocs` |
 
 Full details, memory layout, state machine, tests and traps: **[memory-map.md](memory-map.md)**.
