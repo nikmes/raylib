@@ -181,7 +181,7 @@ Source: `psp-tests/samples/psp/psp_2d_jungle_run/`. Build with `make` (FRAMES=60
 `make DEBUG_FLAGS="-DAUTOPILOT"` enables the scripted jump bot (`AUTODBG` every 120 frames).
 
 **`psp_2d_jungle_cave`** — **"Creepy Crawler"**, a polished **Spelunky-style cave explorer** built
-on the native PSPGU 2D path (`PSP_BATCH=1`, **work ~4.4 ms** in gameplay / **~8.6 ms** on the
+on the native PSPGU 2D path (`PSP_BATCH=1`, **work ~4.6 ms** in gameplay / **~8.9 ms** on the
 title at 60 fps on a PSP-1000 at its default 222 MHz, no clock bump; PSP Street ~4.4 ms
 gameplay). World pixel art is authored at **1.5× art detail** (18×18 art-texel tiles on a
 12×12 logical grid, 18×24 player): at **Camera2D zoom 2.25** one art texel maps to
@@ -230,9 +230,9 @@ bones) and two 18×15 treasure chests (closed, open with gold glint).
   **Each letter is drawn as its own quad with a small random tilt** — every letter leans 2.0–5.5°
   left or right and sits higher or lower (hash-chosen per letter, e.g. R in CRAWL +5.1°,
   W −3.4°, V −4.2°, N +4.4°; line-1 offsets scaled by 17/22) so the words read as hand-stacked
-  stone; the decorations on the letters (moss, vines, grass, ferns, mushrooms, skeletons) are
+  stone; the decorations on the letters (moss, vines, grass, ferns, skeletons) are
   anchored to their letter and follow its tilt — and the shared quake translation too, so
-  every moss, grass, mushroom, fern, vine and skeleton shakes together with the letters and
+  every moss, grass, fern, vine and skeleton shakes together with the letters and
   the torch. **Idle hero**: the lantern-and-shovel cave explorer (redrawn after the reference
   prospector: wide-brim brown hat, long grey beard, teal coat, gold-buckled belt, canvas
   backpack, brown boots, glowing hanging lantern in the back hand and a planted shovel in
@@ -252,11 +252,11 @@ bones) and two 18×15 treasure chests (closed, open with gold glint).
   **gameplay idle breathing** uses two gameplay-only poses at atlas (180,62)/(200,62) — exhale
   ~0.9 s, inhale ~1.4 s (upper body 1 texel up, legs planted), 3.2 s cycle — mirrored at draw
   time with a negative source width for left-facing poses.
-  The first line "CREEPY" carries moss on the C and R, a grass tuft on the first E, a mushroom
-  on the P and a skeleton lying across the Y; the second line "CRAWLER" shudders slowly and
+  The first line "CREEPY" carries moss on the C and R, a grass tuft on the first E and a
+  skeleton lying across the Y; the second line "CRAWLER" shudders slowly and
   smoothly like a small earthquake (gentle 0.5–1.3 Hz sines with a slow 0.9 rad/s envelope,
-  integer ±1–2 px steps) together with its moss on the C and W, mushroom on the A, vine over
-  the L, fern on the E, moss on the final R and the wall torch mounted on the right end of that
+  integer ±1–2 px steps) together with its moss on the C and W, vine over the L, fern on the
+  E, moss on the final R and the wall torch mounted on the right end of that
   R; "CREEPY" rides the same quake translation, and gusts above 0.55 add a 24 Hz ±0.8 px
   flutter. The
   torch's **trembling light** uses stronger flicker (0.90 + 0.07sin11.3t + 0.05sin26.7t +
@@ -287,9 +287,18 @@ bones) and two 18×15 treasure chests (closed, open with gold glint).
   62·k), 9.7/21.3/4.1 Hz flicker, ±1.5/1.0 px jitter) plus additive glow (0.40 r / 0.74 r).
   Two **chains** (`drawTitleChain`: 2×2 grey links every ≤3 px) run from the ledges at
   (108,18) and (402,18) to the rotated top-centre of "CRAWLER"'s C and final R
-  (`titleLetterTop`), drawn behind the letters so they follow the quake and wind. The background weather adds **140 slanted rain streaks** drawn
-  before the scrolling backdrop layers (so the rock silhouettes hide them and they only show
-  through gaps) and a **lightning strike every ~5.2 s** (fast attack + decay double
+  (`titleLetterTop`), drawn behind the letters so they follow the quake and wind. The
+  background weather adds **140 rain streaks in two depth groups** drawn before the scrolling
+  backdrop layers (so the rock silhouettes hide them and they only show through gaps): near
+  drops (3/4) are 4–7 × 1×3 px segments at 170–260 px/s with alpha 175–255, far drops (1/4)
+  are 2–3 segments at 110–170 px/s with alpha 95–165; each streak fades from a faint tail to
+  a bright head and always falls downward at a calm pace with a gentle consistent lean
+  (`-1.2 + (s3−0.5)·0.5` px per 3 px y). A **soft drifting fog layer** (`buildFogTexture`:
+  tileable 128×48 RGBA fBm noise, 3 octaves, edge-faded) is stretched into three
+  alpha-blended bands (y 44/116/190, h 72/90/82, base alpha 38/52/64, speed 5/9/14 px/s + wind
+  travel) that scroll seamlessly as two 512-px copies each, breathe ±3 px vertically and
+  brighten with lightning (`+30·flash`); `drawTitleFog` runs after the backdrop layers and
+  behind the logo/menu/hero, and credits keep the mist. There is a **lightning strike every ~5.2 s** (fast attack + decay double
   flash that lifts the lightmap ambient to cool blue-white and reveals a jagged bolt behind the
   logo); every strike also plays a **procedural thunder crack-boom** (synthesized at boot: 2.0 s
   mono 22.05 kHz 16-bit, two high-passed noise cracks at t=0 and 0.21 s matching the double
@@ -302,12 +311,13 @@ bones) and two 18×15 treasure chests (closed, open with gold glint).
   0.30·n(1.05t+17.3) + 0.16·n(2.70t+41.9), clamped ±1) drives a layered response every title
   frame: it pushes the whole rock logo downwind (+2.6 px x, +0.8 px y, plus the 24 Hz flutter
   above 0.55), adds to the lamp pendulum angle (±0.62 rad, total clamped ±0.9 rad, with a 9 Hz
-  flutter), bends campfire smoke puffs, flame licks and embers sideways, slants and drifts the
-  rain streaks (`titleWindTravel` accumulates 200·wind px/s) and, above |wind| 0.08, reveals a
-  visual feedback layer: 26 translucent horizontal gust streaks (alpha 16–70, length 8–30 px)
-  and 18 blown olive/brown leaves drifting across the lower screen, both moving with the
-  accumulated wind travel so direction and strength read at a glance (credits keep the wind,
-  rain, lamp, campfire and hero). Menu: **START GAME**, **OPTIONS** (music ON/OFF, sound FX ON/OFF),
+  flutter), bends campfire smoke puffs, flame licks and embers sideways, nudges the rain
+  sideways a little (wind drift ±0.4 px per segment plus `titleWindTravel·0.25` clamped to
+  ±3000 px; the rain never moves upward or reverses) and, above |wind| 0.08, reveals a visual
+  feedback layer: 26 translucent horizontal gust streaks (alpha 16–70, length 8–30 px) and 18
+  blown olive/brown leaves drifting down and across the lower screen (`y` loops 150–245 at
+  10–24 px/s), both moving with the accumulated wind travel so direction and strength read at
+  a glance (credits keep the wind, rain, fog, lamp, campfire and hero). Menu: **START GAME**, **OPTIONS** (music ON/OFF, sound FX ON/OFF),
   **CREDITS** (the rock logo, chains, decorations, torch and menu disappear; the storm backdrop, the
   rock floor ledge, campfire (with its light/glow/embers), both ceiling ledges + hanging oil
   lamp and the idle explorer hero stay on screen while the
@@ -496,16 +506,17 @@ bones) and two 18×15 treasure chests (closed, open with gold glint).
   doorway to x=227 logical (which pans the camera) — logging `CAVE TEST frame=… pos=… ground=…
   rope=… chicks=… potions=… pots=… bullets=… level=… complete=…` every 60 frames and
   `CAVE pot broken / chick / potion / complete / next` events.
-It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.680 ms / 59.95 fps** on
-the title screen with wind + rain + lightning + campfire + floor ledge + ceiling hanging lamp and
-chains (`work 8.580 ms`, swap 11.319 ms) and **16.692 ms / 59.91 fps** in the CAVE_TEST gameplay
-run on the PSP Street (`work 4.356 ms`, lights ~40-50 with campfires), ME audio with sound off
+It holds **60 fps** at 480×272: 600f VSYNC=1 on the PSP-1000 averages **16.683 ms / 59.94 fps** on
+the title screen with wind + fog + rain + lightning + campfire + floor ledge + ceiling hanging lamp
+and chains (`work 8.890 ms`, swap 11.036 ms; TITLE_TEST 200f on Street 16.634 ms / 60.12 fps,
+work 8.843 ms) and **16.681 ms / 59.95 fps** in the CAVE_TEST gameplay run on the PSP Street
+(`work 4.624 ms`, lights ~40-50 with campfires), ME audio with sound off
 `backend=0 blocks=0 underruns=0 clips=0`;
 the playable build (lights ~40 per level, silent by default) logs `FRAME 60…720 fps 60` on the
 PSP-1000 (222 MHz default) and `FRAME 60…780 fps 60` on the PSP Street. VRAM
 with 1.5× art + 256×256 RGBA atlas (256 KiB, was 128 KiB) + 3× 256×128 5551 backdrop textures +
-5551 rock title: requested 851,972 B of the 982,528 B free at boot (130,560 B left), 0 residency
-evictions / 0 reloads / 0 allocation failures across 600 frames.
+5551 rock title + 128×48 RGBA fog (32 KiB pot): requested 884,740 B of the 982,528 B free at boot
+(97,792 B left), 0 residency evictions / 0 reloads / 0 allocation failures across 600 frames.
 Camera zoom, smoothing and acceleration were verified on hardware: the scripted run reads
 `frame=60 pos=(73.5,72.0)` (was 79.5 before acceleration) and `frame=420 pos=(43.5,72.0)`
 (was 49.5) while still completing level 1 (score 450, level 2 loads); the extended doorway walk

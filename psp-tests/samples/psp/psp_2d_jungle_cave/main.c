@@ -119,15 +119,16 @@
 *       read as hand-stacked stone; decorations follow their letter's tilt and quake
 *       translation): line 1
 *       "CREEPY" uses 3x3-px stones (6x6 px on screen), tightened so its letters nearly
-*       touch, carries moss, a grass tuft, a mushroom and a skeleton, sits on top of
+*       touch, carries moss, a grass tuft and a skeleton, sits on top of
 *       CRAWLER and quakes with it; line 2 "CRAWLER" keeps the big 4x4-px stones (8x8 px),
 *       tightened so the letters nearly touch, and shudders slowly and
 *       smoothly like a small earthquake (gentle 0.5-1.3 Hz sines, 1-2 px) with its moss,
-*       mushroom, vine, fern and the wall torch mounted on its right end. Both lines are
+*       vine, fern and the wall torch mounted on its right end. Both lines are
 *       centred (y 46 / 92) clear of the top-left ceiling lamp. A dynamic 1D Perlin wind
-*       force (signed gusts via titleWindAt/titleNoise1) pushes the logo and lamp, slants
-*       and drifts the rain, bends campfire flames/smoke/embers, and drives translucent
-*       gust streaks + blown leaves so wind direction and strength read clearly. Two ceiling
+*       force (signed gusts via titleWindAt/titleNoise1) pushes the logo and lamp, nudges the
+*       rain sideways a little, bends campfire flames/smoke/embers, and drives translucent
+*       gust streaks + blown leaves so wind direction and strength read clearly. The rain
+*       always falls downward at a calm pace (wind never pushes it upward or reverses it). Two ceiling
 *       ledges (top-left and top-right) carry chains down to CRAWLER's C and final R.
 *       The torch light trembles
 *       (stronger flicker, radius/brightness pulse, position jitter, additive radial glow and
@@ -4258,6 +4259,55 @@ static void drawHud(float t, int frame)
 #define TITLE_H 64
 static Texture2D titleTex = { 0 };
 
+// soft tileable mist layer for the title/credits backdrop (128x48 RGBA, stretched to
+// 512x60-90 bands and drawn with alpha blending behind the logo/menu)
+#define FOG_W 128
+#define FOG_H 48
+static Texture2D fogTex = { 0 };
+
+static float fogLattice(int ix, int iy, int period, unsigned int seed)
+{
+    ix = ((ix % period) + period) % period;
+    unsigned int h = hash32((unsigned int)ix*374761393u ^ (unsigned int)iy*668265263u ^ seed);
+    return (float)(h & 0xFFFFu)/65535.0f;
+}
+
+static float fogNoise2(float x, float y, int period, unsigned int seed)
+{
+    float xi = floorf(x), yi = floorf(y);
+    int ix = (int)xi, iy = (int)yi;
+    float fx = x - xi, fy = y - yi;
+    float ux = fx*fx*fx*(fx*(fx*6.0f - 15.0f) + 10.0f);
+    float uy = fy*fy*fy*(fy*(fy*6.0f - 15.0f) + 10.0f);
+    float a = fogLattice(ix, iy, period, seed);
+    float b = fogLattice(ix + 1, iy, period, seed);
+    float c = fogLattice(ix, iy + 1, period, seed);
+    float d = fogLattice(ix + 1, iy + 1, period, seed);
+    float t = a + (b - a)*ux;
+    float u = c + (d - c)*ux;
+    return t + (u - t)*uy;
+}
+
+static void buildFogTexture(void)
+{
+    Image img = GenImageColor(FOG_W, FOG_H, BLANK);
+    Color *p = (Color *)img.data;
+    for (int y = 0; y < FOG_H; y++)
+        for (int x = 0; x < FOG_W; x++)
+        {
+            float u = (float)x/(float)FOG_W, v = (float)y/(float)FOG_H;
+            float n = 0.55f*fogNoise2(u*4.0f, v*2.4f, 4, 0x51u)
+                    + 0.30f*fogNoise2(u*8.0f, v*4.8f, 8, 0x77u)
+                    + 0.15f*fogNoise2(u*16.0f, v*7.2f, 16, 0x99u);
+            float edge = sinf(v*3.14159265f);
+            float a = clampf((n - 0.26f)*2.1f, 0.0f, 1.0f)*edge;
+            p[y*FOG_W + x] = (Color){ 190, 206, 228, (unsigned char)(a*255.0f) };
+        }
+    fogTex = LoadTextureFromImage(img);
+    SetTextureFilter(fogTex, TEXTURE_FILTER_BILINEAR);
+    UnloadImage(img);
+}
+
 static const char *const G_C[7] = { ".###.", "#...#", "#....", "#....", "#....", "#...#", ".###." };
 static const char *const G_R[7] = { "####.", "#...#", "#...#", "####.", "#..#.", "#...#", "#...#" };
 static const char *const G_E[7] = { "#####", "#....", "#....", "####.", "#....", "#....", "#####" };
@@ -4733,6 +4783,32 @@ static void drawTitleHero(float t)
                    (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
 }
 
+static void drawTitleFog(float t, float wind, float flash)
+{
+    (void)wind;
+    if (fogTex.id == 0) return;
+    // three drifting mist bands behind the logo/hero (far high band, mid band, low floor
+    // mist); each band tiles two 512-wide copies for a seamless wrap, scrolls slowly with
+    // the accumulated wind travel and breathes vertically; lightning brightens the mist
+    static const float bandY[3] = { 44.0f, 116.0f, 190.0f };
+    static const float bandH[3] = { 72.0f, 90.0f, 82.0f };
+    static const float bandSpd[3] = { 5.0f, 9.0f, 14.0f };
+    static const float bandA[3] = { 38.0f, 52.0f, 64.0f };
+    for (int b = 0; b < 3; b++)
+    {
+        float off = fmodf((float)b*173.0f + t*bandSpd[b] + titleWindTravel*(0.22f + 0.10f*b), 512.0f);
+        if (off < 0.0f) off += 512.0f;
+        float yo = 3.0f*sinf(t*(0.35f + 0.15f*(float)b) + (float)b*1.7f);
+        int a = (int)clampf(bandA[b] + 30.0f*flash, 0.0f, 132.0f);
+        Color c = { 176, 194, 220, (unsigned char)a };
+        float x0 = off - 512.0f;
+        for (int k = 0; k < 2; k++)
+            DrawTexturePro(fogTex, (Rectangle){ 0.0f, 0.0f, (float)FOG_W, (float)FOG_H },
+                           (Rectangle){ x0 + (float)k*512.0f, bandY[b] + yo, 512.0f, bandH[b] },
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, c);
+    }
+}
+
 static void drawTitleScreen(float t, int frame)
 {
     (void)frame;
@@ -4748,23 +4824,33 @@ static void drawTitleScreen(float t, int frame)
     drawBackdropGradient();
 
     // background rain: 140 slanted streaks drifting down behind the backdrop rock
-    // silhouettes (drawn before the scrolling layers so the rock hides them)
+    // silhouettes (drawn before the scrolling layers so the rock hides them). Two depth
+    // groups (far: short, dim, slow; near: longer, brighter, faster) give the fall some
+    // depth; each streak fades from a bright head to a faint tail. The rain always falls
+    // down at a calm pace with a gentle consistent lean; wind only nudges it sideways a
+    // little (never upward, never reversing the streak)
     for (int i = 0; i < 140; i++)
     {
         float s1 = hf((unsigned)i, 31u);
         float s2 = hf((unsigned)i, 73u);
-        float spd = (190.0f + 140.0f*s1)*(1.0f + 0.25f*windAbs);
-        float rx = fmodf(s2*560.0f + (float)i*37.0f - t*36.0f + titleWindTravel*0.9f + 6000.0f, 540.0f) - 30.0f;
+        float s3 = hf((unsigned)i, 109u);
+        int nearDrop = ((i & 3) != 0);
+        float spd = nearDrop? (170.0f + 90.0f*s1) : (110.0f + 60.0f*s1);
+        float drift = clampf(titleWindTravel*0.25f, -3000.0f, 3000.0f) - t*(nearDrop? 36.0f : 22.0f);
+        float rx = fmodf(s2*560.0f + (float)i*37.0f + drift + 6000.0f, 540.0f) - 30.0f;
         float ry = fmodf(s1*330.0f + t*spd + 6000.0f, 330.0f) - 26.0f;
-        unsigned char ra = (unsigned char)(150 + (int)(95.0f*s2));
-        Color rc = { 218, 234, 255, ra };
-        float slant = -1.2f + wind*3.2f;
-        for (int k = 0; k < 4; k++)
+        int segs = nearDrop? (4 + (int)(s3*3.0f)) : (2 + (int)(s3*2.0f));
+        int baseA = nearDrop? (175 + (int)(80.0f*s2)) : (95 + (int)(70.0f*s2));
+        float slant = -1.2f + clampf(wind, -1.0f, 1.0f)*0.4f + (s3 - 0.5f)*0.5f;
+        for (int k = 0; k < segs; k++)
         {
             int px = (int)floorf(rx + (float)k*slant);
             int py = (int)floorf(ry + (float)k*3.0f);
             if ((px >= 0) && (px < 479) && (py >= 0) && (py < 269))
-                DrawRectangle(px, py, 1, 3, rc);
+            {
+                int fade = (baseA*(k + 1))/segs;    // k=0 is the faint tail, last is the bright head
+                DrawRectangle(px, py, 1, 3, (Color){ 218, 234, 255, (unsigned char)fade });
+            }
         }
     }
     drawBackdropLayers(t, tkz);
@@ -4775,6 +4861,9 @@ static void drawTitleScreen(float t, int frame)
     if (cyc < 0.30f) { float q = 1.0f - cyc/0.30f; flash = q*q; }
     float c2 = cyc - 0.22f;
     if ((c2 >= 0.0f) && (c2 < 0.18f)) { float q = 1.0f - c2/0.18f; if (0.6f*q*q > flash) flash = 0.6f*q*q; }
+
+    // drifting mist bands over the backdrop, behind the rock logo and menu
+    drawTitleFog(t, wind, flash);
 
     // jagged lightning bolt behind the title during the flash
     if (flash > 0.22f)
@@ -4814,7 +4903,7 @@ static void drawTitleScreen(float t, int frame)
             float xp = fmodf(r2*560.0f + titleWindTravel*(0.55f + 0.45f*r3), 560.0f);
             if (xp < 0.0f) xp += 560.0f;
             int len = (int)(8.0f + 22.0f*(0.35f + 0.65f*windAbs)*(0.5f + 0.5f*r3));
-            int py = (int)floorf(24.0f + r1*224.0f + 3.0f*sinf(t*(1.7f + r3) + r2*6.0f));
+            int py = (int)floorf(24.0f + r1*224.0f);
             int a = (int)((16.0f + 54.0f*windAbs)*(0.5f + 0.5f*r2));
             int px = (int)floorf(xp - 40.0f);
             if ((px > -len) && (px < 480))
@@ -4831,7 +4920,7 @@ static void drawTitleScreen(float t, int frame)
             float xp = fmodf(r3*540.0f + titleWindTravel*(0.85f + 0.5f*r1), 540.0f);
             if (xp < 0.0f) xp += 540.0f;
             int px = (int)floorf(xp - 30.0f);
-            int py = (int)floorf(150.0f + r2*95.0f + 7.0f*sinf(t*(2.1f + 2.2f*r1) + r2*6.0f));
+            int py = (int)floorf(150.0f + fmodf(r2*95.0f + t*(10.0f + 14.0f*r1) + 2000.0f, 95.0f));
             int a = (int)((50.0f + 130.0f*windAbs)*(0.4f + 0.6f*r1));
             if ((px > -4) && (px < 480))
             {
@@ -5001,7 +5090,6 @@ static void drawTitleScreen(float t, int frame)
     titleSpriteOn(0, 0, rcMoss[0], 144.0f, 38.0f, fx, fy);                    // moss on C
     titleSpriteOn(0, 1, rcMoss[1], 174.0f, 38.0f, fx, fy);                    // moss on R
     titleSpriteOn(0, 2, rcGrass[0], 205.0f, 14.0f, fx, fy);                   // grass tuft on first E
-    titleSpriteOn(0, 4, rcGrass[2], 266.0f, 14.0f, fx, fy);                   // mushroom on P
     titleSpriteOn(0, 5, rcSkel[0], 298.0f, 22.0f, fx, fy);                    // skeleton lying across Y
     // chains from the two ceiling ledges down to CRAWLER's C and final R (drawn behind
     // the rock letters; follow the quake with the letters)
@@ -5017,7 +5105,6 @@ static void drawTitleScreen(float t, int frame)
         for (int ci = 0; ci < 7; ci++) titleLetter(1, ci, fx, fy);
     }
     titleSpriteOn(1, 0, rcMoss[0], 94.0f, 94.0f, fx, fy);                      // moss on C
-    titleSpriteOn(1, 2, rcGrass[2], 194.0f, 60.0f, fx, fy);                    // mushroom on A (base at 94)
     titleSpriteOn(1, 3, rcMoss[1], 220.0f, 94.0f, fx, fy);                     // moss on W
     titleSpriteOn(1, 4, rcVine[1], 260.0f, 92.0f, fx, fy);                     // vine over L
     titleSpriteOn(1, 5, rcGrass[1], 306.0f, 62.0f, fx, fy);                    // fern on E
@@ -5413,6 +5500,7 @@ int main(void)
     validateTemplates();
     buildAtlas();
     buildTitleTexture();
+    buildFogTexture();
     buildBackdropTextures();
     hudInit();
     audioInit();
@@ -5647,6 +5735,7 @@ int main(void)
     for (int i = 0; i < BG_LAYERS; i++)
         if (bgLayer[i].id != 0) UnloadTexture(bgLayer[i]);
     if (titleTex.id != 0) UnloadTexture(titleTex);
+    if (fogTex.id != 0) UnloadTexture(fogTex);
 #if defined(CAVE_VITA) || defined(CAVE_PLAYOS)
     if (atlas.id != 0) UnloadTexture(atlas);
 #endif
