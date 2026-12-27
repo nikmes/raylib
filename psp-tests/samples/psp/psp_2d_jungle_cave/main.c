@@ -158,7 +158,8 @@
 *       music stream starts only when enabled).
 *       CREDITS hides the logo, chains, decorations, torch and menu: the storm backdrop,
 *       ceiling ledges + lamp, floor ledge, campfire and hero stay on screen and the credits
-*       roll up slowly from the bottom of the screen (16 px/s, looping).
+*       roll up slowly from the bottom of the screen (16 px/s, looping) in a left-aligned
+*       column at x=24, leaving the right-side campfire and hero clear.
 *       Score: chick +100, potion +50, cave clear +250; shown in the gameplay status panel.
 *
 *   Controls:
@@ -4961,7 +4962,8 @@ static void drawTitleScreen(float t, int frame)
     float cfLy = (cfGY - 20.0f) + 1.8f*sinf(t*12.0f + 1.3f*cfPhase);
 
     // credits screen: no rock logo, torch or menu - the storm backdrop, campfire and
-    // explorer stay and the credits text rolls up from the bottom of the screen
+    // explorer stay and the credits text rolls up from the bottom of the screen in a
+    // left-aligned column at x=24 (leaving the right-side campfire and hero clear)
     if (gameState == GS_CREDITS)
     {
 #if CAVE_LIGHTS
@@ -5058,12 +5060,11 @@ static void drawTitleScreen(float t, int frame)
         {
             if (clines[i][0] == '\0') continue;
             int sz = (i == 0)? 12 : 9;
-            int w = MeasureText(clines[i], sz);
             float yy = 274.0f + (float)i*lineH - off;
             if ((yy < -16.0f) || (yy > 286.0f)) continue;
             int y = (int)floorf(yy);
-            DrawText(clines[i], 241 - w/2, y + 1, sz, (Color){ 8, 10, 16, 160 });
-            DrawText(clines[i], 240 - w/2, y, sz,
+            DrawText(clines[i], 25, y + 1, sz, (Color){ 8, 10, 16, 160 });
+            DrawText(clines[i], 24, y, sz,
                      (i == 0)? (Color){ 255, 236, 176, 255 } : (Color){ 226, 218, 196, 235 });
         }
         return;

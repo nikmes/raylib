@@ -322,7 +322,9 @@ bones) and two 18×15 treasure chests (closed, open with gold glint).
   rock floor ledge, campfire (with its light/glow/embers), both ceiling ledges + hanging oil
   lamp and the idle explorer hero stay on screen while the
   credit lines - procedural art, rFXGen CC0 SFX, the Creepy Cavern Crawl track - scroll up
-  slowly from the bottom of the screen at 16 px/s, looping, with no fixed hint text)
+  slowly from the bottom of the screen at 16 px/s, looping, in a left-aligned column at x=24
+  (title line 12 px, body lines 9 px; leaves the right-side campfire and hero clear), with no
+  fixed hint text)
   and **HIGH SCORE** (best
   score + best cave, persisted to `intothecaves.sav` when writable); D-pad up/down moves,
   X/START selects, Circle goes back. The four menu items are **left-aligned in a column on the
