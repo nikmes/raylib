@@ -2,7 +2,8 @@
 #include "audio.h"
 #include "hal/hal.h"
 #if CAVE_AUDIO_OGG
-#include "audio_data_ogg.h"
+#include "audio_data.h"        /* shared spring/coin WAV blobs (assets/) */
+#include "audio_data_ogg.h"    /* generated OGG music blob */
 #else
 #include "audio_data.h"
 #endif
