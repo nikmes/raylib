@@ -94,11 +94,25 @@ need_quiet() {
 # between tool calls and dies with the session that took it; PID + owner + purpose are
 # written beside it so a later client can name the holder instead of guessing.
 # ---------------------------------------------------------------------------------------
-LOCK=/tmp/psp-lane-$PORT
+# The lock lives beside the lane roots, not in /tmp: /tmp is world-writable and sticky, and
+# hosts that set fs.protected_regular=2 refuse O_CREAT there on a file another user owns,
+# which made the lanes unusable by a second user. The lock dir is a non-sticky, setgid,
+# group-writable directory shared by the lane group; umask 002 keeps its files 0664.
+LOCK_DIR=$(dirname "$HOSTFS")/.locks
+if [ ! -d "$LOCK_DIR" ]; then
+    LANE_GROUP=$(stat -c %G "$HOSTFS" 2>/dev/null || echo psp)
+    mkdir -p "$LOCK_DIR" 2>/dev/null
+    chgrp "$LANE_GROUP" "$LOCK_DIR" 2>/dev/null
+    chmod 2775 "$LOCK_DIR" 2>/dev/null
+fi
+umask 002
+LOCK=$LOCK_DIR/$PORT
+INSTALL_LOCK=$LOCK_DIR/$PORT.install
 lock_holder_pid() { [ -f "$LOCK.pid" ] && cat "$LOCK.pid" 2>/dev/null; }
 lock_holder_alive() {
     local p; p=$(lock_holder_pid)
-    [ -n "$p" ] && kill -0 "$p" 2>/dev/null && tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | grep -q psp-lane.sh
+    # /proc rather than kill -0: kill -0 returns EPERM for a holder owned by another user.
+    [ -n "$p" ] && [ -d "/proc/$p" ] && tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | grep -q psp-lane.sh
 }
 lock_owner() { [ -f "$LOCK.info" ] && cat "$LOCK.info" 2>/dev/null; }
 lock_free() { ! lock_holder_alive && ! flock -n "$LOCK" true 2>/dev/null; }
@@ -220,7 +234,7 @@ case "$CMD" in
         need_lane
         need_quiet
         [ -f "$ROOT/src/libraylib.a" ] || { echo "psp-lane: no src/libraylib.a to install" >&2; exit 1; }
-        flock /tmp/psp-lane-$PORT.lock -c \
+        flock "$INSTALL_LOCK" -c \
             "cp '$ROOT/src/libraylib.a' '$PSPDEV_LANE/psp/lib/libraylib.a' && cp '$ROOT/src/libraylib.a' '$PSPDEV_LANE/psp/lib/libraylib_meaudio.a' && PSPDEV='$PSPDEV_LANE' '$ROOT/tools/pspgu-build.sh'" \
             || { echo "psp-lane: install failed" >&2; exit 1; }
         echo "installed into $PSPDEV_LANE/psp/lib"
