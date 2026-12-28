@@ -32,9 +32,11 @@ if(NOT CAVE_PLAYOS_REFRESH MATCHES "^(60|120)$")
 endif()
 option(CAVE_INTERP "Fixed-step logic + interpolated render (needed for 120 Hz; OFF = legacy loop)" ON)
 option(CAVE_ZOOM "Experimental L/R shoulder camera zoom (pixel-preset)" ON)
+option(CAVE_ZOOM_EASE "Sprint-007 eased zoom transitions (OFF = instant grid-aligned preset switch)" OFF)
+option(CAVE_ZOOM_PROBE "Log ZOOMG camera/zoom grid probe lines" OFF)
 set(CAVE_ZOOM_TEST_INDEX "" CACHE STRING "Test-only initial zoom preset index 0..3 (empty = 1)")
 option(CAVE_DEPTH "Depth pass 1 master (foreground plane, shadows/y-sort, hero light, mist, tints)" ON)
-option(CAVE_DEPTH_FG "Depth pass 1 foreground occluder plane" ON)
+option(CAVE_DEPTH_FG "Depth pass 1 foreground occluder plane (opt-in)" OFF)
 option(CAVE_DEPTH_SHADOWS "Depth pass 1 ground shadows + entity y-sort" ON)
 option(CAVE_DEPTH_HERO_LIGHT "Depth pass 1 hero lantern light + lowered ambient" ON)
 option(CAVE_DEPTH_MIST "Depth pass 1 layered dust + gameplay mist" ON)
@@ -45,6 +47,8 @@ else()
     set(_cave_post_default ON)      # validated on the Ally (shader ES3 translate, 60 fps, ~8% CPU)
 endif()
 option(CAVE_POST "PlayOS post-process shader pass (scene RT + shader)" ${_cave_post_default})
+option(CAVE_POST_NATIVE "Native-resolution CAVE_POST scene RT (OFF = 480x272 RT)" ON)
+option(CAVE_BACKDROP_2X "PlayOS 1024x544 backdrop + 1024x256 foreground parallax experiment" OFF)
 option(CAVE_TEST "Scripted 600-frame gameplay test" OFF)
 option(TITLE_TEST "Scripted title/menu test" OFF)
 set(CAVE_FIXED_SEED "" CACHE STRING "Fixed boot seed (e.g. 0x5EED1234u)")
@@ -69,6 +73,16 @@ if(CAVE_POST)
 else()
     set(CAVE_POST_DEF 0)
 endif()
+if(CAVE_POST_NATIVE)
+    set(CAVE_POST_NATIVE_DEF 1)
+else()
+    set(CAVE_POST_NATIVE_DEF 0)
+endif()
+if(CAVE_BACKDROP_2X)
+    set(CAVE_BACKDROP_2X_DEF 1)
+else()
+    set(CAVE_BACKDROP_2X_DEF 0)
+endif()
 if(CAVE_INTERP)
     set(CAVE_INTERP_DEF 1)
 else()
@@ -78,6 +92,16 @@ if(CAVE_ZOOM)
     set(CAVE_ZOOM_DEF 1)
 else()
     set(CAVE_ZOOM_DEF 0)
+endif()
+if(CAVE_ZOOM_EASE)
+    set(CAVE_ZOOM_EASE_DEF 1)
+else()
+    set(CAVE_ZOOM_EASE_DEF 0)
+endif()
+if(CAVE_ZOOM_PROBE)
+    set(CAVE_ZOOM_PROBE_DEF 1)
+else()
+    set(CAVE_ZOOM_PROBE_DEF 0)
 endif()
 if(CAVE_DEPTH)
     set(CAVE_DEPTH_DEF 1)
@@ -199,9 +223,13 @@ target_compile_definitions(game PRIVATE
     CAVE_LIGHT_DOWNSCALE=${CAVE_LIGHT_DOWNSCALE}
     CAVE_HD_BACKDROP=${CAVE_HD_BACKDROP_DEF}
     CAVE_POST=${CAVE_POST_DEF}
+    CAVE_POST_NATIVE=${CAVE_POST_NATIVE_DEF}
+    CAVE_BACKDROP_2X=${CAVE_BACKDROP_2X_DEF}
     CAVE_PLAYOS_REFRESH=${CAVE_PLAYOS_REFRESH}
     CAVE_INTERP=${CAVE_INTERP_DEF}
     CAVE_ZOOM=${CAVE_ZOOM_DEF}
+    CAVE_ZOOM_EASE=${CAVE_ZOOM_EASE_DEF}
+    CAVE_ZOOM_PROBE=${CAVE_ZOOM_PROBE_DEF}
     CAVE_DEPTH=${CAVE_DEPTH_DEF}
     CAVE_DEPTH_FG=${CAVE_DEPTH_FG_DEF}
     CAVE_DEPTH_SHADOWS=${CAVE_DEPTH_SHADOWS_DEF}

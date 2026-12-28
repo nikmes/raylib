@@ -18,8 +18,8 @@ Camera2D vita_screen_camera(void)
     c.offset = (Vector2){ 0.0f, 0.0f };
     c.target = (Vector2){ 0.0f, 0.0f };
     c.rotation = 0.0f;
-    /* CAVE_POST renders into a 480x272 logical RT: the screen camera is 1:1 there */
-    c.zoom = vita_post_active() ? 1.0f : 2.0f;
+    /* CAVE_POST 480x272 logical RT: 1:1 screen camera; native 960x544 RT and direct: 2x */
+    c.zoom = (vita_post_active() && !vita_post_native_active()) ? 1.0f : 2.0f;
     return c;
 }
 

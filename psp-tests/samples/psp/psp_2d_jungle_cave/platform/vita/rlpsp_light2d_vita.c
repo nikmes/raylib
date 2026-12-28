@@ -63,6 +63,14 @@ PspLight2DTarget rlpspLoadLight2DTarget(int downscale)
     t.format = 0;
     make_falloff(&t);
     t.rt = LoadRenderTexture(t.width, t.height);
+    if (IsRenderTextureValid(t.rt) && (t.rt.texture.id != 0))
+    {
+        SetTextureWrap(t.rt.texture, TEXTURE_WRAP_CLAMP);
+        /* native 960x544 post scene upscales the 480x272 lightmap 2x: smooth the light grade */
+        SetTextureFilter(t.rt.texture,
+                         (vita_post_active() && vita_post_native_active())? TEXTURE_FILTER_BILINEAR
+                                                                         : TEXTURE_FILTER_POINT);
+    }
     t.ready = (IsRenderTextureValid(t.rt) && t.falloff.id != 0) ? 1 : 0;
     TraceLog(LOG_INFO, "LIGHT2D target %dx%d downscale=%d ready=%d fallback=%d",
              t.width, t.height, t.downscale, t.ready, t.ready ? 0 : 1);
@@ -124,7 +132,7 @@ void rlpspEndLight2D(PspLight2DTarget *t)
     } else {
         EndTextureMode();
         if (vita_post_active()) vita_post_resume_scene();
-        else BeginMode2D(vita_screen_camera());
+        BeginMode2D(vita_screen_camera());
         BeginBlendMode(BLEND_MULTIPLIED);
         DrawTexturePro(t->rt.texture,
                        (Rectangle){ 0.0f, 0.0f, (float)t->rt.texture.width,

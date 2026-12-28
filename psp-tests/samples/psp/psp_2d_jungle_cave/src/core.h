@@ -62,9 +62,15 @@ enum { T_EMPTY = 0, T_ROCK = 1, T_PLAT = 2, T_ROPE = 3, T_POT = 4, T_LADDER = 5 
 
 #define BG_LAYERS 3
 #if CAVE_HAVE_HD_LAYERS && CAVE_HD_BACKDROP
-  #define BG_W 512
-  #define BG_H 272
-  #define BG_S 2
+  #if CAVE_HAVE_BACKDROP_2X
+    #define BG_W 1024
+    #define BG_H 544
+    #define BG_S 4
+  #else
+    #define BG_W 512
+    #define BG_H 272
+    #define BG_S 2
+  #endif
 #else
   #define BG_W 256
   #define BG_H 128
@@ -74,9 +80,15 @@ enum { T_EMPTY = 0, T_ROCK = 1, T_PLAT = 2, T_ROPE = 3, T_POT = 4, T_LADDER = 5 
 #define BG_DESIGN_H 128
 #define BG_TILE_W 512
 #if CAVE_HAVE_HD_LAYERS && CAVE_HD_BACKDROP
-  #define FG_W 512
-  #define FG_H 128
-  #define FG_S 2
+  #if CAVE_HAVE_BACKDROP_2X
+    #define FG_W 1024
+    #define FG_H 256
+    #define FG_S 4
+  #else
+    #define FG_W 512
+    #define FG_H 128
+    #define FG_S 2
+  #endif
 #else
   #define FG_W 256
   #define FG_H 64

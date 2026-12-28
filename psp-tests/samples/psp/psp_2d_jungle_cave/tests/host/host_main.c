@@ -80,6 +80,127 @@ static void test_camera_and_snap(void)
     CHECK(fabsf(cur - 100.0f) < 0.5f);
 }
 
+static void test_zoom_step_preset(void)
+{
+#if CAVE_ZOOM
+    cave_state_init();
+    camInit = 1;
+    g_render.viewZoom = 2.25f;
+    g_render.viewZoomRender = 2.25f;
+    zoomPreset = 1;
+    camSmoothL = 100.0f;
+    camSmoothT = 80.0f;
+    camTargetL = 60.0f;
+    camTargetT = 50.0f;
+    camVelL = 3.0f;
+    camVelT = -2.0f;
+    camPrevSmoothL = 90.0f;
+    camPrevSmoothT = 70.0f;
+    float oldCx = camSmoothL + (VW*S*0.5f)/2.25f;
+    float oldCy = camSmoothT + (VH*S*0.5f)/2.25f;
+    zoom_apply_preset(3);
+    CHECK(zoomPreset == 3);
+    CHECK(fabsf(g_render.viewZoom - 4.5f) < 0.0001f);
+    CHECK(fabsf(g_render.viewZoomRender - 4.5f) < 0.0001f);
+    float newCx = camSmoothL + (VW*S*0.5f)/4.5f;
+    float newCy = camSmoothT + (VH*S*0.5f)/4.5f;
+    CHECK(fabsf(newCx - oldCx) < 0.01f);
+    CHECK(fabsf(newCy - oldCy) < 0.01f);
+    CHECK(camTargetL == camSmoothL);
+    CHECK(camTargetT == camSmoothT);
+    CHECK(camVelL == 0.0f && camVelT == 0.0f);
+    CHECK(camPrevSmoothL == camSmoothL);
+    CHECK(camPrevSmoothT == camSmoothT);
+    zoom_apply_preset(99);
+    CHECK(zoomPreset == CAVE_ZOOM_NUM_PRESETS - 1);
+#endif
+}
+
+static float expected_cam_target_t(float pl_y, float z)
+{
+    float viewH = (VH*S)/z;
+    float maxCamT = fmaxf(0.0f, (float)(LEVEL_H*TILE) - viewH);
+    return clampf(pl_y - (viewH*0.5f + CAM_CENTRE_HALF_H), 0.0f, maxCamT);
+}
+
+static void test_zoom_jump_framing(void)
+{
+    static const float presets[4] = { 2.0f/3.0f, 1.0f, 4.0f/3.0f, 2.0f };
+    const float dt = 1.0f/60.0f;
+    for (int pi = 0; pi < 4; pi++)
+    {
+        cave_state_init();
+        float z = ZOOM*presets[pi];
+        g_render.viewZoom = z;
+        g_render.viewZoomRender = z;
+        zoomPreset = pi;
+        plX = 60.0f;
+        plY = 180.0f;
+        plVx = 0.0f;
+        plVy = 0.0f;
+        grounded = 1;
+        onRope = 0;
+        /* standing -> vertical target eases to a visually centred hero */
+        for (int i = 0; i < 240; i++) updateCamera(dt);
+        float viewH = (VH*S)/z;
+        float wantT = expected_cam_target_t(plY, z);
+        float wantOff = viewH*0.5f + CAM_CENTRE_HALF_H;
+        CHECK(fabsf(camTargetT - wantT) < 0.05f);
+        CHECK(fabsf(camSmoothT - wantT) < 0.5f);
+        CHECK(fabsf((plY - camSmoothT) - wantOff) < 0.5f);
+        CHECK((plY - camSmoothT) - 16.0f > viewH*0.25f);
+        /* full jump: the hero must stay visible (head never leaves the top edge) */
+        float minHead = 1e9f;
+        plVy = -JUMP_V;
+        for (int i = 0; i < 120; i++)
+        {
+            plVy += GRAV*dt;
+            plY += plVy*dt;
+            if (plY >= 180.0f) { plY = 180.0f; plVy = 0.0f; }
+            updateCamera(dt);
+            float head = (plY - camSmoothT) - 16.0f;
+            if (head < minHead) minHead = head;
+            CHECK(fabsf(g_render.viewZoomRender - z) < 1e-6f);
+            if (plVy == 0.0f && i > 20) break;
+        }
+        CHECK(minHead >= 0.0f);
+        /* landing -> recentres vertically back to the centred target */
+        for (int i = 0; i < 240; i++) updateCamera(dt);
+        CHECK(fabsf(camTargetT - wantT) < 0.05f);
+        CHECK(fabsf((plY - camSmoothT) - wantOff) < 0.5f);
+    }
+}
+
+static void test_camera_recenter_rope(void)
+{
+    const float dt = 1.0f/60.0f;
+    cave_state_init();
+    g_render.viewZoom = ZOOM;
+    g_render.viewZoomRender = ZOOM;
+    zoomPreset = 1;
+    plX = 60.0f;
+    plY = 180.0f;
+    plVx = 0.0f;
+    plVy = 0.0f;
+    grounded = 0;
+    onRope = 1;
+    for (int i = 0; i < 240; i++) updateCamera(dt);
+    /* climb up 60 world px (1 px/tick) and stop on the rope */
+    for (int i = 0; i < 60; i++) { plY -= 60.0f*dt; updateCamera(dt); }
+    for (int i = 0; i < 120; i++) updateCamera(dt);
+    float viewH = (VH*S)/ZOOM;
+    float wantOff = viewH*0.5f + CAM_CENTRE_HALF_H;
+    float off = plY - camSmoothT;
+    CHECK(fabsf(off - wantOff) < 1.0f);
+    CHECK((off - 16.0f) > viewH*0.30f);
+    CHECK((viewH - off) > viewH*0.30f);
+    /* step onto the high platform (grounded): stays centred */
+    grounded = 1;
+    onRope = 0;
+    for (int i = 0; i < 120; i++) updateCamera(dt);
+    CHECK(fabsf((plY - camSmoothT) - wantOff) < 0.5f);
+}
+
 static void test_level_determinism(void)
 {
     cave_state_init();
@@ -117,6 +238,9 @@ int main(void)
     test_tiles_and_floor();
     test_depth_sort();
     test_camera_and_snap();
+    test_zoom_step_preset();
+    test_zoom_jump_framing();
+    test_camera_recenter_rope();
     test_level_determinism();
     test_save_roundtrip();
     if (failures == 0) printf("host tests: OK\n");

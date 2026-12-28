@@ -158,7 +158,7 @@ Camera2D hal_world_camera(Vector2 target, float zoom)
     Camera2D c = { 0 };
     c.target = target;
     c.rotation = 0.0f;
-    if (vita_post_active())
+    if (vita_post_active() && !vita_post_native_active())
     {
         c.offset = (Vector2){ 240.0f, 136.0f };
         c.zoom = zoom;
@@ -180,7 +180,7 @@ void hal_screen_bounds(float *x0, float *y0, float *x1, float *y1)
 }
 
 float hal_video_scale(void) { return 2.0f; }
-float hal_view_pixel_scale(void) { return vita_post_active()? 1.0f : 2.0f; }
+float hal_view_pixel_scale(void) { return (vita_post_active() && !vita_post_native_active())? 1.0f : 2.0f; }
 void hal_texture_format(int fmt) { (void)fmt; }
 
 int hal_lightmap_init(int downscale)

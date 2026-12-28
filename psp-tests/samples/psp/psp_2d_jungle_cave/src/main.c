@@ -452,6 +452,11 @@ int main(void)
 #endif
             camera_apply_render(1.0f);
         }
+#if CAVE_ZOOM && CAVE_ZOOM_PROBE
+        TraceLog(LOG_INFO, "ZOOMG frame=%d preset=%d view=%.4f render=%.4f cam=(%.4f,%.4f) q=%.3f",
+                 drawFrame, zoomPreset, viewZoom, viewZoomRender, camTX, camTY,
+                 viewZoomRender*hal_view_pixel_scale());
+#endif
         renderScene(tRender, drawFrame);
         sumFrame += GetFrameTime();
         if (interpMode)

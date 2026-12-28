@@ -16,6 +16,14 @@
  * ---------------------------------------------------------------------------------------- */
 
 
+/* snap a parallax-layer offset to one of its texture texels (logical px): keeps every
+ * point-sampled backdrop/foreground texel the same physical width while scrolling */
+float snap_layer_px(float px, float texelLogicalPx)
+{
+    if (texelLogicalPx <= 0.0f) return px;
+    return floorf(px/texelLogicalPx)*texelLogicalPx;
+}
+
 float bgWrapDx(float x, float c)
 {
     float d = x - c;
@@ -341,6 +349,7 @@ void drawBackdropLayers(float t, float driftScale)
     // the 256x128 layers are stretched to cover the full 480x272 screen everwhere
     // (2x horizontally, 272/128 vertically) so no gradient strip is left at the top
     const float bgSY = (float)(VH*S)/(float)BG_H;
+    const float texel = (float)BG_TILE_W/(float)BG_W;
 #if CAVE_DEPTH && CAVE_DEPTH_TINT
     /* depth pass 1: gameplay only (driftScale > 0 is the title/credits screen) -- cool the
      * far plane, neutralise/darken the cave frame and keep the near lip darkest; the
@@ -371,7 +380,7 @@ void drawBackdropLayers(float t, float driftScale)
                 {
                     float px = ox + (float)BG_TILE_W*(float)k;
                     float py = sy*bgSY;
-                    if (driftScale <= 0.0f) { px = floorf(px); py = floorf(py); }
+                    if (driftScale <= 0.0f) { px = snap_layer_px(px, texel); py = snap_layer_px(py, texel); }
                     DrawTexturePro(bgLayer[layer], (Rectangle){ 0.0f, sy, (float)BG_W, sh },
                                    (Rectangle){ px, py, (float)BG_TILE_W, sh*bgSY },
                                    (Vector2){ 0.0f, 0.0f }, 0.0f, layerTint);
@@ -382,7 +391,7 @@ void drawBackdropLayers(float t, float driftScale)
         for (int k = -1; k <= 1; k++)
         {
             float px = ox + (float)BG_TILE_W*(float)k;
-            if (driftScale <= 0.0f) px = floorf(px);
+            if (driftScale <= 0.0f) px = snap_layer_px(px, texel);
             DrawTexturePro(bgLayer[layer], (Rectangle){ 0.0f, 0.0f, (float)BG_W, (float)BG_H },
                            (Rectangle){ px, 0.0f, (float)BG_TILE_W, (float)(VH*S) },
                            (Vector2){ 0.0f, 0.0f }, 0.0f, layerTint);

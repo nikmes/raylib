@@ -240,6 +240,8 @@ typedef struct {
     RenderTexture2D scene;
     Shader shader;
     int ready;
+    int native;
+    int rtW, rtH;
 } PlayosPostState;
 
 static PlayosPostState s_post;
@@ -276,18 +278,50 @@ static const char *POST_FS =
 int cave_playos_post_init(void)
 {
     if (s_post.ready) return 1;
-    s_post.scene = LoadRenderTexture((int)CAVE_LOGICAL_W, (int)CAVE_LOGICAL_H);
+    s_post.native = 0;
+    {
+        int ww = GetScreenWidth(), wh = GetScreenHeight();
+        if (ww <= 0) ww = (int)CAVE_LOGICAL_W;
+        if (wh <= 0) wh = (int)CAVE_LOGICAL_H;
+#if CAVE_POST_NATIVE
+        if ((ww != (int)CAVE_LOGICAL_W) || (wh != (int)CAVE_LOGICAL_H))
+        {
+            s_post.scene = LoadRenderTexture(ww, wh);
+            if (IsRenderTextureValid(s_post.scene) && (s_post.scene.texture.id != 0))
+                s_post.native = 1;
+            else
+            {
+                if ((s_post.scene.id != 0) || (s_post.scene.texture.id != 0))
+                    UnloadRenderTexture(s_post.scene);
+                memset(&s_post.scene, 0, sizeof(s_post.scene));
+                s_post.scene = LoadRenderTexture((int)CAVE_LOGICAL_W, (int)CAVE_LOGICAL_H);
+            }
+        }
+        else
+#endif
+        {
+            s_post.scene = LoadRenderTexture((int)CAVE_LOGICAL_W, (int)CAVE_LOGICAL_H);
+        }
+    }
+    s_post.rtW = (s_post.scene.texture.width > 0) ? s_post.scene.texture.width : (int)CAVE_LOGICAL_W;
+    s_post.rtH = (s_post.scene.texture.height > 0) ? s_post.scene.texture.height : (int)CAVE_LOGICAL_H;
     s_post.shader = LoadShaderFromMemory(NULL, POST_FS);
     s_post.ready = (IsRenderTextureValid(s_post.scene) && (s_post.scene.texture.id != 0) &&
                     (s_post.shader.id != 0)) ? 1 : 0;
     if (s_post.ready)
     {
-        if (s_post.scene.texture.id != 0) SetTextureWrap(s_post.scene.texture, TEXTURE_WRAP_CLAMP);
-        float ts[2] = { (float)s_post.scene.texture.width, (float)s_post.scene.texture.height };
+        if (s_post.scene.texture.id != 0)
+        {
+            SetTextureWrap(s_post.scene.texture, TEXTURE_WRAP_CLAMP);
+            SetTextureFilter(s_post.scene.texture, TEXTURE_FILTER_POINT);
+        }
+        /* keep the bloom radius in logical pixels (2.5 px at 480x272) at any RT size */
+        float ts[2] = { CAVE_LOGICAL_W, CAVE_LOGICAL_H };
         SetShaderValue(s_post.shader, GetShaderLocation(s_post.shader, "texSize"), ts, SHADER_UNIFORM_VEC2);
     }
-    TraceLog(LOG_INFO, "POST scene %dx%d shader=%d ready=%d",
-             (int)CAVE_LOGICAL_W, (int)CAVE_LOGICAL_H, (s_post.shader.id != 0)? 1 : 0, s_post.ready);
+    TraceLog(LOG_INFO, "POST scene %dx%d logical=%dx%d native=%d shader=%d ready=%d",
+             s_post.rtW, s_post.rtH, (int)CAVE_LOGICAL_W, (int)CAVE_LOGICAL_H,
+             s_post.native, (s_post.shader.id != 0)? 1 : 0, s_post.ready);
     return s_post.ready;
 }
 
@@ -296,10 +330,15 @@ int cave_playos_post_active(void)
     return s_post.ready;
 }
 
+int cave_playos_post_native_active(void)
+{
+    return (s_post.ready && s_post.native) ? 1 : 0;
+}
+
 void cave_playos_post_begin(void)
 {
     if (!s_post.ready) return;
-    cave_playos_surface_override((int)CAVE_LOGICAL_W, (int)CAVE_LOGICAL_H);
+    cave_playos_surface_override(s_post.rtW, s_post.rtH);
     BeginTextureMode(s_post.scene);
     ClearBackground((Color){ 5, 7, 12, 255 });
 }
@@ -307,7 +346,7 @@ void cave_playos_post_begin(void)
 void cave_playos_post_resume_scene(void)
 {
     if (!s_post.ready) return;
-    cave_playos_surface_override((int)CAVE_LOGICAL_W, (int)CAVE_LOGICAL_H);
+    cave_playos_surface_override(s_post.rtW, s_post.rtH);
     BeginTextureMode(s_post.scene);
 }
 
@@ -316,13 +355,26 @@ void cave_playos_post_end(void)
     if (!s_post.ready) return;
     EndTextureMode();
     cave_playos_surface_override(0, 0);
+    float tw = (float)s_post.scene.texture.width;
+    float th = (float)s_post.scene.texture.height;
+    if (s_post.native)
+    {
+        /* native RT is already the window image: exact 1:1 blit, same flip convention as
+         * the 480 path ({0,0,tw,-th}); the bounds formula would use fractional 1080/272 */
+        int w = 0, h = 0;
+        surface_size(&w, &h);
+        Rectangle src = { 0.0f, 0.0f, tw, -th };
+        Rectangle dst = { 0.0f, 0.0f, (float)w, (float)h };
+        BeginShaderMode(s_post.shader);
+        DrawTexturePro(s_post.scene.texture, src, dst, (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+        EndShaderMode();
+        return;
+    }
     float x0 = 0.0f, y0 = 0.0f, x1 = CAVE_LOGICAL_W, y1 = CAVE_LOGICAL_H;
     cave_playos_screen_bounds(&x0, &y0, &x1, &y1);
     float s = cave_playos_video_scale();
     float ox = cave_playos_video_x();
     float oy = cave_playos_video_y();
-    float tw = (float)s_post.scene.texture.width;
-    float th = (float)s_post.scene.texture.height;
     Rectangle src = { x0*tw/CAVE_LOGICAL_W, (CAVE_LOGICAL_H - y1)*th/CAVE_LOGICAL_H,
                       (x1 - x0)*tw/CAVE_LOGICAL_W, -(y1 - y0)*th/CAVE_LOGICAL_H };
     Rectangle dst = { ox + x0*s, oy + y0*s, (x1 - x0)*s, (y1 - y0)*s };
@@ -341,6 +393,7 @@ void cave_playos_post_shutdown(void)
 #else
 int cave_playos_post_init(void) { return 0; }
 int cave_playos_post_active(void) { return 0; }
+int cave_playos_post_native_active(void) { return 0; }
 void cave_playos_post_begin(void) { }
 void cave_playos_post_end(void) { }
 void cave_playos_post_resume_scene(void) { }

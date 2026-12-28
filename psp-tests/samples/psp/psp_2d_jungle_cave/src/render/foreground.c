@@ -144,9 +144,10 @@ void drawForeground(float t)
     float sway = floorf(1.2f*sinf(t*0.9f));    /* 1-px quantised sway (top strip only) */
     float ty = floorf(y0) + sway;
     float by = floorf(y1) - 48.0f;
+    const float texel = 512.0f/(float)FG_W;
     for (int k = k0; k <= k1; k++)
     {
-        float px = floorf(ox + 512.0f*(float)k);
+        float px = snap_layer_px(ox + 512.0f*(float)k, texel);
         DrawTexturePro(fgTex,
                        (Rectangle){ 0.0f, 0.0f, (float)FG_W, (float)(FG_TOP_ROWS*FG_S) },
                        (Rectangle){ px, ty, 512.0f, 48.0f },

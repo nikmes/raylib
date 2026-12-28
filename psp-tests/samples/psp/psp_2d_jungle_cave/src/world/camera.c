@@ -26,8 +26,13 @@ const float ZOOM_PRESETS[CAVE_ZOOM_NUM_PRESETS] = { 2.0f/3.0f, 1.0f, 4.0f/3.0f, 
  * x, plY = player feet y). */
 /* Dead-zone window as fractions of the visible view so it scales with ZOOM:
  * horizontal 34.4%..55.0% (slightly more lookahead to the right), vertical
- * 17.6%..83.8% (the 66%-of-height window is ~80 logical px at ZOOM 2.25, larger
- * than the 52-px jump height, so normal jumps never scroll vertically). */
+ * 17.6%..83.8% while airborne. A 60 Hz full jump peaks at ~50.33 world px (JUMP_V 255,
+ * GRAV 620; analytic 52.44). While grounded or on a rope/ladder the vertical target eases
+ * to a visually centred hero (feet at viewH/2 + 8 world px; CAM_CENTRE_*), so standing on a
+ * high platform or climbing a rope shows balanced space above and below. At k=2 the view is
+ * only 60.44 world px tall, too short for a full jump + 16-px hero + catch-up slack; the
+ * vertical dead-zone is clamped inside the catch-up band there and the camera follows jumps
+ * smoothly with the hero on screen. */
 #define CAM_MARGIN_L_FRAC 0.344f
 #define CAM_MARGIN_R_FRAC 0.550f
 #define CAM_MARGIN_T_FRAC 0.176f
@@ -88,14 +93,28 @@ void updateCamera(float dt)
     const float maxCamL = fmaxf(0.0f, levelW - viewW);
     const float maxCamT = fmaxf(0.0f, levelH - viewH);
     const float mLeft = viewW*CAM_MARGIN_L_FRAC, mRight = viewW*CAM_MARGIN_R_FRAC;
-    const float mTop = viewH*CAM_MARGIN_T_FRAC, mBottom = viewH*CAM_MARGIN_B_FRAC;
+    float mTop = viewH*CAM_MARGIN_T_FRAC, mBottom = viewH*CAM_MARGIN_B_FRAC;
+    if ((mBottom - mTop) < CAM_JUMP_H)
+    {
+        /* view too short for a full jump with the fractional window (k=2): keep the
+         * dead-zone inside the band the catch-up clamp allows so target/catch-up agree */
+        float bandTop = CAM_CATCHUP_TOP, bandBot = viewH - CAM_CATCHUP_BOT;
+        if (bandBot > bandTop)
+        {
+            mTop = fmaxf(mTop, bandTop);
+            mBottom = fminf(mBottom, bandBot);
+        }
+    }
     camPrevSmoothL = camSmoothL;
     camPrevSmoothT = camSmoothT;
     if (!camInit)
     {
-        // first frame of a level: place the window so the player starts at its bottom edge
+        // first frame of a level: supported start centres vertically; air spawn uses the bottom edge
         camTargetL = clampf(plX - mLeft, 0.0f, maxCamL);
-        camTargetT = clampf(plY - mBottom, 0.0f, maxCamT);
+        if (grounded || onRope)
+            camTargetT = clampf(plY - (viewH*0.5f + CAM_CENTRE_HALF_H), 0.0f, maxCamT);
+        else
+            camTargetT = clampf(plY - mBottom, 0.0f, maxCamT);
         camSmoothL = camTargetL;
         camSmoothT = camTargetT;
         camVelL = 0.0f;
@@ -109,8 +128,19 @@ void updateCamera(float dt)
         float sx = plX - camTargetL, sy = plY - camTargetT;
         if (sx < mLeft) camTargetL = plX - mLeft;
         else if (sx > mRight) camTargetL = plX - mRight;
-        if (sy < mTop) camTargetT = plY - mTop;
-        else if (sy > mBottom) camTargetT = plY - mBottom;
+        if (grounded || onRope)
+        {
+            /* sprint-013: supported -> ease vertical target to a visually centred hero */
+            float centreT = clampf(plY - (viewH*0.5f + CAM_CENTRE_HALF_H), 0.0f, maxCamT);
+            float k = 1.0f - expf(-CAM_CENTRE_RATE*dt);
+            camTargetT += (centreT - camTargetT)*k;
+            if (fabsf(centreT - camTargetT) < 0.02f) camTargetT = centreT;
+        }
+        else
+        {
+            if (sy < mTop) camTargetT = plY - mTop;
+            else if (sy > mBottom) camTargetT = plY - mBottom;
+        }
         camTargetL = clampf(camTargetL, 0.0f, maxCamL);
         camTargetT = clampf(camTargetT, 0.0f, maxCamT);
 
@@ -125,8 +155,8 @@ void updateCamera(float dt)
     // keep the player inside the view while the eased camera catches up (soft-limited
     // catch-up speed instead of a hard jump)
     {
-        float minL = plX - (viewW - 8.0f), maxL = plX - 8.0f;
-        float minT = plY - (viewH - 6.0f), maxT = plY - 20.0f;
+        float minL = plX - (viewW - CAM_CATCHUP_SLACK_X), maxL = plX - CAM_CATCHUP_SLACK_X;
+        float minT = plY - (viewH - CAM_CATCHUP_BOT), maxT = plY - CAM_CATCHUP_TOP;
         if (camSmoothL < minL)
         {
             camSmoothL = fminf(minL, camSmoothL + CAM_CATCHUP_MAX*dt);
@@ -160,8 +190,44 @@ Camera2D makeCaveCam(void)
     return hal_world_camera((Vector2){ camTX, camTY }, viewZoomRender);
 }
 
-/* experimental camera zoom: L/R shoulder steps the preset; easy exp ease to the preset
- * zoom; tests (CAVE_TEST/TITLE_TEST/FRAMES > 0) lock the zoom to the build's test index
+#if CAVE_ZOOM
+/* sprint-012 F2: instant grid-aligned preset switch; keeps the visible world centre and
+ * re-bases the dead-zone/spring/prev-render snapshots so no fractional zoom frame is drawn */
+void zoom_apply_preset(int preset)
+{
+    if (preset < 0) preset = 0;
+    if (preset >= CAVE_ZOOM_NUM_PRESETS) preset = CAVE_ZOOM_NUM_PRESETS - 1;
+    const float newZ = ZOOM*ZOOM_PRESETS[preset];
+    if (camInit && (viewZoom > 0.0f) && (newZ != viewZoom))
+    {
+        float cx = camSmoothL + (VW*S*0.5f)/viewZoom;
+        float cy = camSmoothT + (VH*S*0.5f)/viewZoom;
+        float halfW = (VW*S*0.5f)/newZ;
+        float halfH = (VH*S*0.5f)/newZ;
+        float levelW = (float)(LEVEL_W*TILE), levelH = (float)(LEVEL_H*TILE);
+        float maxCamL = fmaxf(0.0f, levelW - halfW*2.0f);
+        float maxCamT = fmaxf(0.0f, levelH - halfH*2.0f);
+        camSmoothL = clampf(cx - halfW, 0.0f, maxCamL);
+        camSmoothT = clampf(cy - halfH, 0.0f, maxCamT);
+        camTargetL = camSmoothL;
+        camTargetT = camSmoothT;
+        camVelL = 0.0f;
+        camVelT = 0.0f;
+        camPrevSmoothL = camSmoothL;
+        camPrevSmoothT = camSmoothT;
+    }
+#if CAVE_INTERP
+    rprev.prevViewZoom = newZ;
+#endif
+    zoomPreset = preset;
+    viewZoom = newZ;
+    viewZoomRender = newZ;
+}
+#endif
+
+/* experimental camera zoom: L/R shoulder steps the preset; default switch is instant and
+ * grid-aligned (CAVE_ZOOM_EASE=1 restores the sprint-007 exp ease); tests
+ * (CAVE_TEST/TITLE_TEST/FRAMES > 0) lock the zoom to the build's test index
  * (CAVE_ZOOM_TEST_INDEX, default 1 = baseline) so logs/parity stay identical */
 void updateZoom(const CaveInput *in, float dt)
 {
@@ -180,12 +246,17 @@ void updateZoom(const CaveInput *in, float dt)
         if (in->zoomInPressed && (zoomPreset < CAVE_ZOOM_NUM_PRESETS - 1)) { zoomPreset++; changed = 1; }
     }
     float target = ZOOM*ZOOM_PRESETS[zoomPreset];
+#if CAVE_ZOOM_EASE
     float k = 1.0f - expf(-ZOOM_EASE_RATE*dt);
     viewZoom += (target - viewZoom)*k;
     if (fabsf(target - viewZoom) < 0.001f) viewZoom = target;
+#else
+    (void)dt;
+    if (changed) zoom_apply_preset(zoomPreset);
+#endif
     if (changed)
         TraceLog(LOG_INFO, "ZOOM preset=%d k=%.3f view=%.3f",
-                 zoomPreset, ZOOM_PRESETS[zoomPreset], ZOOM*ZOOM_PRESETS[zoomPreset]);
+                 zoomPreset, ZOOM_PRESETS[zoomPreset], target);
 #endif
 #else
     (void)in;

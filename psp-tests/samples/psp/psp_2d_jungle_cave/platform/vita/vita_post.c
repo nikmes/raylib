@@ -18,6 +18,9 @@
 #ifndef CAVE_POST
     #define CAVE_POST 0
 #endif
+#ifndef CAVE_POST_NATIVE
+    #define CAVE_POST_NATIVE 0
+#endif
 
 #define CAVE_LOGICAL_W 480.0f
 #define CAVE_LOGICAL_H 272.0f
@@ -26,6 +29,8 @@
 typedef struct {
     RenderTexture2D scene;
     int ready;
+    int native;
+    int rtW, rtH;
 } VitaPostState;
 
 static VitaPostState s_post;
@@ -33,7 +38,23 @@ static VitaPostState s_post;
 int vita_post_init(void)
 {
     if (s_post.ready) return 1;
+    s_post.native = 0;
+#if CAVE_POST_NATIVE
+    s_post.scene = LoadRenderTexture((int)(CAVE_LOGICAL_W*2.0f), (int)(CAVE_LOGICAL_H*2.0f));
+    if (IsRenderTextureValid(s_post.scene) && (s_post.scene.texture.id != 0))
+        s_post.native = 1;
+    else
+    {
+        if ((s_post.scene.id != 0) || (s_post.scene.texture.id != 0))
+            UnloadRenderTexture(s_post.scene);
+        memset(&s_post.scene, 0, sizeof(s_post.scene));
+        s_post.scene = LoadRenderTexture((int)CAVE_LOGICAL_W, (int)CAVE_LOGICAL_H);
+    }
+#else
     s_post.scene = LoadRenderTexture((int)CAVE_LOGICAL_W, (int)CAVE_LOGICAL_H);
+#endif
+    s_post.rtW = (s_post.scene.texture.width > 0) ? s_post.scene.texture.width : (int)CAVE_LOGICAL_W;
+    s_post.rtH = (s_post.scene.texture.height > 0) ? s_post.scene.texture.height : (int)CAVE_LOGICAL_H;
     s_post.ready = (IsRenderTextureValid(s_post.scene) &&
                     (s_post.scene.texture.id != 0)) ? 1 : 0;
     if (s_post.ready)
@@ -41,14 +62,20 @@ int vita_post_init(void)
         SetTextureWrap(s_post.scene.texture, TEXTURE_WRAP_CLAMP);
         SetTextureFilter(s_post.scene.texture, TEXTURE_FILTER_POINT);
     }
-    TraceLog(LOG_INFO, "POST scene %dx%d ready=%d", (int)CAVE_LOGICAL_W, (int)CAVE_LOGICAL_H,
-             s_post.ready);
+    TraceLog(LOG_INFO, "POST scene %dx%d logical=%dx%d native=%d ready=%d",
+             s_post.rtW, s_post.rtH, (int)CAVE_LOGICAL_W, (int)CAVE_LOGICAL_H,
+             s_post.native, s_post.ready);
     return s_post.ready;
 }
 
 int vita_post_active(void)
 {
     return s_post.ready;
+}
+
+int vita_post_native_active(void)
+{
+    return (s_post.ready && s_post.native) ? 1 : 0;
 }
 
 void vita_post_begin(void)
@@ -72,7 +99,7 @@ void vita_post_end(void)
     v2d_grade_draw(s_post.scene.texture,
                    (Rectangle){ 0.0f, 0.0f, (float)s_post.scene.texture.width,
                                 (float)s_post.scene.texture.height },
-                   (Rectangle){ 0.0f, 0.0f, CAVE_LOGICAL_W*2.0f, CAVE_LOGICAL_H*2.0f },
+                   (Rectangle){ 0.0f, 0.0f, (float)s_post.rtW, (float)s_post.rtH },
                    &grade);
 }
 
@@ -84,6 +111,7 @@ void vita_post_shutdown(void)
 #else
 int vita_post_init(void) { return 0; }
 int vita_post_active(void) { return 0; }
+int vita_post_native_active(void) { return 0; }
 void vita_post_begin(void) { }
 void vita_post_end(void) { }
 void vita_post_resume_scene(void) { }

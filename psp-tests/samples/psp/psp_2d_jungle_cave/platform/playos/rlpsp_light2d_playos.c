@@ -69,7 +69,13 @@ PspLight2DTarget rlpspLoadLight2DTarget(int downscale)
     make_falloff(&t);
     t.rt = LoadRenderTexture(t.width, t.height);
     if (IsRenderTextureValid(t.rt) && (t.rt.texture.id != 0))
+    {
         SetTextureWrap(t.rt.texture, TEXTURE_WRAP_CLAMP);
+        /* native post scene RT upscales the 480x272 lightmap 4x: smooth the light grade */
+        SetTextureFilter(t.rt.texture,
+                         cave_playos_post_native_active()? TEXTURE_FILTER_BILINEAR
+                                                        : TEXTURE_FILTER_POINT);
+    }
     t.ready = (IsRenderTextureValid(t.rt) && t.falloff.id != 0) ? 1 : 0;
     TraceLog(LOG_INFO, "LIGHT2D target %dx%d downscale=%d ready=%d fallback=%d",
              t.width, t.height, t.downscale, t.ready, t.ready ? 0 : 1);

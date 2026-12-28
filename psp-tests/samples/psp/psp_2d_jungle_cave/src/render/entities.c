@@ -5,18 +5,32 @@
 void drawPotionSprite(int i, float t)
 {
     float bob = ((int)(t*5.0f + (float)i) & 1)? 1.0f : 0.0f;
+#if CAVE_INTERP || CAVE_ZOOM
+    DrawTexturePro(atlas, rcPotion,
+                   (Rectangle){ snap_world_px(potions[i].x - 3.0f),
+                                snap_world_px(potions[i].y - 10.0f - bob), 6.0f, 10.0f },
+                   (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+#else
     DrawTexturePro(atlas, rcPotion,
                    (Rectangle){ floorf(potions[i].x - 3.0f), floorf(potions[i].y - 10.0f) - bob, 6.0f, 10.0f },
                    (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+#endif
 }
 
 void drawChickSprite(int i, float t)
 {
     int fr = ((int)(t*4.0f + (float)i) & 1);
     float bob = ((int)(t*7.0f + (float)i) & 1)? 1.0f : 0.0f;
+#if CAVE_INTERP || CAVE_ZOOM
+    DrawTexturePro(atlas, rcChick[fr],
+                   (Rectangle){ snap_world_px(chicks[i].x - 4.0f),
+                                snap_world_px(chicks[i].y - 8.0f - bob), 8.0f, 8.0f },
+                   (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+#else
     DrawTexturePro(atlas, rcChick[fr],
                    (Rectangle){ floorf(chicks[i].x - 4.0f), floorf(chicks[i].y - 8.0f) - bob, 8.0f, 8.0f },
                    (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+#endif
 }
 
 void drawBulletSprites(void)

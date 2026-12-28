@@ -132,6 +132,9 @@
   #ifndef CAVE_POST
     #define CAVE_POST 0
   #endif
+  #ifndef CAVE_POST_NATIVE
+    #define CAVE_POST_NATIVE 0
+  #endif
   #ifndef CAVE_INTERP
     #define CAVE_INTERP 0
   #endif
@@ -151,6 +154,9 @@
   #ifndef CAVE_POST
     #define CAVE_POST 0
   #endif
+  #ifndef CAVE_POST_NATIVE
+    #define CAVE_POST_NATIVE 0
+  #endif
   #ifndef CAVE_INTERP
     #define CAVE_INTERP 0
   #endif
@@ -158,7 +164,7 @@
     #define CAVE_LIGHT_DOWNSCALE 1
   #endif
   #ifndef CAVE_DEPTH_FG
-    #define CAVE_DEPTH_FG 1
+    #define CAVE_DEPTH_FG 0
   #endif
   #ifndef CAVE_DEPTH_MIST
     #define CAVE_DEPTH_MIST 1
@@ -174,6 +180,9 @@
       #define CAVE_POST 0
     #endif
   #endif
+  #ifndef CAVE_POST_NATIVE
+    #define CAVE_POST_NATIVE 1
+  #endif
   #ifndef CAVE_INTERP
     #define CAVE_INTERP 1
   #endif
@@ -185,7 +194,7 @@
     #endif
   #endif
   #ifndef CAVE_DEPTH_FG
-    #define CAVE_DEPTH_FG 1
+    #define CAVE_DEPTH_FG 0
   #endif
   #ifndef CAVE_DEPTH_MIST
     #define CAVE_DEPTH_MIST 1
@@ -197,6 +206,9 @@
   #ifndef CAVE_POST
     #define CAVE_POST 0
   #endif
+  #ifndef CAVE_POST_NATIVE
+    #define CAVE_POST_NATIVE 0
+  #endif
   #ifndef CAVE_INTERP
     #define CAVE_INTERP 0
   #endif
@@ -204,7 +216,7 @@
     #define CAVE_LIGHT_DOWNSCALE 2
   #endif
   #ifndef CAVE_DEPTH_FG
-    #define CAVE_DEPTH_FG 1
+    #define CAVE_DEPTH_FG 0
   #endif
   #ifndef CAVE_DEPTH_MIST
     #define CAVE_DEPTH_MIST 1
@@ -216,8 +228,22 @@
 #ifndef CAVE_ZOOM
     #define CAVE_ZOOM 1
 #endif
+#ifndef CAVE_ZOOM_EASE
+    #define CAVE_ZOOM_EASE 0
+#endif
+#ifndef CAVE_ZOOM_PROBE
+    #define CAVE_ZOOM_PROBE 0
+#endif
 #ifndef CAVE_ZOOM_TEST_INDEX
     #define CAVE_ZOOM_TEST_INDEX 1
+#endif
+#ifndef CAVE_BACKDROP_2X
+    #define CAVE_BACKDROP_2X 0
+#endif
+#if CAVE_PLATFORM_PLAYOS && CAVE_BACKDROP_2X
+    #define CAVE_HAVE_BACKDROP_2X 1
+#else
+    #define CAVE_HAVE_BACKDROP_2X 0
 #endif
 #ifndef CAVE_DEPTH
     #define CAVE_DEPTH 1

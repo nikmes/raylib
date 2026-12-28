@@ -257,12 +257,12 @@ void drawWorld(float t)
         for (int i = 0; i < potionN; i++)
         {
             if (potions[i].taken) continue;
-            drawGroundShadow(potions[i].x, potions[i].y, floorf(potions[i].x), 6.0f, 70.0f);
+            drawGroundShadow(potions[i].x, potions[i].y, depth_snap_x(potions[i].x), 6.0f, 70.0f);
         }
         for (int i = 0; i < chickN; i++)
         {
             if (chicks[i].taken) continue;
-            drawGroundShadow(chicks[i].x, chicks[i].y, floorf(chicks[i].x), 8.0f, 85.0f);
+            drawGroundShadow(chicks[i].x, chicks[i].y, depth_snap_x(chicks[i].x), 8.0f, 85.0f);
         }
     }
     {

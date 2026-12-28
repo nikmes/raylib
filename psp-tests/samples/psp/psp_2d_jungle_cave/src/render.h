@@ -5,6 +5,7 @@
 #include "state.h"
 #include "hal/hal.h"
 
+float snap_layer_px(float px, float texelLogicalPx);
 float bgWrapDx(float x, float c);
 float bgDx(int x);
 float bgDy(int y);

@@ -26,6 +26,7 @@ void cave_playos_install_signals(void);
  * shader upscale to the window (bloom + grade + vignette) */
 int cave_playos_post_init(void);
 int cave_playos_post_active(void);
+int cave_playos_post_native_active(void);
 void cave_playos_post_begin(void);
 void cave_playos_post_end(void);
 void cave_playos_post_resume_scene(void);
