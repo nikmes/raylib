@@ -177,8 +177,10 @@ World draw order inside `BeginMode2D(makeCaveCam())`:
    `rlpspBeginLight2D(ambient=(78,84,108))`, `buildFrameLights` maps world light positions to
    screen coords (`(lx-camTX)*ZOOM + 240`), radius `th->radius*flick*(ZOOM/3)`, draws via
    `rlpspDrawLight2D`, then additive `glowTex` (64×64 bilinear) twice per light (0.40 r, 0.74 r).
-7. `drawHud` (screen-space): cached title/subtitle strings (`hudInit`), status panel, intro
-   label, completion overlay.
+7. `drawHud` (screen-space): horizontal transparent status bar top-left (`CAVE`, `CHICKS`,
+   `POTIONS`, `SCORE`, `FPS` drawn left-to-right with `MeasureText` spacing, no plate/outline;
+   guarded by `hudBarEnabled`, OPTIONS → HUD BAR ON/OFF, default ON; the old `hudInit` cached
+   title/subtitle labels were removed), intro label, completion overlay.
 
 Backdrop (`drawBackdrop` 3337): gradient + three 256×128 5551 textures (`bgLayer[3]`) drawn at
 512×272 (horizontal wrap 3 copies, `bgSY = 272/128 = 2.125`, anchored y=0 so the full screen is
@@ -266,6 +268,10 @@ soft-alpha textures (glow/fog/vignette) are created while 8888 is active. Domina
 besides the executable is the audio pool (`AUDIO: libmeaudio pool=1024 KiB`).
 PS Vita uses RGBA8 textures with v2d-generated mips instead of 5551: peak texture bytes
 2,053,444 B and CDRAM 2,347,844 B / 33,554,432 B (9 textures incl. 1 MiB font page; see §4.6).
+Sprint-008 adds `fgTex` (`CAVE_DEPTH_FG`): PSP 256×64 5551 = 32,768 B only in the
+`CAVE_DEPTH_FG=1` arm (default PSP `CAVE_DEPTH_FG=0` → VRAM unchanged at `free=89600`; arm
+`requested=925700 free=56832`, shadow 663,552 B, unmeasured); PS Vita RGBA8 512×128 + mips
+349,520 B (cdram 7,476,316 default / 8,551,516 with `CAVE_POST=ON`).
 
 ### 2.9 Audio, save, input
 
@@ -356,6 +362,10 @@ work** = `STATS avg_ms − swap`. T0 baseline (2026-12-27, 6022-line tree, `POLI
 - PRX (final): title 1,470,082 B (`94f85f2c…`), CAVE_TEST 1,395,890 B (`18d9a113…`),
   TITLE_TEST 1,468,114 B (`f1427de6…`), LIGHTS=0 1,441,618 B (`888828ab…`); `POLISH=0`
   title/cave/ttest PRXs bit-identical to T0.
+- Sprint-008 depth pass 1: PSP build-only (hardware unavailable); the PSP default keeps
+  `CAVE_DEPTH_FG=0` and `CAVE_DEPTH_MIST=0` (shadows/y-sort, hero light, tint on) until a
+  PSP-1000 `CLOCK=0` measurement is recorded; full arms build with `CAVE_DEPTH_FG=1
+  CAVE_DEPTH_MIST=1`.
 - New features must not break 60 fps on PSP-1000; watch `STATS avg_ms`/`fps` (the GE sits at
   the vblank boundary), `SPLIT work` and VRAM `largest`. Full evidence:
   `docs/sprint-005-psp-visual-polish.md` §12 and `/home/psp/evidence/jungle-cave/sprint-005/`.
@@ -687,7 +697,7 @@ PSP-only code is `#if !defined(CAVE_VITA) && !defined(CAVE_PLAYOS)`.
 | World camera `makeCaveCam` | 3234–3244 (`CAVE_PLAYOS` 3239) | `return cave_playos_world_camera((Vector2){camTX,camTY}, ZOOM)` (offset = screen centre, zoom = `ZOOM * scale`) |
 | `PSP_SetTextureFormat` | 3483/3505, 4380/4382 | no-op in `playos_compat.c` |
 | Audio init/close | 4119–4180 (`CAVE_VITA` in audio init; log 4161/4164) | non-Vita XM path: `LoadMusicStreamFromMemory(".xm", audio_creepy_cavern_xm, sizeof)`; log `CAVE audio jump=1 coin=1 music=1 [thunder=…] xmBytes=180963` (the owner WIP procedural thunder SFX is `!CAVE_PLAYOS`, so `thunder=0`) |
-| HUD text cache | `hudInit` 4182, replays 4199–4202; `drawHud` 4196 | 8-slot static table + `DrawTextEx` in `playos_compat.c`; HUD FPS uses wall-clock `playos_hud_fps` (1906, updated 5488) |
+| HUD text cache | (removed 2026-12-27) old `hudInit` 4182, replays 4199–4202; `drawHud` | HUD title/subtitle labels and the 8-slot `PSP_TextCache` usage were removed; status row uses plain `DrawText` (`MeasureText` spacing), no panel; HUD FPS still uses wall-clock `playos_hud_fps` (1906, updated 5488) |
 | On-screen hints/credits | 4234 (completion hint), 4833 (credits line) | PlayOS labels (`A / START: NEXT CAVE`, `BUILT ON RAYLIB 6.0 - PLAYOS SDK`); PSP/Vita unchanged |
 | Title quit | 4417–4426 (`CAVE_VITA`) | Vita-only; PlayOS exits via lifecycle `TERMINATE`/SIGTERM (no title quit binding) |
 | PlayOS helpers | 5166–5233 (`playos_bg` 5166, `playos_quit` 5167, `playos_audio_set_active` 5169, `playos_handle_lifecycle` 5183) | static `playos_bg`/`playos_quit`, `playos_audio_set_active()` (`SetMasterVolume`/`PauseMusicStream`/`ResumeMusicStream`, keeps OPTIONS prefs), `playos_handle_lifecycle()` (`playos_lifecycle_poll`, logs `CAVE lifecycle event=…`, SUSPEND saves+pauses, BACKGROUND pauses, FOREGROUND/RESUME resumes, TERMINATE sets quit) |
@@ -967,6 +977,165 @@ shared PlayOS/Vita blocks, widened only where needed:
   199.65→199.46. Details/evidence: `docs/sprint-005-psp-visual-polish.md` §12 and
   `/home/psp/evidence/jungle-cave/sprint-005/`.
 
+### 4.14 Experimental camera zoom (sprint-007, implemented 2026-12-27)
+
+`main.c` 6510 lines, sha256 `566c69dc…`; device default binary `d8efb34d…`; full record in
+`docs/sprint-007-experimental-camera-zoom.md` §12, evidence in
+`/home/nikmes/playos-evidence/jungle-cave-playos/` (`z-*.png`, `probes.txt`).
+
+- **Runtime zoom**: `viewZoom` (logic) / `viewZoomRender` (draw) next to baseline `ZOOM 2.25f`
+  (`222–246`); presets `{2/3, 1, 4/3, 2}` (`ZOOM_PRESETS`), `zoomPreset`, `ZOOM_EASE_RATE 12`;
+  `updateZoom` (`3399`, called from `updateGame` at `3201` before `updateCamera`) steps preset on
+  L/R shoulder edges and eases with `1-expf(-12*dt)`, snapping `< 0.001`; log
+  `ZOOM preset=%d k=%.3f view=%.3f` on preset change. Reset to preset 1 on `startNewRun`
+  (`2971–2977`); persists across levels within a run.
+- **Pixel grid**: `camera_apply_render` (`3271`) and `snap_world_px` (`3535`) use
+  `q = viewZoomRender*view_pixel_scale()`; entity draws (bullets `4209`, fx `4226`,
+  player/muzzle `4275`) compile under `#if CAVE_INTERP || CAVE_ZOOM`; `makeCaveCam` (`3366`),
+  `drawWorld` culling (`3947–3948`), `buildFrameLights` (`4359`, pos `4393–4395`, radius
+  `viewZoomRender/3`), `drawBackdropLayers` (`3903`, gameplay only) and the `CAVE_TEST`
+  `CAVE FIRE` log (`4084–4085`) all read `viewZoomRender`. Title `tkz = 3/ZOOM` (`5355`) and the
+  title backdrop (`driftScale > 0` → base `ZOOM`) stay unchanged.
+- **Interpolation (120 Hz)**: `CavePrevState.viewZoom` (`3459`); `render_prepare` (`3480`)
+  computes `viewZoomRender`; render loop calls `render_prepare` **before**
+  `camera_apply_render` (`6428–6441`); `readInput` (`5864–5865`) maps
+  `GAMEPAD_BUTTON_LEFT/RIGHT_TRIGGER_1`, `readInputLatched` (`5876`) latches the edges.
+- **Options**: `CAVE_ZOOM` default ON all targets; `CAVE_ZOOM_TEST_INDEX` (0..3, default 1)
+  measurement hook — tests (`CAVE_TEST`/`TITLE_TEST`/`FRAMES > 0`) lock the zoom to it; root
+  `CMakeLists.txt` (`CAVE_ZOOM`, `CAVE_ZOOM_TEST_INDEX`), `Makefile` (`CAVE_ZOOM ?= 1`, `ZTEST`),
+  `vita/CMakeLists.txt` (`CAVE_ZOOM`, `CAVE_ZOOM_TEST_INDEX`).
+- **Measured (Ally)**: all 4 presets visually correct (`z-066x/1x/133x/2x.png`); L/R log lines
+  `preset=2 k=1.333 view=3.000`, `preset=1 k=1.000 view=2.250`, `preset=0 k=0.667 view=1.500`;
+  120 Hz + zoom `PRESENT fps=120 logic=60 dropped=0`, `preset=3 k=2.000 view=4.500`;
+  `CAVE_INTERP=OFF` + zoom 60 Hz; `CAVE_TEST` `CAVE_ZOOM_TEST_INDEX=0` `l0=103/133,55`, `=3`
+  `l0=308/133,55` (`154*k`), 16.673/16.670 ms, 59.98/59.99 fps; desktop 1× `CAVE_TEST` parity
+  unchanged (`l0=154/133,55`, score 450/800). All PlayOS arms 0 warnings.
+- **PSP**: 6 build arms (default / `CAVE_TEST` / `TITLE_TEST` / `CAVE_ZOOM=0` / `ZTEST=0/3`)
+  0 warnings, preprocessed 0 PlayOS tokens; hardware measurement `blocked` (no console) so the
+  zoom-out GE budget is unmeasured and no PSP cap was applied. `CAVE_INTERP=0` now uses the
+  `snap_world_px` entity path at 1× too (per sprint §4.1).
+- **Vita**: `blocked` (toolchain permission denied); only `vita/CMakeLists.txt` options added.
+
+### 4.15 Gameplay HUD layout + HUD BAR option (2026-12-27)
+
+`main.c` 6510 lines, sha256 `50fb3970…` (after the HUD tweak + OPTIONS toggle; still on top of
+sprint-007):
+
+- Removed the upper-left game-name labels (`hudTitleId`/`hudTitleShId`/`hudSubId`/`hudSubShId`,
+  `hudInit`, and the `hudInit()` call); no `PSP_TextCache` usage remains in `main.c`.
+- `drawHud` now draws a **horizontal transparent status bar** at the top-left (`hx = 10`,
+  `hy = 8`, font size 10, no `DrawRectangle`/`DrawRectangleLines` plate): `CAVE %02d`,
+  `CHICKS %02d/%02d`, `POTIONS %02d`, `SCORE %05d`, `%d FPS` left-to-right, each followed by
+  `MeasureText(buf, 10) + 12` px; `snprintf` into a local 32-byte buffer. Text spans roughly
+  x = 10..335 logical px at 480×272. The whole bar is guarded by `hudBarEnabled` (default 1).
+- **OPTIONS menu** now has 4 items: `MUSIC`, `SOUND FX`, `HUD BAR`, `BACK` (`optSel` cycles
+  `% 4`, left/right or confirm toggles items 0..2, confirm on BACK returns to title).
+  `HUD BAR ON/OFF` toggles `hudBarEnabled`; only audio toggles call `applyAudioSettings()`.
+  Setting is runtime-only like MUSIC/SOUND FX (defaults ON each launch).
+- Intro label and level-complete overlay are unchanged (they are not part of the HUD BAR
+  toggle); title/credits unchanged.
+- `titleTestInput` updated: frame 40 toggles SOUND FX ON, frame 48 down → HUD BAR, frame 54
+  toggles HUD BAR OFF, frame 60 toggles it back ON, frame 70 down → BACK, frame 76 back to title,
+  then CREDITS/HIGH SCORE/START GAME shifted to frames 85/90/100/108/115/125/127/130. TITLE_TEST
+  log now appends `hud=%d`. Desktop run: frame 49 `state=3 opt=2 sfx=1 hud=1`, frame 59
+  `opt=2 hud=0`, frame 69 `opt=2 hud=1` (restored), states `0→3→0→2→0→1→0→4`, `DONE 150`.
+- Verified: desktop `CAVE_TEST` 600 fixed-seed parity unchanged (level=1 score=450, frame 599
+  `pos=(208.2,168.0) l0=154/133,55 score=800`, `DONE 600`); screenshots `hud-bar-desktop.png`,
+  `hud-options-menu.png`, `hud-options-hudbar.png`; PlayOS device (`7ec87f5e…`), desktop and PSP
+  default/`CAVE_TEST`/`TITLE_TEST` build 0 warnings; PSP preprocessed image 0 `playos` tokens.
+  ROG Ally install/verification pending user go-ahead (do not launch without asking).
+
+### 4.15 Depth pass 1 (sprint-008, implemented 2026-12-28)
+
+`main.c` 7039 lines, sha256 `164486f8…`; gates `CAVE_DEPTH` (master) + `CAVE_DEPTH_FG`,
+`CAVE_DEPTH_SHADOWS`, `CAVE_DEPTH_HERO_LIGHT`, `CAVE_DEPTH_MIST`, `CAVE_DEPTH_TINT` (always
+0/1, `#if CAVE_DEPTH`, `#ifndef` defaults `main.c` 231–248; root `CMakeLists.txt` options
+36–41, `_DEF` 82–111, defines 181–186; `vita/CMakeLists.txt` options + per-gate defines;
+`Makefile` vars `CAVE_DEPTH=1`, `CAVE_DEPTH_FG=0`, `CAVE_DEPTH_SHADOWS=1`,
+`CAVE_DEPTH_HERO_LIGHT=1`, `CAVE_DEPTH_MIST=0`, `CAVE_DEPTH_TINT=1` — PSP defaults FG/MIST 0
+until PSP hardware measurement; PlayOS/Vita default all ON).
+
+- **Foreground plane** (`3976–4141`): `fgTex` 512×128 RGBA8 + v2d mips (349,520 B) on
+  PlayOS/Vita, 256×64 5551 (32,768 B, own `PSP_SetTextureFormat` 5551→8888 pair) on PSP;
+  design canvas 256×64, top rows 0..23 stalactites+vines, bottom rows 40..63 rocks/ferns/
+  grass; `buildForegroundTexture` 3998 (init 6740, unload 7003, log `FG plane 512x128
+  scale=2`); `drawForeground` 4114: 1.35× parallax `camTX*1.35*viewZoomRender`, copies from
+  the visible bounds (`cave_playos_screen_bounds` on PlayOS), 512×48 top at `y0+sway` /
+  bottom at `y1-48`.
+- **Shadows + y-sort** (`4260–4331`, `4572–4634`): `floor_y_below` (clamped ≤16 rows,
+  T_ROCK/T_PLAT), `drawGroundShadow` (two 1-world-unit rects at `floorf(gy)-1/-2`,
+  height-scaled `s`/`a`, hero 12/105, chick 8/85, potion 6/70), sprite helpers
+  `drawPotionSprite` 4144 / `drawChickSprite` 4152 / `drawBulletSprites` 4161 /
+  `drawFxSprites` 4178 / `drawPlayerSprite` 4194, `s_depthSort[105]` + `sortDepthItems`
+  4309 (baseY asc, tie potion < chick < hero, idx), sorted pass then bullets/fx; gate-off
+  path uses the same helpers in the original order.
+- **Hero light** (`4761–4814`): appended in `buildFrameLights` after torches
+  (`n < TORCH_MAX + 1`), `lights[TORCH_MAX + 1]`, `g_torchLightCount` 4660 keeps the glow
+  loop torches-only; render hero pos `rPlX/rPlY` under `CAVE_INTERP || CAVE_ZOOM`; radius
+  `110*flick*(viewZoomRender/3)`, colour `{255,176,104}`; ambient `{68,74,98}` under gate;
+  `l0` (torch 0) unchanged.
+- **Dust + mist** (`5278–5400`): `drawPlayosDust(t, depth)` — title `depth=0` legacy 36
+  motes; gameplay `depth=1` 40 far / 20 mid / 10 near (2×2 + core) with camera parallax
+  0.15/0.40/0.90; `drawGameplayMist` 5347 (`fogTex`; 2 bands PlayOS/Vita, 1 band PSP; two
+  copies `off-512`/`off`).
+- **Tints** (`3914–3930`): gameplay only (`driftScale <= 0`) `{132,148,182}` /
+  `{178,182,200}` / `{96,100,124}` at both backdrop `DrawTexturePro` calls; title WHITE.
+- **Order** (`renderScene` 6496): lighting → `drawGameplayMist` → `drawForeground` →
+  vignette → dust → HUD in all 6 gameplay/`CAVE_TEST` arms; title arms untouched.
+
+Measured on PCH-1000 fw 3.70 (v2d `v2d-a2a458b`): default `CAVE_TEST` 600 f clean
+`STATS avg_ms=16.658 fps=60.03`, `FG plane 512x128 scale=2`, `uploaded 512x128 ... 349520
+bytes`, `COUNT ... tex_live=12 tex_bytes=6401116 cdram=7476316/33554432` (baseline
+6,051,596 / 7,126,796), sim lines identical, `live=0`, boot 1080 → 1121 ms (+41 ms);
+uncapped 14.986 ms (66.73 fps) vs 14.241 ms (70.22 fps) OFF = +0.745 ms; `CAVE_DEPTH=OFF`
+`cave_gp_000.png` and title/credits screenshots pixel-identical to pre-sprint;
+`CAVE_POST=ON` 16.667 ms / 60.00 fps, `POST scene 480x272`, cdram 8,551,516; `CAVE_LIGHTS=0`
+16.651 ms / 60.06 fps (FG built), cdram 6,226,356. PSP: build-only at `CLOCK=0`
+(default/`CAVE_TEST`/`TITLE_TEST`/`CAVE_DEPTH=0`/FG+MIST arm/`LIGHTS=0 POLISH=0`/`CAVE_ZOOM=0
+CAVE_INTERP=0`) 0 warnings; preprocess 0 PlayOS/Vita tokens; depth-0 preprocess 0 depth
+tokens; PSP hardware + PlayOS build `blocked`. Evidence:
+`/home/psvita/vita-work/cave-vita-evidence/depth1/`; sprint record:
+`docs/sprint-008-depth-pass-1-foreground-atmosphere.md` §12.
+
+### 4.16 Architecture refactor (sprint-011, implemented 2026-12-28)
+
+The single 7,039-line `main.c` was split into a platform-free core and a platform HAL.
+Note: line anchors in §1–§4.15 above refer to the pre-refactor single file and are
+historical; locate symbols by file after this refactor.
+
+- **Core layout (`src/`):** `main.c` (508 lines: boot, main loop, lifecycle event handler,
+  pacing), `config.h` (platform selection Low PSP / Mid Vita / High PlayOS / Stub, capability
+  macros + option defaults), `core.h` (constants/types/inline math), `state.h`/`state.c`
+  (`CaveGame`, `CaveRender`, `CaveAssets`, `CaveUi`, `cave_state_init()`), `game.c`
+  (`startNewRun`, `updateGame`), `save.c` (HAL save), `input.c`, `tests.c`, `scene.c`
+  (single render order), `art/atlas.c`, `world/world.c`, `world/camera.c`,
+  `render/{backdrop,foreground,entities,world,lighting,hud,fx}.c`, `ui/title.c`,
+  `audio/audio.c`, `hal/hal.h`.
+- **Platform backends (`platform/`):** `playos/hal_playos.c` (+ `playos_compat.*`,
+  `rlpsp_light2d_playos.c`, `psp_counters_playos.c`), `vita/hal_vita.c`
+  (+ `vita_compat.*`, `vita_post.*`, `rlpsp_light2d_vita.c`, `psp_counters_vita.c`),
+  `psp/hal_psp.c` (+ `psp_counters.*`), `stub/hal_stub.c` (headless proof),
+  `platform/include/platforms/rlpsp_light2d.h`.
+- **HAL (`src/hal/hal.h`):** `HalCaps` + window/lifecycle/pacing/screen cameras/post/lightmap/
+  save/profiling hooks (`hal_world_camera`, `hal_view_pixel_scale`, `hal_save_read/write`,
+  `hal_lightmap_*`, `hal_frame_*`, `hal_lifecycle_poll`, …). Core never includes platform
+  headers; `tools/check-core-guards.sh` enforces this.
+- **Profiles (`src/config.h`):** legacy options remain valid (`CAVE_LIGHTS`, `CAVE_POST`,
+  `CAVE_INTERP`, `CAVE_ZOOM`, `CAVE_DEPTH*`, `CAVE_HD_BACKDROP`, `CAVE_TEST`, `TITLE_TEST`,
+  `CAVE_FIXED_SEED`, …) with per-platform defaults: PSP Low (HD off, post/interp off,
+  downscale 2, depth `FG=0/MIST=0`, polish via `CAVE_PSP_POLISH`), Vita Mid (HD, downscale
+  1, post grade off default, OGG audio, boot logs), PlayOS High (post shader device on,
+  interp on, 60/120 Hz, lifecycle/pacing/atomic save), Stub.
+- **Assets/tests/tools:** `assets/audio_data.h` (moved; Vita CMake generates
+  `audio_data_ogg.h`), `tests/host/host_main.c` (host ctest with stub HAL), `tools/
+  {check-parity,check-core-guards,build-matrix,capture-probes}.sh`, `baseline/` pre-refactor
+  desktop CAVE_TEST/TITLE_TEST logs; `docs/architecture.md`, `docs/new-platform.md`.
+- **Verified 2026-12-28:** build matrix OK (host/stub 0 warnings, ctest 1/1; PlayOS desktop
+  + CAVE_TEST/TITLE_TEST + device 0 warnings; PSP default/CAVE_TEST/TITLE_TEST 0 warnings;
+  PSP preprocess 0 platform tokens); desktop CAVE_TEST/TITLE_TEST logs match baseline;
+  `cave_stub_game` runs `DONE frames 1`; device binary sha256 `81a85836…` (runtime not
+  launched); Vita build blocked (`/home/psvita` permissions).
+
 ## 5. Traps / invariants for AI agents
 
 1. **Build native only:** always `NATIVE=1`; this sample targets the PSPGU native 2D path
@@ -978,7 +1147,11 @@ shared PlayOS/Vita blocks, widened only where needed:
 3. **`ZOOM` coupling:** visible-area math (`halfW/halfH`), dead-zone margins (fractions),
    camera screen-pixel snap (`1/ZOOM`), light radius (`ZOOM/3`), and title backdrop compensation
    (`tkz=3/ZOOM`) all assume the current value. Changing `ZOOM` without all of them breaks
-   pixel stability, lighting scale or title framing.
+   pixel stability, lighting scale or title framing. Since sprint-007 gameplay uses runtime
+   `viewZoom`/`viewZoomRender` (§4.14): title `tkz` and the title backdrop keep base `ZOOM`;
+   camera snap, entity snap, culling, lights, backdrop gameplay and `makeCaveCam` must all read
+   `viewZoomRender`; `updateZoom` runs before `updateCamera`; `render_prepare` runs before
+   `camera_apply_render`; tests lock zoom to `CAVE_ZOOM_TEST_INDEX` (default 1).
 4. **Title screen is not Camera2D:** logo (2×), hero (3×), menu positions and lightmap are fixed
    screen-space; only the backdrop uses the faked title camera. Title/idle hero frames (y=98,
    with lantern + shovel) and gameplay frames (y=36/62, free hands, lantern on pack) are

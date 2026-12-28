@@ -36,6 +36,14 @@ option(TITLE_TEST "Scripted TITLE_TEST menu navigation" OFF)
 option(CAVE_VITA_SHOTS "Take blocking screenshots at pinned frames" OFF)
 option(CAVE_PROFILE "Enable v2d profiling spans (V2D_PROFILING=ON) and SPLIT submit timing" OFF)
 option(CAVE_INTERP "Fixed-step logic + interpolated render (OFF = validated legacy loop)" OFF)
+option(CAVE_ZOOM "Experimental L/R shoulder camera zoom (pixel-preset)" ON)
+set(CAVE_ZOOM_TEST_INDEX "" CACHE STRING "Test-only initial zoom preset index 0..3 (empty = 1)")
+option(CAVE_DEPTH "Depth pass 1 master (foreground plane, shadows/y-sort, hero light, mist, tints)" ON)
+option(CAVE_DEPTH_FG "Depth pass 1 foreground occluder plane" ON)
+option(CAVE_DEPTH_SHADOWS "Depth pass 1 ground shadows + entity y-sort" ON)
+option(CAVE_DEPTH_HERO_LIGHT "Depth pass 1 hero lantern light + lowered ambient" ON)
+option(CAVE_DEPTH_MIST "Depth pass 1 layered dust + gameplay mist" ON)
+option(CAVE_DEPTH_TINT "Depth pass 1 per-plane gameplay backdrop tints" ON)
 
 if(CAVE_PROFILE)
     set(V2D_PROFILING ON CACHE BOOL "Enable built-in v2d profiling spans" FORCE)
@@ -58,8 +66,8 @@ endif()
 add_subdirectory("${V2D_DIR}" "${CMAKE_BINARY_DIR}/v2d")
 
 set(CAVE_GEN_DIR "${CMAKE_BINARY_DIR}/generated")
-set(CAVE_AUDIO_C "${CAVE_GEN_DIR}/audio_data_vita.c")
-set(CAVE_AUDIO_H "${CAVE_GEN_DIR}/audio_data_vita.h")
+set(CAVE_AUDIO_C "${CAVE_GEN_DIR}/audio_data_ogg.c")
+set(CAVE_AUDIO_H "${CAVE_GEN_DIR}/audio_data_ogg.h")
 add_custom_command(
     OUTPUT ${CAVE_AUDIO_C} ${CAVE_AUDIO_H}
     COMMAND ${CMAKE_COMMAND} -E make_directory ${CAVE_GEN_DIR}
@@ -72,23 +80,46 @@ add_custom_command(
     VERBATIM
 )
 
+set(VITA_SRC "${CMAKE_CURRENT_LIST_DIR}/../src")
+set(VITA_PLAT "${CMAKE_CURRENT_LIST_DIR}/../platform/vita")
 add_executable(psp_2d_jungle_cave
-    "${CMAKE_CURRENT_LIST_DIR}/../main.c"
-    "${CMAKE_CURRENT_LIST_DIR}/vita_compat.c"
-    "${CMAKE_CURRENT_LIST_DIR}/vita_post.c"
-    "${CMAKE_CURRENT_LIST_DIR}/rlpsp_light2d_vita.c"
-    "${CMAKE_CURRENT_LIST_DIR}/psp_counters_vita.c"
+    "${VITA_SRC}/main.c"
+    "${VITA_SRC}/state.c"
+    "${VITA_SRC}/game.c"
+    "${VITA_SRC}/save.c"
+    "${VITA_SRC}/input.c"
+    "${VITA_SRC}/tests.c"
+    "${VITA_SRC}/scene.c"
+    "${VITA_SRC}/art/atlas.c"
+    "${VITA_SRC}/world/world.c"
+    "${VITA_SRC}/world/camera.c"
+    "${VITA_SRC}/audio/audio.c"
+    "${VITA_SRC}/render/backdrop.c"
+    "${VITA_SRC}/render/foreground.c"
+    "${VITA_SRC}/render/entities.c"
+    "${VITA_SRC}/render/world.c"
+    "${VITA_SRC}/render/lighting.c"
+    "${VITA_SRC}/render/hud.c"
+    "${VITA_SRC}/render/fx.c"
+    "${VITA_SRC}/ui/title.c"
+    "${VITA_PLAT}/hal_vita.c"
+    "${VITA_PLAT}/vita_compat.c"
+    "${VITA_PLAT}/vita_post.c"
+    "${VITA_PLAT}/rlpsp_light2d_vita.c"
+    "${VITA_PLAT}/psp_counters_vita.c"
     "${CAVE_AUDIO_C}"
 )
 
 target_include_directories(psp_2d_jungle_cave PRIVATE
-    "${CMAKE_CURRENT_LIST_DIR}"
-    "${CMAKE_CURRENT_LIST_DIR}/include"
+    "${CMAKE_CURRENT_LIST_DIR}/../src"
+    "${CMAKE_CURRENT_LIST_DIR}/../platform/include"
+    "${CMAKE_CURRENT_LIST_DIR}/../assets"
     "${CMAKE_CURRENT_LIST_DIR}/../../../../profile"
     "${CAVE_GEN_DIR}"
 )
 
 target_compile_definitions(psp_2d_jungle_cave PRIVATE
+    CAVE_PLATFORM_VITA=1
     CAVE_VITA=1
     FRAMES=${CAVE_FRAMES}
     VSYNC=${CAVE_VSYNC}
@@ -109,6 +140,47 @@ if(CAVE_INTERP)
     target_compile_definitions(psp_2d_jungle_cave PRIVATE CAVE_INTERP=1)
 else()
     target_compile_definitions(psp_2d_jungle_cave PRIVATE CAVE_INTERP=0)
+endif()
+if(CAVE_ZOOM)
+    target_compile_definitions(psp_2d_jungle_cave PRIVATE CAVE_ZOOM=1)
+else()
+    target_compile_definitions(psp_2d_jungle_cave PRIVATE CAVE_ZOOM=0)
+endif()
+if(CAVE_DEPTH)
+    target_compile_definitions(psp_2d_jungle_cave PRIVATE CAVE_DEPTH=1)
+else()
+    target_compile_definitions(psp_2d_jungle_cave PRIVATE CAVE_DEPTH=0)
+endif()
+if(CAVE_DEPTH_FG)
+    target_compile_definitions(psp_2d_jungle_cave PRIVATE CAVE_DEPTH_FG=1)
+else()
+    target_compile_definitions(psp_2d_jungle_cave PRIVATE CAVE_DEPTH_FG=0)
+endif()
+if(CAVE_DEPTH_SHADOWS)
+    target_compile_definitions(psp_2d_jungle_cave PRIVATE CAVE_DEPTH_SHADOWS=1)
+else()
+    target_compile_definitions(psp_2d_jungle_cave PRIVATE CAVE_DEPTH_SHADOWS=0)
+endif()
+if(CAVE_DEPTH_HERO_LIGHT)
+    target_compile_definitions(psp_2d_jungle_cave PRIVATE CAVE_DEPTH_HERO_LIGHT=1)
+else()
+    target_compile_definitions(psp_2d_jungle_cave PRIVATE CAVE_DEPTH_HERO_LIGHT=0)
+endif()
+if(CAVE_DEPTH_MIST)
+    target_compile_definitions(psp_2d_jungle_cave PRIVATE CAVE_DEPTH_MIST=1)
+else()
+    target_compile_definitions(psp_2d_jungle_cave PRIVATE CAVE_DEPTH_MIST=0)
+endif()
+if(CAVE_DEPTH_TINT)
+    target_compile_definitions(psp_2d_jungle_cave PRIVATE CAVE_DEPTH_TINT=1)
+else()
+    target_compile_definitions(psp_2d_jungle_cave PRIVATE CAVE_DEPTH_TINT=0)
+endif()
+if(NOT CAVE_ZOOM_TEST_INDEX STREQUAL "")
+    if(NOT CAVE_ZOOM_TEST_INDEX MATCHES "^[0-3]$")
+        message(FATAL_ERROR "CAVE_ZOOM_TEST_INDEX must be 0..3 (got '${CAVE_ZOOM_TEST_INDEX}')")
+    endif()
+    target_compile_definitions(psp_2d_jungle_cave PRIVATE CAVE_ZOOM_TEST_INDEX=${CAVE_ZOOM_TEST_INDEX})
 endif()
 if(CAVE_TEST)
     target_compile_definitions(psp_2d_jungle_cave PRIVATE CAVE_TEST)

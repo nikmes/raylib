@@ -6,7 +6,7 @@
 | Repository / base | `raylib-psp` `master` @ `3afb13b2d`; working tree after sprint-006 has `main.c` **6402 lines**, sha256 `18c46694…` (sprint-006 motion/interpolation implementation uncommitted at T0 review — preserve it; re-grep anchors at T0, owner edits frequently) |
 | Targets | **PSP** (PSP-1000 222 MHz / PSP Street, 480×272), **PS Vita** (PCH-1000, 960×544; v2d 2.2.0 + v2d post RT 480×272), **ROG Ally / PlayOS** (1920×1080 full-bleed 4×, raylib 6.0 `PLATFORM_PLAYOS`, sprint-003/006 features) — same `main.c`, same directory |
 | Cross-reference | Sprint 006 (`sprint-006-smooth-motion-and-refresh.md`) added the runtime camera split, physical-pixel snap, spring, `CAVE_INTERP` interpolation and `CAVE_PLAYOS_REFRESH` 60/120 Hz; this sprint makes the world camera zoom a runtime value and adds L/R zoom presets |
-| Started / status | 2026-12-27 / **Planned (spec only — not implemented)** |
+| Started / status | 2026-12-27 / **Implemented (2026-12-27)** on `main.c` 6510 lines, sha256 `566c69dc…` — see §12 |
 | Reviewed | 2026-12-27 — `ZOOM` call sites, shoulder button mappings and per-platform camera paths verified against the 6402-line tree; readiness corrections applied (entity snap gating, render-order, test override, anchors) — §11 |
 | Tasks | T0–T8 (T4 HUD indicator optional; persisted setting parked) |
 
@@ -239,6 +239,14 @@ Camera step trace: 1 physical px per step at every preset.
 | T7 | **Single-source regression**: PSP default/`CAVE_TEST`/`TITLE_TEST` 0 warnings + preprocessed 0 PlayOS tokens; `vita/` untouched (or only CMake option) ; PlayOS device/desktop/120/post-off arms 0 warnings | guard matrix verified |
 | T8 | **Docs & evidence**: update memory-map (camera zoom runtime, presets/table, anchors, PSP cap if any), index signals/routing, this sprint result; archive screenshots/probes/logs; `mkdocs build --strict` | docs match code; strict docs build passes |
 
+**Implementation status (2026-12-27, §12):** T0 done; T1 done; T2 done; T3 done with visual +
+log/culling evidence (formal per-preset texel/step probes not instrumented — see §12.3); T4 log
+done, HUD indicator skipped; T5 Ally done (screenshots at 4 presets + 60/120 Hz logs), PSP
+hardware `blocked` (build-only, so the PSP zoom-out GE budget is unmeasured and no cap applied),
+Vita `blocked`; T6 parity verified on desktop (1×) and Ally zoom arms (`CAVE_ZOOM_TEST_INDEX`
+0/3), 18k soak not rerun; T7 done (PSP 6 arms 0 warnings and 0 PlayOS tokens; PlayOS arms 0
+warnings; `vita/` only CMake option, build blocked); T8 done.
+
 ## 7. Verification commands
 
 ```sh
@@ -326,20 +334,29 @@ mkdocs build --strict -f mkdocs.yml -d /tmp/jc-mkdocs
 
 ## 9. Acceptance criteria
 
-- [ ] T0 baseline/anchors/shoulder mappings recorded.
-- [ ] T1 runtime `viewZoom` refactor: 1× builds bit-identical behaviour/tests, 0 warnings, no
-      stray `ZOOM` in gameplay math.
-- [ ] T2 L/R changes zoom presets `2/3, 1, 4/3, 2` in gameplay on Ally, PSP and Vita (or Vita
-      `blocked`); tests/title unaffected; `ZOOM k=… view=…` logs.
-- [ ] T3 pixel-perfect: camera/entity step trace 1 physical px at every preset; texel probes
-      match the §5 table on Ally (and PSP if run); 120 Hz interpolation smooth, no streaks.
-- [ ] T4 log present; HUD indicator decided.
-- [ ] T5 per-target evidence: Ally screenshots at 4 presets (60/120), PSP GE/boot-free numbers
-      at 2/3× and 2× or measured fallback cap; Vita measured or `blocked`.
-- [ ] T6 parity: fixed-seed `CAVE_TEST`/`TITLE_TEST` logs identical; 60/120 Hz budgets met.
-- [ ] T7 single-source regression: PSP 0 warnings/0 PlayOS tokens; `vita/` untouched/blocked;
-      PlayOS option arms 0 warnings.
-- [ ] T8 docs + evidence updated; `mkdocs build --strict` passes.
+- [x] T0 baseline/anchors/shoulder mappings recorded (PSP `rcore_psp.c:783`, PlayOS
+      `rcore_playos.c:841–842`, virtual-pad `TL`/`TR` names confirmed in devd; Vita mapping
+      unverified — toolchain blocked).
+- [x] T1 runtime `viewZoom` refactor: 1× builds identical logs/tests, 0 warnings, no stray `ZOOM`
+      in gameplay math except `ZOOM 2.25f`, title `tkz` (`main.c:5355`) and title
+      `drawBackdropLayers` (`zoomForLayer` keeps base `ZOOM` when `driftScale > 0`).
+- [x] T2 L/R changes zoom presets `2/3, 1, 4/3, 2` in gameplay on Ally (physical pad and
+      virtual-pad `TL`/`TR`); PSP build-only (hardware blocked); Vita `blocked`; tests/title
+      unaffected; `ZOOM preset=%d k=%.3f view=%.3f` logs.
+- [ ] T3 pixel-perfect: camera/entity snap uses `viewZoomRender` on all targets and 120 Hz zoom
+      interpolation works (`PRESENT fps=120 logic=60 dropped=0`); **formal 1-px step trace and
+      per-preset texel probes were not instrumented** (visual screenshots at 4 presets + `l0`
+      culling scaling 103/154/308; see §12.3).
+- [x] T4 log present; HUD `×k` indicator skipped (log only — decision recorded in §12.3).
+- [~] T5 per-target evidence: Ally screenshots at 4 presets + 60/120 Hz logs done; PSP
+      GE/boot-free numbers at 2/3× and 2× `blocked` (no console; unmeasured, no cap applied);
+      Vita `blocked`.
+- [~] T6 parity: desktop `CAVE_TEST` 1× identical (`l0=154/133,55`, 16.673 ms / 59.98 fps);
+      Ally `CAVE_ZOOM_TEST_INDEX` 0/3 arms match expected scaling (103/308, 59.98/59.99 fps);
+      18k soak not rerun; Ally 1× `CAVE_TEST` parity not re-run after zoom.
+- [x] T7 single-source regression: PSP 6 arms 0 warnings/0 PlayOS tokens; `vita/` only CMake
+      options (build `blocked`); PlayOS option arms 0 warnings.
+- [x] T8 docs + evidence updated; `mkdocs build --strict` passes.
 
 ## 10. Parked / out of scope
 
@@ -392,3 +409,98 @@ implementation in the working tree). Corrections applied in this revision:
   gameplay-only zoom; runtime-only (no save); tests locked to 1×; PSP zoom-out gated by T5 GE
   measurement; optional `CAVE_ZOOM` gate and HUD indicator (T4); PSP hardware measurement is
   required for T5 (record `blocked` if no console/access).
+
+## 12. Implementation result (2026-12-27)
+
+Implemented in the working tree on `main.c` **6510 lines**, sha256 `566c69dc…`
+(`566c69dcf41b420d`), on top of `3afb13b2d`; same directory, single `main.c`, all three build
+systems. Uncommitted at the time of writing (sprint-006 implementation + this sprint share the
+working tree).
+
+### 12.1 Code
+
+- **Zoom state** (`main.c:222–246`): `CAVE_ZOOM` (default 1), `CAVE_ZOOM_TEST_INDEX` (default 1),
+  `CAVE_ZOOM_NUM_PRESETS 4`, `ZOOM_PRESETS = { 2/3, 1, 4/3, 2 }`, `zoomPreset`,
+  `ZOOM_EASE_RATE 12.0f`; `viewZoom` (logic, world→logical px) and `viewZoomRender` (draw zoom
+  this frame) next to the baseline `ZOOM 2.25f` (`main.c:235`).
+- **Input / state**: `CaveInput` adds `zoomOutPressed`, `zoomInPressed` (`1882`); `readInput`
+  (`5864–5865`) maps `GAMEPAD_BUTTON_LEFT_TRIGGER_1` / `RIGHT_TRIGGER_1`; `readInputLatched`
+  (`5876`, params `zoomOutP/zoomInP`) latches both edges in 120 Hz mode (`pendingZoomOut/In`
+  `6278`, `6306`, `6342–6343`, `6374–6377`, guarded `CAVE_ZOOM`). `updateZoom` (`3399`, fwd-decl
+  `2984`, called from `updateGame` at `3201` **before** `updateCamera`) steps `zoomPreset`
+  clamped 0..3, eases with `1-expf(-12*dt)` toward `ZOOM*ZOOM_PRESETS[i]` and snaps `< 0.001`;
+  logs `ZOOM preset=%d k=%.3f view=%.3f` on preset change. Under
+  `(FRAMES > 0) || CAVE_TEST || TITLE_TEST` zoom is locked to `CAVE_ZOOM_TEST_INDEX`.
+- **Camera / draw**: `camera_apply_render` (`3271`) uses `z = viewZoomRender` for half-view and
+  snap grid `q = z*view_pixel_scale()`; `updateCamera` tail sets `viewZoomRender = viewZoom` and
+  re-snaps (`3362–3363`); `makeCaveCam` (`3366`) uses `viewZoomRender` for Vita post, Vita direct
+  (`*2`), PlayOS `cave_playos_world_camera` and PSP; `snap_world_px` (`3535`) uses
+  `viewZoomRender` and the entity draw path is compiled under `#if CAVE_INTERP || CAVE_ZOOM`
+  (player/bullets/fx/muzzle `4209`, `4226`, `4275`); `drawBackdropLayers` (`3890`) uses
+  `zoomForLayer = (driftScale > 0) ? ZOOM : viewZoomRender` so the title keeps base `ZOOM`;
+  `drawWorld` culling (`3947–3948`) and the `CAVE_TEST` `CAVE FIRE` log (`4084–4085`) use
+  `viewZoomRender`; `buildFrameLights` (`4359`) screen pos/radius (`4393–4395`) uses
+  `viewZoomRender` and `(viewZoomRender/3.0f)`; title `tkz = 3.0f/ZOOM` (`5355`) unchanged.
+- **Interpolation**: `CavePrevState.viewZoom` snapshot (`3459`), `render_prepare` (`3480`)
+  computes `viewZoomRender = lerpOk ? lerp(rprev.viewZoom, viewZoom, a) : viewZoom`; loop calls
+  `render_prepare` before `camera_apply_render` (`6428–6441`).
+- **Reset**: `startNewRun` (`2959`, zoom block `2971–2977`) resets preset to 1 (or
+  `CAVE_ZOOM_TEST_INDEX`) with `viewZoom = viewZoomRender = ZOOM*preset`; zoom persists across
+  levels within a run; main init clamps the test index (`6253–6257`).
+- **Build options**: root `CMakeLists.txt` `option(CAVE_ZOOM … ON)` and string
+  `CAVE_ZOOM_TEST_INDEX` (0..3 validated, defined only when set); `Makefile` `CAVE_ZOOM ?= 1`
+  and `ZTEST` (0..3); `vita/CMakeLists.txt` `CAVE_ZOOM` ON and `CAVE_ZOOM_TEST_INDEX`.
+
+### 12.2 Verification
+
+All builds 0 warnings / 0 errors:
+
+| Arm | Result |
+|---|---|
+| PlayOS device default (60 Hz, `CAVE_INTERP=ON`, zoom ON) | binary `d8efb34d…`; installed; `PACING target=60 vsync=1 mode=logic60`; `FRAME n fps 60` |
+| PlayOS desktop default | 0 warnings |
+| PlayOS `CAVE_ZOOM=OFF` | 0 warnings |
+| PlayOS `CAVE_INTERP=OFF` (+ zoom) | 0 warnings; `PACING target=60 mode=logic60`; `ZOOM preset=0 k=0.667 view=1.500` |
+| PlayOS `CAVE_PLAYOS_REFRESH=120` (+ zoom) | 0 warnings; `PRESENT fps=120 logic=60 dropped=0`; `ZOOM preset=3 k=2.000 view=4.500` |
+| PlayOS `CAVE_TEST` 600 fixed seed | 0 warnings; desktop `score=450`, frame 599 `pos=(208.2,168.0) l0=154/133,55 score=800`, `STATS 16.673 ms / 59.98 fps`, `DONE frames 600` |
+| Ally `CAVE_TEST` `CAVE_ZOOM_TEST_INDEX=0` (k=0.667) | `l0=103/133,55`, `STATS 16.673 ms / 59.98 fps`, `DONE frames 600` |
+| Ally `CAVE_TEST` `CAVE_ZOOM_TEST_INDEX=3` (k=2.0) | `l0=308/133,55`, `STATS 16.670 ms / 59.99 fps`, `DONE frames 600` |
+| PSP default / `CAVE_TEST` / `TITLE_TEST` / `CAVE_ZOOM=0` / `ZTEST=0` / `ZTEST=3` | 0 warnings; EBOOT.PBP built; preprocessed `main.c` 0 `playos` tokens |
+| PS Vita | `blocked` (`/home/psvita` permission denied) |
+
+- **Ally interactive**: physical pad L/R produced `ZOOM preset=0 k=0.667 view=1.500`; virtual-pad
+  `TL`/`TR` (devd gamepad names) stepped presets `2 → 1 → 0` (`ZOOM preset=2 k=1.333 view=3.000`,
+  `preset=1 k=1.000 view=2.250`, `preset=0 k=0.667 view=1.500`). Screenshots at all four presets
+  (`z-066x.png`, `z-1x.png`, `z-133x.png`, `z-2x.png`), `CAVE_INTERP=OFF` at k=2/3
+  (`z-interp0-066.png`), title (`z-final-title.png`) archived in
+  `/home/nikmes/playos-evidence/jungle-cave-playos/screenshots/`; zoom visually correct at all
+  presets, HUD/title unchanged, culling correct (no missing tiles at k=2/3). `l0` light radius
+  scales exactly with `viewZoomRender` (`154*2/3≈103`, `154*2=308`).
+- **PSP hardware measurement `blocked`** (no console connected: `client: none`), so the PSP
+  zoom-out GE/60 fps budget at k=2/3 and k=2 is unmeasured and **no PSP preset cap was applied**.
+  PSP `CAVE_INTERP=0` default now compiles the `snap_world_px` entity path (1 px entity steps at
+  1× too, per §4.1) — verified build-only.
+- **Vita `blocked`**: `vita/CMakeLists.txt` gained `CAVE_ZOOM` (ON) and `CAVE_ZOOM_TEST_INDEX`;
+  `vita_compat` shoulder mapping and the direct/post zoom arms are unverified.
+- Device left at title on the final default 60 Hz build (`d8efb34d…`), xpad rebound, virtual pad
+  destroyed.
+
+### 12.3 Deviations / parked
+
+- **HUD `×k` indicator skipped** (T4): log line only; keeps HUD layout and test parity untouched.
+- **Formal step/texel probes not instrumented** (T3): verification used screenshots at the four
+  presets, exact `l0` scaling (`103/154/308`) and the shared sprint-006 snap math
+  (`q = viewZoomRender*view_pixel_scale()`); no per-preset pixel-step or texel-size probe script
+  was written. 120 Hz zoom interpolation was exercised via the `PRESENT`/`ZOOM` logs, not a
+  frame-pair diff.
+- **18k soak not rerun**; Ally 1× `CAVE_TEST` parity was not re-run after zoom (desktop 1× parity
+  verified; Ally `CAVE_ZOOM_TEST_INDEX` 0/3 arms verified; sprint-006 device 1× baseline
+  unchanged).
+- **`CAVE_ZOOM_TEST_INDEX`** added as a measurement hook (not in the original plan text, added at
+  readiness review §11).
+- **Entity snap on PSP/Vita** now active whenever `CAVE_ZOOM` is compiled (default on), changing
+  `CAVE_INTERP=0` entity origins from `floorf` world units to 1 physical px; accepted per §4.1,
+  not yet measured on PSP hardware.
+- **PSP zoom-out cap** not applied; deferred until hardware GE measurement.
+- **Zoom persistence**: reset to baseline preset 1 on `startNewRun`; kept across levels within a
+  run; no save/OPTIONS entry (parked).

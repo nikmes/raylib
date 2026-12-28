@@ -1,9 +1,15 @@
 TARGET = psp_2d_jungle_cave
 FRAMES ?= 600
 VSYNC ?= 1
-CLOCK ?= 0
+CLOCK ?= 333
 
-OBJS = main.o psp_counters.o
+CORE_SRCS = src/main.c src/state.c src/game.c src/save.c src/input.c src/tests.c src/scene.c \
+            src/art/atlas.c src/world/world.c src/world/camera.c src/audio/audio.c \
+            src/render/backdrop.c src/render/foreground.c src/render/entities.c \
+            src/render/world.c src/render/lighting.c src/render/hud.c src/render/fx.c \
+            src/ui/title.c
+PLAT_SRCS = platform/psp/hal_psp.c platform/psp/psp_counters.c
+OBJS = $(CORE_SRCS:.c=.o) $(PLAT_SRCS:.c=.o)
 include ../../Makefile.inc
 
 # The shared file assigns CFLAGS and LDFLAGS, so the demo's own switches come after it.
@@ -12,9 +18,28 @@ LIGHT_DOWNSCALE ?= 2
 POLISH ?= 1
 
 INTERP ?= 0
+CAVE_ZOOM ?= 1
+ZTEST ?=
+# Depth pass 1 (sprint-008): PSP keeps FG/mist off by default until measured on
+# PSP-1000 hardware (GE is at the vblank boundary); build the full arms with
+# CAVE_DEPTH_FG=1 CAVE_DEPTH_MIST=1 for that measurement.
+CAVE_DEPTH ?= 1
+CAVE_DEPTH_FG ?= 0
+CAVE_DEPTH_SHADOWS ?= 1
+CAVE_DEPTH_HERO_LIGHT ?= 1
+CAVE_DEPTH_MIST ?= 0
+CAVE_DEPTH_TINT ?= 1
 CFLAGS += -DFRAMES=$(FRAMES) -DVSYNC=$(VSYNC) -I../../../profile
+CFLAGS += -DCAVE_PLATFORM_PSP=1 -I$(CURDIR)/src -I$(CURDIR)/platform/include -I$(CURDIR)/assets
 CFLAGS += -DCAVE_LIGHTS=$(LIGHTS) -DCAVE_LIGHT_DOWNSCALE=$(LIGHT_DOWNSCALE)
 CFLAGS += -DCAVE_INTERP=$(INTERP)
+CFLAGS += -DCAVE_ZOOM=$(CAVE_ZOOM)
+CFLAGS += -DCAVE_DEPTH=$(CAVE_DEPTH) -DCAVE_DEPTH_FG=$(CAVE_DEPTH_FG) \
+          -DCAVE_DEPTH_SHADOWS=$(CAVE_DEPTH_SHADOWS) -DCAVE_DEPTH_HERO_LIGHT=$(CAVE_DEPTH_HERO_LIGHT) \
+          -DCAVE_DEPTH_MIST=$(CAVE_DEPTH_MIST) -DCAVE_DEPTH_TINT=$(CAVE_DEPTH_TINT)
+ifneq ($(ZTEST),)
+CFLAGS += -DCAVE_ZOOM_TEST_INDEX=$(ZTEST)
+endif
 ifeq ($(POLISH),1)
 CFLAGS += -DCAVE_PSP_POLISH
 endif

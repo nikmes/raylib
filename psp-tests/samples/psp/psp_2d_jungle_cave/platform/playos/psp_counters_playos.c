@@ -6,7 +6,7 @@
 #include <string.h>
 
 #include "raylib.h"
-#include "psp_counters.h"
+#include "../psp/psp_counters.h"
 
 PspCounters pspCounters = { 0 };
 

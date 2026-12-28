@@ -18,17 +18,6 @@
 #define CAVE_LOGICAL_W 480.0f
 #define CAVE_LOGICAL_H 272.0f
 
-typedef struct {
-    Font font;
-    const char *text;
-    Vector2 position;
-    float fontSize;
-    float spacing;
-    Color tint;
-    int used;
-} PlayosTextLabel;
-
-static PlayosTextLabel s_labels[8];
 static volatile sig_atomic_t s_quit = 0;
 
 static void on_stop_signal(int sig)
@@ -160,41 +149,9 @@ Camera2D cave_playos_world_camera(Vector2 target, float zoom)
     return c;
 }
 
-void PSP_SetTextureFormat(int format)
-{
-    (void)format;
-}
 
-void PSP_SetVsync(int enable)
-{
-    (void)enable;
-}
 
-int PSP_TextCacheCreate(Font font, const char *text, Vector2 position, float fontSize,
-                        float spacing, Color tint)
-{
-    for (int i = 0; i < 8; i++)
-    {
-        if (s_labels[i].used) continue;
-        s_labels[i].used = 1;
-        s_labels[i].font = font;
-        s_labels[i].text = text;
-        s_labels[i].position = position;
-        s_labels[i].fontSize = fontSize;
-        s_labels[i].spacing = spacing;
-        s_labels[i].tint = tint;
-        return i;
-    }
-    return -1;
-}
 
-int PSP_TextCacheReplay(int id)
-{
-    if ((id < 0) || (id >= 8) || !s_labels[id].used) return 0;
-    DrawTextEx(s_labels[id].font, s_labels[id].text, s_labels[id].position,
-               s_labels[id].fontSize, s_labels[id].spacing, s_labels[id].tint);
-    return 1;
-}
 
 void cave_playos_save_path(char *buf, int size)
 {

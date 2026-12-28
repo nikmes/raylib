@@ -4,21 +4,6 @@
 #include "raylib.h"
 #include <playos/playos.h>
 
-#define PSP_TEXTURE_5650  0
-#define PSP_TEXTURE_5551  1
-#define PSP_TEXTURE_4444  2
-#define PSP_TEXTURE_8888  3
-#define PSP_TEXTURE_AUTO  4
-
-#define PSP_MODULE_INFO(name, attr, major, minor) extern int cave_playos_psp_module_info_dummy
-#define PSP_MAIN_THREAD_ATTR(attr) extern int cave_playos_psp_main_thread_attr_dummy
-
-void PSP_SetTextureFormat(int format);
-void PSP_SetVsync(int enable);
-int PSP_TextCacheCreate(Font font, const char *text, Vector2 position, float fontSize,
-                        float spacing, Color tint);
-int PSP_TextCacheReplay(int id);
-
 Camera2D cave_playos_screen_camera(void);
 Camera2D cave_playos_world_camera(Vector2 target, float zoom);
 float cave_playos_video_scale(void);

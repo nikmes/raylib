@@ -31,6 +31,14 @@ if(NOT CAVE_PLAYOS_REFRESH MATCHES "^(60|120)$")
     message(FATAL_ERROR "CAVE_PLAYOS_REFRESH must be 60 or 120 (got '${CAVE_PLAYOS_REFRESH}')")
 endif()
 option(CAVE_INTERP "Fixed-step logic + interpolated render (needed for 120 Hz; OFF = legacy loop)" ON)
+option(CAVE_ZOOM "Experimental L/R shoulder camera zoom (pixel-preset)" ON)
+set(CAVE_ZOOM_TEST_INDEX "" CACHE STRING "Test-only initial zoom preset index 0..3 (empty = 1)")
+option(CAVE_DEPTH "Depth pass 1 master (foreground plane, shadows/y-sort, hero light, mist, tints)" ON)
+option(CAVE_DEPTH_FG "Depth pass 1 foreground occluder plane" ON)
+option(CAVE_DEPTH_SHADOWS "Depth pass 1 ground shadows + entity y-sort" ON)
+option(CAVE_DEPTH_HERO_LIGHT "Depth pass 1 hero lantern light + lowered ambient" ON)
+option(CAVE_DEPTH_MIST "Depth pass 1 layered dust + gameplay mist" ON)
+option(CAVE_DEPTH_TINT "Depth pass 1 per-plane gameplay backdrop tints" ON)
 if(PLAYOS_PROFILE STREQUAL "desktop")
     set(_cave_post_default OFF)
 else()
@@ -65,6 +73,41 @@ if(CAVE_INTERP)
     set(CAVE_INTERP_DEF 1)
 else()
     set(CAVE_INTERP_DEF 0)
+endif()
+if(CAVE_ZOOM)
+    set(CAVE_ZOOM_DEF 1)
+else()
+    set(CAVE_ZOOM_DEF 0)
+endif()
+if(CAVE_DEPTH)
+    set(CAVE_DEPTH_DEF 1)
+else()
+    set(CAVE_DEPTH_DEF 0)
+endif()
+if(CAVE_DEPTH_FG)
+    set(CAVE_DEPTH_FG_DEF 1)
+else()
+    set(CAVE_DEPTH_FG_DEF 0)
+endif()
+if(CAVE_DEPTH_SHADOWS)
+    set(CAVE_DEPTH_SHADOWS_DEF 1)
+else()
+    set(CAVE_DEPTH_SHADOWS_DEF 0)
+endif()
+if(CAVE_DEPTH_HERO_LIGHT)
+    set(CAVE_DEPTH_HERO_LIGHT_DEF 1)
+else()
+    set(CAVE_DEPTH_HERO_LIGHT_DEF 0)
+endif()
+if(CAVE_DEPTH_MIST)
+    set(CAVE_DEPTH_MIST_DEF 1)
+else()
+    set(CAVE_DEPTH_MIST_DEF 0)
+endif()
+if(CAVE_DEPTH_TINT)
+    set(CAVE_DEPTH_TINT_DEF 1)
+else()
+    set(CAVE_DEPTH_TINT_DEF 0)
 endif()
 
 if(NOT DEFINED ENV{PLAYOS_SDK})
@@ -108,16 +151,39 @@ else()
     set(RAYLIB_LINK PkgConfig::RAYLIB_PC)
 endif()
 
+set(CAVE_MODULE_SOURCES
+    src/state.c
+    src/game.c
+    src/save.c
+    src/input.c
+    src/tests.c
+    src/scene.c
+    src/art/atlas.c
+    src/world/world.c
+    src/world/camera.c
+    src/audio/audio.c
+    src/render/backdrop.c
+    src/render/foreground.c
+    src/render/entities.c
+    src/render/world.c
+    src/render/lighting.c
+    src/render/hud.c
+    src/render/fx.c
+    src/ui/title.c)
+
 add_executable(game
-    main.c
-    playos_compat.c
-    rlpsp_light2d_playos.c
-    psp_counters_playos.c)
+    src/main.c
+    ${CAVE_MODULE_SOURCES}
+    platform/playos/hal_playos.c
+    platform/playos/playos_compat.c
+    platform/playos/rlpsp_light2d_playos.c
+    platform/playos/psp_counters_playos.c)
 
 target_include_directories(game PRIVATE
     ${PLAYOS_INCLUDE_DIR}
-    ${CMAKE_CURRENT_SOURCE_DIR}
-    ${CMAKE_CURRENT_SOURCE_DIR}/vita/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/platform/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/assets
     ${CMAKE_CURRENT_SOURCE_DIR}/../../../profile)
 if(RAYLIB_INCLUDE_DIR)
     target_include_directories(game PRIVATE ${RAYLIB_INCLUDE_DIR})
@@ -125,6 +191,7 @@ endif()
 
 target_compile_options(game PRIVATE -Wall -Wextra)
 target_compile_definitions(game PRIVATE
+    CAVE_PLATFORM_PLAYOS=1
     CAVE_PLAYOS=1
     FRAMES=${CAVE_FRAMES}
     VSYNC=${CAVE_VSYNC_DEF}
@@ -133,7 +200,20 @@ target_compile_definitions(game PRIVATE
     CAVE_HD_BACKDROP=${CAVE_HD_BACKDROP_DEF}
     CAVE_POST=${CAVE_POST_DEF}
     CAVE_PLAYOS_REFRESH=${CAVE_PLAYOS_REFRESH}
-    CAVE_INTERP=${CAVE_INTERP_DEF})
+    CAVE_INTERP=${CAVE_INTERP_DEF}
+    CAVE_ZOOM=${CAVE_ZOOM_DEF}
+    CAVE_DEPTH=${CAVE_DEPTH_DEF}
+    CAVE_DEPTH_FG=${CAVE_DEPTH_FG_DEF}
+    CAVE_DEPTH_SHADOWS=${CAVE_DEPTH_SHADOWS_DEF}
+    CAVE_DEPTH_HERO_LIGHT=${CAVE_DEPTH_HERO_LIGHT_DEF}
+    CAVE_DEPTH_MIST=${CAVE_DEPTH_MIST_DEF}
+    CAVE_DEPTH_TINT=${CAVE_DEPTH_TINT_DEF})
+if(NOT CAVE_ZOOM_TEST_INDEX STREQUAL "")
+    if(NOT CAVE_ZOOM_TEST_INDEX MATCHES "^[0-3]$")
+        message(FATAL_ERROR "CAVE_ZOOM_TEST_INDEX must be 0..3 (got '${CAVE_ZOOM_TEST_INDEX}')")
+    endif()
+    target_compile_definitions(game PRIVATE CAVE_ZOOM_TEST_INDEX=${CAVE_ZOOM_TEST_INDEX})
+endif()
 if(CAVE_TEST)
     target_compile_definitions(game PRIVATE CAVE_TEST=1)
 endif()
@@ -149,3 +229,40 @@ endif()
 
 target_link_libraries(game PRIVATE ${PLAYOS_LIB} ${RAYLIB_LINK} m)
 set_target_properties(game PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+
+option(CAVE_HOST_TESTS "Build portable host unit tests + stub platform proof" OFF)
+if(CAVE_HOST_TESTS)
+    enable_testing()
+    if(NOT PLAYOS_PROFILE STREQUAL "desktop")
+        message(FATAL_ERROR "CAVE_HOST_TESTS needs -DPLAYOS_PROFILE=desktop (host raylib)")
+    endif()
+    add_executable(cave_host_tests
+        tests/host/host_main.c
+        ${CAVE_MODULE_SOURCES}
+        platform/stub/hal_stub.c)
+    target_include_directories(cave_host_tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${CMAKE_CURRENT_SOURCE_DIR}/platform/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/assets
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../../profile
+        ${RAYLIB_INCLUDE_DIR})
+    target_compile_options(cave_host_tests PRIVATE -Wall -Wextra)
+    target_compile_definitions(cave_host_tests PRIVATE CAVE_PLATFORM_STUB=1)
+    target_link_libraries(cave_host_tests PRIVATE ${RAYLIB_LINK} m)
+    add_test(NAME cave_host_tests COMMAND cave_host_tests)
+
+    add_executable(cave_stub_game
+        src/main.c
+        ${CAVE_MODULE_SOURCES}
+        platform/stub/hal_stub.c)
+    target_include_directories(cave_stub_game PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${CMAKE_CURRENT_SOURCE_DIR}/platform/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/assets
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../../profile
+        ${RAYLIB_INCLUDE_DIR})
+    target_compile_options(cave_stub_game PRIVATE -Wall -Wextra)
+    target_compile_definitions(cave_stub_game PRIVATE CAVE_PLATFORM_STUB=1 FRAMES=1)
+    target_link_libraries(cave_stub_game PRIVATE ${RAYLIB_LINK} m)
+    set_target_properties(cave_stub_game PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+endif()
