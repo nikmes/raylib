@@ -89,7 +89,7 @@ void updateCamera(float dt)
     const float halfW = (VW*S*0.5f)/z;
     const float halfH = (VH*S*0.5f)/z;
     const float viewW = halfW*2.0f, viewH = halfH*2.0f;
-    const float levelW = (float)(LEVEL_W*TILE), levelH = (float)(LEVEL_H*TILE);
+    const float levelW = (float)(worldW*TILE), levelH = (float)(worldH*TILE);
     const float maxCamL = fmaxf(0.0f, levelW - viewW);
     const float maxCamT = fmaxf(0.0f, levelH - viewH);
     const float mLeft = viewW*CAM_MARGIN_L_FRAC, mRight = viewW*CAM_MARGIN_R_FRAC;
@@ -204,7 +204,7 @@ void zoom_apply_preset(int preset)
         float cy = camSmoothT + (VH*S*0.5f)/viewZoom;
         float halfW = (VW*S*0.5f)/newZ;
         float halfH = (VH*S*0.5f)/newZ;
-        float levelW = (float)(LEVEL_W*TILE), levelH = (float)(LEVEL_H*TILE);
+        float levelW = (float)(worldW*TILE), levelH = (float)(worldH*TILE);
         float maxCamL = fmaxf(0.0f, levelW - halfW*2.0f);
         float maxCamT = fmaxf(0.0f, levelH - halfH*2.0f);
         camSmoothL = clampf(cx - halfW, 0.0f, maxCamL);
@@ -255,7 +255,7 @@ void updateZoom(const CaveInput *in, float dt)
     if (changed) zoom_apply_preset(zoomPreset);
 #endif
     if (changed)
-        TraceLog(LOG_INFO, "ZOOM preset=%d k=%.3f view=%.3f",
+        caveLogSpool(LOG_INFO, "ZOOM preset=%d k=%.3f view=%.3f",
                  zoomPreset, ZOOM_PRESETS[zoomPreset], target);
 #endif
 #else

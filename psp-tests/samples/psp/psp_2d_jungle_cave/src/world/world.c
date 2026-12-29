@@ -1,110 +1,10 @@
 #include "cave.h"
+#include "chunk.h"
+#include "hal/hal.h"
 
-/* Room templates (10x8) */
-/* ------------------------------------------------------------------------------------------
- * Room templates (10x8): '#' rock, '.' empty, '=' one-way platform, 'R' rope, 'P' pot,
- * 'H' ladder. Ladders can end in the middle of a platform (e.g. under the centre cell of a
- * 3-wide one-way platform): climbing up at the top steps onto the platform surface, and
- * pressing down while standing above the ladder climbs down onto it.
- * Column 4 is kept clear of template content so vertical exit shafts stay clean.
- * ---------------------------------------------------------------------------------------- */
+/* Level generation is in src/world/chunk.c (room metadata + chunk streaming). This file owns
+ * player physics, rope/ladder queries, bullets, pickups and the level-transition glue. */
 
-static const char *const TPL[8][ROOM_H] = {
-    { // T0: start room (tutorial: floor rope, ladder up to left ledge, pots, chick)
-        "##########",
-        "#........#",
-        "#........#",
-        "#===..R==#",
-        "#.H...R..#",
-        "#.H...RP.#",
-        "##########",
-        "##########"
-    },
-    { // T1: open room with a left ledge and a 3-wide ledge with a mid-platform ladder
-        "##########",
-        "#........#",
-        "#........#",
-        "#.==.===.#",
-        "#.....H..#",
-        "#.....H..#",
-        "##########",
-        "##########"
-    },
-    { // T2: rope on the right, left ledge
-        "##########",
-        "#.......R#",
-        "#.......R#",
-        "#.==....R#",
-        "#.......R#",
-        "#.......R#",
-        "##########",
-        "##########"
-    },
-    { // T3: floating rock block and a right ledge
-        "##########",
-        "#........#",
-        "#........#",
-        "#.##.....#",
-        "#......=.#",
-        "#........#",
-        "##########",
-        "##########"
-    },
-    { // T4: ledge and two pots
-        "##########",
-        "#........#",
-        "#........#",
-        "#.==.....#",
-        "#........#",
-        "#..P...P.#",
-        "##########",
-        "##########"
-    },
-    { // T5: left ledge plus a 3-wide right ledge with a mid-platform ladder and a pot
-        "##########",
-        "#........#",
-        "#........#",
-        "#==..===.#",
-        "#.....H..#",
-        "#....PH..#",
-        "##########",
-        "##########"
-    },
-    { // T6: rope in the middle, ledge and pot
-        "##########",
-        "#.....R..#",
-        "#.....R..#",
-        "#.==..R..#",
-        "#.....R..#",
-        "#..P..R..#",
-        "##########",
-        "##########"
-    },
-    { // T7: staggered ledges, a mid-platform ladder and a pot
-        "##########",
-        "#........#",
-        "#........#",
-        "#....===.#",
-        "#==...H..#",
-        "#....PH..#",
-        "##########",
-        "##########"
-    }
-};
-
-void validateTemplates(void)
-{
-    for (int ti = 0; ti < 8; ti++)
-        for (int r = 0; r < ROOM_H; r++)
-        {
-            int len = (int)strlen(TPL[ti][r]);
-            if (len != ROOM_W)
-                TraceLog(LOG_WARNING, "CAVE template %d row %d len=%d expected=%d", ti, r, len, ROOM_W);
-        }
-}
-
-
-/* Level generation and state helpers */
 unsigned int rnd32(void)
 {
     lf ^= lf << 13;
@@ -120,8 +20,7 @@ float frnd(void)
 
 unsigned char tileAt(int c, int r)
 {
-    if ((c < 0) || (c >= LEVEL_W) || (r < 0) || (r >= LEVEL_H)) return T_ROCK;
-    return tiles[r][c];
+    return (unsigned char)worldTileAt(c, r);
 }
 
 void fxSpawn(float x, float y, float vx, float vy, float life, Color col)
@@ -132,81 +31,14 @@ void fxSpawn(float x, float y, float vx, float vy, float life, Color col)
     p->age = 0.0f; p->life = life; p->col = col;
 }
 
-void spawnChick(int gc, int gr)
-{
-    if (chickN >= CHICK_MAX) return;
-    Pickup *p = &chicks[chickN++];
-    p->x = (float)gc*TILE + TILE*0.5f;
-    p->y = (float)(gr + 1)*TILE;
-    p->taken = 0;
-}
-
-void spawnPotion(float x, float y)
-{
-    if (potionN >= POTION_MAX) return;
-    Pickup *p = &potions[potionN++];
-    p->x = x; p->y = y; p->taken = 0;
-}
-
-void spawnPotionCell(int gc, int gr)
-{
-    spawnPotion((float)gc*TILE + TILE*0.5f, (float)(gr + 1)*TILE);
-}
-
-int ufFind(int x)
-{
-    while (uf[x] != x) { uf[x] = uf[uf[x]]; x = uf[x]; }
-    return x;
-}
-
-void applyTemplate(int rx, int ry, int ti)
-{
-    int gx = rx*ROOM_W, gy = ry*ROOM_H;
-    for (int r = 0; r < ROOM_H; r++)
-    {
-        const char *row = TPL[ti][r];
-        for (int c = 0; c < ROOM_W; c++)
-        {
-            char ch = row[c];
-            unsigned char t = T_EMPTY;
-            if (ch == '#') t = T_ROCK;
-            else if (ch == '=') t = T_PLAT;
-            else if (ch == 'R') t = T_ROPE;
-            else if (ch == 'P') t = T_POT;
-            else if (ch == 'H') t = T_LADDER;
-            tiles[gy + r][gx + c] = t;
-        }
-    }
-}
-
-void buildEdges(void)
-{
-    int be = 0;
-    for (int ry = 0; ry < ROOMS_Y; ry++)
-        for (int rx = 0; rx < ROOMS_X - 1; rx++)
-        {
-            edges[be].a = ry*ROOMS_X + rx;
-            edges[be].b = edges[be].a + 1;
-            edges[be].exitA = EX_R;
-            edges[be].exitB = EX_L;
-            be++;
-        }
-    for (int ry = 0; ry < ROOMS_Y - 1; ry++)
-        for (int rx = 0; rx < ROOMS_X; rx++)
-        {
-            edges[be].a = ry*ROOMS_X + rx;
-            edges[be].b = edges[be].a + ROOMS_X;
-            edges[be].exitA = EX_D;
-            edges[be].exitB = EX_U;
-            be++;
-        }
-}
-
 void breakPot(int c, int r)
 {
-    if ((c < 0) || (c >= LEVEL_W) || (r < 0) || (r >= LEVEL_H)) return;
-    if (tiles[r][c] != T_POT) return;
-    tiles[r][c] = T_EMPTY;
+    if (tileAt(c, r) != T_POT) return;
+    int roomIdx = 0, cellIdx = 0;
+    if (!worldRoomCellOf(c, r, &roomIdx, &cellIdx)) return;
+    CaveChunk *ch = worldChunkForTile(c, r, NULL, NULL);
+    worldMarkPotBroken(roomIdx, cellIdx);
+    worldSetTile(c, r, T_EMPTY);
     potsBroken++;
     float cx = (float)c*TILE + TILE*0.5f;
     float cy = (float)r*TILE + TILE*0.5f;
@@ -219,82 +51,25 @@ void breakPot(int c, int r)
         fxSpawn(cx + ox, cy + oy, vx, vy, 0.45f,
                 (k & 1)? (Color){ 214, 140, 74, 240 } : (Color){ 156, 94, 48, 240 });
     }
-    int drop = 0;
-    if ((c == 7) && (r == 5)) drop = 1; // start-room tutorial pot always yields a potion
-    else
+    if (worldPotDropRule(c, r))
     {
-        unsigned int h = hash32(lseed ^ ((unsigned int)c*73856093u) ^ ((unsigned int)r*19349663u));
-        if ((h % 100u) < 70u) drop = 1;
-    }
-    if (drop)
-    {
-        spawnPotion(cx, (float)(r + 1)*TILE);
-        TraceLog(LOG_INFO, "CAVE pot broken c=%d r=%d potion=1", c, r);
+        if (ch != NULL)
+            worldChunkAddPotion(ch, cx, (float)(r + 1)*TILE, (unsigned int)roomIdx,
+                                (unsigned char)cellIdx);
+        caveLogSpool(LOG_INFO, "CAVE pot broken c=%d r=%d potion=1", c, r);
     }
     else
     {
-        TraceLog(LOG_INFO, "CAVE pot broken c=%d r=%d potion=0", c, r);
-    }
-}
-
-void addDeco(int gc, int gr, int type, int variant)
-{
-    if (decoN >= DECO_MAX) return;
-    Deco *d = &decos[decoN++];
-    d->x = (float)gc*TILE;
-    d->y = (float)gr*TILE;
-    d->type = (unsigned char)type;
-    d->variant = (unsigned char)variant;
-}
-
-void addLight(int gc, int gr, int type, int facing)
-{
-    if (torchN >= TORCH_MAX) return;
-    Torch *th = &torches[torchN++];
-    th->cx = (float)gc*TILE;
-    th->cy = (float)gr*TILE;
-    th->type = (unsigned char)type;
-    th->facing = facing;
-    unsigned int h = hash32(lseed ^ ((unsigned int)gc*2654435761u) ^ ((unsigned int)gr*2246822519u));
-    th->phase = (float)(h & 0xFFFFu)/65535.0f*6.2831853f;
-    float rvar = 0.90f + 0.20f*((float)((h >> 16) & 0xFFu)/255.0f);
-    if (type == LIGHT_LAMP)
-    {
-        th->ax = th->cx + 6.0f;
-        th->ay = th->cy;
-        th->chain = (gr <= 1)? 12.0f : 5.0f;
-        th->wx = th->ax;
-        th->wy = th->ay + th->chain + 6.0f;
-        th->radius = 265.0f*rvar;
-    }
-    else if (type == LIGHT_FIRE)
-    {
-        th->ax = 0.0f; th->ay = 0.0f; th->chain = 0.0f;
-        th->wx = th->cx + 6.0f;
-        th->wy = th->cy + 4.0f;
-        th->radius = 230.0f*rvar;
-    }
-    else
-    {
-        th->ax = 0.0f; th->ay = 0.0f; th->chain = 0.0f;
-        th->wx = th->cx + 5.5f;
-        th->wy = th->cy + 3.0f;
-        th->radius = 235.0f*rvar;
+        caveLogSpool(LOG_INFO, "CAVE pot broken c=%d r=%d potion=0", c, r);
     }
 }
 
 void caveGenerate(unsigned int seed)
 {
-    lf = seed? seed : 1u;
-    lseed = seed;
-    memset(tiles, T_EMPTY, sizeof(tiles));
-    memset(usedCells, 0, sizeof(usedCells));
-    torchN = 0;
-    decoN = 0;
-    dripN = 0;
-    chickN = 0; chicksTotal = 0; chicksGot = 0;
-    potionN = 0; potionsGot = 0;
-    potsBroken = 0;
+    lseed = seed? seed : 1u;
+    lf = lseed;
+    worldInitLevel();
+
     memset(bullets, 0, sizeof(bullets));
     fxN = 0;
     fxSeed = 1u;
@@ -310,455 +85,26 @@ void caveGenerate(unsigned int seed)
     face = 1;
     animDist = 0.0f; animT = 0.0f; ropeAnim = 0.0f; ropeClimb = 0; runDustAcc = 0.0f;
     camInit = 0;
+    potsBroken = 0;
+    chicksGot = 0;
+    potionsGot = 0;
+    chicksAllCollected = 0;
 
-    // randomized spanning tree over the 16 rooms (Kruskal) + optional loops
-    buildEdges();
-    unsigned char exits[ROOM_N];
-    memset(exits, 0, sizeof(exits));
-    int usedEdge[EDGE_N];
-    memset(usedEdge, 0, sizeof(usedEdge));
-    for (int i = 0; i < ROOM_N; i++) uf[i] = i;
-
-    int order[EDGE_N];
-    for (int i = 0; i < EDGE_N; i++) order[i] = i;
-    for (int i = EDGE_N - 1; i > 0; i--)
-    {
-        int j = (int)(rnd32() % (unsigned)(i + 1));
-        int tmp = order[i]; order[i] = order[j]; order[j] = tmp;
-    }
-    // room 0 always connects right to room 1 so the start room stays a clean tutorial room
-    usedEdge[0] = 1;
-    exits[0] |= EX_R;
-    exits[1] |= EX_L;
-    uf[ufFind(1)] = ufFind(0);
-
-    for (int k = 0; k < EDGE_N; k++)
-    {
-        int ei = order[k];
-        Edge *e = &edges[ei];
-        if (usedEdge[ei]) continue;
-        if ((e->a == 0) && (e->exitA == EX_D)) continue;
-        int ra = ufFind(e->a), rb = ufFind(e->b);
-        if (ra == rb) continue;
-        uf[ra] = rb;
-        usedEdge[ei] = 1;
-        exits[e->a] |= e->exitA;
-        exits[e->b] |= e->exitB;
-    }
-    for (int ei = 0; ei < EDGE_N; ei++)
-    {
-        if (usedEdge[ei]) continue;
-        Edge *e = &edges[ei];
-        if ((e->a == 0) && (e->exitA == EX_D)) continue;
-        if (frnd() < 0.22f)
-        {
-            usedEdge[ei] = 1;
-            exits[e->a] |= e->exitA;
-            exits[e->b] |= e->exitB;
-        }
-    }
-
-    // BFS connectivity assert
-    int seen[ROOM_N];
-    memset(seen, 0, sizeof(seen));
-    int q[ROOM_N], qh = 0, qt = 0;
-    q[qt++] = 0;
-    seen[0] = 1;
-    while (qh < qt)
-    {
-        int cur = q[qh++];
-        int cx = cur % ROOMS_X, cy = cur / ROOMS_X;
-        if ((exits[cur] & EX_L) && (cx > 0)) { int nb = cur - 1; if (!seen[nb]) { seen[nb] = 1; q[qt++] = nb; } }
-        if ((exits[cur] & EX_R) && (cx < ROOMS_X - 1)) { int nb = cur + 1; if (!seen[nb]) { seen[nb] = 1; q[qt++] = nb; } }
-        if ((exits[cur] & EX_U) && (cy > 0)) { int nb = cur - ROOMS_X; if (!seen[nb]) { seen[nb] = 1; q[qt++] = nb; } }
-        if ((exits[cur] & EX_D) && (cy < ROOMS_Y - 1)) { int nb = cur + ROOMS_X; if (!seen[nb]) { seen[nb] = 1; q[qt++] = nb; } }
-    }
-    int connected = qt;
-
-    // stamp room templates
-    for (int idx = 0; idx < ROOM_N; idx++)
-    {
-        int ti = (idx == 0)? 0 : (1 + (int)(rnd32() % 7u));
-        applyTemplate(idx % ROOMS_X, idx / ROOMS_X, ti);
-    }
-
-    // carve doorways and vertical rope shafts
-    for (int idx = 0; idx < ROOM_N; idx++)
-    {
-        int rx = idx % ROOMS_X, ry = idx / ROOMS_X;
-        int gx = rx*ROOM_W, gy = ry*ROOM_H;
-        unsigned char ex = exits[idx];
-        if (ex & EX_L)
-            for (int r = 4; r <= 5; r++) for (int c = 0; c <= 1; c++) tiles[gy + r][gx + c] = T_EMPTY;
-        if (ex & EX_R)
-            for (int r = 4; r <= 5; r++) for (int c = 8; c <= 9; c++) tiles[gy + r][gx + c] = T_EMPTY;
-        if (ex & EX_U)
-            for (int r = 0; r <= 1; r++) for (int c = 4; c <= 5; c++) tiles[gy + r][gx + c] = T_EMPTY;
-        if (ex & EX_D)
-            for (int r = 6; r <= 7; r++) for (int c = 4; c <= 5; c++) tiles[gy + r][gx + c] = T_EMPTY;
-        if (ex & (EX_U | EX_D))
-        {
-            int r0 = (ex & EX_U)? 0 : 1;
-            int r1 = (ex & EX_D)? 7 : 5;
-            for (int r = r0; r <= r1; r++) tiles[gy + r][gx + 4] = T_ROPE;
-        }
-    }
-
-    // start cell in room 0 (template T0 puts floor at row 6, col 1 row 5 is the spawn)
+    /* room 0 is T0; spawn cell (1,5) and floor (row 6) are fixed by the template */
     int sc = 1, sr = 5;
-    if (tiles[sr][sc] != T_EMPTY)
-    {
-        for (int c = 1; c <= 8; c++)
-            if (tiles[sr][c] == T_EMPTY) { sc = c; break; }
-    }
-    if ((tiles[sr][sc] != T_EMPTY) || (tileAt(sc, sr + 1) != T_ROCK))
-    {
-        tiles[sr][sc] = T_EMPTY;
-        tiles[sr + 1][sc] = T_ROCK;
-    }
     plX = (float)sc*TILE + TILE*0.5f;
     plY = (float)(sr + 1)*TILE;
     grounded = 1;
+    worldUpdateStreaming(plX, plY);
 
-    // populate rooms: chicks, pots, potions
-    usedCells[sr][sc] = 1;
-    for (int idx = 0; idx < ROOM_N; idx++)
-    {
-        int rx = idx % ROOMS_X, ry = idx / ROOMS_X;
-        int gx = rx*ROOM_W, gy = ry*ROOM_H;
-        int cc[40], cr[40], cn = 0;
-        for (int r = 1; r <= 5; r++)
-            for (int c = 1; c <= 8; c++)
-            {
-                int gr = gy + r, gc = gx + c;
-                if (tiles[gr][gc] != T_EMPTY) continue;
-                if (usedCells[gr][gc]) continue;
-                unsigned char below = (gr + 1 < LEVEL_H)? tiles[gr + 1][gc] : T_ROCK;
-                if ((below != T_ROCK) && (below != T_PLAT)) continue;
-                cc[cn] = c; cr[cn] = r; cn++;
-            }
-        if (idx == 0)
-        {
-            int placed = 0;
-            for (int k = 0; k < cn; k++)
-                if ((cc[k] == 5) && (cr[k] == 5))
-                {
-                    spawnChick(gx + 5, gy + 5);
-                    usedCells[gy + 5][gx + 5] = 1;
-                    placed = 1;
-                }
-            if (!placed && (cn > 0))
-            {
-                int k = (int)(rnd32() % (unsigned)cn);
-                spawnChick(gx + cc[k], gy + cr[k]);
-                usedCells[gy + cr[k]][gx + cc[k]] = 1;
-            }
-            for (int k = 0; k < cn; k++)
-                if ((cc[k] == 3) && (cr[k] == 5) && !usedCells[gy + 5][gx + 3])
-                {
-                    spawnPotionCell(gx + 3, gy + 5);
-                    usedCells[gy + 5][gx + 3] = 1;
-                    break;
-                }
-        }
-        else
-        {
-            int want = 1 + ((frnd() < 0.5f)? 1 : 0);
-            for (int w = 0; w < want; w++)
-            {
-                int pick = -1;
-                for (int tries = 0; (tries < 16) && (pick < 0); tries++)
-                {
-                    int k = (int)(rnd32() % (unsigned)cn);
-                    if ((cn > 0) && !usedCells[gy + cr[k]][gx + cc[k]]) pick = k;
-                }
-                if ((pick < 0) && (cn > 0))
-                    for (int k = 0; k < cn; k++)
-                        if (!usedCells[gy + cr[k]][gx + cc[k]]) { pick = k; break; }
-                if (pick < 0) break;
-                spawnChick(gx + cc[pick], gy + cr[pick]);
-                usedCells[gy + cr[pick]][gx + cc[pick]] = 1;
-            }
-            if (frnd() < 0.5f)
-            {
-                int pick = -1;
-                for (int tries = 0; (tries < 16) && (pick < 0); tries++)
-                {
-                    int k = (int)(rnd32() % (unsigned)cn);
-                    if ((cn > 0) && !usedCells[gy + cr[k]][gx + cc[k]]) pick = k;
-                }
-                if (pick >= 0)
-                {
-                    tiles[gy + cr[pick]][gx + cc[pick]] = T_POT;
-                    usedCells[gy + cr[pick]][gx + cc[pick]] = 1;
-                }
-            }
-        }
-    }
-    chicksTotal = chickN;
-
-    // free potions scattered over unused floor cells
-    {
-        static int fc[LEVEL_W*LEVEL_H], fr[LEVEL_W*LEVEL_H];
-        int fn = 0;
-        for (int r = 1; r < LEVEL_H - 1; r++)
-            for (int c = 1; c < LEVEL_W - 1; c++)
-            {
-                int lc = c % ROOM_W, lr = r % ROOM_H;
-                if ((lc < 1) || (lc > 8) || (lr < 1) || (lr > 5)) continue;
-                if (tiles[r][c] != T_EMPTY) continue;
-                if (usedCells[r][c]) continue;
-                unsigned char below = tiles[r + 1][c];
-                if ((below != T_ROCK) && (below != T_PLAT)) continue;
-                fc[fn] = c; fr[fn] = r; fn++;
-            }
-        int freeN = 3 + (int)(rnd32() % 3u);
-        for (int i = 0; (i < freeN) && (fn > 0); i++)
-        {
-            int k = (int)(rnd32() % (unsigned)fn);
-            int c = fc[k], r = fr[k];
-            fc[k] = fc[fn - 1]; fr[k] = fr[fn - 1]; fn--;
-            spawnPotionCell(c, r);
-            usedCells[r][c] = 1;
-        }
-    }
-
-    int potsTotal = 0;
-    for (int r = 0; r < LEVEL_H; r++)
-        for (int c = 0; c < LEVEL_W; c++)
-            if (tiles[r][c] == T_POT) potsTotal++;
-
-    // wall torches and swinging oil lamps: mounted on rock surfaces, never on the floor.
-    // Start room gets a fixed left-wall torch and a ceiling-hanging lamp; other rooms get
-    // 1-2 wall torches and 0-1 oil lamps chosen from free cells adjacent to rock.
-    for (int idx = 0; idx < ROOM_N; idx++)
-    {
-        int rx = idx % ROOMS_X, ry = idx / ROOMS_X;
-        int gx = rx*ROOM_W, gy = ry*ROOM_H;
-        if (idx == 0)
-        {
-            addLight(gx + 1, gy + 3, LIGHT_TORCH, -1);
-            usedCells[gy + 3][gx + 1] = 1;
-            addLight(gx + 6, gy + 1, LIGHT_LAMP, 0);
-            usedCells[gy + 1][gx + 6] = 1;
-            if ((tiles[gy + 5][gx + 2] == T_EMPTY) && !usedCells[gy + 5][gx + 2] &&
-                (tileAt(gx + 2, gy + 6) == T_ROCK))
-            {
-                addLight(gx + 2, gy + 5, LIGHT_FIRE, 0);
-                usedCells[gy + 5][gx + 2] = 1;
-            }
-            continue;
-        }
-        int tc[32], tr[32], tn = 0;
-        int lc[32], lr[32], ln = 0;
-        for (int r = 1; r <= 4; r++)
-            for (int c = 1; c <= 8; c++)
-            {
-                int gr = gy + r, gc = gx + c;
-                if (tiles[gr][gc] != T_EMPTY) continue;
-                if (usedCells[gr][gc]) continue;
-                if ((r >= 2) && ((tileAt(gc - 1, gr) == T_ROCK) || (tileAt(gc + 1, gr) == T_ROCK)))
-                {
-                    tc[tn] = c; tr[tn] = r; tn++;
-                }
-                if (tileAt(gc, gr - 1) == T_ROCK)
-                {
-                    lc[ln] = c; lr[ln] = r; ln++;
-                }
-            }
-        int wantTorch = 1 + ((frnd() < 0.45f)? 1 : 0);
-        for (int w = 0; w < wantTorch; w++)
-        {
-            int pick = -1;
-            for (int tries = 0; (tries < 16) && (tn > 0) && (pick < 0); tries++)
-            {
-                int k = (int)(rnd32() % (unsigned)tn);
-                if (!usedCells[gy + tr[k]][gx + tc[k]]) pick = k;
-            }
-            if (pick < 0) break;
-            int gc = gx + tc[pick], gr = gy + tr[pick];
-            int facing = (tileAt(gc - 1, gr) == T_ROCK)? -1 : 1;
-            if ((tileAt(gc - 1, gr) == T_ROCK) && (tileAt(gc + 1, gr) == T_ROCK))
-                facing = (rnd32() & 1u)? -1 : 1;
-            addLight(gc, gr, LIGHT_TORCH, facing);
-            usedCells[gr][gc] = 1;
-        }
-        int wantLamp = (frnd() < 0.60f)? 1 : 0;
-        if ((wantLamp == 0) && (frnd() < 0.25f)) wantLamp = 1;
-        for (int w = 0; w < wantLamp; w++)
-        {
-            int pick = -1;
-            for (int tries = 0; (tries < 16) && (ln > 0) && (pick < 0); tries++)
-            {
-                int k = (int)(rnd32() % (unsigned)ln);
-                if (!usedCells[gy + lr[k]][gx + lc[k]]) pick = k;
-            }
-            if (pick < 0) break;
-            int gc = gx + lc[pick], gr = gy + lr[pick];
-            addLight(gc, gr, LIGHT_LAMP, 0);
-            usedCells[gr][gc] = 1;
-        }
-        // campsite campfire spot on a free low floor cell (~55 % of rooms)
-        if (frnd() < 0.55f)
-        {
-            int fc2[32], fr2[32], fn2 = 0;
-            for (int r = 3; r <= 5; r++)
-                for (int c = 1; c <= 8; c++)
-                {
-                    int gr = gy + r, gc = gx + c;
-                    if (tiles[gr][gc] != T_EMPTY) continue;
-                    if (usedCells[gr][gc]) continue;
-                    unsigned char below = (gr + 1 < LEVEL_H)? tiles[gr + 1][gc] : T_ROCK;
-                    if ((below != T_ROCK) && (below != T_PLAT)) continue;
-                    fc2[fn2] = c; fr2[fn2] = r; fn2++;
-                }
-            if (fn2 > 0)
-            {
-                int pick = (int)(rnd32() % (unsigned)fn2);
-                addLight(gx + fc2[pick], gy + fr2[pick], LIGHT_FIRE, 0);
-                usedCells[gy + fr2[pick]][gx + fc2[pick]] = 1;
-            }
-        }
-    }
-
-    // decoration (non-interactive): vines under rock, plants, skeletons, chests
-    {
-        unsigned char decoUsed[LEVEL_H][LEVEL_W];
-        memset(decoUsed, 0, sizeof(decoUsed));
-        for (int r = 1; r < LEVEL_H - 1; r++)
-            for (int c = 1; c < LEVEL_W - 1; c++)
-            {
-                if (tiles[r][c] != T_EMPTY) continue;
-                if (usedCells[r][c]) continue;
-                if (tileAt(c, r - 1) != T_ROCK) continue;
-                unsigned int h = hash32(lseed ^ ((unsigned int)c*2654435761u) ^
-                                        ((unsigned int)r*2246822519u) ^ 0x51u);
-                if ((h % 100u) < 26u)
-                {
-                    addDeco(c, r, DECO_VINE, (int)((h >> 8) & 1u));
-                    decoUsed[r][c] = 1;
-                }
-            }
-        for (int idx = 0; idx < ROOM_N; idx++)
-        {
-            int rx = idx % ROOMS_X, ry = idx / ROOMS_X;
-            int gx = rx*ROOM_W, gy = ry*ROOM_H;
-            int cc[40], cr[40], cn = 0;
-            for (int r = 1; r <= 5; r++)
-                for (int c = 1; c <= 8; c++)
-                {
-                    int gr = gy + r, gc = gx + c;
-                    if (tiles[gr][gc] != T_EMPTY) continue;
-                    if (usedCells[gr][gc] || decoUsed[gr][gc]) continue;
-                    unsigned char below = (gr + 1 < LEVEL_H)? tiles[gr + 1][gc] : T_ROCK;
-                    if ((below != T_ROCK) && (below != T_PLAT)) continue;
-                    cc[cn] = c; cr[cn] = r; cn++;
-                }
-            if (idx == 0)
-            {
-                for (int k = 0; k < cn; k++)
-                {
-                    if ((cc[k] == 4) && (cr[k] == 5))
-                    {
-                        addDeco(gx + 4, gy + 5, DECO_SKEL, 0);
-                        decoUsed[gy + 5][gx + 4] = 1;
-                        usedCells[gy + 5][gx + 4] = 1;
-                    }
-                    if ((cc[k] == 8) && (cr[k] == 5))
-                    {
-                        addDeco(gx + 8, gy + 5, DECO_CHEST, 0);
-                        decoUsed[gy + 5][gx + 8] = 1;
-                        usedCells[gy + 5][gx + 8] = 1;
-                    }
-                }
-            }
-            else
-            {
-                int wantSkel = (frnd() < 0.65f)? 1 : 0;
-                if ((wantSkel == 0) && (frnd() < 0.30f)) wantSkel = 1;
-                for (int w = 0; w < wantSkel; w++)
-                {
-                    int pick = -1;
-                    for (int tries = 0; (tries < 16) && (cn > 0) && (pick < 0); tries++)
-                    {
-                        int k = (int)(rnd32() % (unsigned)cn);
-                        if (!usedCells[gy + cr[k]][gx + cc[k]] && !decoUsed[gy + cr[k]][gx + cc[k]]) pick = k;
-                    }
-                    if (pick < 0) break;
-                    addDeco(gx + cc[pick], gy + cr[pick], DECO_SKEL, (int)(rnd32() & 1u));
-                    decoUsed[gy + cr[pick]][gx + cc[pick]] = 1;
-                    usedCells[gy + cr[pick]][gx + cc[pick]] = 1;
-                }
-                if (frnd() < 0.55f)
-                {
-                    int pick = -1;
-                    for (int tries = 0; (tries < 16) && (cn > 0) && (pick < 0); tries++)
-                    {
-                        int k = (int)(rnd32() % (unsigned)cn);
-                        if (!usedCells[gy + cr[k]][gx + cc[k]] && !decoUsed[gy + cr[k]][gx + cc[k]]) pick = k;
-                    }
-                    if (pick >= 0)
-                    {
-                        addDeco(gx + cc[pick], gy + cr[pick], DECO_CHEST, (int)(rnd32() & 1u));
-                        decoUsed[gy + cr[pick]][gx + cc[pick]] = 1;
-                        usedCells[gy + cr[pick]][gx + cc[pick]] = 1;
-                    }
-                }
-            }
-            for (int k = 0; k < cn; k++)
-            {
-                int gr = gy + cr[k], gc = gx + cc[k];
-                if (usedCells[gr][gc] || decoUsed[gr][gc]) continue;
-                unsigned int h = hash32(lseed ^ ((unsigned int)gc*2654435761u) ^
-                                        ((unsigned int)gr*2246822519u) ^ 0xA3u);
-                if ((h % 100u) < 26u)
-                {
-                    addDeco(gc, gr, DECO_GRASS, (int)((h >> 8) % 3u));
-                    decoUsed[gr][gc] = 1;
-                }
-            }
-        }
-    }
-
-    // water drips falling from exposed rock undersides (start room gets three fixed drips
-    // on a staggered 1.8 s cycle so at least one drop or splash is always visible there)
-    int forceIdx = 0;
-    for (int r = 0; r < LEVEL_H - 1; r++)
-        for (int c = 1; c < LEVEL_W - 1; c++)
-        {
-            if (tiles[r][c] != T_ROCK) continue;
-            if (tileAt(c, r + 1) != T_EMPTY) continue;
-            if (dripN >= DRIP_MAX) continue;
-            unsigned int h = hash32(lseed ^ ((unsigned int)c*2654435761u) ^
-                                    ((unsigned int)r*2246822519u) ^ 0x77u);
-            int force = (r == 0) && ((c == 1) || (c == 4) || (c == 5));
-            if (!force && ((h % 100u) >= 24u)) continue;
-            float y0 = (float)(r + 1)*TILE + 2.0f;
-            int lr = r + 1;
-            while ((lr < LEVEL_H) && (tiles[lr][c] != T_ROCK) && (tiles[lr][c] != T_PLAT)) lr++;
-            if (lr >= LEVEL_H) continue;
-            float landY = (float)lr*TILE;
-            if ((landY - y0) < 22.0f) continue;
-            Drip *d = &drips[dripN++];
-            d->x = (float)c*TILE + 2.0f + (float)((h >> 8) & 7u);
-            d->y0 = y0;
-            d->landY = landY;
-            d->fallT = sqrtf(2.0f*(landY - y0)/380.0f);
-            if (force)
-            {
-                d->period = 1.8f;
-                d->phase = 0.6f*(float)forceIdx;
-                forceIdx++;
-            }
-            else
-            {
-                d->period = 1.2f + 1.0f*((float)((h >> 12) & 0xFFu)/255.0f);
-                d->phase = (float)((h >> 20) & 0xFFu)/255.0f*d->period;
-            }
-        }
-
-    TraceLog(LOG_INFO, "CAVE level=%d seed=%08x rooms=16 conn=%d chicks=%d pots=%d potions=%d lights=%d deco=%d drips=%d start=(%.0f,%.0f)",
-             levelNo, seed, connected, chicksTotal, potsTotal, potionN, torchN, decoN, dripN, plX, plY);
+    int nxtX, nxtY;
+    caveLevelGridFor(levelNo + 1, &nxtX, &nxtY);
+    int sizeCapped = (nxtX == gridW) && (nxtY == gridH);
+    caveLogSpool(LOG_INFO, "CAVE level=%d seed=%08x rooms=%d grid=%dx%d world=%dx%d capped=%d conn=%d chicks=%d pots=%d potions=%d lights=%d deco=%d drips=%d sig=%08x start=(%.0f,%.0f) theme=%s landmarks=%d",
+             levelNo, seed, roomCount, gridW, gridH, worldW, worldH, sizeCapped, g_game.roomConnected,
+             chicksTotal, g_game.potTotalLevel, g_game.potionsTotalLevel, g_game.torchTotalLevel,
+             g_game.decoTotalLevel, g_game.dripTotalLevel, g_game.levelSig, plX, plY,
+             worldThemeName(worldLevelTheme()), (int)g_game.levelPlan.landmarkN);
 }
 
 void nextLevel(void)
@@ -767,8 +113,10 @@ void nextLevel(void)
     unsigned int s = hash32(lseed ^ (0x9E3779B9u*(unsigned int)levelNo) ^ 0x5BD1E995u);
     if (s == 0u) s = 1u;
     caveGenerate(s);
-    TraceLog(LOG_INFO, "CAVE next level=%d seed=%08x chicks=%d potions=%d", levelNo, s, chicksTotal, potionN);
+    caveLogSpool(LOG_INFO, "CAVE next level=%d seed=%08x rooms=%d grid=%dx%d chicks=%d potions=%d",
+             levelNo, s, roomCount, gridW, gridH, chicksTotal, g_game.potionsTotalLevel);
 }
+
 
 
 /* Player physics, rope, shooting, pickups */
@@ -778,15 +126,22 @@ void nextLevel(void)
 
 void moveX(float dx)
 {
+    float oldX = plX;
     plX += dx;
     int r0 = (int)floorf((plY - PH + 0.001f)/TILE);
     int r1 = (int)floorf((plY - 0.001f)/TILE);
     if (r0 < 0) r0 = 0;
-    if (r1 >= LEVEL_H) r1 = LEVEL_H - 1;
+    if (r1 >= worldH) r1 = worldH - 1;
+    float minX = (oldX < plX)? oldX : plX;
+    float maxX = (oldX < plX)? plX : oldX;
+    int c0 = (int)floorf((minX - PHW)/TILE) - 1;
+    int c1 = (int)floorf((maxX + PHW)/TILE) + 1;
+    if (c0 < 0) c0 = 0;
+    if (c1 >= worldW) c1 = worldW - 1;
     for (int r = r0; r <= r1; r++)
-        for (int c = 0; c < LEVEL_W; c++)
+        for (int c = c0; c <= c1; c++)
         {
-            if (tiles[r][c] != T_ROCK) continue;
+            if (tileAt(c, r) != T_ROCK) continue;
             float tx0 = (float)(c*TILE), tx1 = (float)((c + 1)*TILE);
             float ty0 = (float)(r*TILE), ty1 = (float)((r + 1)*TILE);
             float bx0 = plX - PHW, bx1 = plX + PHW;
@@ -804,19 +159,23 @@ void moveY(float dy)
     int c0 = (int)floorf((plX - PHW + 0.001f)/TILE);
     int c1 = (int)floorf((plX + PHW - 0.001f)/TILE);
     if (c0 < 0) c0 = 0;
-    if (c1 >= LEVEL_W) c1 = LEVEL_W - 1;
+    if (c1 >= worldW) c1 = worldW - 1;
     grounded = 0;
     if (dy >= 0.0f)
     {
         float landY = 1.0e9f;
-        for (int r = 0; r < LEVEL_H; r++)
+        int r0 = (int)floorf((oldY - 0.5f)/TILE) - 1;
+        int r1 = (int)floorf((plY + 0.001f)/TILE) + 1;
+        if (r0 < 0) r0 = 0;
+        if (r1 >= worldH) r1 = worldH - 1;
+        for (int r = r0; r <= r1; r++)
         {
             float top = (float)(r*TILE);
             if (top < oldY - 0.5f) continue;
             if (top > plY + 0.001f) continue;
             for (int c = c0; c <= c1; c++)
             {
-                unsigned char t = tiles[r][c];
+                unsigned char t = tileAt(c, r);
                 if ((t != T_ROCK) && (t != T_PLAT)) continue;
                 float tx0 = (float)(c*TILE), tx1 = (float)((c + 1)*TILE);
                 if ((plX + PHW <= tx0) || (plX - PHW >= tx1)) continue;
@@ -828,17 +187,23 @@ void moveY(float dy)
     else
     {
         float oldHead = oldY - PH;
-        for (int r = 0; r < LEVEL_H; r++)
+        float newHead = plY - PH;
+        int r0 = (int)floorf((newHead - TILE)/TILE) - 1;
+        int r1 = (int)floorf(oldHead/TILE) + 1;
+        if (r0 < 0) r0 = 0;
+        if (r1 >= worldH) r1 = worldH - 1;
+        for (int r = r0; r <= r1; r++)
         {
             float bot = (float)((r + 1)*TILE);
             if (oldHead < bot - 0.5f) continue;
-            if ((plY - PH) >= bot) continue;
+            if (newHead >= bot) continue;
             for (int c = c0; c <= c1; c++)
             {
-                if (tiles[r][c] != T_ROCK) continue;
+                if (tileAt(c, r) != T_ROCK) continue;
                 float tx0 = (float)(c*TILE), tx1 = (float)((c + 1)*TILE);
                 if ((plX + PHW <= tx0) || (plX - PHW >= tx1)) continue;
                 plY = bot + PH;
+                newHead = plY - PH;
                 plVy = 0.0f;
             }
         }
@@ -862,11 +227,19 @@ int findRopeOverlap(void)
             int ru = r;
             while ((ru > 0) && (tileAt(c, ru - 1) == ct)) ru--;
             int rd = r;
-            while ((rd < LEVEL_H - 1) && (tileAt(c, rd + 1) == ct)) rd++;
+            while ((rd < worldH - 1) && (tileAt(c, rd + 1) == ct)) rd++;
             ropeCol = c;
             ropeCenterX = (float)c*TILE + TILE*0.5f;
             ropeTopY = (float)ru*TILE;
-            if (ropeTopY < (float)TILE + PH) ropeTopY = (float)TILE + PH;
+            if (ct == T_ROPE)
+            {
+                /* keep the full 16 px body below the ceiling tile above the rope top */
+                ropeTopY += PH;
+            }
+            else if (ropeTopY < (float)TILE + PH)
+            {
+                ropeTopY = (float)TILE + PH;
+            }
             ropeBotY = (float)(rd + 1)*TILE;
             climbKind = (ct == T_LADDER)? 1 : 0;
             climbTopRow = ru;
@@ -911,8 +284,8 @@ void updateBullets(float dt)
         if (b->life <= 0.0f) { b->active = 0; continue; }
         int c = (int)floorf(b->x/TILE);
         int r = (int)floorf(b->y/TILE);
-        if ((c < 0) || (c >= LEVEL_W) || (r < 0) || (r >= LEVEL_H)) { b->active = 0; continue; }
-        unsigned char t = tiles[r][c];
+        if ((c < 0) || (c >= worldW) || (r < 0) || (r >= worldH)) { b->active = 0; continue; }
+        unsigned char t = tileAt(c, r);
         if (t == T_ROCK)
         {
             for (int k = 0; k < 3; k++)
@@ -946,45 +319,52 @@ void collectPickups(void)
 {
     float px0 = plX - PHW, px1 = plX + PHW;
     float py0 = plY - PH, py1 = plY;
-    for (int i = 0; i < chickN; i++)
+    for (int ci = 0; ci < CHUNK_ACTIVE_N; ci++)
     {
-        Pickup *p = &chicks[i];
-        if (p->taken) continue;
-        float x0 = p->x - 4.0f, x1 = p->x + 4.0f;
-        float y0 = p->y - 8.0f, y1 = p->y;
-        if ((px1 <= x0) || (px0 >= x1) || (py1 <= y0) || (py0 >= y1)) continue;
-        p->taken = 1;
-        chicksGot++;
-        runScore += 100;
-        if (runScore > highScore) highScore = runScore;
-        audio_play_coin();
-        for (int k = 0; k < 6; k++)
+        CaveChunk *ch = &g_game.chunks[ci];
+        if (!ch->valid || !ch->inWindow) continue;
+        for (int i = 0; i < ch->chickN; i++)
         {
-            float a = 6.2831853f*(float)k/6.0f + 0.4f;
-            fxSpawn(p->x, p->y - 4.0f, 46.0f*cosf(a), 46.0f*sinf(a) - 14.0f, 0.34f,
-                    (k & 1)? (Color){ 255, 236, 120, 240 } : (Color){ 252, 180, 64, 240 });
+            Pickup *p = &ch->chicks[i];
+            if (p->taken) continue;
+            float x0 = p->x - 4.0f, x1 = p->x + 4.0f;
+            float y0 = p->y - 8.0f, y1 = p->y;
+            if ((px1 <= x0) || (px0 >= x1) || (py1 <= y0) || (py0 >= y1)) continue;
+            p->taken = 1;
+            worldMarkPickupTaken(p, 0);
+            chicksGot++;
+            runScore += 100;
+            if ((gameState != GS_DEMO) && (runScore > highScore)) highScore = runScore;
+            audio_play_coin();
+            for (int k = 0; k < 6; k++)
+            {
+                float a = 6.2831853f*(float)k/6.0f + 0.4f;
+                fxSpawn(p->x, p->y - 4.0f, 46.0f*cosf(a), 46.0f*sinf(a) - 14.0f, 0.34f,
+                        (k & 1)? (Color){ 255, 236, 120, 240 } : (Color){ 252, 180, 64, 240 });
+            }
+            caveLogSpool(LOG_INFO, "CAVE chick %d/%d x=%.0f y=%.0f", chicksGot, chicksTotal, p->x, p->y);
         }
-        TraceLog(LOG_INFO, "CAVE chick %d/%d x=%.0f y=%.0f", chicksGot, chicksTotal, p->x, p->y);
-    }
-    for (int i = 0; i < potionN; i++)
-    {
-        Pickup *p = &potions[i];
-        if (p->taken) continue;
-        float x0 = p->x - 3.0f, x1 = p->x + 3.0f;
-        float y0 = p->y - 10.0f, y1 = p->y;
-        if ((px1 <= x0) || (px0 >= x1) || (py1 <= y0) || (py0 >= y1)) continue;
-        p->taken = 1;
-        potionsGot++;
-        runScore += 50;
-        if (runScore > highScore) highScore = runScore;
-        audio_play_coin();
-        for (int k = 0; k < 5; k++)
+        for (int i = 0; i < ch->potionN; i++)
         {
-            float a = 6.2831853f*(float)k/5.0f + 0.9f;
-            fxSpawn(p->x, p->y - 5.0f, 40.0f*cosf(a), 40.0f*sinf(a) - 12.0f, 0.32f,
-                    (k & 1)? (Color){ 224, 170, 255, 240 } : (Color){ 160, 86, 216, 240 });
+            Pickup *p = &ch->potions[i];
+            if (p->taken) continue;
+            float x0 = p->x - 3.0f, x1 = p->x + 3.0f;
+            float y0 = p->y - 10.0f, y1 = p->y;
+            if ((px1 <= x0) || (px0 >= x1) || (py1 <= y0) || (py0 >= y1)) continue;
+            p->taken = 1;
+            worldMarkPickupTaken(p, 1);
+            potionsGot++;
+            runScore += 50;
+            if ((gameState != GS_DEMO) && (runScore > highScore)) highScore = runScore;
+            audio_play_coin();
+            for (int k = 0; k < 5; k++)
+            {
+                float a = 6.2831853f*(float)k/5.0f + 0.9f;
+                fxSpawn(p->x, p->y - 5.0f, 40.0f*cosf(a), 40.0f*sinf(a) - 12.0f, 0.32f,
+                        (k & 1)? (Color){ 224, 170, 255, 240 } : (Color){ 160, 86, 216, 240 });
+            }
+            caveLogSpool(LOG_INFO, "CAVE potion %d x=%.0f y=%.0f", potionsGot, p->x, p->y);
         }
-        TraceLog(LOG_INFO, "CAVE potion %d x=%.0f y=%.0f", potionsGot, p->x, p->y);
     }
 }
 
@@ -1002,3 +382,563 @@ void updateFx(float dt)
     }
 }
 
+/* ------------------------------------------------------------------------------------------
+ * Wind + position-based dynamics (visual only).
+ * - Visible/climbed ropes: particle chains pinned at top/bottom anchors, distance constraints,
+ *   slight slack, hand grip constraint while climbing, and horizontal wind acceleration.
+ * - Hanging oil lamps: short particle chains pinned at the ceiling anchor, free at the lamp
+ *   body, driven by gravity + wind (lamp body follows the bottom segment direction).
+ * - Title chains + title lamp chain use the same idea in title.c.
+ * ---------------------------------------------------------------------------------------- */
+#define ROPE_PBD_SUBSTEPS 2
+#define ROPE_PBD_ITERS 10
+#define ROPE_PBD_GRAVITY 320.0f
+#define ROPE_PBD_DAMP 0.985f
+#define ROPE_PBD_WIND_ACC 32.0f
+#define LAMP_PBD_SUBSTEPS 2
+#define LAMP_PBD_ITERS 6
+#define LAMP_PBD_GRAVITY 320.0f
+#define LAMP_PBD_DAMP 0.982f
+#define LAMP_PBD_WIND_ACC 65.0f
+#define HANG_PBD_SUBSTEPS 2
+#define HANG_PBD_ITERS 6
+#define HANG_PBD_GRAVITY 300.0f
+#define HANG_PBD_DAMP 0.982f
+#define HANG_PBD_WIND_ACC 45.0f
+
+static float windNoise1(float x)
+{
+    float xi = floorf(x), xf = x - xi;
+    int i = (int)xi;
+    float g0 = (float)(hash32((unsigned)(i)*374761393u + 668265263u) & 0xFFFFu)/32767.5f - 1.0f;
+    float g1 = (float)(hash32((unsigned)(i + 1)*374761393u + 668265263u) & 0xFFFFu)/32767.5f - 1.0f;
+    float u = xf*xf*xf*(xf*(xf*6.0f - 15.0f) + 10.0f);
+    float a = g0*xf, b = g1*(xf - 1.0f);
+    return (a + (b - a)*u)*2.0f;
+}
+
+float levelWindAt(float t, float x, float y)
+{
+    float w = 0.58f*windNoise1(t*0.33f + x*0.011f + y*0.017f + 3.1f)
+            + 0.30f*windNoise1(t*1.05f + x*0.023f + y*0.031f + 17.3f)
+            + 0.16f*windNoise1(t*2.70f + x*0.006f + 41.9f);
+    return clampf(w, -1.0f, 1.0f);
+}
+
+void ropePbdReset(void)
+{
+    memset(g_game.ropes, 0, sizeof(g_game.ropes));
+    memset(g_game.hangChains, 0, sizeof(g_game.hangChains));
+}
+
+static void ropePbdInit(RopePbd *c, int col, int topRow, int botRow)
+{
+    memset(c, 0, sizeof(*c));
+    float topY = (float)topRow*TILE;
+    float botY = (float)(botRow + 1)*TILE;
+    float cx = (float)col*TILE + TILE*0.5f;
+    float span = botY - topY;
+    if (span < 2.0f) { c->active = 0; return; }
+    int n = (int)(span/6.0f) + 1;
+    if (n < 5) n = 5;
+    if (n > ROPE_PBD_MAX) n = ROPE_PBD_MAX;
+    float amp = clampf(span*0.03f, 1.2f, 2.8f);
+    float extra = (8.0f*amp*amp)/(3.0f*span);
+    float rest = (span + extra)/(float)(n - 1);
+    float dir = (col & 1)? 1.0f : -1.0f;
+    c->active = 1;
+    c->idle = 0;
+    c->col = col;
+    c->topRow = topRow;
+    c->botRow = botRow;
+    c->n = n;
+    c->cx = cx;
+    c->topY = topY;
+    c->botY = botY;
+    c->rest = rest;
+    c->lastWind = 99.0f;
+    for (int i = 0; i < n; i++)
+    {
+        float u = (float)i/(float)(n - 1);
+        float x = cx + dir*amp*sinf(3.14159265f*u);
+        float y = topY + span*u;
+        c->x[i] = x; c->y[i] = y;
+        c->px[i] = x; c->py[i] = y;
+    }
+}
+
+static int ropePbdMatch(const RopePbd *c, int col, int topRow, int botRow)
+{
+    return c->active && (c->col == col) && (c->topRow == topRow) && (c->botRow == botRow);
+}
+
+static RopePbd *ropePbdFind(int col, int topRow, int botRow)
+{
+    for (int i = 0; i < ROPE_PBD_CHAINS; i++)
+        if (ropePbdMatch(&g_game.ropes[i], col, topRow, botRow)) return &g_game.ropes[i];
+    return NULL;
+}
+
+static float ropePbdScore(int col, int topRow, int botRow)
+{
+    float cx = (float)col*TILE + TILE*0.5f;
+    float cy = ((float)topRow + (float)(botRow + 1))*TILE*0.5f;
+    float dx = cx - camTX, dy = cy - camTY;
+    return dx*dx + dy*dy;
+}
+
+static RopePbd *ropePbdEnsure(int col, int topRow, int botRow)
+{
+    if ((col < 0) || (topRow < 0) || (botRow < topRow)) return NULL;
+    RopePbd *f = ropePbdFind(col, topRow, botRow);
+    if (f != NULL) return f;
+    RopePbd *slot = NULL;
+    for (int i = 0; i < ROPE_PBD_CHAINS; i++)
+        if (!g_game.ropes[i].active) { slot = &g_game.ropes[i]; break; }
+    if (slot == NULL)
+    {
+        float farScore = -1.0f;
+        for (int i = 0; i < ROPE_PBD_CHAINS; i++)
+        {
+            RopePbd *c = &g_game.ropes[i];
+            float s = ropePbdScore(c->col, c->topRow, c->botRow);
+            if (s > farScore) { farScore = s; slot = c; }
+        }
+        if ((slot != NULL) && (ropePbdScore(col, topRow, botRow) >= farScore)) return NULL;
+    }
+    if (slot == NULL) return NULL;
+    ropePbdInit(slot, col, topRow, botRow);
+    return slot->active? slot : NULL;
+}
+
+static void ropePbdCollectVisible(void)
+{
+    const float halfW = (VW*S*0.5f)/viewZoomRender;
+    const float halfH = (VH*S*0.5f)/viewZoomRender;
+    int c0 = (int)floorf((camTX - halfW)/TILE) - 1;
+    int c1 = (int)floorf((camTX + halfW)/TILE) + 1;
+    int r0 = (int)floorf((camTY - halfH)/TILE) - 1;
+    int r1 = (int)floorf((camTY + halfH)/TILE) + 1;
+    if (c0 < 0) c0 = 0;
+    if (c1 >= worldW) c1 = worldW - 1;
+    if (r0 < 0) r0 = 0;
+    if (r1 >= worldH) r1 = worldH - 1;
+    for (int c = c0; c <= c1; c++)
+    {
+        int r = r0;
+        while (r <= r1)
+        {
+            if (tileAt(c, r) != T_ROPE) { r++; continue; }
+            int ru = r;
+            while ((ru > 0) && (tileAt(c, ru - 1) == T_ROPE)) ru--;
+            int rd = r;
+            while ((rd < worldH - 1) && (tileAt(c, rd + 1) == T_ROPE)) rd++;
+            ropePbdEnsure(c, ru, rd);
+            r = rd + 1;
+        }
+    }
+}
+
+void ropePbdUpdate(float dt)
+{
+    int gripping = (onRope && (climbKind == 0))? 1 : 0;
+    int gTop = 0, gBot = -1;
+    if (gripping)
+    {
+        gTop = climbTopRow;
+        gBot = (int)floorf(ropeBotY/TILE) - 1;
+        ropePbdEnsure(ropeCol, gTop, gBot);
+    }
+    ropePbdCollectVisible();
+    if ((dt <= 0.0f) || (dt > 0.05f)) dt = (dt > 0.05f)? 0.05f : 0.0f;
+    if (dt <= 0.0f) return;
+
+    const float halfW = (VW*S*0.5f)/viewZoomRender + 120.0f;
+    const float halfH = (VH*S*0.5f)/viewZoomRender + 120.0f;
+    float h = dt/(float)ROPE_PBD_SUBSTEPS;
+
+    for (int ci = 0; ci < ROPE_PBD_CHAINS; ci++)
+    {
+        RopePbd *c = &g_game.ropes[ci];
+        if (!c->active) continue;
+        int isGrip = gripping && (c->col == ropeCol) && (c->topRow == gTop) && (c->botRow == gBot);
+        float midY = (c->topY + c->botY)*0.5f;
+        if (!isGrip && ((fabsf(c->cx - camTX) > halfW) || (fabsf(midY - camTY) > halfH)))
+            continue;
+        int n = c->n;
+        if (n < 2) continue;
+        float wind = levelWindAt(animT, c->cx, midY);
+        float windDelta = fabsf(wind - c->lastWind);
+        if (!isGrip && c->idle && (windDelta < 0.015f)) continue;
+        c->idle = 0;
+        c->lastWind = wind;
+
+        float handY = plY - PH*0.55f;
+        if (handY < c->topY + 1.0f) handY = c->topY + 1.0f;
+        if (handY > c->botY - 1.0f) handY = c->botY - 1.0f;
+        int doGrip = isGrip && (handY > c->topY) && (handY < c->botY);
+        float targetX = c->cx + ((doGrip && ropeClimb)? 1.1f*sinf(ropeAnim*0.25f) : 0.0f);
+        float windAcc = wind*ROPE_PBD_WIND_ACC;
+
+        for (int s = 0; s < ROPE_PBD_SUBSTEPS; s++)
+        {
+            for (int i = 1; i < n - 1; i++)
+            {
+                float x = c->x[i], y = c->y[i];
+                float vx = (x - c->px[i])*ROPE_PBD_DAMP;
+                float vy = (y - c->py[i])*ROPE_PBD_DAMP;
+                c->px[i] = x;
+                c->py[i] = y;
+                c->x[i] = x + vx + windAcc*h*h;
+                c->y[i] = y + vy + ROPE_PBD_GRAVITY*h*h;
+            }
+            c->x[0] = c->cx; c->y[0] = c->topY;
+            c->x[n - 1] = c->cx; c->y[n - 1] = c->botY;
+
+            for (int it = 0; it < ROPE_PBD_ITERS; it++)
+            {
+                for (int i = 0; i < n - 1; i++)
+                {
+                    float dx = c->x[i + 1] - c->x[i];
+                    float dy = c->y[i + 1] - c->y[i];
+                    float d2 = dx*dx + dy*dy;
+                    if (d2 < 1e-8f) continue;
+                    float d = sqrtf(d2);
+                    float w0 = (i == 0)? 0.0f : 1.0f;
+                    float w1 = (i + 1 == n - 1)? 0.0f : 1.0f;
+                    float ws = w0 + w1;
+                    if (ws <= 0.0f) continue;
+                    float corr = (d - c->rest)/d;
+                    float s0 = corr*w0/ws;
+                    float s1 = corr*w1/ws;
+                    c->x[i] += dx*s0;
+                    c->y[i] += dy*s0;
+                    c->x[i + 1] -= dx*s1;
+                    c->y[i + 1] -= dy*s1;
+                }
+                if (doGrip)
+                {
+                    int j = n - 2;
+                    for (int i = 0; i < n - 1; i++)
+                    {
+                        if (c->y[i + 1] >= handY) { j = i; break; }
+                    }
+                    float y0 = c->y[j], y1 = c->y[j + 1];
+                    float u = (fabsf(y1 - y0) > 1e-4f)? (handY - y0)/(y1 - y0) : 0.5f;
+                    if (u < 0.0f) u = 0.0f;
+                    if (u > 1.0f) u = 1.0f;
+                    float w0 = (j == 0)? 0.0f : 1.0f;
+                    float w1 = (j + 1 == n - 1)? 0.0f : 1.0f;
+                    float b0 = 1.0f - u, b1 = u;
+                    float ws = w0*b0*b0 + w1*b1*b1;
+                    if (ws > 1e-5f)
+                    {
+                        float qx = c->x[j]*b0 + c->x[j + 1]*b1;
+                        float qy = c->y[j]*b0 + c->y[j + 1]*b1;
+                        float ex = targetX - qx;
+                        float ey = handY - qy;
+                        c->x[j] += w0*b0*ex/ws;
+                        c->y[j] += w0*b0*ey/ws;
+                        c->x[j + 1] += w1*b1*ex/ws;
+                        c->y[j + 1] += w1*b1*ey/ws;
+                    }
+                }
+                c->x[0] = c->cx; c->y[0] = c->topY;
+                c->x[n - 1] = c->cx; c->y[n - 1] = c->botY;
+                for (int i = 1; i < n - 1; i++)
+                {
+                    if (c->x[i] < c->cx - ROPE_PBD_MAX_OFF) c->x[i] = c->cx - ROPE_PBD_MAX_OFF;
+                    else if (c->x[i] > c->cx + ROPE_PBD_MAX_OFF) c->x[i] = c->cx + ROPE_PBD_MAX_OFF;
+                    if (c->y[i] < c->topY + 0.5f) c->y[i] = c->topY + 0.5f;
+                    else if (c->y[i] > c->botY - 0.5f) c->y[i] = c->botY - 0.5f;
+                }
+            }
+        }
+        float maxMove = 0.0f;
+        for (int i = 0; i < n; i++)
+        {
+            float dx = c->x[i] - c->px[i];
+            float dy = c->y[i] - c->py[i];
+            float m = fabsf(dx) + fabsf(dy);
+            if (m > maxMove) maxMove = m;
+        }
+        c->idle = (!doGrip && (maxMove < 0.002f) && (windDelta < 0.002f))? 1 : 0;
+    }
+}
+
+const RopePbd *ropePbdFindChain(int col, int row)
+{
+    for (int i = 0; i < ROPE_PBD_CHAINS; i++)
+    {
+        const RopePbd *rp = &g_game.ropes[i];
+        if (!rp->active) continue;
+        if ((rp->col == col) && (row >= rp->topRow) && (row <= rp->botRow))
+            return rp;
+    }
+    return NULL;
+}
+
+float ropePbdOffsetAt(int c, int r)
+{
+    for (int ci = 0; ci < ROPE_PBD_CHAINS; ci++)
+    {
+        RopePbd *rp = &g_game.ropes[ci];
+        if (!rp->active) continue;
+        if (c != rp->col) continue;
+        if ((r < rp->topRow) || (r > rp->botRow)) continue;
+        int n = rp->n;
+        if (n < 2) return 0.0f;
+        float y = (float)r*TILE + TILE*0.5f;
+        float x = rp->cx;
+        int found = 0;
+        for (int i = 0; i < n - 1; i++)
+        {
+            float y0 = rp->y[i], y1 = rp->y[i + 1];
+            float lo = (y0 < y1)? y0 : y1;
+            float hi = (y0 < y1)? y1 : y0;
+            if ((y >= lo) && (y <= hi))
+            {
+                float u = (fabsf(y1 - y0) > 1e-4f)? (y - y0)/(y1 - y0) : 0.0f;
+                x = rp->x[i] + (rp->x[i + 1] - rp->x[i])*u;
+                found = 1;
+                break;
+            }
+        }
+        if (!found)
+        {
+            float best = 1e9f;
+            for (int i = 0; i < n; i++)
+            {
+                float dy = fabsf(rp->y[i] - y);
+                if (dy < best) { best = dy; x = rp->x[i]; }
+            }
+        }
+        return x - rp->cx;
+    }
+    return 0.0f;
+}
+
+void lampPbdUpdate(float dt)
+{
+    if ((dt <= 0.0f) || (dt > 0.05f)) dt = (dt > 0.05f)? 0.05f : 0.0f;
+    if (dt <= 0.0f) return;
+    float t = animT;
+    float h = dt/(float)LAMP_PBD_SUBSTEPS;
+    int n = LAMP_PBD_N;
+    for (int ci = 0; ci < CHUNK_ACTIVE_N; ci++)
+    {
+        CaveChunk *ch = &g_game.chunks[ci];
+        if (!ch->valid || !ch->inWindow) continue;
+        for (int li = 0; li < ch->lightN; li++)
+        {
+            Torch *th = &ch->lights[li];
+            if (th->type != LIGHT_LAMP) continue;
+            float len = th->chain;
+            if (len < 2.0f) len = 2.0f;
+            if (!th->lampInit)
+            {
+                float tilt = sinf(th->phase)*0.14f*len;
+                for (int k = 0; k < n; k++)
+                {
+                    float u = (float)k/(float)(n - 1);
+                    float x = th->ax + tilt*u;
+                    float y = th->ay + len*u;
+                    th->lampX[k] = x; th->lampY[k] = y;
+                    th->lampPX[k] = x; th->lampPY[k] = y;
+                }
+                th->lampInit = 1;
+            }
+            float seg = len/(float)(n - 1);
+            float wind = levelWindAt(t, th->ax, th->ay + len*0.5f) +
+                         0.12f*sinf(t*1.9f + th->phase);
+            float windAcc = wind*LAMP_PBD_WIND_ACC;
+            for (int s = 0; s < LAMP_PBD_SUBSTEPS; s++)
+            {
+                for (int k = 1; k < n; k++)
+                {
+                    float x = th->lampX[k], y = th->lampY[k];
+                    float vx = (x - th->lampPX[k])*LAMP_PBD_DAMP;
+                    float vy = (y - th->lampPY[k])*LAMP_PBD_DAMP;
+                    th->lampPX[k] = x;
+                    th->lampPY[k] = y;
+                    th->lampX[k] = x + vx + windAcc*h*h;
+                    th->lampY[k] = y + vy + LAMP_PBD_GRAVITY*h*h;
+                }
+                th->lampX[0] = th->ax; th->lampY[0] = th->ay;
+                for (int it = 0; it < LAMP_PBD_ITERS; it++)
+                {
+                    for (int k = 0; k < n - 1; k++)
+                    {
+                        float dx = th->lampX[k + 1] - th->lampX[k];
+                        float dy = th->lampY[k + 1] - th->lampY[k];
+                        float d2 = dx*dx + dy*dy;
+                        if (d2 < 1e-8f) continue;
+                        float d = sqrtf(d2);
+                        float w0 = (k == 0)? 0.0f : 1.0f;
+                        float ws = w0 + 1.0f;
+                        float corr = (d - seg)/d;
+                        if (w0 > 0.0f)
+                        {
+                            th->lampX[k] += dx*corr*w0/ws;
+                            th->lampY[k] += dy*corr*w0/ws;
+                        }
+                        th->lampX[k + 1] -= dx*corr/ws;
+                        th->lampY[k + 1] -= dy*corr/ws;
+                    }
+                    th->lampX[0] = th->ax; th->lampY[0] = th->ay;
+                }
+            }
+        }
+    }
+}
+
+static float hangDecoLength(int variant)
+{
+    return (float)(8 + 8*(variant % 3));
+}
+
+static void hangPbdInit(HangPbd *h, int col, int row, unsigned char kind, float len)
+{
+    memset(h, 0, sizeof(*h));
+    h->active = 1;
+    h->col = col;
+    h->row = row;
+    h->kind = kind;
+    h->ax = (float)col*TILE + TILE*0.5f;
+    h->ay = (float)row*TILE;
+    int n = (int)(len/3.0f) + 2;
+    if (n < 4) n = 4;
+    if (n > HANG_PBD_PTS) n = HANG_PBD_PTS;
+    h->n = n;
+    h->rest = len/(float)(n - 1);
+    float dir = ((col*7 + row*13) & 1)? 1.0f : -1.0f;
+    float tilt = 0.06f*len*dir;
+    for (int i = 0; i < n; i++)
+    {
+        float u = (float)i/(float)(n - 1);
+        float x = h->ax + tilt*u;
+        float y = h->ay + len*u;
+        h->x[i] = x; h->y[i] = y;
+        h->px[i] = x; h->py[i] = y;
+    }
+}
+
+static float hangPbdScore(const HangPbd *h)
+{
+    float cy = h->ay + h->rest*(float)(h->n - 1)*0.5f;
+    float dx = h->ax - camTX, dy = cy - camTY;
+    return dx*dx + dy*dy;
+}
+
+void hangPbdUpdate(float dt)
+{
+    if ((dt <= 0.0f) || (dt > 0.05f)) dt = (dt > 0.05f)? 0.05f : 0.0f;
+    if (dt <= 0.0f) return;
+    float t = animT;
+    const float halfW = (VW*S*0.5f)/viewZoomRender + 32.0f;
+    const float halfH = (VH*S*0.5f)/viewZoomRender + 48.0f;
+
+    for (int ci = 0; ci < CHUNK_ACTIVE_N; ci++)
+    {
+        const CaveChunk *ch = &g_game.chunks[ci];
+        if (!ch->valid || !ch->inWindow) continue;
+        for (int di = 0; di < ch->decoN; di++)
+        {
+            const Deco *d = &ch->decos[di];
+            if ((d->type != DECO_CHAIN) && (d->type != DECO_HANGROPE)) continue;
+            if ((fabsf(d->x - camTX) > halfW) || (fabsf(d->y - camTY) > halfH)) continue;
+            int col = (int)(d->x/TILE), row = (int)(d->y/TILE);
+            HangPbd *slot = NULL;
+            for (int k = 0; k < HANG_PBD_MAX; k++)
+            {
+                HangPbd *c = &g_game.hangChains[k];
+                if (c->active && (c->col == col) && (c->row == row)) { slot = c; break; }
+            }
+            if (slot == NULL)
+            {
+                for (int k = 0; k < HANG_PBD_MAX; k++)
+                    if (!g_game.hangChains[k].active) { slot = &g_game.hangChains[k]; break; }
+                if (slot == NULL)
+                {
+                    float farScore = -1.0f;
+                    for (int k = 0; k < HANG_PBD_MAX; k++)
+                    {
+                        float s = hangPbdScore(&g_game.hangChains[k]);
+                        if (s > farScore) { farScore = s; slot = &g_game.hangChains[k]; }
+                    }
+                    HangPbd *cand = slot;
+                    if (cand != NULL)
+                    {
+                        float cd = d->x - camTX, ce = d->y - camTY;
+                        if (cd*cd + ce*ce >= farScore) slot = NULL;
+                    }
+                }
+                if (slot == NULL) continue;
+                hangPbdInit(slot, col, row, (d->type == DECO_CHAIN)? 0 : 1,
+                            hangDecoLength((int)d->variant));
+            }
+        }
+    }
+
+    float h = dt/(float)HANG_PBD_SUBSTEPS;
+    for (int ci = 0; ci < HANG_PBD_MAX; ci++)
+    {
+        HangPbd *c = &g_game.hangChains[ci];
+        if (!c->active || (c->n < 2)) continue;
+        float len = c->rest*(float)(c->n - 1);
+        float cy = c->ay + len*0.5f;
+        if ((fabsf(c->ax - camTX) > halfW + 32.0f) || (fabsf(cy - camTY) > halfH + 48.0f))
+            continue;
+        int n = c->n;
+        float wind = levelWindAt(t, c->ax, cy) +
+                     0.10f*sinf(t*1.9f + (float)(c->col*3 + c->row)*0.7f);
+        float windAcc = wind*HANG_PBD_WIND_ACC;
+        for (int s = 0; s < HANG_PBD_SUBSTEPS; s++)
+        {
+            for (int i = 1; i < n; i++)
+            {
+                float x = c->x[i], y = c->y[i];
+                float vx = (x - c->px[i])*HANG_PBD_DAMP;
+                float vy = (y - c->py[i])*HANG_PBD_DAMP;
+                c->px[i] = x;
+                c->py[i] = y;
+                c->x[i] = x + vx + windAcc*h*h;
+                c->y[i] = y + vy + HANG_PBD_GRAVITY*h*h;
+            }
+            c->x[0] = c->ax; c->y[0] = c->ay;
+            for (int it = 0; it < HANG_PBD_ITERS; it++)
+            {
+                for (int i = 0; i < n - 1; i++)
+                {
+                    float dx = c->x[i + 1] - c->x[i];
+                    float dy = c->y[i + 1] - c->y[i];
+                    float d2 = dx*dx + dy*dy;
+                    if (d2 < 1e-8f) continue;
+                    float d = sqrtf(d2);
+                    float w0 = (i == 0)? 0.0f : 1.0f;
+                    float ws = w0 + 1.0f;
+                    float corr = (d - c->rest)/d;
+                    if (w0 > 0.0f)
+                    {
+                        c->x[i] += dx*corr*w0/ws;
+                        c->y[i] += dy*corr*w0/ws;
+                    }
+                    c->x[i + 1] -= dx*corr/ws;
+                    c->y[i + 1] -= dy*corr/ws;
+                }
+                c->x[0] = c->ax; c->y[0] = c->ay;
+            }
+        }
+    }
+}
+
+const HangPbd *hangPbdFind(float x, float y)
+{
+    int col = (int)(x/TILE), row = (int)(y/TILE);
+    for (int k = 0; k < HANG_PBD_MAX; k++)
+    {
+        const HangPbd *c = &g_game.hangChains[k];
+        if (c->active && (c->col == col) && (c->row == row)) return c;
+    }
+    return NULL;
+}

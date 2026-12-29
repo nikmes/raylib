@@ -1,18 +1,51 @@
 #include "cave.h"
 #include "hal/hal.h"
+#include "render3d/title3d.h"
 
 /* ------------------------------------------------------------------------------------------
- * Title screen: rock-lettered "CREEPY CRAWLER" logo texture, a wall torch attached to its
+ * Title screen: rock-lettered "CREEPERS CRAWL" logo texture, a wall torch attached to its
  * right end with a trembling radial light + additive glow, rising embers, and the menu
  * (START GAME / OPTIONS / CREDITS / HIGH SCORE).
  * ---------------------------------------------------------------------------------------- */
 
 
 
+/* OPTIONS rows: MUSIC, SOUND FX, HUD BAR, [RENDER MODE when 3D is available], BACK.
+ * TITLE_TEST pins the historical 4-row layout so titleTestInput/golden logs are unchanged. */
+int ui_option_count(void)
+{
+#if defined(TITLE_TEST)
+    return 4;
+#else
+    return 4 + (render3d_available()? 1 : 0);
+#endif
+}
+
+void ui_option_label(int idx, char *buf, int n)
+{
+    if (idx == 0) snprintf(buf, (size_t)n, "MUSIC      %s", musicEnabled? "ON" : "OFF");
+    else if (idx == 1) snprintf(buf, (size_t)n, "SOUND FX   %s", sfxEnabled? "ON" : "OFF");
+    else if (idx == 2) snprintf(buf, (size_t)n, "HUD BAR    %s", hudBarEnabled? "ON" : "OFF");
+    else if ((idx == 3) && (ui_option_count() == 5))
+        snprintf(buf, (size_t)n, "RENDER     %s", g_ui.render3d? "3D" : "2D");
+    else snprintf(buf, (size_t)n, "BACK");
+}
+
+void ui_toggle_option(int idx)
+{
+    if (idx == 0) { musicEnabled = !musicEnabled; audio_apply_settings(); }
+    else if (idx == 1) { sfxEnabled = !sfxEnabled; audio_apply_settings(); }
+    else if (idx == 2) hudBarEnabled = !hudBarEnabled;
+    else if ((idx == 3) && (ui_option_count() == 5))
+        render3d_set_enabled(!g_ui.render3d);
+    audio_play_coin();
+}
+
 static const char *const G_C[7] = { ".###.", "#...#", "#....", "#....", "#....", "#...#", ".###." };
 static const char *const G_R[7] = { "####.", "#...#", "#...#", "####.", "#..#.", "#...#", "#...#" };
 static const char *const G_E[7] = { "#####", "#....", "#....", "####.", "#....", "#....", "#####" };
 static const char *const G_P[7] = { "####.", "#...#", "#...#", "####.", "#....", "#....", "#...." };
+static const char *const G_S[7] = { ".####", "#....", "#....", ".###.", "....#", "....#", "####." };
 static const char *const G_Y[7] = { "#...#", "#...#", ".#.#.", "..#..", "..#..", "..#..", "..#.." };
 static const char *const G_A[7] = { ".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#" };
 static const char *const G_V[7] = { "#...#", "#...#", "#...#", "#...#", "#...#", ".#.#.", "..#.." };
@@ -28,6 +61,7 @@ const char *const *titleGlyph(char ch)
         case 'R': return G_R;
         case 'E': return G_E;
         case 'P': return G_P;
+        case 'S': return G_S;
         case 'Y': return G_Y;
         case 'A': return G_A;
         case 'V': return G_V;
@@ -38,19 +72,18 @@ const char *const *titleGlyph(char ch)
     }
 }
 
-/* title logo text and per-line glyph geometry: line 0 "CREEPY" uses 3x3-px stones
- * (6x6 px on screen); line 1 "CRAWLER" keeps the big 4x4-px stones (8x8 px on screen) and
- * shakes like an earthquake. Both lines are centred, advances tightened so letters nearly
- * touch (CREEPY 16, CRAWLER 21 texels), and CREEPY is seated directly on CRAWLER
- * (line tops y=46/92) sharing its quake translation. */
-static const char *const TITLE_LINES[2] = { "CREEPY", "CRAWLER" };
-static const int TITLE_BS[2] = { 3, 4 };     // stone block size (texels)
-static const int TITLE_ADV[2] = { 16, 21 };  // glyph advance (both lines tightened so letters nearly touch)
-static const int TITLE_GY[2] = { 2, 33 };    // glyph top row in the texture
+/* title logo text and per-line glyph geometry: both "CREEPERS" and "CRAWL" use the same
+ * 4x4-px stones (8x8 px on screen), tightened advances (21 texels) so letters nearly
+ * touch, centred lines spaced like stacked stone, and CRAWL shakes like an earthquake
+ * while CREEPERS sits directly on it sharing its quake translation. */
+static const char *const TITLE_LINES[2] = { "CREEPERS", "CRAWL" };
+static const int TITLE_BS[2] = { 4, 4 };     // stone block size (texels) - same for both lines
+static const int TITLE_ADV[2] = { 21, 21 };  // glyph advance (both lines tightened so letters nearly touch)
+static const int TITLE_GY[2] = { 1, 31 };    // glyph top row in the texture
 #if !defined(CAVE_TEST)
-static const int TITLE_SY[2] = { 1, 32 };    // letter sprite src y (glyph top - 1)
-static const int TITLE_SH[2] = { 23, 31 };   // letter sprite src height (glyph h + 2)
-static const int TITLE_SW[2] = { 17, 22 };   // letter sprite src width (glyph w + 2)
+static const int TITLE_SY[2] = { 0, 30 };    // letter sprite src y (glyph top - 1)
+static const int TITLE_SH[2] = { 30, 30 };   // letter sprite src height (glyph h + 2)
+static const int TITLE_SW[2] = { 22, 22 };   // letter sprite src width (glyph w + 2)
 #endif
 
 void buildTitleTexture(void)
@@ -99,7 +132,7 @@ void buildTitleTexture(void)
         {
             if (!mask[y][x]) continue;
             // which line/block does this pixel belong to?
-            int li = (y < 32)? 0 : 1;
+            int li = (y < TITLE_GY[1] - 1)? 0 : 1;
             int BS = TITLE_BS[li];
             int ADV = TITLE_ADV[li];
             int len = (int)strlen(TITLE_LINES[li]);
@@ -149,6 +182,23 @@ void buildTitleTexture(void)
 
 #if !defined(CAVE_TEST)
 #define CREDITS_INTRO_DUR 0.75f
+
+static void titlePbdUpdate(float dt, float t);
+static void titleLetterTop(int li, int ci, float xoff, float yoff, float *tx, float *ty);
+static void titlePbdLampPose(float *tx, float *ty, float *ang);
+
+/* Title menu rows: START GAME / OPTIONS / CREDITS / HIGH SCORE, plus QUIT GAME when the
+ * backend can exit the app (PlayOS, Vita). TITLE_TEST pins the historical 4-item menu so the
+ * scripted golden logs stay byte-identical. */
+static int titleMenuCount(void)
+{
+#if defined(TITLE_TEST)
+    return 4;
+#else
+    return 4 + (hal_caps()->has_quit? 1 : 0);
+#endif
+}
+
 
 #if CAVE_INTERP
 void render_title_snapshot(void)
@@ -202,6 +252,21 @@ static float titleWindAt(float t)
     return w;
 }
 
+float title_wind_at(float t)
+{
+    return titleWindAt(t);
+}
+
+float title_flash_at(float t)
+{
+    float cyc = fmodf(t + 1.7f, 5.2f);
+    float flash = 0.0f;
+    if (cyc < 0.30f) { float q = 1.0f - cyc/0.30f; flash = q*q; }
+    float c2 = cyc - 0.22f;
+    if ((c2 >= 0.0f) && (c2 < 0.18f)) { float q = 1.0f - c2/0.18f; if (0.6f*q*q > flash) flash = 0.6f*q*q; }
+    return flash;
+}
+
 void updateTitle(float dt, const CaveInput *in, float t)
 {
     if (gameState == GS_CREDITS)
@@ -228,6 +293,7 @@ void updateTitle(float dt, const CaveInput *in, float t)
         creditsScroll = 0.0f;
     }
     titleWindTravel += titleWindAt(t)*200.0f*dt;
+    titlePbdUpdate(dt, t);
     // thunder crack-boom on each lightning strike: the flash in drawTitleScreen uses
     // cyc = fmod(t + 1.7, 5.2) and a double strike 0.22 s later; the synthesized thunder
     // starts with the first crack and rolls into the boom (SOUND FX must be enabled)
@@ -250,24 +316,46 @@ void updateTitle(float dt, const CaveInput *in, float t)
     int back = in->backPressed;
     prevUp = in->up; prevDown = in->down; prevLeft = in->left; prevRight = in->right;
 
+    if (gameState != GS_TITLE) g_ui.titleIdleTicks = 0;
     if (gameState == GS_TITLE)
     {
+#if CAVE_ATTRACT_DEMO
+        if (inputAny(in)) g_ui.titleIdleTicks = 0;
+        else
+        {
+            g_ui.titleIdleTicks++;
+            if (g_ui.titleIdleTicks >= CAVE_DEMO_IDLE_TICKS)
+            {
+                startAttractDemo();
+                return;
+            }
+        }
+#else
+        g_ui.titleIdleTicks = 0;
+#endif
 #if CAVE_TITLE_BACK_QUITS
         if (back)
         {
-            TraceLog(LOG_INFO, "CAVE quit requested");
+            caveLogSpool(LOG_INFO, "CAVE quit requested");
             hal_request_quit();
             return;
         }
 #endif
-        if (up) { menuSel = (menuSel + 3) & 3; audio_play_coin(); }
-        if (down) { menuSel = (menuSel + 1) & 3; audio_play_coin(); }
+        int menuN = titleMenuCount();
+        if (up) { menuSel = (menuSel + menuN - 1) % menuN; audio_play_coin(); }
+        if (down) { menuSel = (menuSel + 1) % menuN; audio_play_coin(); }
         if (confirm)
         {
             if (menuSel == 0) { startNewRun(); return; }
             else if (menuSel == 1) { optSel = 0; gameState = GS_OPTIONS; }
             else if (menuSel == 2) { creditsScroll = 0.0f; creditsIntro = 0.0f; gameState = GS_CREDITS; }
-            else gameState = GS_HIGHSCORE;
+            else if (menuSel == 3) gameState = GS_HIGHSCORE;
+            else if ((menuSel == 4) && hal_caps()->has_quit)
+            {
+                caveLogSpool(LOG_INFO, "CAVE quit requested");
+                hal_request_quit();
+                return;
+            }
             audio_play_coin();
         }
     }
@@ -288,21 +376,17 @@ void updateTitle(float dt, const CaveInput *in, float t)
     else if (gameState == GS_OPTIONS)
     {
         if (back) { gameState = GS_TITLE; return; }
-        if (up) { optSel = (optSel + 3) % 4; audio_play_coin(); }
-        if (down) { optSel = (optSel + 1) % 4; audio_play_coin(); }
-        int toggle = ((optSel < 3) && (left || right));
+        int optN = ui_option_count();
+        int backIdx = optN - 1;
+        if (up) { optSel = (optSel + optN - 1) % optN; audio_play_coin(); }
+        if (down) { optSel = (optSel + 1) % optN; audio_play_coin(); }
+        int toggle = ((optSel < backIdx) && (left || right));
         if (confirm)
         {
-            if (optSel < 3) toggle = 1;
+            if (optSel < backIdx) toggle = 1;
             else { gameState = GS_TITLE; return; }
         }
-        if (toggle)
-        {
-            if (optSel == 0) { musicEnabled = !musicEnabled; audio_apply_settings(); }
-            else if (optSel == 1) { sfxEnabled = !sfxEnabled; audio_apply_settings(); }
-            else if (optSel == 2) hudBarEnabled = !hudBarEnabled;
-            audio_play_coin();
-        }
+        if (toggle) ui_toggle_option(optSel);
     }
 }
 
@@ -325,13 +409,14 @@ static TitleLetterXf titleLetterXf(int li, int ci, float xoff, float yoff)
 {
     const int BS = TITLE_BS[li], ADV = TITLE_ADV[li];
     int len = (int)strlen(TITLE_LINES[li]);
-    int startX = (TITLE_W - (len*ADV - BS))/2;
+    int totalW = (len - 1)*ADV + 5*BS;
+    int startX = (TITLE_W - totalW)/2;
     int gx = startX + ci*ADV;
     int sy = TITLE_SY[li];
     int sw = TITLE_SW[li], sh = TITLE_SH[li];
     float w = (float)sw*2.0f, h = (float)sh*2.0f;
     float dx = -16.0f + (float)(gx - 1)*2.0f + xoff;
-    float dy = ((li == 0)? (46.0f + (float)sy*2.0f) : (92.0f + (float)(sy - 32)*2.0f)) + yoff;
+    float dy = ((li == 0)? (40.0f + (float)sy*2.0f) : (98.0f + (float)(sy - 30)*2.0f)) + yoff;
     unsigned int n = hash32((unsigned)(li*97 + ci*31 + 0x4u));
     float mag = 2.0f + 3.5f*((float)((n >> 16) & 255u)/255.0f);
     float tilt = ((n & 1u)? mag : -mag);
@@ -351,7 +436,8 @@ static void titleLetter(int li, int ci, float xoff, float yoff)
     const int BS = TITLE_BS[li], ADV = TITLE_ADV[li];
     if (TITLE_LINES[li][ci] == ' ') return;
     int len = (int)strlen(TITLE_LINES[li]);
-    int startX = (TITLE_W - (len*ADV - BS))/2;
+    int totalW = (len - 1)*ADV + 5*BS;
+    int startX = (TITLE_W - totalW)/2;
     int gx = startX + ci*ADV;
     int sy = TITLE_SY[li];
     int sw = TITLE_SW[li], sh = TITLE_SH[li];
@@ -388,6 +474,10 @@ static void titleSpriteOn(int li, int ci, Rectangle src, float x, float y, float
 #define TITLE_LAMP_AY 12.0f
 #define TITLE_LAMP_CHAIN 22.0f
 #define TITLE_LAMP_SIZE 30.0f
+#define TITLE_CHAIN_LX 108.0f
+#define TITLE_CHAIN_RX 374.0f
+#define TITLE_TORCH_X 304.0f
+#define TITLE_TORCH_Y 108.0f
 
 static void drawTitleCeilingTiles(void)
 {
@@ -399,7 +489,7 @@ static void drawTitleCeilingTiles(void)
         DrawTexturePro(atlas, rcRockEdge(masks[i], (i + 1) % 3),
                        (Rectangle){ cellX[i] - 6.0f, -24.0f - 6.0f, 48.0f, 48.0f },
                        (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
-    // matching top-right ceiling ledge (west end rounded) carrying the chain to CRAWLER's R
+    // matching top-right ceiling ledge (west end rounded) carrying the chain to CRAWL's L
     static const float cellXR[3] = { 372.0f, 408.0f, 444.0f };
     static const int masksR[3] = { 12, 4, 4 };  // S|W, S, S
     for (int i = 0; i < 3; i++)
@@ -425,16 +515,183 @@ static void drawTitleChain(float x0, float y0, float x1, float y1)
     }
 }
 
-static void drawTitleLamp(float ang, float tx, float ty)
+/* ------------------------------------------------------------------------------------------
+ * Title PBD chains: two chains from the ceiling ledges to the rock logo letters (pinned at
+ * both ends, slack + wind/gravity bow) and the hanging oil lamp chain (pinned at the ceiling,
+ * free lamp-weight end). Driven by the existing title storm wind.
+ * ---------------------------------------------------------------------------------------- */
+#define TITLE_LOGO_PBD_N 10
+#define TITLE_LAMP_PBD_N 6
+
+static void titlePbdInit(PbdChain *c, int n, float ax, float ay, float bx, float by, float bow)
 {
-    // long chain from the rock anchor down to the lamp's top ring, then the swinging lamp
-    // body; drawn crisp after the lightmap so it hangs and swings over the title letters
-    for (int k = 0; k <= 11; k++)
+    c->n = n;
+    for (int i = 0; i < n; i++)
     {
-        float u = (float)k/11.0f;
-        int px = (int)floorf(TITLE_LAMP_AX + (tx - TITLE_LAMP_AX)*u);
-        int py = (int)floorf(TITLE_LAMP_AY + (ty - TITLE_LAMP_AY)*u);
-        DrawRectangle(px, py, 2, 2, (Color){ 112, 118, 134, 255 });
+        float u = (float)i/(float)(n - 1);
+        float x = ax + (bx - ax)*u + bow*sinf(3.14159265f*u);
+        float y = ay + (by - ay)*u;
+        c->x[i] = x; c->y[i] = y;
+        c->px[i] = x; c->py[i] = y;
+    }
+}
+
+static void titlePbdStep(PbdChain *c, float dt, int pinBottom,
+                         float ax, float ay, float bx, float by,
+                         float rest, float windAcc, float gravity)
+{
+    int n = c->n;
+    if (n < 2) return;
+    if (dt > 0.05f) dt = 0.05f;
+    if (dt <= 0.0f) return;
+    if (pinBottom)
+    {
+        float chord = sqrtf((bx - ax)*(bx - ax) + (by - ay)*(by - ay));
+        if (chord < 1.0f) chord = 1.0f;
+        rest = (chord/(float)(n - 1))*1.004f;
+    }
+    float h = dt*0.5f;
+    for (int sub = 0; sub < 2; sub++)
+    {
+        int last = pinBottom? (n - 1) : n;
+        for (int i = 1; i < last; i++)
+        {
+            float x = c->x[i], y = c->y[i];
+            float vx = (x - c->px[i])*0.985f;
+            float vy = (y - c->py[i])*0.985f;
+            c->px[i] = x;
+            c->py[i] = y;
+            c->x[i] = x + vx + windAcc*h*h;
+            c->y[i] = y + vy + gravity*h*h;
+        }
+        c->x[0] = ax; c->y[0] = ay;
+        if (pinBottom) { c->x[n - 1] = bx; c->y[n - 1] = by; }
+        for (int it = 0; it < 8; it++)
+        {
+            for (int i = 0; i < n - 1; i++)
+            {
+                float dx = c->x[i + 1] - c->x[i];
+                float dy = c->y[i + 1] - c->y[i];
+                float d2 = dx*dx + dy*dy;
+                if (d2 < 1e-8f) continue;
+                float d = sqrtf(d2);
+                float w0 = (i == 0)? 0.0f : 1.0f;
+                float w1 = (pinBottom && (i + 1 == n - 1))? 0.0f : 1.0f;
+                float ws = w0 + w1;
+                if (ws <= 0.0f) continue;
+                float corr = (d - rest)/d;
+                c->x[i] += dx*corr*w0/ws;
+                c->y[i] += dy*corr*w0/ws;
+                c->x[i + 1] -= dx*corr*w1/ws;
+                c->y[i + 1] -= dy*corr*w1/ws;
+            }
+            c->x[0] = ax; c->y[0] = ay;
+            if (pinBottom) { c->x[n - 1] = bx; c->y[n - 1] = by; }
+        }
+    }
+}
+
+static void titlePbdUpdate(float dt, float t)
+{
+    if (dt > 0.05f) dt = 0.05f;
+    if (dt <= 0.0f) return;
+    float wind = titleWindAt(t);
+    float windAbs = fabsf(wind);
+    int inCredits = (gameState == GS_CREDITS);
+    float introP = clampf(creditsIntro/CREDITS_INTRO_DUR, 0.0f, 1.0f);
+    float introE = inCredits? (introP*introP*introP) : 0.0f;
+    float logoSlideY = inCredits? -260.0f*introE : 0.0f;
+    float env = 0.78f + 0.22f*sinf(t*0.9f + 0.4f);
+    int qx = (int)floorf(env*(1.7f*sinf(t*3.4f) + 0.8f*sinf(t*6.7f + 1.3f)) + 0.5f);
+    int qy = (int)floorf(env*(1.2f*sinf(t*4.1f + 0.5f) + 0.55f*sinf(t*7.9f + 2.1f)) + 0.5f);
+    float logoFx = (float)qx + wind*2.6f;
+    float logoFy = (float)qy + logoSlideY + wind*0.8f +
+                   ((windAbs > 0.55f)? 0.8f*sinf(t*24.0f)*(windAbs - 0.55f) : 0.0f);
+
+    float ctx, cty, rtx, rty;
+    titleLetterTop(1, 0, logoFx, logoFy, &ctx, &cty);
+    titleLetterTop(1, 4, logoFx, logoFy, &rtx, &rty);
+    float ax0 = TITLE_CHAIN_LX, ax1 = TITLE_CHAIN_RX, ay = 18.0f + logoSlideY;
+    PbdChain *c0 = &g_ui.titleChains[0];
+    PbdChain *c1 = &g_ui.titleChains[1];
+    if (c0->n != TITLE_LOGO_PBD_N) titlePbdInit(c0, TITLE_LOGO_PBD_N, ax0, ay, ctx, cty, 0.6f);
+    if (c1->n != TITLE_LOGO_PBD_N) titlePbdInit(c1, TITLE_LOGO_PBD_N, ax1, ay, rtx, rty, -0.6f);
+    float logoWind = wind*60.0f;
+    titlePbdStep(c0, dt, 1, ax0, ay, ctx, cty, 0.0f, logoWind, 200.0f);
+    titlePbdStep(c1, dt, 1, ax1, ay, rtx, rty, 0.0f, logoWind, 200.0f);
+
+    PbdChain *cl = &g_ui.titleChains[2];
+    if (cl->n != TITLE_LAMP_PBD_N)
+        titlePbdInit(cl, TITLE_LAMP_PBD_N, TITLE_LAMP_AX, TITLE_LAMP_AY,
+                     TITLE_LAMP_AX, TITLE_LAMP_AY + TITLE_LAMP_CHAIN, 0.0f);
+    float lampWind = wind + 0.16f*sinf(t*1.6f + 0.4f);
+    float lampRest = TITLE_LAMP_CHAIN/(float)(TITLE_LAMP_PBD_N - 1);
+    titlePbdStep(cl, dt, 0, TITLE_LAMP_AX, TITLE_LAMP_AY, 0.0f, 0.0f,
+                 lampRest, lampWind*85.0f, 320.0f);
+}
+
+static void titlePbdLampPose(float *tx, float *ty, float *ang)
+{
+    PbdChain *c = &g_ui.titleChains[2];
+    int n = c->n;
+    if (n < 2)
+    {
+        *tx = TITLE_LAMP_AX;
+        *ty = TITLE_LAMP_AY + TITLE_LAMP_CHAIN;
+        *ang = 0.0f;
+        return;
+    }
+    float bx = c->x[n - 1], by = c->y[n - 1];
+    float dx = bx - c->x[n - 2];
+    float dy = by - c->y[n - 2];
+    float dl = sqrtf(dx*dx + dy*dy);
+    if (dl < 1e-4f) { dx = 0.0f; dy = 1.0f; }
+    else { dx /= dl; dy /= dl; }
+    *tx = bx;
+    *ty = by;
+    *ang = atan2f(dx, dy);
+}
+
+float title_lamp_angle(void)
+{
+    float tx, ty, ang;
+    titlePbdLampPose(&tx, &ty, &ang);
+    return ang;
+}
+
+void title_lamp_pose(float *tx, float *ty, float *ang)
+{
+    titlePbdLampPose(tx, ty, ang);
+}
+
+static void drawTitleChainPbd2D(int idx, float x0, float y0, float x1, float y1)
+{
+    PbdChain *c = &g_ui.titleChains[idx];
+    if (c->n < 2) { drawTitleChain(x0, y0, x1, y1); return; }
+    for (int i = 0; i < c->n - 1; i++)
+        drawTitleChain(c->x[i], c->y[i], c->x[i + 1], c->y[i + 1]);
+}
+
+static void drawTitleLamp(void)
+{
+    // PBD chain links from the ceiling anchor to the lamp's top ring, then the lamp body
+    PbdChain *c = &g_ui.titleChains[2];
+    float tx, ty, ang;
+    titlePbdLampPose(&tx, &ty, &ang);
+    if (c->n >= 2)
+    {
+        for (int i = 0; i < c->n - 1; i++)
+            drawTitleChain(c->x[i], c->y[i], c->x[i + 1], c->y[i + 1]);
+    }
+    else
+    {
+        for (int k = 0; k <= 11; k++)
+        {
+            float u = (float)k/11.0f;
+            int px = (int)floorf(TITLE_LAMP_AX + (tx - TITLE_LAMP_AX)*u);
+            int py = (int)floorf(TITLE_LAMP_AY + (ty - TITLE_LAMP_AY)*u);
+            DrawRectangle(px, py, 2, 2, (Color){ 112, 118, 134, 255 });
+        }
     }
     DrawTexturePro(atlas, rcLamp,
                    (Rectangle){ tx, ty, TITLE_LAMP_SIZE, TITLE_LAMP_SIZE },
@@ -570,6 +827,149 @@ static void drawTitleFog(float t, float wind, float flash)
 }
 
 
+static void titleDrawUi(float t, int frame)
+{
+    (void)frame;
+    int inCredits = (gameState == GS_CREDITS);
+    float introP = clampf(DRAW_CREDITS_INTRO/CREDITS_INTRO_DUR, 0.0f, 1.0f);
+    float introE = inCredits? (introP*introP*introP) : 0.0f;
+    float menuSlideX = inCredits? -320.0f*introE : 0.0f;
+    // ---- menu / sub-screens (drawn after lighting, stays crisp) ----
+    if ((gameState == GS_TITLE) || (inCredits && (introP < 1.0f)))
+    {
+        static const char *items[5] = { "START GAME", "OPTIONS", "CREDITS", "HIGH SCORE", "QUIT GAME" };
+        // selected item: no box and no drifting movement - a soft additive glow plus a
+        // smooth scale pulse in/out (10.0..11.4 px) anchored in place on the left column;
+        // during the CREDITS transition the whole menu slides left with cubic ease-in
+        float menuPulse = 0.5f + 0.5f*sinf(t*4.6f);
+        float menuFs = 10.0f + 1.4f*menuPulse;
+        float menuSp = menuFs/10.0f;
+        Font menuFont = GetFontDefault();
+        int menuN = titleMenuCount();
+        for (int i = 0; i < menuN; i++)
+        {
+            // left-aligned column on the left side of the title screen (not centred)
+            float y = (float)(166 + i*20);
+            float x = 24.0f + menuSlideX;
+            if (i == menuSel)
+            {
+                float dx = x;
+                float dy = y - (menuFs - 10.0f)*0.5f;
+                BeginBlendMode(BLEND_ADDITIVE);
+                DrawTextEx(menuFont, items[i], (Vector2){ dx - 1.0f, dy }, menuFs, menuSp, (Color){ 104, 82, 26, 140 });
+                DrawTextEx(menuFont, items[i], (Vector2){ dx + 1.0f, dy }, menuFs, menuSp, (Color){ 104, 82, 26, 140 });
+                DrawTextEx(menuFont, items[i], (Vector2){ dx, dy - 1.0f }, menuFs, menuSp, (Color){ 104, 82, 26, 140 });
+                DrawTextEx(menuFont, items[i], (Vector2){ dx, dy + 1.0f }, menuFs, menuSp, (Color){ 104, 82, 26, 140 });
+                DrawTextEx(menuFont, items[i], (Vector2){ dx - 1.0f, dy - 1.0f }, menuFs, menuSp, (Color){ 88, 68, 20, 80 });
+                DrawTextEx(menuFont, items[i], (Vector2){ dx + 1.0f, dy - 1.0f }, menuFs, menuSp, (Color){ 88, 68, 20, 80 });
+                DrawTextEx(menuFont, items[i], (Vector2){ dx - 1.0f, dy + 1.0f }, menuFs, menuSp, (Color){ 88, 68, 20, 80 });
+                DrawTextEx(menuFont, items[i], (Vector2){ dx + 1.0f, dy + 1.0f }, menuFs, menuSp, (Color){ 88, 68, 20, 80 });
+                EndBlendMode();
+                DrawTextEx(menuFont, items[i], (Vector2){ dx + 1.0f, dy + 1.0f }, menuFs, menuSp, (Color){ 12, 10, 6, 190 });
+                DrawTextEx(menuFont, items[i], (Vector2){ dx, dy }, menuFs, menuSp, (Color){ 255, 246, 140, 255 });
+            }
+            else
+            {
+                DrawTextEx(menuFont, items[i], (Vector2){ x + 1.0f, y + 1.0f }, 10.0f, 1.0f, (Color){ 8, 10, 16, 150 });
+                DrawTextEx(menuFont, items[i], (Vector2){ x, y }, 10.0f, 1.0f, (Color){ 236, 216, 132, 235 });
+            }
+        }
+    }
+#if CAVE_TITLE_BACK_QUITS
+    if ((gameState == GS_TITLE) && (CAVE_TITLE_QUIT_HINT[0] != '\0'))
+    {
+        int qw = MeasureText(CAVE_TITLE_QUIT_HINT, 10);
+        DrawText(CAVE_TITLE_QUIT_HINT, VW*S - qw - 9, 247, 10, (Color){ 8, 10, 16, 170 });
+        DrawText(CAVE_TITLE_QUIT_HINT, VW*S - qw - 10, 246, 10, (Color){ 206, 196, 170, 220 });
+    }
+#endif
+    if (inCredits)
+    {
+        if (introP < 1.0f) return;   // logo/menu still sliding out; credits not started yet
+        static const char *clines[] = {
+            "CREEPERS CRAWL",
+            "",
+            "A PROCEDURAL 2D CAVE EXPLORER",
+            CAVE_CREDITS_PLATFORM_LINE,
+            "",
+            "ALL ART, ROOMS, LIGHTING AND SFX",
+            "ARE GENERATED AT BOOT FROM CODE",
+            "",
+            "MUSIC: CREEPY CAVERN CRAWL",
+            "(8-CHANNEL MODULE, USER TRACK)",
+            "SFX: RFXGEN SPRING / COIN (CC0)",
+            "",
+            "THANKS FOR PLAYING!"
+        };
+        int cn = (int)(sizeof(clines)/sizeof(clines[0]));
+        const float lineH = 16.0f;
+        const float speed = 16.0f;
+        float travel = (float)cn*lineH + 272.0f + 40.0f;
+        float off = fmodf(DRAW_CREDITS_SCROLL*speed, travel);
+        Font credFont = GetFontDefault();
+        const float cx = 120.0f;   // column center in the left part of the screen
+        for (int i = 0; i < cn; i++)
+        {
+            if (clines[i][0] == '\0') continue;
+            // DrawText clamped <10 px to 10 px on the bitmap font; keep the fractional y
+            // (DrawTextEx) so the 16 px/s scroll moves sub-pixel smoothly (the default
+            // font texture is switched to bilinear once credits start scrolling). Each
+            // line is centered horizontally to the others around cx.
+            float fs = (i == 0)? 12.0f : 10.0f;
+            float yy = 274.0f + (float)i*lineH - off;
+            if ((yy < -16.0f) || (yy > 286.0f)) continue;
+            float xLine = floorf(cx - MeasureTextEx(credFont, clines[i], fs, 1.0f).x*0.5f);
+            if (xLine < 4.0f) xLine = 4.0f;
+            DrawTextEx(credFont, clines[i], (Vector2){ xLine + 1.0f, yy + 1.0f }, fs, 1.0f, (Color){ 8, 10, 16, 160 });
+            DrawTextEx(credFont, clines[i], (Vector2){ xLine, yy }, fs, 1.0f,
+                       (i == 0)? (Color){ 255, 236, 176, 255 } : (Color){ 226, 218, 196, 235 });
+        }
+        return;
+    }
+
+    else if (gameState == GS_HIGHSCORE)
+    {
+        DrawText("HIGH SCORE", 178, 90, 16, (Color){ 255, 232, 168, 255 });
+        DrawRectangle(120, 116, 240, 64, (Color){ 12, 14, 22, 170 });
+        DrawRectangleLines(120, 116, 240, 64, (Color){ 190, 160, 96, 150 });
+        char buf[16];
+        snprintf(buf, sizeof(buf), "%06d", highScore);
+        int w = MeasureText(buf, 22);
+        DrawText(buf, 240 - w/2, 122, 22, (Color){ 255, 240, 190, 255 });
+        if (highScore > 0)
+            DrawText(TextFormat("BEST CAVE  %02d", highCave), 186, 152, 10, (Color){ 228, 218, 190, 235 });
+        else
+            DrawText("NO RECORD YET - PLAY TO SET ONE", 138, 152, 9, (Color){ 214, 204, 180, 215 });
+        DrawText("CHICK +100   POTION +50   CAVE CLEAR +250", 112, 196, 8, (Color){ 190, 182, 160, 180 });
+    }
+    else if (gameState == GS_OPTIONS)
+    {
+        DrawText("OPTIONS", 198, 96, 16, (Color){ 255, 232, 168, 255 });
+        int optN = ui_option_count();
+        for (int i = 0; i < optN; i++)
+        {
+            int y = 136 + i*22;
+            int sel = (i == optSel);
+            char line[32];
+            ui_option_label(i, line, (int)sizeof(line));
+            int w = MeasureText(line, 10);
+            int x = 240 - w/2;
+            if (sel)
+            {
+                DrawRectangle(x - 16, y - 3, w + 32, 16, (Color){ 26, 22, 20, 150 });
+                DrawRectangleLines(x - 16, y - 3, w + 32, 16, (Color){ 226, 190, 110, 170 });
+            }
+            DrawText(line, x + 1, y + 1, 10, (Color){ 8, 10, 16, 150 });
+            DrawText(line, x, y, 10, sel? (Color){ 255, 238, 176, 255 } : (Color){ 206, 196, 170, 205 });
+        }
+    }
+}
+
+void drawTitleUiOverlay(float t, int frame)
+{
+    titleDrawUi(t, frame);
+}
+
 void drawTitleScreen(float t, int frame)
 {
     (void)frame;
@@ -692,11 +1092,10 @@ void drawTitleScreen(float t, int frame)
         }
     }
 
-    // hanging oil lamp under the top-left ceiling ledge (swings on its chain + wind push);
-    // rendered before the lightmap and kept on screen during CREDITS too
-    float lampAng = 0.30f*sinf(t*2.6f + 0.7f) + 0.09f*sinf(t*5.6f + 1.2f)
-                  + clampf(wind*0.62f, -0.65f, 0.65f) + 0.05f*wind*sinf(t*9.0f);
-    lampAng = clampf(lampAng, -0.9f, 0.9f);
+    // hanging oil lamp under the top-left ceiling ledge: PBD chain reacts to the storm wind
+    // and swings the lamp body; rendered before the lightmap and kept during CREDITS too
+    float lampTx, lampTy, lampAng;
+    titlePbdLampPose(&lampTx, &lampTy, &lampAng);
 #if CAVE_LIGHTS
     float lampFlick = 0.93f + 0.05f*sinf(t*9.7f + 0.4f) + 0.035f*sinf(t*21.3f + 0.8f) + 0.025f*sinf(t*4.1f + 0.2f);
     float lampK = clampf(lampFlick, 0.78f, 1.00f);
@@ -704,11 +1103,9 @@ void drawTitleScreen(float t, int frame)
     unsigned char lbc = (unsigned char)clampf(62.0f*lampK, 0.0f, 255.0f);
     float lampR = 175.0f*lampFlick;
 #endif
-    float lampTx = TITLE_LAMP_AX + sinf(lampAng)*TITLE_LAMP_CHAIN;
-    float lampTy = TITLE_LAMP_AY + cosf(lampAng)*TITLE_LAMP_CHAIN;
 #if CAVE_LIGHTS
-    float lampLx = TITLE_LAMP_AX + sinf(lampAng)*(TITLE_LAMP_CHAIN + 16.0f) + 1.5f*sinf(t*12.0f);
-    float lampLy = TITLE_LAMP_AY + cosf(lampAng)*(TITLE_LAMP_CHAIN + 16.0f) + 1.0f*sinf(t*15.0f);
+    float lampLx = lampTx + sinf(lampAng)*16.0f + 1.5f*sinf(t*12.0f);
+    float lampLy = lampTy + cosf(lampAng)*16.0f + 1.0f*sinf(t*15.0f);
 #endif
     drawTitleCeilingTiles();
 
@@ -735,10 +1132,9 @@ void drawTitleScreen(float t, int frame)
     float introE = inCredits? (introP*introP*introP) : 0.0f;
     int logoOn = (!inCredits) || (introP < 1.0f);
     float logoSlideY = inCredits? -260.0f*introE : 0.0f;
-    float menuSlideX = inCredits? -320.0f*introE : 0.0f;
     float torchFade = inCredits? (1.0f - introE) : 1.0f;
 
-    // "CRAWLER" shakes slightly like a small earthquake; "CREEPY" sits on top of CRAWLER
+    // "CRAWL" shakes slightly like a small earthquake; "CREEPERS" sits on top of CRAWL
     // and moves along with the same quake translation (logoFx, logoFy)
     float env = 0.78f + 0.22f*sinf(t*0.9f + 0.4f);
     int qx = (int)floorf(env*(1.7f*sinf(t*3.4f) + 0.8f*sinf(t*6.7f + 1.3f)) + 0.5f);
@@ -748,41 +1144,40 @@ void drawTitleScreen(float t, int frame)
     logoFx += wind*2.6f;
     logoFy += wind*0.8f + ((windAbs > 0.55f)? 0.8f*sinf(t*24.0f)*(windAbs - 0.55f) : 0.0f);
 
-    const float tX = 382.0f + logoFx, tY = 105.0f + logoFy;
+    const float tX = TITLE_TORCH_X + logoFx, tY = TITLE_TORCH_Y + logoFy;
     if (logoOn)
     {
-        // line 1 of the rock logo: "CREEPY" (smaller 6 px stones, tightened so letters nearly
-        // touch, seated on top of CRAWLER and quaking with it)
+        // line 1 of the rock logo: "CREEPERS" (smaller 6 px stones, tightened so letters
+        // nearly touch, seated on top of CRAWL and quaking with it)
         if (titleTex.id != 0)
         {
-            for (int ci = 0; ci < 6; ci++) titleLetter(0, ci, logoFx, logoFy);
+            for (int ci = 0; ci < 8; ci++) titleLetter(0, ci, logoFx, logoFy);
         }
-        // vegetation + skeletons resting on the "CREEPY" rock letters, following the tilt of
-        // the letter they sit on and the shared quake
-        titleSpriteOn(0, 0, rcMoss[0], 144.0f, 38.0f, logoFx, logoFy);                    // moss on C
-        titleSpriteOn(0, 1, rcMoss[1], 174.0f, 38.0f, logoFx, logoFy);                    // moss on R
-        titleSpriteOn(0, 2, rcGrass[0], 205.0f, 14.0f, logoFx, logoFy);                   // grass tuft on first E
-        titleSpriteOn(0, 5, rcSkel[0], 298.0f, 22.0f, logoFx, logoFy);                    // skeleton lying across Y
-        // chains from the two ceiling ledges down to CRAWLER's C and final R (drawn behind
+        // vegetation + skeletons resting on the "CREEPERS" rock letters, following the tilt
+        // of the letter they sit on and the shared quake
+        titleSpriteOn(0, 0, rcMoss[0], 70.0f, 35.0f, logoFx, logoFy);                     // moss seated on C
+        titleSpriteOn(0, 1, rcMoss[1], 110.0f, 35.0f, logoFx, logoFy);                    // moss seated on R
+        titleSpriteOn(0, 2, rcGrass[0], 151.0f, 6.0f, logoFx, logoFy);                    // grass tuft on first E
+        titleSpriteOn(0, 7, rcSkel[0], 358.0f, 14.0f, logoFx, logoFy);                    // skeleton lying across S
+        // chains from the two ceiling ledges down to CRAWL's C and final L (drawn behind
         // the rock letters; follow the quake with the letters)
         {
             float ctx, cty, rtx, rty;
             titleLetterTop(1, 0, logoFx, logoFy, &ctx, &cty);
-            titleLetterTop(1, 6, logoFx, logoFy, &rtx, &rty);
-            drawTitleChain(108.0f, 18.0f + logoSlideY, ctx, cty);
-            drawTitleChain(402.0f, 18.0f + logoSlideY, rtx, rty);
+            titleLetterTop(1, 4, logoFx, logoFy, &rtx, &rty);
+            drawTitleChainPbd2D(0, TITLE_CHAIN_LX, 18.0f + logoSlideY, ctx, cty);
+            drawTitleChainPbd2D(1, TITLE_CHAIN_RX, 18.0f + logoSlideY, rtx, rty);
         }
         if (titleTex.id != 0)
         {
-            for (int ci = 0; ci < 7; ci++) titleLetter(1, ci, logoFx, logoFy);
+            for (int ci = 0; ci < 5; ci++) titleLetter(1, ci, logoFx, logoFy);
         }
-        titleSpriteOn(1, 0, rcMoss[0], 94.0f, 94.0f, logoFx, logoFy);                      // moss on C
-        titleSpriteOn(1, 3, rcMoss[1], 220.0f, 94.0f, logoFx, logoFy);                     // moss on W
-        titleSpriteOn(1, 4, rcVine[1], 260.0f, 92.0f, logoFx, logoFy);                     // vine over L
-        titleSpriteOn(1, 5, rcGrass[1], 306.0f, 62.0f, logoFx, logoFy);                    // fern on E
-        titleSpriteOn(1, 6, rcMoss[0], 346.0f, 94.0f, logoFx, logoFy);                     // moss on last R
+        titleSpriteOn(1, 0, rcMoss[0], 134.0f, 100.0f, logoFx, logoFy);                    // moss on C
+        titleSpriteOn(1, 1, rcMoss[1], 176.0f, 100.0f, logoFx, logoFy);                    // moss on R
+        titleSpriteOn(1, 2, rcGrass[1], 220.0f, 68.0f, logoFx, logoFy);                    // fern on A
+        titleSpriteOn(1, 3, rcVine[1], 258.0f, 96.0f, logoFx, logoFy);                     // vine over W (L kept clear for torch)
 
-        // wall torch attached to the right end of "CRAWLER" (shakes with the word)
+        // wall torch attached to the right end of "CRAWL" (shakes with the word)
         int tf = ((int)(t*9.0f) & 1);
         DrawTexturePro(atlas, rcWallTorch[tf], (Rectangle){ tX, tY, 36.0f, 36.0f },
                        (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
@@ -929,7 +1324,7 @@ void drawTitleScreen(float t, int frame)
         }
     }
     drawTitleCampfireEmbers(t);
-    drawTitleLamp(lampAng, lampTx, lampTy);
+    drawTitleLamp();
     camTX = saveX; camTY = saveY;
 
     drawTitleHero(t);
@@ -938,127 +1333,308 @@ void drawTitleScreen(float t, int frame)
     drawPlayosDust(t, 0);
 #endif
 
-    // ---- menu / sub-screens (drawn after lighting, stays crisp) ----
-    if ((gameState == GS_TITLE) || (inCredits && (introP < 1.0f)))
+    titleDrawUi(t, frame);
+}
+
+
+#if CAVE_RENDER3D
+static void titleGlowAt(float x, float y, float r, float a)
+{
+    if ((glowTex.id == 0) || (a <= 0.0f)) return;
+    float gr = r*0.40f;
+    DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, (float)glowTex.width, (float)glowTex.height },
+                   (Rectangle){ x - gr, y - gr, gr*2.0f, gr*2.0f },
+                   (Vector2){ 0.0f, 0.0f }, 0.0f,
+                   (Color){ 255, 255, 255, (unsigned char)clampf(a, 0.0f, 255.0f) });
+    gr = r*GLOW_OUTER_R;
+    DrawTexturePro(glowTex, (Rectangle){ 0.0f, 0.0f, (float)glowTex.width, (float)glowTex.height },
+                   (Rectangle){ x - gr, y - gr, gr*2.0f, gr*2.0f },
+                   (Vector2){ 0.0f, 0.0f }, 0.0f,
+                   (Color){ 255, 255, 255, (unsigned char)clampf(a*GLOW_OUTER_A, 0.0f, 255.0f) });
+}
+
+static void titleSpriteOn3D(float t, int li, int ci, Rectangle src, float x, float y, float xoff, float yoff)
+{
+    TitleLetterXf xf = titleLetterXf(li, ci, 0.0f, 0.0f);
+    float w = src.width*2.0f, h = src.height*2.0f;
+    float ax = x + w*0.5f, ay = y + h;
+    float a = xf.rot*0.01745329f;
+    float s = sinf(a), c = cosf(a);
+    float rx = ax - xf.cx, ry = ay - xf.cy;
+    float nx = xf.cx + rx*c - ry*s + xoff;
+    float ny = xf.cy + rx*s + ry*c + yoff;
+    float px, py, sc;
+    if (!title3d_project(t, nx, ny, 0.5f, &px, &py, &sc)) return;
+    float sw = w*sc, sh = h*sc;
+    DrawTexturePro(atlas, src, (Rectangle){ px, py, sw, sh }, (Vector2){ sw*0.5f, sh }, xf.rot, WHITE);
+}
+
+static void drawTitleCampfireEmbers3D(float t)
+{
+    float gx, gy, sc;
+    if (!title3d_project(t, TITLE_CF_GX, TITLE_CF_GY, 2.0f, &gx, &gy, &sc)) return;
+    const float cfGX = gx, cfGY = gy, cfPhase = TITLE_CF_PHASE;
+    for (int i = 0; i < 4; i++)
     {
-        static const char *items[4] = { "START GAME", "OPTIONS", "CREDITS", "HIGH SCORE" };
-        // selected item: no box and no drifting movement - a soft additive glow plus a
-        // smooth scale pulse in/out (10.0..11.4 px) anchored in place on the left column;
-        // during the CREDITS transition the whole menu slides left with cubic ease-in
-        float menuPulse = 0.5f + 0.5f*sinf(t*4.6f);
-        float menuFs = 10.0f + 1.4f*menuPulse;
-        float menuSp = menuFs/10.0f;
-        Font menuFont = GetFontDefault();
-        for (int i = 0; i < 4; i++)
+        float ph = fmodf(t*0.45f + (float)i*0.263f + cfPhase*0.17f, 1.0f);
+        if (ph < 0.06f) continue;
+        float ex = cfGX + (sinf((float)i*2.3f + t*2.7f + ph*3.1f)*(3.0f + 7.0f*ph) + titleWindAt(t)*9.0f*ph)*sc;
+        float ey = cfGY - (22.0f + ph*26.0f)*sc;
+        int a = (int)(220.0f*(1.0f - ph));
+        if (a < 20) continue;
+        DrawRectangle((int)ex, (int)ey, 2, 2,
+                      (Color){ 255, (unsigned char)(196 - (int)(84.0f*ph)), 82, (unsigned char)a });
+    }
+}
+
+/* 2D cave-haze gradient + rain + wind streaks drawn before the 3D diorama: they sit
+ * behind the 3D parallax planes, logo and props, matching the 2D title stacking order. */
+void drawTitle3DBackdrop2D(float t, int frame)
+{
+    (void)frame;
+    float wind = title_wind_at(t);
+    float windAbs = fabsf(wind);
+    drawBackdropGradient();
+
+    /* background rain streaks */
+    for (int i = 0; i < 140; i++)
+    {
+        float s1 = hf((unsigned)i, 31u);
+        float s2 = hf((unsigned)i, 73u);
+        float s3 = hf((unsigned)i, 109u);
+        int nearDrop = ((i & 3) != 0);
+        float spd = nearDrop? (170.0f + 90.0f*s1) : (110.0f + 60.0f*s1);
+        float drift = clampf(DRAW_TITLE_WIND_TRAVEL*0.25f, -3000.0f, 3000.0f) - t*(nearDrop? 36.0f : 22.0f);
+        float rx = fmodf(s2*560.0f + (float)i*37.0f + drift + 6000.0f, 540.0f) - 30.0f;
+        float ry = fmodf(s1*330.0f + t*spd + 6000.0f, 330.0f) - 26.0f;
+        int segs = nearDrop? (4 + (int)(s3*3.0f)) : (2 + (int)(s3*2.0f));
+        int baseA = nearDrop? (175 + (int)(80.0f*s2)) : (95 + (int)(70.0f*s2));
+        float slant = -1.2f + clampf(wind, -1.0f, 1.0f)*0.4f + (s3 - 0.5f)*0.5f;
+        for (int k = 0; k < segs; k++)
         {
-            // left-aligned column on the left side of the title screen (not centred)
-            float y = (float)(166 + i*20);
-            float x = 24.0f + menuSlideX;
-            if (i == menuSel)
+            int px = (int)floorf(rx + (float)k*slant);
+            int py = (int)floorf(ry + (float)k*3.0f);
+            if ((px >= 0) && (px < 479) && (py >= 0) && (py < 269))
             {
-                float dx = x;
-                float dy = y - (menuFs - 10.0f)*0.5f;
-                BeginBlendMode(BLEND_ADDITIVE);
-                DrawTextEx(menuFont, items[i], (Vector2){ dx - 1.0f, dy }, menuFs, menuSp, (Color){ 104, 82, 26, 140 });
-                DrawTextEx(menuFont, items[i], (Vector2){ dx + 1.0f, dy }, menuFs, menuSp, (Color){ 104, 82, 26, 140 });
-                DrawTextEx(menuFont, items[i], (Vector2){ dx, dy - 1.0f }, menuFs, menuSp, (Color){ 104, 82, 26, 140 });
-                DrawTextEx(menuFont, items[i], (Vector2){ dx, dy + 1.0f }, menuFs, menuSp, (Color){ 104, 82, 26, 140 });
-                DrawTextEx(menuFont, items[i], (Vector2){ dx - 1.0f, dy - 1.0f }, menuFs, menuSp, (Color){ 88, 68, 20, 80 });
-                DrawTextEx(menuFont, items[i], (Vector2){ dx + 1.0f, dy - 1.0f }, menuFs, menuSp, (Color){ 88, 68, 20, 80 });
-                DrawTextEx(menuFont, items[i], (Vector2){ dx - 1.0f, dy + 1.0f }, menuFs, menuSp, (Color){ 88, 68, 20, 80 });
-                DrawTextEx(menuFont, items[i], (Vector2){ dx + 1.0f, dy + 1.0f }, menuFs, menuSp, (Color){ 88, 68, 20, 80 });
-                EndBlendMode();
-                DrawTextEx(menuFont, items[i], (Vector2){ dx + 1.0f, dy + 1.0f }, menuFs, menuSp, (Color){ 12, 10, 6, 190 });
-                DrawTextEx(menuFont, items[i], (Vector2){ dx, dy }, menuFs, menuSp, (Color){ 255, 246, 140, 255 });
-            }
-            else
-            {
-                DrawTextEx(menuFont, items[i], (Vector2){ x + 1.0f, y + 1.0f }, 10.0f, 1.0f, (Color){ 8, 10, 16, 150 });
-                DrawTextEx(menuFont, items[i], (Vector2){ x, y }, 10.0f, 1.0f, (Color){ 236, 216, 132, 235 });
+                int fade = (baseA*(k + 1))/segs;
+                DrawRectangle(px, py, 1, 3, (Color){ 218, 234, 255, (unsigned char)fade });
             }
         }
     }
-    if (inCredits)
+
+    if (windAbs > 0.08f)
     {
-        if (introP < 1.0f) return;   // logo/menu still sliding out; credits not started yet
-        static const char *clines[] = {
-            "CREEPY CRAWLER",
-            "",
-            "A PROCEDURAL 2D CAVE EXPLORER",
-            CAVE_CREDITS_PLATFORM_LINE,
-            "",
-            "ALL ART, ROOMS, LIGHTING AND SFX",
-            "ARE GENERATED AT BOOT FROM CODE",
-            "",
-            "MUSIC: CREEPY CAVERN CRAWL",
-            "(8-CHANNEL MODULE, USER TRACK)",
-            "SFX: RFXGEN SPRING / COIN (CC0)",
-            "",
-            "THANKS FOR PLAYING!"
-        };
-        int cn = (int)(sizeof(clines)/sizeof(clines[0]));
-        const float lineH = 16.0f;
-        const float speed = 16.0f;
-        float travel = (float)cn*lineH + 272.0f + 40.0f;
-        float off = fmodf(DRAW_CREDITS_SCROLL*speed, travel);
-        Font credFont = GetFontDefault();
-        const float cx = 120.0f;   // column center in the left part of the screen
-        for (int i = 0; i < cn; i++)
+        for (int i = 0; i < 26; i++)
         {
-            if (clines[i][0] == '\0') continue;
-            // DrawText clamped <10 px to 10 px on the bitmap font; keep the fractional y
-            // (DrawTextEx) so the 16 px/s scroll moves sub-pixel smoothly (the default
-            // font texture is switched to bilinear once credits start scrolling). Each
-            // line is centered horizontally to the others around cx.
-            float fs = (i == 0)? 12.0f : 10.0f;
-            float yy = 274.0f + (float)i*lineH - off;
-            if ((yy < -16.0f) || (yy > 286.0f)) continue;
-            float xLine = floorf(cx - MeasureTextEx(credFont, clines[i], fs, 1.0f).x*0.5f);
-            if (xLine < 4.0f) xLine = 4.0f;
-            DrawTextEx(credFont, clines[i], (Vector2){ xLine + 1.0f, yy + 1.0f }, fs, 1.0f, (Color){ 8, 10, 16, 160 });
-            DrawTextEx(credFont, clines[i], (Vector2){ xLine, yy }, fs, 1.0f,
-                       (i == 0)? (Color){ 255, 236, 176, 255 } : (Color){ 226, 218, 196, 235 });
+            float r1 = hf((unsigned)i, 211u);
+            float r2 = hf((unsigned)i, 227u);
+            float r3 = hf((unsigned)i, 241u);
+            float xp = fmodf(r2*560.0f + DRAW_TITLE_WIND_TRAVEL*(0.55f + 0.45f*r3), 560.0f);
+            if (xp < 0.0f) xp += 560.0f;
+            int len = (int)(8.0f + 22.0f*(0.35f + 0.65f*windAbs)*(0.5f + 0.5f*r3));
+            int py = (int)floorf(24.0f + r1*224.0f);
+            int a = (int)((16.0f + 54.0f*windAbs)*(0.5f + 0.5f*r2));
+            int px = (int)floorf(xp - 40.0f);
+            if ((px > -len) && (px < 480))
+            {
+                DrawRectangle(px, py, len, 1, (Color){ 150, 172, 205, (unsigned char)a });
+                DrawRectangle(px + len/4, py - 1, len/2, 1, (Color){ 172, 192, 222, (unsigned char)(a*2/3) });
+            }
+        }
+        for (int i = 0; i < 18; i++)
+        {
+            float r1 = hf((unsigned)i, 307u);
+            float r2 = hf((unsigned)i, 313u);
+            float r3 = hf((unsigned)i, 331u);
+            float xp = fmodf(r3*540.0f + DRAW_TITLE_WIND_TRAVEL*(0.85f + 0.5f*r1), 540.0f);
+            if (xp < 0.0f) xp += 540.0f;
+            int px = (int)floorf(xp - 30.0f);
+            int py = (int)floorf(150.0f + fmodf(r2*95.0f + t*(10.0f + 14.0f*r1) + 2000.0f, 95.0f));
+            int a = (int)((50.0f + 130.0f*windAbs)*(0.4f + 0.6f*r1));
+            if ((px > -4) && (px < 480))
+            {
+                Color lc = (i & 1)? (Color){ 118, 104, 66, (unsigned char)a } : (Color){ 86, 78, 48, (unsigned char)a };
+                DrawRectangle(px, py, 3, 2, lc);
+                DrawRectangle(px + 2, py + (i & 1), 1, 1, (Color){ 142, 126, 82, (unsigned char)a });
+            }
+        }
+    }
+
+}
+
+static void drawTitleChainPbd3D(float t, int idx, float x0, float y0, float x1, float y1)
+{
+    PbdChain *c = &g_ui.titleChains[idx];
+    if (c->n >= 2)
+    {
+        float px = 0.0f, py = 0.0f;
+        int have = 0;
+        for (int i = 0; i < c->n; i++)
+        {
+            float sx, sy;
+            if (!title3d_project(t, c->x[i], c->y[i], (i == 0)? 0.0f : 0.5f, &sx, &sy, NULL))
+            {
+                have = 0;
+                continue;
+            }
+            if (have) drawTitleChain(px, py, sx, sy);
+            px = sx; py = sy;
+            have = 1;
         }
         return;
     }
+    float ax, ay, bx, by;
+    if (title3d_project(t, x0, y0, 0.0f, &ax, &ay, NULL) &&
+        title3d_project(t, x1, y1, 0.5f, &bx, &by, NULL))
+        drawTitleChain(ax, ay, bx, by);
+}
 
-    else if (gameState == GS_HIGHSCORE)
+/* 2D pixel-art atmosphere + decor + UI drawn over the 3D title/credits diorama. */
+void drawTitle3DOverlay2D(float t, int frame)
+{
+    float wind = title_wind_at(t);
+    float windAbs = fabsf(wind);
+    float flash = title_flash_at(t);
+    int inCredits = (gameState == GS_CREDITS);
+    float introP = clampf(DRAW_CREDITS_INTRO/CREDITS_INTRO_DUR, 0.0f, 1.0f);
+    float introE = inCredits? (introP*introP*introP) : 0.0f;
+    int logoOn = (!inCredits) || (introP < 1.0f);
+    float logoSlideY = inCredits? -260.0f*introE : 0.0f;
+    float torchFade = inCredits? (1.0f - introE) : 1.0f;
+
+    if (flash > 0.0f)
     {
-        DrawText("HIGH SCORE", 178, 90, 16, (Color){ 255, 232, 168, 255 });
-        DrawRectangle(120, 116, 240, 64, (Color){ 12, 14, 22, 170 });
-        DrawRectangleLines(120, 116, 240, 64, (Color){ 190, 160, 96, 150 });
-        char buf[16];
-        snprintf(buf, sizeof(buf), "%06d", highScore);
-        int w = MeasureText(buf, 22);
-        DrawText(buf, 240 - w/2, 122, 22, (Color){ 255, 240, 190, 255 });
-        if (highScore > 0)
-            DrawText(TextFormat("BEST CAVE  %02d", highCave), 186, 152, 10, (Color){ 228, 218, 190, 235 });
-        else
-            DrawText("NO RECORD YET - PLAY TO SET ONE", 138, 152, 9, (Color){ 214, 204, 180, 215 });
-        DrawText("CHICK +100   POTION +50   CAVE CLEAR +250", 112, 196, 8, (Color){ 190, 182, 160, 180 });
+        DrawRectangle(0, 0, VW*S, VH*S, (Color){ 198, 218, 255, (unsigned char)clampf(58.0f*flash, 0.0f, 76.0f) });
     }
-    else if (gameState == GS_OPTIONS)
+    drawTitleFog(t, wind, flash);
+
+    if (flash > 0.22f)
     {
-        DrawText("OPTIONS", 198, 96, 16, (Color){ 255, 232, 168, 255 });
-        for (int i = 0; i < 4; i++)
+        int strike = (int)floorf((t + 1.7f)/5.2f);
+        float bx = 80.0f + 280.0f*hf((unsigned)(strike*17 + 3), 9u);
+        unsigned int seed = 0x1234567u + (unsigned)(strike*131 + 17);
+        float yy = -4.0f;
+        unsigned char ba = (unsigned char)clampf(255.0f*flash, 0.0f, 255.0f);
+        for (int seg = 0; seg < 9; seg++)
         {
-            int y = 136 + i*22;
-            int sel = (i == optSel);
-            char line[32];
-            if (i == 0) snprintf(line, sizeof(line), "MUSIC      %s", musicEnabled? "ON" : "OFF");
-            else if (i == 1) snprintf(line, sizeof(line), "SOUND FX   %s", sfxEnabled? "ON" : "OFF");
-            else if (i == 2) snprintf(line, sizeof(line), "HUD BAR    %s", hudBarEnabled? "ON" : "OFF");
-            else snprintf(line, sizeof(line), "BACK");
-            int w = MeasureText(line, 10);
-            int x = 240 - w/2;
-            if (sel)
+            seed = hash32(seed);
+            float nx = bx + ((float)(seed & 255u)/255.0f - 0.5f)*48.0f;
+            float ny = yy + 8.0f + (float)(hash32(seed + 7u) & 7u);
+            int steps = (int)(ny - yy);
+            for (int st = 0; st < steps; st++)
             {
-                DrawRectangle(x - 16, y - 3, w + 32, 16, (Color){ 26, 22, 20, 150 });
-                DrawRectangleLines(x - 16, y - 3, w + 32, 16, (Color){ 226, 190, 110, 170 });
+                float u = (steps > 0)? (float)st/(float)steps : 0.0f;
+                int px = (int)floorf(bx + (nx - bx)*u);
+                int py = (int)floorf(yy + (float)st);
+                if ((py >= 0) && (py < 272)) DrawRectangle(px, py, 2, 1, (Color){ 228, 238, 255, ba });
             }
-            DrawText(line, x + 1, y + 1, 10, (Color){ 8, 10, 16, 150 });
-            DrawText(line, x, y, 10, sel? (Color){ 255, 238, 176, 255 } : (Color){ 206, 196, 170, 205 });
+            bx = nx; yy = ny;
+            if (yy > 86.0f) break;
         }
     }
+
+    /* logo decorations, chains and wall torch sprite follow the 3D logo's quake/slide */
+    float env = 0.78f + 0.22f*sinf(t*0.9f + 0.4f);
+    int qx = (int)floorf(env*(1.7f*sinf(t*3.4f) + 0.8f*sinf(t*6.7f + 1.3f)) + 0.5f);
+    int qy = (int)floorf(env*(1.2f*sinf(t*4.1f + 0.5f) + 0.55f*sinf(t*7.9f + 2.1f)) + 0.5f);
+    float logoFx = (float)qx + wind*2.6f;
+    float logoFy = (float)qy + logoSlideY + wind*0.8f +
+                   ((windAbs > 0.55f)? 0.8f*sinf(t*24.0f)*(windAbs - 0.55f) : 0.0f);
+    const float tX = TITLE_TORCH_X + logoFx, tY = TITLE_TORCH_Y + logoFy;
+    if (logoOn)
+    {
+        titleSpriteOn3D(t, 0, 0, rcMoss[0], 70.0f, 35.0f, logoFx, logoFy);
+        titleSpriteOn3D(t, 0, 1, rcMoss[1], 110.0f, 35.0f, logoFx, logoFy);
+        titleSpriteOn3D(t, 0, 2, rcGrass[0], 151.0f, 6.0f, logoFx, logoFy);
+        titleSpriteOn3D(t, 0, 7, rcSkel[0], 358.0f, 14.0f, logoFx, logoFy);
+        float ctx, cty, rtx, rty;
+        titleLetterTop(1, 0, logoFx, logoFy, &ctx, &cty);
+        titleLetterTop(1, 4, logoFx, logoFy, &rtx, &rty);
+        drawTitleChainPbd3D(t, 0, TITLE_CHAIN_LX, 18.0f + logoSlideY, ctx, cty);
+        drawTitleChainPbd3D(t, 1, TITLE_CHAIN_RX, 18.0f + logoSlideY, rtx, rty);
+        titleSpriteOn3D(t, 1, 0, rcMoss[0], 134.0f, 100.0f, logoFx, logoFy);
+        titleSpriteOn3D(t, 1, 1, rcMoss[1], 176.0f, 100.0f, logoFx, logoFy);
+        titleSpriteOn3D(t, 1, 2, rcGrass[1], 220.0f, 68.0f, logoFx, logoFy);
+        titleSpriteOn3D(t, 1, 3, rcVine[1], 258.0f, 96.0f, logoFx, logoFy);
+        int tf = ((int)(t*9.0f) & 1);
+        float tpx, tpy, tsc;
+        if (title3d_project(t, tX + 18.0f, tY + 18.0f, 0.5f, &tpx, &tpy, &tsc))
+        {
+            float tw = 36.0f*tsc;
+            DrawTexturePro(atlas, rcWallTorch[tf], (Rectangle){ tpx - tw*0.5f, tpy - tw*0.5f, tw, tw },
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+        }
+    }
+
+    int torchOn = logoOn && (torchFade > 0.02f);
+    float lx = tX + 26.0f, ly = tY + 6.0f;
+    float tlx = lx, tly = ly, tls = 1.0f;
+    title3d_project(t, lx, ly, 0.5f, &tlx, &tly, &tls);
+    if (torchOn)
+    {
+        for (int i = 0; i < 8; i++)
+        {
+            float ph = fmodf(t*0.5f + (float)i*0.371f, 1.0f);
+            if (ph < 0.05f) continue;
+            float ex = tlx + sinf((float)i*2.1f + t*2.3f + ph*3.0f)*(4.0f + 10.0f*ph)*tls;
+            float ey = tly - (4.0f + ph*54.0f)*tls;
+            int a = (int)(230.0f*(1.0f - ph));
+            if (a < 20) continue;
+            DrawRectangle((int)ex, (int)ey, (i & 1)? 2 : 1, (i & 1)? 2 : 1,
+                          (Color){ 255, (unsigned char)(190 - (int)(80.0f*ph)), 80, (unsigned char)a });
+        }
+    }
+    drawTitleCampfireEmbers3D(t);
+
+    if (glowTex.id != 0)
+    {
+        float lampTx, lampTy, lampAng;
+        titlePbdLampPose(&lampTx, &lampTy, &lampAng);
+        float lampPx = TITLE_LAMP_AX, lampPy = TITLE_LAMP_AY, lampSc = 1.0f;
+        title3d_project(t, lampTx + sinf(lampAng)*16.0f, lampTy + cosf(lampAng)*16.0f, 12.0f,
+                        &lampPx, &lampPy, &lampSc);
+        float lampLx = lampPx + 1.5f*sinf(t*12.0f);
+        float lampLy = lampPy + 1.0f*sinf(t*15.0f);
+        float lampFlick = 0.93f + 0.05f*sinf(t*9.7f + 0.4f) + 0.035f*sinf(t*21.3f + 0.8f) + 0.025f*sinf(t*4.1f + 0.2f);
+        float lampK = clampf(lampFlick, 0.78f, 1.00f);
+        unsigned char lgc = (unsigned char)clampf(150.0f*lampK, 0.0f, 255.0f);
+        float lampR = 175.0f*lampFlick;
+
+        const float cfGX = TITLE_CF_GX, cfGY = TITLE_CF_GY, cfPhase = TITLE_CF_PHASE;
+        float cfflick = 0.90f + 0.06f*sinf(t*12.7f) + 0.04f*sinf(t*27.3f + 1.7f) + 0.03f*sinf(t*5.1f + 0.6f);
+        float cfk = clampf(cfflick, 0.78f, 1.00f);
+        unsigned char cgc = (unsigned char)clampf(146.0f*cfk, 0.0f, 255.0f);
+        float cfr0 = 178.0f*cfflick;
+        float cfLx = cfGX + 2.5f*sinf(t*15.0f + 2.1f*cfPhase) + 1.2f*sinf(t*33.0f + cfPhase);
+        float cfLy = (cfGY - 20.0f) + 1.8f*sinf(t*12.0f + 1.3f*cfPhase);
+
+        float flick = 0.90f + 0.07f*sinf(t*11.3f) + 0.05f*sinf(t*26.7f + 0.8f) + 0.035f*sinf(t*4.7f + 0.3f);
+        float k = clampf(flick, 0.72f, 1.00f);
+        unsigned char gc = (unsigned char)clampf(150.0f*k, 0.0f, 255.0f);
+        float r0 = 265.0f*flick;
+        float jx = 6.0f*sinf(t*17.0f) + 3.0f*sinf(t*31.0f + 0.6f) + 1.5f*sinf(t*53.0f);
+        float jy = 4.0f*sinf(t*13.0f + 0.7f) + 2.0f*sinf(t*37.0f + 1.9f);
+
+        BeginBlendMode(BLEND_ADDITIVE);
+        if (torchOn)
+        {
+            float ga = (40.0f + (float)gc*0.24f)*torchFade;
+            titleGlowAt(tlx + jx*tls, tly + jy*tls, r0*tls, ga);
+        }
+        float cfSX = cfLx, cfSY = cfLy, cfSS = 1.0f;
+        title3d_project(t, cfLx, cfLy, 2.0f, &cfSX, &cfSY, &cfSS);
+        titleGlowAt(cfSX, cfSY, cfr0*cfSS, 45.0f + (float)cgc*0.22f);
+        titleGlowAt(lampLx, lampLy, lampR*lampSc, 45.0f + (float)lgc*0.22f);
+        EndBlendMode();
+    }
+
+#if CAVE_HAVE_POLISH_FX
+    drawPlayosVignette();
+    drawPlayosDust(t, 0);
+#endif
+
+    titleDrawUi(t, frame);
 }
+#endif
+
 #endif

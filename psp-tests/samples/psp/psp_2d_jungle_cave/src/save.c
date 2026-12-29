@@ -23,6 +23,7 @@ void loadHighScore(void)
 void saveHighScore(void)
 {
 #if !defined(CAVE_TEST)
+    if (gameState == GS_DEMO) return;
     char path[512];
     int v[2] = { highScore, highCave };
     int n = hal_save_write(v, (int)sizeof(v), path, (int)sizeof(path));

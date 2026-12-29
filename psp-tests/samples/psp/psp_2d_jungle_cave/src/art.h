@@ -22,6 +22,23 @@ extern const Rectangle rcSkel[2];
 extern const Rectangle rcChest[2];
 extern const Rectangle rcChick[2];
 extern const Rectangle rcPotion;
+/* Generated decorative-object pixel art (15x15 art -> 10x10 world at 1.5x detail). */
+#define ART_CRATE 0
+#define ART_BARREL 3
+#define ART_BOTTLE 6
+#define ART_BOOK 9
+#define ART_BANNER 12
+#define ART_CRYSTAL 15
+#define ART_MUSHROOM 18
+#define ART_BRAZIER 21
+#define ART_TORCH 24
+#define ART_SKULL 27
+#define ART_BONES 29
+#define ART_COBWEB 32
+#define ART_ROCK 35
+#define ART_POT 38
+#define ART_CHEST_OPEN 40
+Rectangle rcDecoArt(int id);
 
 void apx(int x, int y, Color c);
 void arect(int x, int y, int w, int h, Color c);

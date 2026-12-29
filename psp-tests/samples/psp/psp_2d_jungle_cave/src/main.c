@@ -112,15 +112,15 @@
 *       Exit is the PlayOS lifecycle TERMINATE (overlay / shell Quit Game) or SIGTERM.
 *
 *   Title screen:
-*       "CREEPY CRAWLER" logo carved from rounded pebble-like rock shapes (two-line
+*       "CREEPERS CRAWL" logo carved from rounded pebble-like rock shapes (two-line
 *       256x64 texture, each block a randomly rounded stone with 2-4 corner texels cut and
 *       dark outline notches between stones, drawn 2x, each letter drawn separately with its
 *       own random tilt (+-2.0-5.5 deg lean left/right) and offset (up/down) so the words
 *       read as hand-stacked stone; decorations follow their letter's tilt and quake
 *       translation): line 1
-*       "CREEPY" uses 3x3-px stones (6x6 px on screen), tightened so its letters nearly
+*       "CREEPERS" uses 3x3-px stones (6x6 px on screen), tightened so its letters nearly
 *       touch, carries moss, a grass tuft and a skeleton, sits on top of
-*       CRAWLER and quakes with it; line 2 "CRAWLER" keeps the big 4x4-px stones (8x8 px),
+*       CRAWL and quakes with it; line 2 "CRAWL" keeps the big 4x4-px stones (8x8 px),
 *       tightened so the letters nearly touch, and shudders slowly and
 *       smoothly like a small earthquake (gentle 0.5-1.3 Hz sines, 1-2 px) with its moss,
 *       vine, fern and the wall torch mounted on its right end. Both lines are
@@ -129,7 +129,7 @@
 *       rain sideways a little, bends campfire flames/smoke/embers, and drives translucent
 *       gust streaks + blown leaves so wind direction and strength read clearly. The rain
 *       always falls downward at a calm pace (wind never pushes it upward or reverses it). Two ceiling
-*       ledges (top-left and top-right) carry chains down to CRAWLER's C and final R.
+*       ledges (top-left and top-right) carry chains down to CRAWL's C and final L.
 *       The torch light trembles
 *       (stronger flicker, radius/brightness pulse, position jitter, additive radial glow and
 *       rising embers) over the drifting cave backdrop using the same 240x136 downscale-2
@@ -216,16 +216,9 @@ int main(void)
     TraceLog(LOG_INFO, "BOOT atlas/title/fog/vignette/backdrop/audio %.1f ms", (bootT1 - bootT0)*1000.0);
 #endif
 
-#if defined(CAVE_FIXED_SEED)
-    unsigned int seed = (unsigned int)(CAVE_FIXED_SEED);
-#else
-    unsigned int seed = (unsigned int)((long long)(GetTime()*1000000.0))*2654435761u;
-    seed ^= (unsigned int)(uintptr_t)&seed;
-    seed ^= 0xC0FFEE11u;
-#endif
-    if (seed == 0u) seed = 1u;
+    unsigned int seed = caveCampaignSeed();
     bootSeed = seed;
-    levelNo = 1;
+    levelNo = CAVE_START_LEVEL;
     caveGenerate(bootSeed);
 #if CAVE_LOG_BOOT_STAGES
     TraceLog(LOG_INFO, "BOOT level gen %.1f ms", (GetTime() - bootT1)*1000.0);
@@ -243,7 +236,7 @@ int main(void)
         int lw = 0, lh = 0, lds = 0, lfb = 0;
         hal_lightmap_info(&lw, &lh, &lds, &lfb);
         TraceLog(LOG_INFO, "CAVE lights ready=%d %dx%d downscale=%d fallback=%d lights=%d glow=%u",
-                 lightReady, lw, lh, lds, lfb, torchN, glowTex.id);
+                 lightReady, lw, lh, lds, lfb, g_game.torchTotalLevel, glowTex.id);
     }
 #endif
 
@@ -266,7 +259,8 @@ int main(void)
 #endif
     double accTime = 0.0;
     double lastTickWall = GetTime();
-    int pendingJump = 0, pendingNext = 0, pendingBack = 0;
+    int pendingJump = 0, pendingNext = 0, pendingBack = 0, pendingMenu = 0;
+    int inputGuard = 0;
 #if CAVE_ZOOM
     int pendingZoomOut = 0, pendingZoomIn = 0;
 #endif
@@ -296,18 +290,28 @@ int main(void)
                     case CAVE_LIFECYCLE_TERMINATE: evname = "TERMINATE"; break;
                     default: break;
                 }
-                TraceLog(LOG_INFO, "CAVE lifecycle event=%s", evname);
+                caveLogSpool(LOG_INFO, "CAVE lifecycle event=%s", evname);
                 switch (ev)
                 {
                     case CAVE_LIFECYCLE_FOREGROUND:
                     case CAVE_LIFECYCLE_RESUME:
+                        g_ui.titleIdleTicks = 0;
+                        inputGuard = 1;
                         if (backgrounded) { backgrounded = 0; audio_set_active(1); }
                         break;
                     case CAVE_LIFECYCLE_BACKGROUND:
+                        g_ui.titleIdleTicks = 0;
+#if CAVE_ATTRACT_DEMO
+                        if (gameState == GS_DEMO) endAttractDemo("lifecycle");
+#endif
                         if (!backgrounded) { backgrounded = 1; audio_set_active(0); }
                         break;
                     case CAVE_LIFECYCLE_SUSPEND:
                         saveHighScore();
+                        g_ui.titleIdleTicks = 0;
+#if CAVE_ATTRACT_DEMO
+                        if (gameState == GS_DEMO) endAttractDemo("lifecycle");
+#endif
                         if (!backgrounded) { backgrounded = 1; audio_set_active(0); }
                         break;
                     case CAVE_LIFECYCLE_TERMINATE:
@@ -328,7 +332,7 @@ int main(void)
             hal_fps_timer_reset();
             lastTickWall = GetTime();
             accTime = 0.0;
-            pendingJump = pendingNext = pendingBack = 0;
+            pendingJump = pendingNext = pendingBack = pendingMenu = 0;
 #if CAVE_ZOOM
             pendingZoomOut = pendingZoomIn = 0;
 #endif
@@ -338,6 +342,7 @@ int main(void)
             continue;
         }
         if (hal_window_should_close()) break;
+        caveLogFlushOne();
         int ticks = 1;
         float alpha = 1.0f;
         if (interpMode)
@@ -360,6 +365,7 @@ int main(void)
                            IsGamepadButtonPressed(0, GAMEPAD_BUTTON_MIDDLE_LEFT);
             pendingBack |= IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_FACE_RIGHT) ||
                            IsGamepadButtonPressed(0, GAMEPAD_BUTTON_MIDDLE_LEFT);
+            pendingMenu |= IsGamepadButtonPressed(0, GAMEPAD_BUTTON_MIDDLE_LEFT);
 #if CAVE_ZOOM
             pendingZoomOut |= IsGamepadButtonPressed(0, GAMEPAD_BUTTON_LEFT_TRIGGER_1);
             pendingZoomIn |= IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_TRIGGER_1);
@@ -378,6 +384,7 @@ int main(void)
             if (interpMode) render_prev_snapshot();
 #endif
 #if defined(CAVE_TEST)
+            (void)inputGuard;
             in = testInput(tickFrame);
             if (tickFrame == 340) testForceCollectAll();
             updateGame(dt, &in);
@@ -391,12 +398,12 @@ int main(void)
             if (interpMode)
             {
 #if CAVE_ZOOM
-                in = readInputLatched(pendingJump, pendingNext, pendingBack, pendingZoomOut, pendingZoomIn);
+                in = readInputLatched(pendingJump, pendingNext, pendingBack, pendingMenu, pendingZoomOut, pendingZoomIn);
                 pendingZoomOut = pendingZoomIn = 0;
 #else
-                in = readInputLatched(pendingJump, pendingNext, pendingBack, 0, 0);
+                in = readInputLatched(pendingJump, pendingNext, pendingBack, pendingMenu, 0, 0);
 #endif
-                pendingJump = pendingNext = pendingBack = 0;
+                pendingJump = pendingNext = pendingBack = pendingMenu = 0;
             }
             else
 #endif
@@ -404,9 +411,26 @@ int main(void)
                 in = readInput();
             }
 #endif
-            if (gameState == GS_PLAY) updateGame(dt, &in);
+            if (inputGuard)
+            {
+                /* Overlay/dialog buttons can still be held when the game comes back to
+                 * foreground: swallow input until everything is released so the press
+                 * cannot move/confirm the game menu or fire a gameplay action. */
+                if (!inputAny(&in)) inputGuard = 0;
+                in = (CaveInput){ 0 };
+            }
+#if CAVE_ATTRACT_DEMO
+            if (gameState == GS_DEMO) updateAttractDemo(dt, &in);
+            else
+#endif
+            if (gameState == GS_PAUSE) updatePauseMenu(dt, &in);
+            else if (gameState == GS_PLAY)
+            {
+                if (in.menuPressed) openPauseMenu(&in);
+                else updateGame(dt, &in);
+            }
             else updateTitle(dt, &in, t);
-            if ((gameState == GS_PLAY) && !camInit) updateCamera(dt);
+            if (((gameState == GS_PLAY) || (gameState == GS_DEMO)) && !camInit) updateCamera(dt);
             if (((tickFrame % 10) == 9) || (tickFrame == 0))
             {
 #if defined(TITLE_TEST)
@@ -426,7 +450,7 @@ int main(void)
 #if CAVE_HUD_FPS_WALLCLOCK
                 hud_fps_wall = (float)fps;
 #endif
-                if (FRAMES <= 0) TraceLog(LOG_INFO, "FRAME %d fps %d", tickFrame + 1, fps);
+                if (FRAMES <= 0) caveLogSpool(LOG_INFO, "FRAME %d fps %d", tickFrame + 1, fps);
                 hal_idle_tick();
             }
         }
@@ -466,13 +490,14 @@ int main(void)
             if (nowP - lastPresentT >= 1.0)
             {
                 int pfps = (int)((double)presentFrames/(nowP - lastPresentT) + 0.5);
-                TraceLog(LOG_INFO, "PRESENT fps=%d logic=%d dropped=%d", pfps, 60, droppedTicks);
+                caveLogSpool(LOG_INFO, "PRESENT fps=%d logic=%d dropped=%d", pfps, 60, droppedTicks);
                 presentFrames = 0;
                 lastPresentT = nowP;
             }
         }
     }
 
+    caveLogFlushAll();
     double elapsed = GetTime() - startTime;
     double avgMs = (frame > 0)? (elapsed*1000.0)/(double)frame : 0.0;
     double frameAvg = (frame > 0)? (sumFrame/(double)frame)*1000.0 : 0.0;
@@ -504,6 +529,8 @@ int main(void)
     audio_close();
     TraceLog(LOG_INFO, "DONE frames %d", frame);
 
+    worldFreeLevel();
+    render3d_shutdown();
     hal_shutdown();
 #if CAVE_HAVE_POST_PASS
     TraceLog(LOG_INFO, "CAVE shutdown complete");

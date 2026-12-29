@@ -24,12 +24,7 @@ CaveInput testInput(int frame)
 
 void testForceCollectAll(void)
 {
-    for (int i = 0; i < chickN; i++)
-    {
-        if (chicks[i].taken) continue;
-        chicks[i].taken = 1;
-        chicksGot++;
-    }
+    worldForceCollectAllChicks();
     TraceLog(LOG_INFO, "CAVE TEST force-collect chicks=%d/%d", chicksGot, chicksTotal);
 }
 #endif

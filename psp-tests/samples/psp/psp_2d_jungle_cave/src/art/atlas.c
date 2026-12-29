@@ -1,4 +1,6 @@
 #include "cave.h"
+#include "atlas_rework.h"
+#include "deco_art.h"
 
 /* ------------------------------------------------------------------------------------------
  * Procedural atlas (image pixels are logical pixels; Camera2D zoom 2.25 scales them 1.5x)
@@ -1417,6 +1419,8 @@ void buildAtlas(void)
                     p[(98 + j)*ATLW + dx + i] = p[(98 + j)*ATLW + sx + (19 - i)];
         }
     }
+    atlasApplyRework();
+    atlasApplyDecoArt();
     atlas = LoadTextureFromImage(atlasImg);
     SetTextureFilter(atlas, TEXTURE_FILTER_POINT);
     UnloadImage(atlasImg);
@@ -1446,4 +1450,9 @@ const Rectangle rcSkel[2]  = { { 0, 80, 24, 15 }, { 24, 80, 24, 15 } };
 const Rectangle rcChest[2] = { { 90, 68, 18, 15 }, { 108, 68, 18, 15 } };
 const Rectangle rcChick[2] = { { 48, 80, 12, 12 }, { 60, 80, 12, 12 } };
 const Rectangle rcPotion = { 72, 80, 9, 15 };
+Rectangle rcDecoArt(int id)
+{
+    if ((id < 0) || (id >= DECO_ART_COUNT)) id = 0;
+    return (Rectangle){ (float)decoArtX[id], (float)decoArtY[id], (float)DECO_ART_W, (float)DECO_ART_H };
+}
 

@@ -4,11 +4,12 @@ VSYNC ?= 1
 CLOCK ?= 333
 
 CORE_SRCS = src/main.c src/state.c src/game.c src/save.c src/input.c src/tests.c src/scene.c \
-            src/art/atlas.c src/world/world.c src/world/camera.c src/audio/audio.c \
+            src/art/atlas.c src/world/world.c src/world/chunk.c src/world/camera.c src/audio/audio.c \
             src/render/backdrop.c src/render/foreground.c src/render/entities.c \
             src/render/world.c src/render/lighting.c src/render/hud.c src/render/fx.c \
-            src/ui/title.c
-PLAT_SRCS = platform/psp/hal_psp.c platform/psp/psp_counters.c
+            src/ui/title.c src/ui/pause.c src/attract.c src/render3d/render3d.c \
+            src/render3d/model3d.c src/render3d/tex3d.c src/render3d/title3d.c
+PLAT_SRCS = platform/psp/hal_psp.c platform/psp/hal3d_psp.c platform/psp/psp_counters.c
 OBJS = $(CORE_SRCS:.c=.o) $(PLAT_SRCS:.c=.o)
 include ../../Makefile.inc
 
@@ -31,10 +32,24 @@ CAVE_DEPTH_SHADOWS ?= 1
 CAVE_DEPTH_HERO_LIGHT ?= 1
 CAVE_DEPTH_MIST ?= 0
 CAVE_DEPTH_TINT ?= 1
+CAVE_ATTRACT_DEMO ?= 1
+CAVE_DEMO_IDLE_SEC ?= 60.0f
+CAVE_DEMO_PLAY_SEC ?= 30.0f
+CAVE_RENDER3D ?= 1
+CAVE_START_LEVEL ?= 1
+CAVE_CHUNK_STORE ?= 0
+CAVE_DEFER_LOGS ?=
 CFLAGS += -DFRAMES=$(FRAMES) -DVSYNC=$(VSYNC) -I../../../profile
 CFLAGS += -DCAVE_PLATFORM_PSP=1 -I$(CURDIR)/src -I$(CURDIR)/platform/include -I$(CURDIR)/assets
 CFLAGS += -DCAVE_LIGHTS=$(LIGHTS) -DCAVE_LIGHT_DOWNSCALE=$(LIGHT_DOWNSCALE)
 CFLAGS += -DCAVE_INTERP=$(INTERP)
+CFLAGS += -DCAVE_ATTRACT_DEMO=$(CAVE_ATTRACT_DEMO) -DCAVE_DEMO_IDLE_SEC=$(CAVE_DEMO_IDLE_SEC) -DCAVE_DEMO_PLAY_SEC=$(CAVE_DEMO_PLAY_SEC)
+CFLAGS += -DCAVE_RENDER3D=$(CAVE_RENDER3D)
+CFLAGS += -DCAVE_START_LEVEL=$(CAVE_START_LEVEL)
+CFLAGS += -DCAVE_CHUNK_STORE=$(CAVE_CHUNK_STORE)
+ifneq ($(CAVE_DEFER_LOGS),)
+CFLAGS += -DCAVE_DEFER_LOGS=$(CAVE_DEFER_LOGS)
+endif
 CFLAGS += -DCAVE_ZOOM=$(CAVE_ZOOM) -DCAVE_ZOOM_EASE=$(CAVE_ZOOM_EASE) -DCAVE_ZOOM_PROBE=$(CAVE_ZOOM_PROBE)
 CFLAGS += -DCAVE_DEPTH=$(CAVE_DEPTH) -DCAVE_DEPTH_FG=$(CAVE_DEPTH_FG) \
           -DCAVE_DEPTH_SHADOWS=$(CAVE_DEPTH_SHADOWS) -DCAVE_DEPTH_HERO_LIGHT=$(CAVE_DEPTH_HERO_LIGHT) \

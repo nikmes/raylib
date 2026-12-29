@@ -7,6 +7,7 @@
 #include "hal/hal.h"
 #include "art.h"
 #include "world.h"
+#include "world/chunk.h"
 #include "camera.h"
 #include "render.h"
 #include "audio.h"
@@ -15,5 +16,8 @@
 #include "save.h"
 #include "game.h"
 #include "ui_title.h"
+#include "ui/pause.h"
+#include "attract.h"
+#include "render3d/render3d.h"
 
 #endif /* CAVE_H */

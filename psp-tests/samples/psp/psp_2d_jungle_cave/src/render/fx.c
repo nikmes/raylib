@@ -187,7 +187,10 @@ void drawGameplayMist(float t)
         if (off < 0.0f) off += 512.0f;
         int a = (int)(bandA[b] + 4.0f*sinf(t*0.3f + (float)b*1.7f));
         if (a < 0) a = 0;
-        Color c = { 170, 188, 214, (unsigned char)a };
+        unsigned char thr = 255, thg = 255, thb = 255;
+        worldThemeLight(worldLevelTheme(), &thr, &thg, &thb);
+        Color c = { (unsigned char)((170*thr)/255), (unsigned char)((188*thg)/255),
+                    (unsigned char)((214*thb)/255), (unsigned char)a };
         float x0 = off - 512.0f;
         for (int k = 0; k < 2; k++)
             DrawTexturePro(fogTex, (Rectangle){ 0.0f, 0.0f, (float)FOG_W, (float)FOG_H },

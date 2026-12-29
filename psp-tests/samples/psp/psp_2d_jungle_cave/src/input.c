@@ -20,6 +20,7 @@ CaveInput readInput(void)
                      IsGamepadButtonPressed(0, GAMEPAD_BUTTON_MIDDLE_LEFT);
     in.backPressed = IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_FACE_RIGHT) ||
                      IsGamepadButtonPressed(0, GAMEPAD_BUTTON_MIDDLE_LEFT);
+    in.menuPressed = IsGamepadButtonPressed(0, GAMEPAD_BUTTON_MIDDLE_LEFT);
 #if CAVE_ZOOM
     in.zoomOutPressed = IsGamepadButtonPressed(0, GAMEPAD_BUTTON_LEFT_TRIGGER_1);
     in.zoomInPressed = IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_TRIGGER_1);
@@ -45,12 +46,13 @@ CaveInput readInput(void)
 }
 #if CAVE_INTERP
 /* same input sample, with button-press edges latched across render frames */
-CaveInput readInputLatched(int jumpP, int nextP, int backP, int zoomOutP, int zoomInP)
+CaveInput readInputLatched(int jumpP, int nextP, int backP, int menuP, int zoomOutP, int zoomInP)
 {
     CaveInput in = readInput();
     in.jumpPressed = jumpP;
     in.nextPressed = nextP;
     in.backPressed = backP;
+    in.menuPressed = menuP;
     in.zoomOutPressed = zoomOutP;
     in.zoomInPressed = zoomInP;
     return in;
@@ -58,3 +60,12 @@ CaveInput readInputLatched(int jumpP, int nextP, int backP, int zoomOutP, int zo
 #endif
 #endif
 
+int inputAny(const CaveInput *in)
+{
+    if (in == NULL) return 0;
+    return in->left || in->right || in->up || in->down ||
+           in->jumpPressed || in->jumpHeld || in->shootHeld ||
+           in->nextPressed || in->backPressed || in->menuPressed ||
+           in->zoomOutPressed || in->zoomInPressed ||
+           (fabsf(in->analogX) > 0.0001f);
+}

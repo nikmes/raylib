@@ -5,12 +5,10 @@
 
 void startNewRun(void)
 {
-    levelNo = 1;
+    levelNo = CAVE_START_LEVEL;
     runScore = 0;
-    unsigned int addrSeed = (unsigned int)(uintptr_t)&bootSeed;
-    unsigned int s = hash32((unsigned int)((long long)(GetTime()*1000000.0))*2654435761u ^
-                            addrSeed ^ 0xA5A5F00Du);
-    if (s == 0u) s = 1u;
+    g_ui.titleIdleTicks = 0;
+    unsigned int s = caveCampaignSeed();
     caveGenerate(s);
     levelMsgT = 0.0f;
     gameState = GS_PLAY;
@@ -23,12 +21,13 @@ void startNewRun(void)
 #endif
     viewZoom = viewZoomRender = ZOOM*ZOOM_PRESETS[zoomPreset];
 #endif
-    TraceLog(LOG_INFO, "CAVE start run seed=%08x", s);
+    caveLogSpool(LOG_INFO, "CAVE start run seed=%08x", s);
 }
 #endif
 
 void updateGame(float dt, const CaveInput *in)
 {
+    worldUpdateStreaming(plX, plY);
     levelMsgT += dt;
     if (shootCooldown > 0.0f) shootCooldown -= dt;
     if (shootFlash > 0.0f) shootFlash -= dt;
@@ -55,6 +54,13 @@ void updateGame(float dt, const CaveInput *in)
     if (moveAxis == 0.0f) moveAxis = clampf(in->analogX, -1.0f, 1.0f);
     int move = (moveAxis > 0.0f)? 1 : ((moveAxis < 0.0f)? -1 : 0);
     int wasGrounded = grounded;
+
+    if (onRope)
+    {
+        /* refresh vertical bounds while climbing: streaming window changes can expose
+         * more rope, and the ceiling clamp must use the current rope top */
+        if (!findRopeOverlap()) { onRope = 0; grounded = 0; }
+    }
 
     if (onRope)
     {
@@ -184,7 +190,7 @@ void updateGame(float dt, const CaveInput *in)
                 {
                     int ru = lr, rd = lr;
                     while ((ru > 0) && (tileAt(lc, ru - 1) == T_LADDER)) ru--;
-                    while ((rd < LEVEL_H - 1) && (tileAt(lc, rd + 1) == T_LADDER)) rd++;
+                    while ((rd < worldH - 1) && (tileAt(lc, rd + 1) == T_LADDER)) rd++;
                     ropeCol = lc;
                     ropeCenterX = (float)lc*TILE + TILE*0.5f;
                     ropeTopY = (float)ru*TILE;
@@ -227,16 +233,24 @@ void updateGame(float dt, const CaveInput *in)
     collectPickups();
     updateBullets(dt);
     updateFx(dt);
+    worldUpdateStreaming(plX, plY);
+    ropePbdUpdate(dt);
+    lampPbdUpdate(dt);
+    hangPbdUpdate(dt);
+    worldDeltaFlushStep();
 
     if (!levelComplete && (chicksTotal > 0) && (chicksGot >= chicksTotal))
     {
         levelComplete = 1;
         completeT = 0.0f;
         runScore += 250;
-        if (levelNo > highCave) highCave = levelNo;
-        if (runScore > highScore) highScore = runScore;
-        saveHighScore();
-        TraceLog(LOG_INFO, "CAVE complete level=%d chicks=%d/%d potions=%d score=%d",
+        if (gameState != GS_DEMO)
+        {
+            if (levelNo > highCave) highCave = levelNo;
+            if (runScore > highScore) highScore = runScore;
+            saveHighScore();
+        }
+        caveLogSpool(LOG_INFO, "CAVE complete level=%d chicks=%d/%d potions=%d score=%d",
                  levelNo, chicksGot, chicksTotal, potionsGot, runScore);
     }
 

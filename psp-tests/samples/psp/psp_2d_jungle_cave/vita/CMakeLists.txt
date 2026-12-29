@@ -47,6 +47,9 @@ option(CAVE_DEPTH_SHADOWS "Depth pass 1 ground shadows + entity y-sort" ON)
 option(CAVE_DEPTH_HERO_LIGHT "Depth pass 1 hero lantern light + lowered ambient" ON)
 option(CAVE_DEPTH_MIST "Depth pass 1 layered dust + gameplay mist" ON)
 option(CAVE_DEPTH_TINT "Depth pass 1 per-plane gameplay backdrop tints" ON)
+option(CAVE_ATTRACT_DEMO "Idle-title attract demo + in-game pause menu (forced OFF in CAVE_TEST/TITLE_TEST)" ON)
+set(CAVE_DEMO_IDLE_SEC "60.0f" CACHE STRING "Attract demo idle threshold in seconds")
+set(CAVE_DEMO_PLAY_SEC "30.0f" CACHE STRING "Attract demo play duration in seconds")
 
 if(CAVE_PROFILE)
     set(V2D_PROFILING ON CACHE BOOL "Enable built-in v2d profiling spans" FORCE)
@@ -105,6 +108,8 @@ add_executable(psp_2d_jungle_cave
     "${VITA_SRC}/render/hud.c"
     "${VITA_SRC}/render/fx.c"
     "${VITA_SRC}/ui/title.c"
+    "${VITA_SRC}/ui/pause.c"
+    "${VITA_SRC}/attract.c"
     "${VITA_PLAT}/hal_vita.c"
     "${VITA_PLAT}/vita_compat.c"
     "${VITA_PLAT}/vita_post.c"
@@ -194,6 +199,15 @@ if(CAVE_DEPTH_TINT)
 else()
     target_compile_definitions(psp_2d_jungle_cave PRIVATE CAVE_DEPTH_TINT=0)
 endif()
+
+if(CAVE_ATTRACT_DEMO)
+    target_compile_definitions(psp_2d_jungle_cave PRIVATE CAVE_ATTRACT_DEMO=1)
+else()
+    target_compile_definitions(psp_2d_jungle_cave PRIVATE CAVE_ATTRACT_DEMO=0)
+endif()
+target_compile_definitions(psp_2d_jungle_cave PRIVATE
+    CAVE_DEMO_IDLE_SEC=${CAVE_DEMO_IDLE_SEC}
+    CAVE_DEMO_PLAY_SEC=${CAVE_DEMO_PLAY_SEC})
 if(NOT CAVE_ZOOM_TEST_INDEX STREQUAL "")
     if(NOT CAVE_ZOOM_TEST_INDEX MATCHES "^[0-3]$")
         message(FATAL_ERROR "CAVE_ZOOM_TEST_INDEX must be 0..3 (got '${CAVE_ZOOM_TEST_INDEX}')")

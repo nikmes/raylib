@@ -36,12 +36,16 @@ typedef struct {
     int has_interp;
     int has_lifecycle;
     int has_save_api;
+    int has_chunk_store;
+    int has_delta_journal;
     int has_profiling;
     int has_video_bounds;
     int audio_ogg;
     int audio_thunder_synth;
     int hud_fps_wallclock;
     int title_back_quits;
+    int has_quit;
+    int has_render3d;
     int glow_tex_n;
     int fog_w, fog_h;
     int mist_bands;
@@ -95,6 +99,29 @@ void hal_lightmap_shutdown(void);
 /* save I/O (platform write semantics included) */
 int hal_save_read(void *buf, int bytes, char *path_out, int path_out_size);
 int hal_save_write(const void *buf, int bytes, char *path_out, int path_out_size);
+
+/* optional memory-card chunk cache/store (fixed 2 KB aligned slots) */
+#define HAL_CHUNK_SLOT_BYTES 2048
+static inline unsigned int hal_chunk_slot_index(unsigned int seed, unsigned int key, unsigned int slots)
+{
+    unsigned int h = seed ^ (key*0x9E3779B1u);
+    h ^= h >> 15;
+    h *= 0x85EBCA6Bu;
+    h ^= h >> 13;
+    return h & (slots - 1u);
+}
+int  hal_chunk_store_read(unsigned int levelSeed, unsigned int key, void *buf, int cap);
+int  hal_chunk_store_write(unsigned int levelSeed, unsigned int key, const void *buf, int len);
+void hal_chunk_store_flush(void);
+
+/* sparse delta journal: 16-byte header {magic, version, tag, roomCount} + 68-byte records
+ * indexed directly by roomIdx (valid byte + 63 mask bytes + crc32). */
+#define HAL_DELTA_HEADER_BYTES 16
+#define HAL_DELTA_RECORD_BYTES 68
+#define HAL_DELTA_PAYLOAD_BYTES 63
+#define HAL_DELTA_SLOTS 1048576u
+int  hal_delta_read(unsigned int tag, unsigned int roomIdx, void *buf, int cap);
+int  hal_delta_write(unsigned int tag, unsigned int roomIdx, const void *buf, int len);
 
 /* profiling counters */
 void   hal_profile_reset(void);

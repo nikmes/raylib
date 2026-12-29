@@ -24,6 +24,7 @@
 #if CAVE_PLATFORM_PSP
   #define CAVE_TARGET_NAME "psp"
   #define CAVE_HAVE_HD_LAYERS 0
+  #define CAVE_HAVE_CHUNK_STORE 1
   #define CAVE_HAVE_SCREEN_CAMERA 0
   #define CAVE_HAVE_POST_PASS 0
   #define CAVE_HAVE_VIDEO_BOUNDS 0
@@ -47,9 +48,13 @@
   #define CAVE_SAVE_LOG 0
   #define CAVE_CREDITS_PLATFORM_LINE "BUILT ON RAYLIB-PSP - NATIVE PSPGU"
   #define CAVE_NEXT_CAVE_HINT "X / START: NEXT CAVE"
+  #define CAVE_PAUSE_HINT_ROOT "X: SELECT   O/SELECT: RESUME"
+  #define CAVE_PAUSE_HINT_SUB "X: TOGGLE   O/SELECT: BACK"
+  #define CAVE_TITLE_QUIT_HINT ""
 #elif CAVE_PLATFORM_VITA
   #define CAVE_TARGET_NAME "vita"
   #define CAVE_HAVE_HD_LAYERS 1
+  #define CAVE_HAVE_CHUNK_STORE 1
   #define CAVE_HAVE_SCREEN_CAMERA 1
   #define CAVE_HAVE_POST_PASS 1
   #define CAVE_HAVE_VIDEO_BOUNDS 0
@@ -69,9 +74,13 @@
   #define CAVE_SAVE_LOG 1
   #define CAVE_CREDITS_PLATFORM_LINE "BUILT ON RAYLIB-PSP - NATIVE PSPGU"
   #define CAVE_NEXT_CAVE_HINT "X / START: NEXT CAVE"
+  #define CAVE_PAUSE_HINT_ROOT "X: SELECT   O/SELECT: RESUME"
+  #define CAVE_PAUSE_HINT_SUB "X: TOGGLE   O/SELECT: BACK"
+  #define CAVE_TITLE_QUIT_HINT "O / SELECT: QUIT"
 #elif CAVE_PLATFORM_PLAYOS
   #define CAVE_TARGET_NAME "playos"
   #define CAVE_HAVE_HD_LAYERS 1
+  #define CAVE_HAVE_CHUNK_STORE 1
   #define CAVE_HAVE_SCREEN_CAMERA 1
   #define CAVE_HAVE_POST_PASS 1
   #define CAVE_HAVE_VIDEO_BOUNDS 1
@@ -87,13 +96,17 @@
   #define CAVE_AUDIO_OGG 0
   #define CAVE_AUDIO_THUNDER_SYNTH 0
   #define CAVE_LOG_BOOT_STAGES 0
-  #define CAVE_TITLE_BACK_QUITS 0
+  #define CAVE_TITLE_BACK_QUITS 1
   #define CAVE_SAVE_LOG 1
   #define CAVE_CREDITS_PLATFORM_LINE "BUILT ON RAYLIB 6.0 - PLAYOS SDK"
   #define CAVE_NEXT_CAVE_HINT "A / START: NEXT CAVE"
+  #define CAVE_PAUSE_HINT_ROOT "A: SELECT   B/SELECT: RESUME"
+  #define CAVE_PAUSE_HINT_SUB "A: TOGGLE   B/SELECT: BACK"
+  #define CAVE_TITLE_QUIT_HINT "B / SELECT: QUIT"
 #else /* CAVE_PLATFORM_STUB: headless/portable proof profile */
   #define CAVE_TARGET_NAME "stub"
   #define CAVE_HAVE_HD_LAYERS 0
+  #define CAVE_HAVE_CHUNK_STORE 0
   #define CAVE_HAVE_SCREEN_CAMERA 0
   #define CAVE_HAVE_POST_PASS 0
   #define CAVE_HAVE_VIDEO_BOUNDS 0
@@ -113,6 +126,34 @@
   #define CAVE_SAVE_LOG 0
   #define CAVE_CREDITS_PLATFORM_LINE "BUILT ON RAYLIB - PORTABLE CORE"
   #define CAVE_NEXT_CAVE_HINT "X / START: NEXT CAVE"
+  #define CAVE_PAUSE_HINT_ROOT "X: SELECT   B/SELECT: RESUME"
+  #define CAVE_PAUSE_HINT_SUB "X: TOGGLE   B/SELECT: BACK"
+  #define CAVE_TITLE_QUIT_HINT ""
+#endif
+
+#ifndef CAVE_CHUNK_STORE
+    /* Card-backed chunk store is opt-in. Synchronous card I/O in worldInitLevel
+     * measured 55-95 ms hitches on PS Vita at attract-demo start / level change,
+     * while procedural generation is fast enough without it. Enable explicitly
+     * with -DCAVE_CHUNK_STORE=1 (or CMake/Makefile CAVE_CHUNK_STORE=1). */
+    #define CAVE_CHUNK_STORE 0
+#endif
+
+#ifndef CAVE_DELTA_JOURNAL
+    /* Sparse per-room delta persistence (write-behind journal) for evicted LRU rooms. */
+    #define CAVE_DELTA_JOURNAL 1
+#endif
+
+#ifndef CAVE_DEFER_LOGS
+    /* Gameplay/event logs are formatted and queued, then flushed one line per frame.
+     * On PS Vita each synchronous TraceLog write measured ~4 ms; bursts at demo start
+     * and pickups pushed frames past vsync. Test arms keep direct logging so parity
+     * baselines are unchanged. */
+    #if defined(CAVE_TEST) || defined(TITLE_TEST)
+        #define CAVE_DEFER_LOGS 0
+    #else
+        #define CAVE_DEFER_LOGS 1
+    #endif
 #endif
 
 /* Legacy option defaults per profile (an explicit -D always wins). */
@@ -236,6 +277,24 @@
 #endif
 #ifndef CAVE_ZOOM_TEST_INDEX
     #define CAVE_ZOOM_TEST_INDEX 1
+#endif
+#ifndef CAVE_ATTRACT_DEMO
+    #define CAVE_ATTRACT_DEMO 1
+#endif
+#if defined(CAVE_TEST) || defined(TITLE_TEST)
+    #undef CAVE_ATTRACT_DEMO
+    #define CAVE_ATTRACT_DEMO 0
+#endif
+#ifndef CAVE_RENDER3D
+    #if CAVE_PLATFORM_VITA
+        #define CAVE_RENDER3D 0
+    #else
+        #define CAVE_RENDER3D 1
+    #endif
+#endif
+#if defined(CAVE_TEST) || defined(TITLE_TEST)
+    #undef CAVE_RENDER3D
+    #define CAVE_RENDER3D 0
 #endif
 #ifndef CAVE_BACKDROP_2X
     #define CAVE_BACKDROP_2X 0

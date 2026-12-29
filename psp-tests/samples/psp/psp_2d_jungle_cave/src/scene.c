@@ -31,15 +31,33 @@ void renderScene(float tDraw, int frame)
     (void)frame;
     render_gameplay(tDraw, frame);
 #else
-    if (gameState == GS_PLAY)
+    if ((gameState == GS_PLAY) || (gameState == GS_DEMO) || (gameState == GS_PAUSE))
     {
-        render_gameplay(tDraw, frame);
+        if (!(render3d_is_active() && render3d_render_gameplay(tDraw, frame)))
+            render_gameplay(tDraw, frame);
+#if CAVE_ATTRACT_DEMO
+        if (gameState == GS_DEMO)
+        {
+            hal_screen_begin();
+            drawDemoBadge();
+            hal_screen_end();
+        }
+#endif
+        if (gameState == GS_PAUSE)
+        {
+            hal_screen_begin();
+            drawPauseMenu(tDraw);
+            hal_screen_end();
+        }
     }
     else
     {
-        hal_screen_begin();
-        drawTitleScreen(tDraw, frame);
-        hal_screen_end();
+        if (!(render3d_is_active() && render3d_render_title(tDraw, frame)))
+        {
+            hal_screen_begin();
+            drawTitleScreen(tDraw, frame);
+            hal_screen_end();
+        }
     }
 #endif
     hal_frame_end();

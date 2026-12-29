@@ -4,14 +4,32 @@
 #include "core.h"
 
 typedef struct {
-    unsigned char tiles[LEVEL_H][LEVEL_W];
-    unsigned char usedCells[LEVEL_H][LEVEL_W];
-    Edge edges[EDGE_N];
-    int uf[ROOM_N];
+    int gridW, gridH, worldW, worldH, roomCount, edgeCount, roomConnected;
+    /* Variable room layout: per-axis widths/heights + 32-bit tile origin prefixes. */
+    unsigned char colW[CAVE_MAX_ROOMS_X];
+    unsigned char rowH[CAVE_MAX_ROOMS_Y];
+    int colX0[CAVE_MAX_ROOMS_X + 1];
+    int rowY0[CAVE_MAX_ROOMS_Y + 1];
+    /* Sparse delta LRU (no dense per-room arrays). */
+    DeltaSlot deltaSlots[CAVE_DELTA_SLOTS];
+    unsigned int deltaClock;
+    unsigned int deltaTag;
+    CaveChunk chunks[CHUNK_ACTIVE_N];
+    CavePrefetchChunk prefetch[CHUNK_PREFETCH_SLOTS];
+    int activeMap[CHUNK_ACTIVE_N];
+    int chunkCx, chunkCy, chunkGridW, chunkGridH;
+    unsigned int chunkStamp;
+    int chunkGenCount, chunkCacheHit, chunkCacheMiss, chunkEvictCount, chunkOverflowWarned;
+    int potionsTotalLevel, torchTotalLevel, decoTotalLevel, dripTotalLevel, potTotalLevel;
+    int chicksTotal, chicksGot, chicksRequired, chicksAllCollected;
+    int potionsGot;
+    int potsBroken;
     unsigned int lf;
     unsigned int lseed;
+    unsigned int levelSig;
     unsigned int bootSeed;
     int levelNo;
+    LevelPlan levelPlan;
     float plX, plY, plVx, plVy;
     int grounded, onRope, ropeGrabLock, ropeCol;
     float ropeCenterX, ropeTopY, ropeBotY;
@@ -21,17 +39,6 @@ typedef struct {
     float runDustAcc;
     int camInit;
     float shootCooldown, shootFlash;
-    Torch torches[TORCH_MAX];
-    int torchN;
-    Deco decos[DECO_MAX];
-    int decoN;
-    Drip drips[DRIP_MAX];
-    int dripN;
-    Pickup chicks[CHICK_MAX];
-    int chickN, chicksTotal, chicksGot;
-    Pickup potions[POTION_MAX];
-    int potionN, potionsGot;
-    int potsBroken;
     Bullet bullets[BULLET_MAX];
     Fx fx[FX_MAX];
     int fxN;
@@ -40,6 +47,8 @@ typedef struct {
     float completeT;
     float levelMsgT;
     int climbKind, climbTopRow;
+    RopePbd ropes[ROPE_PBD_CHAINS];
+    HangPbd hangChains[HANG_PBD_MAX];
     int runScore, highScore, highCave;
 } CaveGame;
 
@@ -60,7 +69,7 @@ typedef struct {
     float dbgLightR;
     int dbgLightG, dbgLightB;
     float hud_fps_wall;
-    DepthSortItem s_depthSort[CHICK_MAX + POTION_MAX + 1];
+    DepthSortItem s_depthSort[DEPTH_SORT_MAX];
 } CaveRender;
 
 typedef struct {
@@ -79,11 +88,16 @@ typedef struct {
     int gameState;
     int menuSel, optSel;
     int musicEnabled, sfxEnabled, hudBarEnabled;
+    int render3d;
     float creditsScroll, creditsIntro;
     int creditsFontSmooth;
     float titleWindTravel;
+    PbdChain titleChains[3];
     float rTitleWindTravel, rCreditsIntro, rCreditsScroll;
     float rprevCreditsIntro, rprevCreditsScroll, rprevTitleWindTravel;
+    int titleIdleTicks;
+    int demoTicks;
+    int pauseSel, pauseOptSel, pauseSub;
 } CaveUi;
 
 extern CaveGame   g_game;
@@ -95,10 +109,12 @@ void cave_state_init(void);
 
 /* Internal shorthand: existing code keeps its original names and resolves to the state
  * structs above. New code should prefer explicit g_* access. */
-#define tiles        (g_game.tiles)
-#define usedCells    (g_game.usedCells)
-#define edges        (g_game.edges)
-#define uf           (g_game.uf)
+#define gridW        (g_game.gridW)
+#define gridH        (g_game.gridH)
+#define worldW       (g_game.worldW)
+#define worldH       (g_game.worldH)
+#define roomCount    (g_game.roomCount)
+#define edgeCount    (g_game.edgeCount)
 #define lf           (g_game.lf)
 #define lseed        (g_game.lseed)
 #define bootSeed     (g_game.bootSeed)
@@ -124,18 +140,10 @@ void cave_state_init(void);
 #define camInit      (g_game.camInit)
 #define shootCooldown (g_game.shootCooldown)
 #define shootFlash   (g_game.shootFlash)
-#define torches      (g_game.torches)
-#define torchN       (g_game.torchN)
-#define decos        (g_game.decos)
-#define decoN        (g_game.decoN)
-#define drips        (g_game.drips)
-#define dripN        (g_game.dripN)
-#define chicks       (g_game.chicks)
-#define chickN       (g_game.chickN)
 #define chicksTotal  (g_game.chicksTotal)
 #define chicksGot    (g_game.chicksGot)
-#define potions      (g_game.potions)
-#define potionN      (g_game.potionN)
+#define chicksRequired (g_game.chicksRequired)
+#define chicksAllCollected (g_game.chicksAllCollected)
 #define potionsGot   (g_game.potionsGot)
 #define potsBroken   (g_game.potsBroken)
 #define bullets      (g_game.bullets)
