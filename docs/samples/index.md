@@ -541,9 +541,11 @@ follows with ~7.5 px lag and settles at 109.78 / 109.92 after the player stops. 
 backdrop is stretched to the full 272 px height so the parallax rock reaches the top edge
 (sampled top 8 rows now contain 23 distinct colours instead of a flat gradient strip).
 
-Source: `psp-tests/samples/psp/psp_2d_jungle_cave/`. Build with `make` (FRAMES=600 VSYNC=1 capture
-run) or `make FRAMES=0` for the playable build; `make DEBUG_FLAGS="-DCAVE_TEST"` enables the
-scripted test arm; `make LIGHTS=0` disables the torch light pass (control arm);
+Source: moved to the standalone game repo `github.com/nikmes/creepy-cavern-crawl` (no longer
+kept under `psp-tests/samples/psp/`); it builds PSP standalone with its own `Makefile` against
+the raylib-psp libraries installed in the PSPDEV toolchain. Build with `make` (FRAMES=600 VSYNC=1
+capture run) or `make FRAMES=0` for the playable build; `make DEBUG_FLAGS="-DCAVE_TEST"` enables
+the scripted test arm; `make LIGHTS=0` disables the torch light pass (control arm);
 `make LIGHT_DOWNSCALE=3` uses a coarser lightmap target; `make VSYNC=0` uncapped;
 `make POLISH=0` disables the PSP visual polish (bit-identical to the pre-sprint build);
 `make CLOCK=333` for a PSP-1000 clock bump.
