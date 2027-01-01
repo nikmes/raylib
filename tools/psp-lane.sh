@@ -10,6 +10,9 @@
 #   ./tools/psp-lane.sh --lane a check          # is this lane usable, and what is in psp/lib?
 #   eval "$(./tools/psp-lane.sh --lane a env)"  # PSPDEV, PORT, HOSTFS in this shell
 #   ./tools/psp-lane.sh --lane a run foo.prx 20 # reset, run, wait, print the console output
+#   ./tools/psp-lane.sh --lane a debug foo.elf [args]  # reset, start PRX/ELF under PSPLink gdb stub
+#   ./tools/psp-lane.sh --lane a gdb foo.elf [gdb args] # attach psp-gdb to this lane's GDB port
+#   ./tools/psp-lane.sh --lane a exceptions [idx]      # print PSPLink exception list/context
 #   ./tools/psp-lane.sh --lane a install        # copy src/libraylib.a and the pspgu driver in
 #   ./tools/psp-lane.sh --lane a up|down        # start/stop this lane's usbhostfs_pc
 #   ./tools/psp-lane.sh --lane a lock --purpose "ceiling sweep"
@@ -46,12 +49,12 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 LANE=""
 CMD=""
 
-usage() { sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --lane) LANE=${2:-}; shift 2 ;;
-        env|check|run|install|up|down|lock|unlock|status) CMD=$1; shift ;;
+        env|check|run|install|up|down|lock|unlock|status|debug|gdb|exceptions) CMD=$1; shift ;;
         -h|--help) usage ;;
         *) break ;;
     esac
@@ -74,7 +77,14 @@ while [ $# -gt 0 ]; do
 done
 
 export PSPDEV=$PSPDEV_LANE
-export PATH=$PSPDEV_LANE/bin:$PATH
+# PSPLink v4 host clients (matched with the v4 modules installed on both consoles)
+PSPLINK_BIN=${PSPLINK_BIN:-/home/cavedev/tools/psplinkusb/bin}
+if [ -x "$PSPLINK_BIN/pspsh" ] && [ -x "$PSPLINK_BIN/usbhostfs_pc" ]; then
+    export PATH="$PSPLINK_BIN:$PSPDEV_LANE/bin:$PATH"
+else
+    export PATH=$PSPDEV_LANE/bin:$PATH
+fi
+GDB_PORT=$((PORT + 1))
 
 # A client on this port means someone else is driving this console right now.
 client_on_port() { pgrep -ax pspsh 2>/dev/null | grep -q -- "-p $PORT\b"; }
@@ -246,7 +256,40 @@ case "$CMD" in
         need_lane
         need_quiet
         exec_run "timeout 20 pspsh -p $PORT -e reset >/dev/null 2>&1; sleep 9; \
-             ( printf './$PRX\n'; sleep $SLIP ) | timeout $((SLIP + 30)) pspsh -p $PORT 2>&1"
+             ( printf 'cd host0:/\n./$PRX\n'; sleep $SLIP ) | timeout $((SLIP + 30)) pspsh -p $PORT 2>&1"
+        ;;
+    debug)
+        PROG=${1:-}; shift || true
+        [ -n "$PROG" ] || { usage; }
+        [ -f "$HOSTFS/$PROG" ] || { echo "psp-lane: $PROG not found in $HOSTFS" >&2; exit 1; }
+        need_lane
+        need_quiet
+        ARGS=""
+        for a in "$@"; do ARGS="$ARGS $a"; done
+        exec_run "timeout 20 pspsh -p $PORT -e reset >/dev/null 2>&1; sleep 9; \
+             timeout 15 pspsh -p $PORT -e 'cd host0:/' >/dev/null 2>&1; \
+             timeout 15 pspsh -p $PORT -e 'debug ./$PROG$ARGS' 2>&1; \
+             echo \"gdb stub started: psp-gdb <elf> -ex 'target remote :$GDB_PORT'\""
+        ;;
+    gdb)
+        ELF=${1:-}; [ -n "$ELF" ] || { usage; }
+        shift || true
+        need_lane
+        need_quiet
+        command -v psp-gdb >/dev/null 2>&1 || { echo "psp-lane: psp-gdb not found" >&2; exit 1; }
+        QELf=$(printf '%q' "$ELF")
+        QARGS=$(printf '%q ' "$@")
+        exec_run "psp-gdb -q $QELf -ex 'target remote :$GDB_PORT' $QARGS"
+        ;;
+    exceptions)
+        IDX=${1:-}
+        need_lane
+        need_quiet
+        if [ -n "$IDX" ]; then
+            exec_run "timeout 20 pspsh -p $PORT -e 'exlist' 2>&1; timeout 20 pspsh -p $PORT -e 'exprint $IDX' 2>&1"
+        else
+            exec_run "timeout 20 pspsh -p $PORT -e 'exlist' 2>&1; timeout 20 pspsh -p $PORT -e 'exprint' 2>&1"
+        fi
         ;;
     up)
         if bridge_on_port; then echo "bridge already serving -b $PORT"; exit 0; fi
